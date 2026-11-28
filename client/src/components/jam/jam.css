@@ -385,6 +385,43 @@
   animation-delay: calc(var(--jam-l, 0) * 70ms);
 }
 
+/*
+ * The Jam beta strip (`jam-beta-strip.tsx`): the how-to's three lanes plus the
+ * dashed fourth. Its playhead is the how-to's, and under reduced motion it is
+ * frozen at about 60% of the strip, already past the gap: the picture still
+ * says "one part missing" with nothing moving. (The how-to's own playhead is
+ * hidden under reduced motion; here it stays, because it is the half of the
+ * picture that shows the gap was passed over.)
+ */
+.jam-beta-playhead {
+  animation: jam-howto-playhead 4.2s linear 1.1s 3 backwards;
+}
+
+/* A part drawn into its lane, left to right, in about 600 ms. */
+@keyframes jam-beta-draw {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.jam-beta-draw {
+  animation: jam-beta-draw 600ms var(--ease-standard) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jam-beta-playhead {
+    animation: none;
+    opacity: 1;
+    transform: translateX(60cqw);
+  }
+  .jam-beta-draw {
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .jam-tile-in,
   .jam-tile-arrive,

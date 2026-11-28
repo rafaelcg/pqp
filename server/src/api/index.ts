@@ -381,6 +381,8 @@ import {
 } from "./live-preview-routes.js";
 import { registerAppRoutes } from "./app-routes.js";
 import { registerJamRoutes } from "./jam-routes.js";
+import { registerJamBetaRoutes, resetJamBetaRateLimits } from "./jam-beta-routes.js";
+import { OPERATOR_JAM_BETA_PATH, listJamBetaForOperator } from "../services/jam-beta.js";
 import {
   ADMIN_JAM_PUBLIC_BLOCK_PATH,
   ADMIN_JAM_PUBLIC_QUEUE_PATH,
@@ -1525,6 +1527,7 @@ export function resetApiRateLimits(): void {
   reportLimiter.reset();
   reportRevealLimiter.reset();
   watchPartyWaitlistLimiter.reset();
+  resetJamBetaRateLimits();
   // Declared in the depoimentos section at the foot of this file. Safe to name
   // here: this function only ever runs after module evaluation, so the `const`
   // is out of its temporal dead zone by the time a test calls it.
@@ -1759,6 +1762,8 @@ registerJamRoutes(router);
 // (`jam-public-routes.ts`), behind the global `jam_public` flag. The public
 // `/api/public/jams*` routes are answered in `handleApi`, before any of this.
 registerJamPublicRoutes(router);
+// The Jam beta list (`jam-beta-routes.ts`), behind the global `jam_teaser` flag.
+registerJamBetaRoutes(router);
 registerBauPaymentsRoutes(router);
 // The owner's switches for the apps the operator released (`app-owner-routes.ts`).
 registerAppOwnerRoutes(router);
@@ -3106,6 +3111,14 @@ const ADMIN_MACHINE_ROUTES: {
     method: "POST",
     path: ADMIN_APP_SESSION_END_PATH,
     run: async (req) => adminEndSession(req, { kind: "dashboard" }),
+  },
+  // The Jam beta list (`docs/JAM_BETA.md`): one read, who is on it and what
+  // they play, by kind, instrument and door, with the server and its size
+  // beside each request. Read-only: nothing here switches Jam on.
+  {
+    method: "GET",
+    path: OPERATOR_JAM_BETA_PATH,
+    run: async () => listJamBetaForOperator(),
   },
   // Public jams (`jam-public-routes.ts`, docs/JAM_PUBLIC.md): the list and
   // the review queue (they name people, like the feedback queue), and four

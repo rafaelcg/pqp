@@ -32,6 +32,7 @@ export function CornerCard({
   onClose,
   label,
   hero,
+  eyebrow,
   title,
   body,
   children,
@@ -49,6 +50,8 @@ export function CornerCard({
   /** aria-label of the landmark. */
   label: string;
   hero?: ReactNode;
+  /** A marker above the title (the "Em breve" chip of a campaign that has not opened). */
+  eyebrow?: ReactNode;
   title?: ReactNode;
   body?: ReactNode;
   /** Anything between the copy and the footer: a preview, a slide. */
@@ -191,6 +194,7 @@ export function CornerCard({
         )}
         {hero && closeButton}
         <div className="p-4">
+          {eyebrow && <div className="mb-2">{eyebrow}</div>}
           {(title || !hero || phoneClose) && (
             <div className="flex items-start gap-2">
               {title && (

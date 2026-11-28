@@ -1281,6 +1281,20 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/jam-public/config (announce)",
   },
+  jam_teaser: {
+    description:
+      "Lista do beta da Jam (cliente e site): liga o cartão \"Em breve\" no canto do app (uma vez por conta), a pergunta \"O que tu toca?\" que entra na lista, a linha \"Entrar no beta da Jam\" no Ctrl/Cmd+K e, em jam.pqp.gg enquanto o jam_public estiver desligado, a página \"Falta a tua parte\" no lugar de \"A jam ainda não abriu\". Quem entra na lista não liga nada: a Jam continua sendo ligada na mão, servidor por servidor. O cartão para sozinho quando a conta já está na lista, quando está num servidor com a Jam ligada ou quando o jam_announcement liga. Desligado, tudo fica exatamente como antes, inclusive a página de jam.pqp.gg.",
+    env: "JAM_TEASER",
+    parseEnv: exactTrue,
+    // Off: a campaign, and a write path (a list of accounts) nobody has
+    // asked for yet. It goes on when Rafael says so. Only `true`.
+    codeDefault: false,
+    // GLOBAL: the list is about the account, not a server, and the public
+    // site's visitor has no server at all.
+    perServer: false,
+    clientVia:
+      "GET /api/jam-public/config (teaser), GET /api/public/jams/config (teaser), GET /api/jam-beta (enabled)",
+  },
   jam_take_notices: {
     description:
       "Avisos de partes na Jam pública: quem começou a música é avisado (cartão no app, ao vivo se estiver online, push se o celular estiver fechado) quando um visitante manda uma parte, e quem mandou é avisado quando a parte é aceita ou recusada. Várias partes na mesma música viram um aviso só, com a contagem. Respeita DND, silenciar e bloqueios. Desligado, nada disso é escrito nem enviado; a lista de pedidos na música e o marcador no app continuam, porque leem o estado e não o aviso.",

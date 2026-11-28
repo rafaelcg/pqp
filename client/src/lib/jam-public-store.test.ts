@@ -125,6 +125,7 @@ describe("whether a door offers Gravar minha parte", () => {
     publishing: "open",
     uploads: true,
     announce: true,
+    teaser: false,
     ...patch,
   });
   it("needs a song that takes a part and an account that may record", () => {

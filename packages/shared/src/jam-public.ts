@@ -420,6 +420,12 @@ export type PublicJamTrack = z.infer<typeof publicJamTrackSchema>;
 export const publicJamConfigSchema = z.object({
   /** The runtime flag `jam_public`. The website shows nothing while it is false. */
   enabled: z.boolean(),
+  /**
+   * The Jam beta list is open (`jam_teaser`): while `enabled` is false the
+   * site shows the closed page's list state instead of "A jam ainda não abriu".
+   * Absent from an API that predates it: read it as off.
+   */
+  teaser: z.boolean().optional(),
 });
 export type PublicJamConfig = z.infer<typeof publicJamConfigSchema>;
 
@@ -576,6 +582,12 @@ export const jamPublicMeConfigSchema = z.object({
    * true beside `enabled`). Absent from an API that predates it: read it as off.
    */
   announce: z.boolean().optional(),
+  /**
+   * The Jam beta list is open (`jam_teaser`, global, independent of `enabled`:
+   * the list exists to be joined BEFORE public jams do). Absent from an API
+   * that predates it: read it as off. `docs/JAM_BETA.md`.
+   */
+  teaser: z.boolean().optional(),
 });
 export type JamPublicMeConfig = z.infer<typeof jamPublicMeConfigSchema>;
 

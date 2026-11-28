@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { readJamBetaListed } from "@/lib/jam-beta-listed";
 import { adoptSignedParam, readSignedIn, type JamSignedIn } from "@/lib/jam-signed-in";
 import { withLanguage } from "./language";
 import { mainOrigin } from "./router";
@@ -44,6 +45,15 @@ function subscribe(listener: () => void): () => void {
 
 export function useSignedIn(): JamSignedIn | null {
   return useSyncExternalStore(subscribe, currentSignedIn, () => null);
+}
+
+/**
+ * Is this browser's account on the Jam beta list? The app writes the fact down when it knows
+ * (`lib/jam-beta-listed.ts`), and the site reads it only beside the signed-in hint above: a
+ * hint, never a proof, and it only changes which of two things the closed page draws.
+ */
+export function useJamBetaListed(): boolean {
+  return useSyncExternalStore(subscribe, () => currentSignedIn() !== null && readJamBetaListed(), () => false);
 }
 
 /** A link to a path of the app, in the language the visitor chose. No attribution: this person has an account. */

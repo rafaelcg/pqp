@@ -49,6 +49,7 @@ import {
   WatchPartyHistoryDialog,
   WatchPartyPanel,
   WatchPartyWaitlistDialog,
+  JamBetaDialog,
   WhatsNewView,
 } from "@/components/deferred-panels";
 import { Menu as ActionMenu } from "@/components/ui/menu";
@@ -59,6 +60,7 @@ import { useAppShellDocument } from "@/lib/app-shell-document";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   WATCH_PARTY_MAX_GUESTS,
+  JAM_BETA_REFS,
   connectionProviderFromPath,
   joinIntentFromSearch,
   normalizeHandle,
@@ -145,7 +147,7 @@ import { JamPane } from "@/components/jam/jam-pane";
 import { createJamOnce } from "@/lib/jam-create";
 import { setJamViewer } from "@/lib/jam-store";
 import { useJamHintContext } from "@/lib/jam-hint-context";
-import { useJamConfig } from "@/hooks/use-jam-config";
+import { jamBetaOnInKnownServers, useJamConfig } from "@/hooks/use-jam-config";
 import { useJamSidebar } from "@/hooks/use-jam-sidebar";
 import { emitBauPlusUpdate, onBauPayRequest } from "@/lib/bau-plus/updates";
 import { ChannelList } from "@/components/layout/channel-list";
@@ -496,6 +498,14 @@ import {
   startPublicJam,
 } from "@/lib/jam-public-nav";
 import { JamAnnouncementHint } from "@/components/layout/jam-announcement-hint";
+import { JamTeaserHint } from "@/components/layout/jam-teaser-hint";
+import {
+  jamTeaserSeenPatch,
+  jamTeaserWanted,
+  setJamBetaOwner,
+  shouldLoadJamBeta,
+  useJamBeta,
+} from "@/lib/jam-beta";
 import {
   isJamAnnouncementSeen,
   jamAnnouncementWanted,
@@ -516,11 +526,16 @@ import {
   CREATE_INTENT_PARAMS,
   createIntentFromSearch,
   INTENT_PARAM,
+  jamBetaIntentFromSearch,
+  jamBetaRefFor,
   peekCreateIntent,
   stashCreateIntent,
   stashInviteRef,
+  stashJamBetaIntent,
   stashWaitlistIntent,
   takeAddIntent,
+  takeJamBetaIntent,
+  takeJamBetaIntentWithRef,
   takeCreateIntent,
   takeHandleClaim,
   takeInviteRef,
@@ -8808,6 +8823,32 @@ function MainAppContent({
   const jamPublicMe = useJamPublicMe(bootstrapReady);
   const jamNewsPending = jamPublicMe.announce && !isJamAnnouncementSeen();
   const jamTop = useJamPublicTop(jamNewsPending);
+  // The Jam beta list (`jam_teaser`, `lib/jam-beta.ts`, `docs/JAM_BETA.md`): this
+  // account's row, asked once while the flag is on. A different account empties
+  // the store. Off, nothing is asked and nothing below draws.
+  const jamBetaUserId = user?.id ?? null;
+  useEffect(() => {
+    setJamBetaOwner(jamBetaUserId);
+  }, [jamBetaUserId]);
+  const jamBeta = useJamBeta(
+    shouldLoadJamBeta({
+      teaser: jamPublicMe.teaser,
+      ready: bootstrapReady && !ageGate && !needsOnboarding,
+    }),
+  );
+  const [jamBetaOpen, setJamBetaOpen] = useState(false);
+  /** The door that opened the popup (`JAM_BETA_REFS`, or the link's own tag): sent with the row. */
+  const [jamBetaRef, setJamBetaRef] = useState<string | null>(null);
+  /** `?intent=jam-beta` waiting for the account and onboarding (the waitlist's shape). */
+  const [pendingJamBeta, setPendingJamBeta] = useState<{ ref: string | null } | null>(null);
+  const [jamTeaserClosed, setJamTeaserClosed] = useState(false);
+  const markJamTeaserSeen = useCallback(() => {
+    // The server only: patching the local `user` would read as "already shown"
+    // and pull the card off the screen the moment it painted.
+    void updatePreferences(jamTeaserSeenPatch()).catch(() => {
+      // Worst case the card is offered once more on the next load.
+    });
+  }, []);
   // Being in Jam by any route (a jam channel, a public jam) is the "A Jam abriu"
   // card done: nobody needs to be told about what they are looking at. Only while
   // the card is live, so with the flag off nothing is stored at all.
@@ -10060,6 +10101,25 @@ function MainAppContent({
   }, [bootstrapReady, needsOnboarding, pendingWaitlist, selectedServerId]);
 
   /**
+   * `?intent=jam-beta&ref=jam-teaser` (the closed jam.pqp.gg's button, or a
+   * clip's link): the beta popup, once the account exists, onboarding is done
+   * and the config has said whether the list is open. The stash is spent when
+   * it opens (or when the list turns out to be closed), so a reload within the
+   * hour while onboarding still gets there and a later visit never does.
+   */
+  useEffect(() => {
+    if (!bootstrapReady || needsOnboarding || !pendingJamBeta || !jamPublicMe.loaded) {
+      return;
+    }
+    takeJamBetaIntent(browserStorage());
+    setPendingJamBeta(null);
+    if (jamPublicMe.teaser) {
+      setJamBetaRef(pendingJamBeta.ref);
+      setJamBetaOpen(true);
+    }
+  }, [bootstrapReady, needsOnboarding, pendingJamBeta, jamPublicMe.loaded, jamPublicMe.teaser]);
+
+  /**
    * "Watch party liberada!" for anybody who was offline when the operator
    * pressed Ativar. Read once per load; the live frame covers the rest.
    */
@@ -10151,6 +10211,7 @@ function MainAppContent({
     const stashedJoin = takeJoinIntent(storage);
     const stashedCreate = takeCreateIntent(storage);
     const stashedWaitlist = takeWaitlistIntentWithSource(storage);
+    const stashedJamBeta = takeJamBetaIntentWithRef(storage);
     // Consumed in the same breath as the intents and for the same reason: a
     // stash that outlives the request it causes is a request that repeats.
     // Read, not consumed: cleared only once the server has answered (below),
@@ -10182,6 +10243,12 @@ function MainAppContent({
       // Kept until the dialog opens, like the create intent above.
       stashWaitlistIntent(storage, Date.now(), source);
     }
+    // The Jam beta's popup, the same way: kept until it opens, with its tag.
+    if (jamBetaIntentFromSearch(location.search) || stashedJamBeta !== null) {
+      const ref = jamBetaRefFor(location.search, stashedJamBeta);
+      setPendingJamBeta({ ref });
+      stashJamBetaIntent(storage, Date.now(), ref);
+    }
     /**
      * Create community, for somebody who came to make one (a `/vem` CTA, a
      * `?import=discord` link). The import also tells the onboarding to skip
@@ -10201,6 +10268,7 @@ function MainAppContent({
       params.has("add") ||
       params.has("join") ||
       waitlistIntentFromSearch(location.search) ||
+      jamBetaIntentFromSearch(location.search) ||
       CREATE_INTENT_PARAMS.some((name) => params.has(name)) ||
       (jamIntent !== null && JAM_INTENT_PARAMS.some((name) => params.has(name)))
     ) {
@@ -10215,6 +10283,12 @@ function MainAppContent({
       if (waitlistIntentFromSearch(location.search)) {
         params.delete(INTENT_PARAM);
         params.delete(WAITLIST_SOURCE_PARAM);
+      }
+      if (jamBetaIntentFromSearch(location.search)) {
+        // The intent and its tag are in the state and the stash now; a reload
+        // must not open the popup again or send the tag twice.
+        params.delete(INTENT_PARAM);
+        params.delete("ref");
       }
       for (const name of CREATE_INTENT_PARAMS) {
         params.delete(name);
@@ -11997,6 +12071,23 @@ function MainAppContent({
   const jamNewsSong = jamTop.status === "ready" ? jamTop.song : null;
   const jamNewsCanRecord = canRecordOnFeatured(jamNewsSong, jamPublicMe);
   /**
+   * The Jam beta's corner card (`lib/jam-beta.ts`): wanted or not. Every stop
+   * condition is read live, so it goes the moment the account joins, a server it
+   * is in gets Jam, or the launch card takes over.
+   */
+  const jamTeaserWantedNow = jamTeaserWanted({
+    teaser: jamPublicMe.teaser,
+    ready: bootstrapReady && !ageGate && !needsOnboarding,
+    listAnswered: jamBeta.loaded && jamBeta.enabled,
+    listed: jamBeta.entry !== null,
+    inBetaServer: jamBeta.inBetaServer || jamConfig.enabled || jamBetaOnInKnownServers(),
+    announced: jamPublicMe.announce,
+    seen: Boolean(user?.preferences?.jamTeaserAt),
+    closed: jamTeaserClosed,
+    automated: isAutomatedBrowser(),
+    campaignsYield,
+  });
+  /**
    * The card's actions. Every one stamps the card (somebody who acted on it
    * has nothing left to be told) and opens through `lib/jam-public-nav.ts`,
    * which never starts the music.
@@ -12088,6 +12179,7 @@ function MainAppContent({
       // yielding to a campaign for the whole film.
       // A moment, not a campaign, but still a nudge: not over a live film.
       notifyOffer: wantsNotifyOfferCard && notifyOfferReady && !campaignsYield,
+      jamTeaser: jamTeaserWantedNow,
       qg: qgHintWanted && !campaignsYield,
       listingNudge: wantsListingNudge({
         hasCandidate: listingNudge !== null,
@@ -14081,6 +14173,15 @@ function MainAppContent({
         servers={servers.map((server) => ({ id: server.id, name: server.name }))}
         initialServerId={selectedServerId}
       />
+      {/* The Jam beta list's popup: at the root, because the closed site's intent
+          opens it wherever the person lands, and the card and the Ctrl/Cmd+K row
+          open it from anywhere. */}
+      <JamBetaDialog
+        open={jamBetaOpen}
+        onClose={() => setJamBetaOpen(false)}
+        openServerId={selectedServerId}
+        refTag={jamBetaRef}
+      />
       <WatchPartyApprovedToasts
         cards={waitlistApprovals}
         onOpen={(serverId) => {
@@ -15673,6 +15774,17 @@ function MainAppContent({
         onOpen={() => closeForumNews(true)}
         onDismiss={() => closeForumNews(false)}
       />
+      <JamTeaserHint
+        enabled={effectiveCornerHint === "jamTeaser"}
+        onSeen={markJamTeaserSeen}
+        onJoin={() => {
+          // The card is spent (stamped when it painted) and the popup is the next thing.
+          setJamTeaserClosed(true);
+          setJamBetaRef(JAM_BETA_REFS.card);
+          setJamBetaOpen(true);
+        }}
+        onDismiss={() => setJamTeaserClosed(true)}
+      />
       <JamBetaNoticeHint
         enabled={effectiveCornerHint === "jamBeta"}
         serverName={jamBetaServerName}
@@ -15885,6 +15997,19 @@ function MainAppContent({
             // Typing "jam" offers the public jams whenever `jam_public` is on,
             // for every member, with or without a Jam channel in the open server.
             jamDoor: jamPublicMe.enabled,
+            // Typing "jam" also offers the beta list while it is open: "Entrar no
+            // beta da Jam", or "Tu tá na lista". It retires with the launch card.
+            jamBeta:
+              jamPublicMe.teaser && !jamPublicMe.announce && jamBeta.loaded && jamBeta.enabled
+                ? jamBeta.entry
+                  ? "listed"
+                  : "join"
+                : undefined,
+          }}
+          onOpenJamBeta={() => {
+            setSwitcherOpen(false);
+            setJamBetaRef(JAM_BETA_REFS.search);
+            setJamBetaOpen(true);
           }}
           searchServerName={
             selection.kind === "server" ? (selectedServer?.name ?? null) : null

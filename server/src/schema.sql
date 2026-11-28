@@ -5324,6 +5324,34 @@ CREATE INDEX IF NOT EXISTS idx_watch_party_waitlist_serverless_campaign
   ON watch_party_waitlist (created_at DESC)
   WHERE server_id IS NULL AND source IS NOT NULL;
 
+-- The Jam beta list (`docs/JAM_BETA.md`, flag `jam_teaser`): one row per
+-- account, written by `POST /api/jam-beta`, read by the operator at
+-- `GET /api/admin/jam-beta`. `kind` is decided by the server from the
+-- caller's permissions: `request` names a server the person owns or manages,
+-- `interest` is everybody else. `instruments` is what the person plays, with
+-- `listen` ("não toco, quero ouvir") standing alone. A server that is deleted
+-- leaves the row, with the server gone (the answer about the person stays).
+-- `ref` is the short tag the link carried (`jam-teaser`, `clip-teaser`).
+CREATE TABLE IF NOT EXISTS jam_beta_signups (
+  user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL CHECK (kind IN ('request', 'interest')),
+  instruments TEXT[] NOT NULL
+                CHECK (cardinality(instruments) BETWEEN 1 AND 7
+                       AND instruments <@ ARRAY['guitar', 'bass', 'drums',
+                         'vocals', 'keys', 'other', 'listen']::text[]),
+  server_id   UUID REFERENCES servers(id) ON DELETE SET NULL,
+  ref         TEXT CHECK (ref ~ '^[a-z0-9_-]{1,32}$'),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (server_id IS NULL OR kind = 'request')
+);
+
+CREATE INDEX IF NOT EXISTS idx_jam_beta_signups_created
+  ON jam_beta_signups (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_jam_beta_signups_server
+  ON jam_beta_signups (server_id) WHERE server_id IS NOT NULL;
+
 -- Runtime feature flags (`server/src/lib/flags.ts`, `docs/FEATURE_FLAGS.md`).
 -- A flag is only a row here once an operator has decided something about it:
 -- no row, or `enabled` NULL, means "follow the environment variable, then the

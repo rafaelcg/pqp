@@ -19,6 +19,11 @@ import { hintDietHides } from "./hint-diet";
  *     campaign, so it beats the first-run cards
  *  3. notifyOffer — a DM or mention reached a hidden tab and banners are off;
  *     a moment rather than a campaign (`lib/notifications.ts`, `NotifyOfferHint`)
+ *  3a. jamTeaser: "Falta a tua parte", once per ACCOUNT, to anybody signed in
+ *     while `jam_teaser` is on; the beta list's corner card, before the QG
+ *     invite. It retires on its own when the account is on the list, is in a
+ *     server where Jam is on, or `jam_announcement` is on (the launch card
+ *     takes over). `lib/jam-beta.ts`, `docs/JAM_BETA.md`
  *  4. qg — the house, first-run
  *  4b. listingNudge: once, to the owner of a room with a public address
  *     that is not in the directory (`lib/community-listing-nudge.ts`)
@@ -56,6 +61,7 @@ import { hintDietHides } from "./hint-diet";
 export const CORNER_HINT_ORDER = [
   "communityHomePost",
   "notifyOffer",
+  "jamTeaser",
   "jamNews",
   "qg",
   "listingNudge",

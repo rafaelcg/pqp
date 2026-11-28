@@ -35,6 +35,17 @@ export function jamAnnouncementEnabled(): boolean {
   return jamPublicEnabled() && isEnabled("jam_announcement");
 }
 
+/**
+ * `teaser` on `GET /api/jam-public/config` and `GET /api/public/jams/config`:
+ * the Jam beta list is open (runtime flag `jam_teaser`, global, default off,
+ * `JAM_TEASER` as its environment default). NOT tied to `jam_public`: the list
+ * exists to be joined while public jams are still closed, and the closed site
+ * page draws it only then.
+ */
+export function jamTeaserEnabled(): boolean {
+  return isEnabled("jam_teaser");
+}
+
 /** The `error` token of a write refused while the flag is off. */
 export const JAM_PUBLIC_OFF = JAM_PUBLIC_ERRORS.off;
 

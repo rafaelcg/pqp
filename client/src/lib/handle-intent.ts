@@ -625,3 +625,90 @@ export function rememberWaitlistIntentFromLocation(
     stashWaitlistIntent(storage, now, waitlistSourceFromSearch(location.search));
   }
 }
+
+// ------------------------------------------------------- Jam beta list
+
+/**
+ * JAM BETA. `jam.pqp.gg` while it is closed (and a clip's link) sells the beta,
+ * and its button is a sign-up button, so the popup the visitor came for lives
+ * behind an auth round trip and an onboarding that never mention it. Same
+ * shape as the waitlist above: `?intent=jam-beta&ref=jam-teaser` on the `/app`
+ * URL, stashed at boot and on the click, consumed once the account exists and
+ * onboarding is out of the way, which opens the popup ("Entra no beta da Jam").
+ *
+ * The `ref` is the short tag of the door that sent the visitor (`jam-teaser`
+ * from the site, `clip-teaser` from a clip, `jam-card` from the corner card).
+ * It rides in the same stash value (`jam-beta:jam-teaser`), so a reload during
+ * onboarding keeps it, and it is the tag the list row ends up with. A `ref`
+ * that is not a short tag is no tag, never an error: the intent still opens
+ * the popup.
+ */
+export const JAM_BETA_INTENT = "jam-beta";
+const JAM_BETA_KEY = "pqp:pending-jam-beta";
+
+export function jamBetaIntentFromSearch(search: string): boolean {
+  return new URLSearchParams(search).get(INTENT_PARAM) === JAM_BETA_INTENT;
+}
+
+/** The tag on a jam-beta intent URL, or null (also with no intent). */
+export function jamBetaRefFromSearch(search: string): string | null {
+  if (!jamBetaIntentFromSearch(search)) {
+    return null;
+  }
+  return normalizeJoinRef(new URLSearchParams(search).get("ref"));
+}
+
+/**
+ * The tag to send, once the app has both the URL and the stash in hand. A URL
+ * that carries the intent is the whole answer (a plain button must not inherit
+ * a clip's tag an earlier visit left within the hour); only a URL with no
+ * intent (the sign-in redirect dropped the query) falls back to the stash.
+ */
+export function jamBetaRefFor(
+  search: string,
+  stashed: { ref: string | null } | null,
+): string | null {
+  return jamBetaIntentFromSearch(search) ? jamBetaRefFromSearch(search) : (stashed?.ref ?? null);
+}
+
+export function stashJamBetaIntent(
+  storage: WritableStorage | null,
+  now: number = Date.now(),
+  ref: string | null = null,
+): void {
+  write(storage, JAM_BETA_KEY, ref ? JAM_BETA_INTENT + ":" + ref : JAM_BETA_INTENT, now);
+}
+
+/** The waiting intent and its tag, consumed; null when there is none. */
+export function takeJamBetaIntentWithRef(
+  storage: WritableStorage | null,
+  now: number = Date.now(),
+): { ref: string | null } | null {
+  const stored = take(storage, JAM_BETA_KEY, now);
+  if (stored === JAM_BETA_INTENT) {
+    return { ref: null };
+  }
+  const prefix = JAM_BETA_INTENT + ":";
+  if (stored?.startsWith(prefix)) {
+    return { ref: normalizeJoinRef(stored.slice(prefix.length)) };
+  }
+  return null;
+}
+
+export function takeJamBetaIntent(
+  storage: WritableStorage | null,
+  now: number = Date.now(),
+): boolean {
+  return takeJamBetaIntentWithRef(storage, now) !== null;
+}
+
+/** At boot, before routing: the sign-in redirect keeps the path, drops the query. */
+export function rememberJamBetaIntentFromLocation(
+  storage: WritableStorage | null,
+  location: Pick<Location, "search">,
+  now: number = Date.now(),
+): void {
+  if (jamBetaIntentFromSearch(location.search)) {
+    stashJamBetaIntent(storage, now, jamBetaRefFromSearch(location.search));
+  }
+}

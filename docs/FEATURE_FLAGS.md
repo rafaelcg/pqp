@@ -1102,6 +1102,35 @@ Turn it on from controles → interruptores, or `PUT /api/admin/flags
 `server/src/api/jam-announcement-flag.test.ts` (with the flag as a row, the way
 production sets it) and `server/src/lib/flag-client-contract.test.ts`.
 
+## `jam_teaser` (global, default off, client presentation plus a list)
+
+The Jam beta list (`docs/JAM_BETA.md`): beats 1 and 2 of the launch campaign.
+A corner card "Em breve", one popup with two questions ("O que tu toca?", and
+for somebody who runs a server "Quer a Jam num servidor teu?"), the closed
+`jam.pqp.gg` page ("Falta a tua parte") and a Ctrl/Cmd+K row. Behind
+`JAM_TEASER` (only `true` turns it on), born as a flag. **Global**: the list is
+about the account, and the public site's visitor has no server.
+
+- **It does not turn Jam on for anybody.** A row is a `request` (the person owns
+  the server, or holds MANAGE_CHANNELS or MANAGE_SERVER there, and named it) or
+  an `interest` (everybody else, and an owner who chose the QG). Jam is still
+  switched on by hand, per server (`jam_channels`), and the operator reads the
+  list at `GET /api/admin/jam-beta` (the machine token).
+- **Served as** `teaser` on `GET /api/jam-public/config` (signed in) and on
+  `GET /api/public/jams/config` (the site), and as `enabled` on
+  `GET /api/jam-beta` (the caller's own row). Unlike `announce` it is NOT tied to
+  `jam_public`: the list exists to be joined before public jams open.
+- **Off is exactly today**: no card, no row in the Ctrl/Cmd+K switcher, the
+  write route answers 404, and the closed site page is "A jam ainda não abriu"
+  unchanged. Open tabs follow on the next config refresh.
+- **The card stops by itself** when the account is on the list, is in a server
+  where `jam_channels` is on, or `jam_announcement` is on (the launch card takes
+  over), and it is stamped once per account (`jamTeaserAt`, a preference).
+- Umami (hosted only): `jam_teaser_view`, `jam_teaser_click`, `jam_teaser_dismiss`.
+
+Turn it on from controles → interruptores, or `PUT /api/admin/flags
+{ key: "jam_teaser", enabled: true }`. Pinned by
+`server/src/api/jam-beta.test.ts` and `server/src/lib/flag-client-contract.test.ts`.
 ## `jam_beta_notice` (per server, default off, client presentation only)
 
 "A Jam tá no {servidor}": the one-time corner card of the Jam closed beta, the

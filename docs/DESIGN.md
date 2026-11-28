@@ -528,6 +528,19 @@ scrollbar would draw OS chrome over the design.
   description. **Do not** use it for a single value.
 - **Accessibility.** Like `Input`, it renders no label.
 
+### Select
+
+`select.tsx`. A native `<select>` drawn with the field recipe: `appearance-none`, one
+`ChevronDown`, `border-border` on `surface-0`, `radius-control`, the usual focus ring.
+Native on purpose (a phone's own list, free keyboard and screen reader behaviour); what it
+replaces is the browser's arrow and chrome. `className` goes on the wrapper, everything else on
+the `<select>`. Sizes `md` (h-10 on touch, h-8 from `sm`) and `sm` (h-9, h-7), as `RadioGroup`.
+Settings still has its own `SettingsSelect` (`settings/kit/select.tsx`); new surfaces use this one.
+
+- **Use it** for one of many that does not fit as chips or a list (a server out of a few
+  dozen). **Do not** use it for two to four short options (`RadioGroup`).
+- **Accessibility.** Renders no label: pass `aria-label` or pair it with a `<label htmlFor>`.
+
 ### RadioGroup
 
 `radio-group.tsx`. One of a few, with one keyboard model and three shapes.
@@ -616,8 +629,10 @@ reads the same on every surface.
 Not built. Do not invent a local one; add it here instead, in `ui/`, with a
 variant set, and then use it everywhere.
 
-- **Select.** Native `<select>` is used today. It draws OS chrome, which
-  `color-scheme` now at least tints correctly.
+- **Multi-select chips.** `RadioGroup variant="chips"` is one of many. The Jam
+  beta popup (`components/jam/jam-beta-dialog.tsx`) needs "as many as apply" and
+  draws toggle buttons (`aria-pressed`) with the same pill recipe, at the same
+  `sm` size, until `ui/` has one.
 - **Checkbox.** A bare `<input type="checkbox">` with `accent-[var(--color-accent)]`
   in PromptDialog. `CheckRow` covers the row case only.
 - **Tabs.** `SectionRail` is a tablist, but it is settings-shaped and not

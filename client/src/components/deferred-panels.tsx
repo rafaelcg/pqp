@@ -55,6 +55,11 @@ export const WatchPartyWaitlistDialog = deferredDialog(() =>
     (m) => ({ default: m.WatchPartyWaitlistDialog }),
   ),
 );
+export const JamBetaDialog = deferredDialog(() =>
+  import("@/components/jam/jam-beta-dialog").then((m) => ({
+    default: m.JamBetaDialog,
+  })),
+);
 export const CreateWatchPartyDialog = deferredDialog(() =>
   import("@/components/watch-party/create-watch-party-dialog").then((m) => ({
     default: m.CreateWatchPartyDialog,

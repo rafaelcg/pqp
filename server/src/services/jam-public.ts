@@ -42,6 +42,7 @@ import { sharedRateLimit } from "../lib/cluster-rate-limit.js";
 import { HttpError } from "../lib/http.js";
 import {
   jamAnnouncementEnabled,
+  jamTeaserEnabled,
   jamPublicEnabled,
   jamPublicLimits,
   jamPublicNewAccountReviewOn,
@@ -219,6 +220,7 @@ export async function jamPublicConfigFor(userId: string): Promise<JamPublicMeCon
     publishing: standing.blocked ? "blocked" : standing.young ? "review" : "open",
     uploads: isStorageConfigured(),
     announce: jamAnnouncementEnabled(),
+    teaser: jamTeaserEnabled(),
   };
 }
 

@@ -49,6 +49,11 @@ export interface JamPublicMeState {
    * this keeps that promise on its own side too.
    */
   announce: boolean;
+  /**
+   * `jam_teaser`: the Jam beta list is open (`lib/jam-beta.ts`). NOT tied to
+   * `enabled`: the list exists to be joined while public jams are still closed.
+   */
+  teaser: boolean;
 }
 
 const UNKNOWN: JamPublicMeState = {
@@ -57,6 +62,7 @@ const UNKNOWN: JamPublicMeState = {
   publishing: "open",
   uploads: false,
   announce: false,
+  teaser: false,
 };
 
 export interface JamPublicWaiting {
@@ -146,13 +152,15 @@ export function loadJamPublicMe(options: { force?: boolean } = {}): Promise<void
         publishing: answer.publishing,
         uploads: answer.uploads === true,
         announce: answer.enabled === true && answer.announce === true,
+        teaser: answer.teaser === true,
       };
       const changed =
         !me.loaded ||
         me.enabled !== next.enabled ||
         me.publishing !== next.publishing ||
         me.uploads !== next.uploads ||
-        me.announce !== next.announce;
+        me.announce !== next.announce ||
+        me.teaser !== next.teaser;
       me = next;
       if (!next.enabled && waiting !== NOTHING) {
         waiting = NOTHING;

@@ -7,6 +7,7 @@ import { Link, mainOrigin, useJamRoute } from "./router";
 import { jamPath } from "./route";
 import { Page, Wordmark, CONTAINER, ThemeToggle } from "./shell";
 import { SongPage } from "./song";
+import { TeaserPage } from "./teaser";
 import { button, Skeleton } from "./ui";
 import { useJamConfig } from "./use-jam-data";
 import { cn } from "./util";
@@ -68,7 +69,8 @@ export function JamSite() {
   const { view } = useJamRoute();
 
   if (config.state === "off") {
-    return <SoonPage />;
+    // The Jam beta list is open (`jam_teaser`): "Falta a tua parte" instead of "ainda não abriu" (`teaser.tsx`).
+    return config.teaser ? <TeaserPage /> : <SoonPage />;
   }
   return (
     <AskProvider>

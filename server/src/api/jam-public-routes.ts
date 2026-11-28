@@ -28,7 +28,7 @@ import {
   sendDatabaseUnavailable,
   sendError,
 } from "../lib/http.js";
-import { jamPublicEnabled } from "../lib/jam-public-config.js";
+import { jamPublicEnabled, jamTeaserEnabled } from "../lib/jam-public-config.js";
 import { clientAddress, createRateLimiter } from "../lib/rate-limit.js";
 import { Created, NoContent } from "../lib/route-results.js";
 import type { Router } from "../lib/router.js";
@@ -190,7 +190,9 @@ export async function handleJamPublicPublicRoute(
       return true;
     }
     if (take(configLimiter, "config", req, res)) {
-      sendPublic(req, res, { enabled: jamPublicEnabled() }, 60);
+      // `teaser` is the closed page's list state (`jam_teaser`); it is only
+      // read while `enabled` is false, and false itself is the page as it was.
+      sendPublic(req, res, { enabled: jamPublicEnabled(), teaser: jamTeaserEnabled() }, 60);
     }
     return true;
   }

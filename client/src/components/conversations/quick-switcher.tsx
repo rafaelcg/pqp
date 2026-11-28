@@ -48,6 +48,8 @@ interface QuickSwitcherProps {
   onOpenJams?: () => void;
   /** "Começar uma jam": the sheet that starts a public song, beside "Abrir o Jam". */
   onStartJam?: () => void;
+  /** "Entrar no beta da Jam": the popup of the Jam beta list (offered only when `sources.jamBeta`). */
+  onOpenJamBeta?: () => void;
   onSearchMessages: (query: string) => void;
 }
 
@@ -69,6 +71,7 @@ export function QuickSwitcher({
   onOpenJamSong,
   onOpenJams,
   onStartJam,
+  onOpenJamBeta,
   onSearchMessages,
 }: QuickSwitcherProps) {
   const { t } = useTranslation();
@@ -179,11 +182,14 @@ export function QuickSwitcher({
       case "jam-start":
         onStartJam?.();
         return;
+      case "jam-beta":
+        onOpenJamBeta?.();
+        return;
     }
   }
 
   const sectionOf = (row: Row): string =>
-    row.type === "search" ? "search" : row.item.kind === "jam-start" ? "jam" : row.item.kind;
+    row.type === "search" ? "search" : row.item.kind === "jam-start" || row.item.kind === "jam-beta" ? "jam" : row.item.kind;
   const sectionLabel: Record<string, string> = {
     person: t("switcher.section.people"),
     conversation: t("switcher.section.conversations"),
@@ -421,6 +427,18 @@ function ItemBody({ item, active }: { item: SwitcherItem; active: boolean }) {
           <span className="flex min-w-0 flex-1 items-baseline gap-2">
             <span className="truncate text-sm font-medium text-text">{t("switcher.jam.open")}</span>
             <span className="truncate text-xs text-text-tertiary">{t("switcher.jam.hint")}</span>
+          </span>
+          <Trailing unread={0} active={active} label={t("switcher.open")} />
+        </>
+      );
+    case "jam-beta":
+      return (
+        <>
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center text-accent">
+            <JamGlyph className="h-5 w-5" />
+          </span>
+          <span className="min-w-0 flex-1 truncate text-sm font-medium text-text" data-switcher-jam-beta={item.listed ? "listed" : "join"}>
+            {item.listed ? t("switcher.jamBeta.listed") : t("switcher.jamBeta.join")}
           </span>
           <Trailing unread={0} active={active} label={t("switcher.open")} />
         </>
