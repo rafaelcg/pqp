@@ -505,6 +505,7 @@ import { JamBetaNoticeHint } from "@/components/layout/jam-beta-notice-hint";
 import {
   isJamBetaNoticeSeen,
   jamBetaNoticeAction,
+  openJamBetaChannel,
   rememberJamBetaNotice,
 } from "@/lib/jam-beta-notice";
 import { JamArrivalCard } from "@/components/onboarding/jam-arrival-card";
@@ -12043,20 +12044,24 @@ function MainAppContent({
       })
     : null;
   const jamBetaServerName = servers.find((s) => s.id === jamBetaServerId)?.name ?? "";
-  /** Every way out stamps the server; the primary then acts. */
+  /** Every way out stamps the server, except an "Abrir a Jam" that failed to open it. */
   const closeJamBeta = (act: boolean) => {
     if (!jamBetaServerId) {
       return;
     }
     const action = jamBetaAction;
-    rememberJamBetaNotice(jamBetaServerId);
-    setJamBetaStamps((n) => n + 1);
-    if (!act || !action) {
+    const serverId = jamBetaServerId;
+    const stamp = () => {
+      rememberJamBetaNotice(serverId);
+      setJamBetaStamps((n) => n + 1);
+    };
+    if (act && action?.kind === "open") {
+      // Stamped once the Jam opened: a failed open keeps the card for a retry.
+      void openJamBetaChannel(() => selectChannel(action.channelId), stamp);
       return;
     }
-    if (action.kind === "open") {
-      void selectChannel(action.channelId);
-    } else {
+    stamp();
+    if (act && action?.kind === "create") {
       // The existing question, the same one the "+" menu's "Criar Jam" asks.
       setJamCreateAsk({ parentId: null });
     }

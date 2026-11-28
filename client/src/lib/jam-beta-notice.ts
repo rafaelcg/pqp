@@ -139,6 +139,26 @@ export function jamBetaNoticeAction(facts: JamBetaNoticeFacts): JamBetaNoticeAct
   return facts.canCreate ? { kind: "create" } : null;
 }
 
+/**
+ * "Abrir a Jam": open the channel and stamp the server only once it opened. The
+ * open can reject (a request behind it failed), and a card that had already
+ * stamped the server would be gone with nothing opened and nothing to retry
+ * from; so a failure stamps nothing, swallows the rejection (nobody awaits
+ * this) and leaves the card where it was. Resolves whether it opened.
+ */
+export async function openJamBetaChannel(
+  open: () => Promise<void>,
+  stamp: () => void,
+): Promise<boolean> {
+  try {
+    await open();
+  } catch {
+    return false;
+  }
+  stamp();
+  return true;
+}
+
 /** Test seam. */
 export function resetJamBetaNoticeForTests(): void {
   closedThisLoad.clear();

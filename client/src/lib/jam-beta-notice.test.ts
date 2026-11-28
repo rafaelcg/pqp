@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { winningCornerHint } from "./corner-hints";
 import {
   isJamBetaNoticeSeen,
   jamBetaNoticeAction,
   jamBetaNoticeKey,
+  openJamBetaChannel,
   rememberJamBetaNotice,
   resetJamBetaNoticeForTests,
   type JamBetaNoticeFacts,
@@ -219,5 +220,33 @@ describe("its place in the corner queue", () => {
 
   it("a quiet context (hint_budget) holds it like any campaign", () => {
     expect(winningCornerHint({ jamBeta: true }, { quiet: true })).toBeNull();
+  });
+});
+
+describe("Abrir a Jam", () => {
+  it("stamps the server once the channel opened", async () => {
+    const stamp = vi.fn();
+    expect(await openJamBetaChannel(async () => {}, stamp)).toBe(true);
+    expect(stamp).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed open stamps nothing and swallows the rejection, so the card stays for a retry", async () => {
+    const stamp = vi.fn();
+    expect(
+      await openJamBetaChannel(async () => {
+        throw new Error("channel request failed");
+      }, stamp),
+    ).toBe(false);
+    expect(stamp).not.toHaveBeenCalled();
+  });
+
+  it("does not stamp before the open has settled", async () => {
+    const stamp = vi.fn();
+    let finish: () => void = () => {};
+    const pending = openJamBetaChannel(() => new Promise<void>((done) => (finish = done)), stamp);
+    expect(stamp).not.toHaveBeenCalled();
+    finish();
+    await pending;
+    expect(stamp).toHaveBeenCalledTimes(1);
   });
 });
