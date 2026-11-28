@@ -285,6 +285,19 @@ export interface JamTeaserFacts {
   automated: boolean;
   /** A live party or the watch-now strip owns the moment. */
   campaignsYield: boolean;
+  /**
+   * First-run finished under 24 hours ago, or in this session
+   * (`isNewcomerAccount`, `lib/party-newcomer.ts`, plus `justOnboarded`). A
+   * brand-new account has the first-run checklist and the QG invite to read,
+   * and the card stamps the account when it paints, so one that painted on top
+   * of them and was lost to a reload would never be offered again.
+   */
+  newAccount: boolean;
+  /**
+   * The first-run checklist (the friends home's card) or a first-run sheet (the
+   * age gate's hand-off) is on screen: nothing is drawn over it.
+   */
+  firstRunOnScreen: boolean;
 }
 
 /**
@@ -307,7 +320,9 @@ export function jamTeaserWanted(facts: JamTeaserFacts): boolean {
     !facts.seen &&
     !facts.closed &&
     !facts.automated &&
-    !facts.campaignsYield
+    !facts.campaignsYield &&
+    !facts.newAccount &&
+    !facts.firstRunOnScreen
   );
 }
 

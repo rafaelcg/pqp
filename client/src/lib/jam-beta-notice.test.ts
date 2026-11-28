@@ -198,9 +198,18 @@ describe("once per person per server", () => {
 });
 
 describe("its place in the corner queue", () => {
-  it("a Baú post, the notify offer and the QG invite go first", () => {
-    for (const first of ["communityHomePost", "notifyOffer", "qg"] as const) {
+  it("a Baú post and the notify offer go first", () => {
+    for (const first of ["communityHomePost", "notifyOffer"] as const) {
       expect(winningCornerHint({ [first]: true, jamBeta: true })).toBe(first);
+    }
+  });
+
+  it("it outranks the QG invite, the listing nudge and the forum news", () => {
+    for (const later of ["qg", "listingNudge", "forumNews"] as const) {
+      expect(winningCornerHint({ [later]: true, jamBeta: true })).toBe("jamBeta");
+      expect(winningCornerHint({ [later]: true, jamBeta: true }, { newcomer: true })).toBe(
+        "jamBeta",
+      );
     }
   });
 

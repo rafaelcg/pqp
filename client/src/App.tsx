@@ -588,7 +588,7 @@ import {
 import { bringCrewStrip } from "@/lib/bring-crew";
 import { useBringCrew } from "@/lib/use-bring-crew";
 import { track, trackFirstAction } from "@/lib/track";
-import { firstRunDismissedPatch } from "@/lib/first-run";
+import { firstRunDismissedPatch, shouldShowFirstRun } from "@/lib/first-run";
 import {
   favoritesCollapseKey,
   favoritesForServer,
@@ -12086,6 +12086,26 @@ function MainAppContent({
     closed: jamTeaserClosed,
     automated: isAutomatedBrowser(),
     campaignsYield,
+    // Not for a brand-new account: `justOnboarded` covers the session the wizard
+    // finishes in, whose local `user` does not carry `onboardedAt` yet.
+    newAccount:
+      justOnboarded || isNewcomerAccount(user?.preferences?.onboardedAt),
+    // The checklist is drawn by the friends home under exactly these terms
+    // (`FriendsView`: `!loading && shouldShowFirstRun`); the gate's hand-off is
+    // the other first-run sheet.
+    firstRunOnScreen:
+      gateHandoff ||
+      (user !== null &&
+        selection.kind === "dm" &&
+        !selectedChannel &&
+        !friends.loading &&
+        shouldShowFirstRun({
+          user,
+          serverCount: newcomerInviteMomentOn
+            ? ownRoomCount(servers, user.id)
+            : servers.length,
+          friendCount: friends.data.friends.length,
+        })),
   });
   /**
    * The card's actions. Every one stamps the card (somebody who acted on it

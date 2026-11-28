@@ -52,7 +52,10 @@ The operator's read is not on the dashboard Worker's allowlist yet; call it with
 
 The corner card stops at once when the account is on the list, when it is in a server where `jam_channels`
 is on (the server's own beta card owns the corner; read from `GET /api/jam-beta` and from the servers the
-tab already asked about), or when `jam_announcement` is on. The card, the popup entry points and the
+tab already asked about), or when `jam_announcement` is on. It also waits: it is not offered until the
+account's first run finished more than 24 hours ago, and never while the first-run checklist is on screen,
+because it stamps the account when it paints and a brand-new account would lose it to a reload. The
+server's own beta card (`jamBeta`) sits ahead of the QG invite, the listing nudge and the forum news. The card, the popup entry points and the
 Ctrl/Cmd+K row all retire with the public launch.
 
 Pinned by `server/src/api/jam-beta.test.ts` (real Postgres), `client/src/lib/jam-beta.test.ts`,
