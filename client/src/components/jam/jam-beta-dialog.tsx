@@ -1,10 +1,10 @@
 import type { JamBetaInstrument } from "@pqp/shared";
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
 import { JamBetaStrip, type JamBetaFourthLane } from "@/components/jam/jam-beta-strip";
-import { SettingsSelect } from "@/components/settings/kit/select";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody } from "@/components/ui/dialog";
 import { useRovingRadio } from "@/components/ui/radio-group";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
 import {
@@ -307,7 +307,7 @@ export function JamBetaDialog({
                     </button>
                     {!single && (
                       <>
-                        <SettingsSelect
+                        <Select
                           id={ids.server}
                           aria-label={t("jamBeta.q2.serverLabel")}
                           data-jam-beta-server=""
@@ -317,14 +317,14 @@ export function JamBetaDialog({
                             // Choosing a server is saying yes to it.
                             setWantsServer(true);
                           }}
-                          className="h-9 min-w-0 flex-1"
+                          className="min-w-0 flex-1"
                         >
                           {servers.map((server) => (
                             <option key={server.id} value={server.id}>
                               {server.name}
                             </option>
                           ))}
-                        </SettingsSelect>
+                        </Select>
                         {yesAfter.trim() !== "" && <span className="text-sm text-text">{yesAfter.trim()}</span>}
                       </>
                     )}

@@ -18,7 +18,7 @@ import "./jam.css";
  *
  * Two sizes. `card` is the corner card's hero (on a phone the shell caps a
  * hero at 7rem, so the lanes shrink to fit it whole and the dashed one is never
- * the part that is cut). `slim` is the popup's, about 56px tall: the fourth
+ * the part that is cut). `slim` is the popup's, about 80px tall: the fourth
  * lane is the only one that talks, and it follows the question below it. It
  * takes the instrument the person taps (its colour and its name), stays dashed
  * for "Não toco, quero ouvir" ("tu ouve primeiro"), and on submit turns solid
@@ -64,11 +64,11 @@ export function JamBetaStrip({
       data-jam-beta-strip={size}
       className={cn(
         "relative overflow-hidden bg-surface-0",
-        slim ? "rounded-[var(--radius-card)] px-3 py-1" : "px-4 pt-3 pb-3 sm:pt-5 sm:pb-6",
+        slim ? "rounded-[var(--radius-card)] px-3 py-1.5" : "px-4 pt-3 pb-3 sm:pt-5 sm:pb-6",
         className,
       )}
     >
-      <div className={cn("relative flex flex-col", slim ? "gap-1" : "gap-1 sm:gap-2")}>
+      <div className={cn("relative flex flex-col", slim ? "gap-[3px]" : "gap-1 sm:gap-2")}>
         {BAND.map((lane, index) => {
           const look = JAM_INSTRUMENT_LOOK[lane.instrument];
           const Icon = look.icon;
@@ -91,7 +91,7 @@ export function JamBetaStrip({
               <div
                 className={cn(
                   "relative min-w-0 flex-1 rounded-[var(--radius-control)] bg-surface-2",
-                  slim ? "h-1.5" : "h-[18px] sm:h-8",
+                  slim ? "h-3" : "h-[18px] sm:h-8",
                 )}
               >
                 <div
@@ -102,7 +102,7 @@ export function JamBetaStrip({
                   )}
                   style={{ left: `${lane.from}%`, right: `${100 - lane.to}%` }}
                 >
-                  {/* At 6px a waveform is only noise: the slim band is plain blocks, and the one waveform it draws is the part the person sends. */}
+                  {/* At 12px a waveform is only noise: the slim band is plain fills (the card's lanes, small), and the one waveform it draws is the part the person sends. */}
                   {!slim && <JamBars bars={seededBars(lane.seed, 44)} className="h-full" barClassName="bg-on-inst" />}
                 </div>
               </div>
@@ -127,7 +127,7 @@ export function JamBetaStrip({
           <div
             className={cn(
               "relative flex min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-[var(--radius-control)] border-2 px-2.5 text-[11px] font-bold leading-none transition-colors duration-[var(--duration-fast)] motion-reduce:transition-none sm:px-3",
-              slim ? "h-5" : "h-[18px] border-dashed sm:h-8 sm:text-xs",
+              slim ? "h-[22px]" : "h-[18px] border-dashed sm:h-8 sm:text-xs",
               slim && !solid && "border-dashed",
               solid && picked
                 ? cn("border-transparent", picked.fill)
