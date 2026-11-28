@@ -24,6 +24,14 @@ import { hintDietHides } from "./hint-diet";
  *     invite. It retires on its own when the account is on the list, is in a
  *     server where Jam is on, or `jam_announcement` is on (the launch card
  *     takes over). `lib/jam-beta.ts`, `docs/JAM_BETA.md`
+ *  3c. jamBeta: "A Jam tá no {servidor}", once per server, to the members
+ *     of a server in the Jam closed beta (`jam_beta_notice` beside
+ *     `jam_channels`, `lib/jam-beta-notice.ts`). A per-server notice the
+ *     operator turned on by hand, so it goes BEFORE the QG invite, the listing
+ *     nudge and the forum news: a member who never dismissed the QG card must
+ *     still see it. Never beside `jamTeaser` (it retires when the account is in
+ *     a server where Jam is on) and never beside `jamNews` (while the public
+ *     launch's `jam_announcement` is on this card does not want the corner)
  *  4. qg — the house, first-run
  *  4b. listingNudge: once, to the owner of a room with a public address
  *     that is not in the directory (`lib/community-listing-nudge.ts`)
@@ -31,12 +39,6 @@ import { hintDietHides } from "./hint-diet";
  *     server where `forum_announcement` is on (`lib/forum-announcement.ts`).
  *     News about the server on screen, so it beats the year-round campaigns;
  *     it never wants the corner in a call, so it never meets voiceClean
- *  4d. jamBeta: "A Jam tá no {servidor}", once per server, to the members
- *     of a server in the Jam closed beta (`jam_beta_notice` beside
- *     `jam_channels`, `lib/jam-beta-notice.ts`). News about the server on
- *     screen, so it sits beside the forum's. Never beside `jamNews`: while the
- *     public launch's `jam_announcement` is on this card does not want the
- *     corner at all, so the two never compete for it
  *  3b. jamNews: "A Jam abriu", once per browser, to anybody signed in while
  *     `jam_announcement` is on beside `jam_public` (`lib/jam-announcement.ts`).
  *     NEWS, so its audience is somebody who already knew pqp: for a member it
@@ -63,10 +65,10 @@ export const CORNER_HINT_ORDER = [
   "notifyOffer",
   "jamTeaser",
   "jamNews",
+  "jamBeta",
   "qg",
   "listingNudge",
   "forumNews",
-  "jamBeta",
   "voiceClean",
   "seasonalLook",
   "mobileBeta",

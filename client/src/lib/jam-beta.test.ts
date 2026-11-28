@@ -18,6 +18,7 @@ const { cornerOrder, winningCornerHint, CORNER_HINT_ORDER } = await import("./co
 const intents = await import("./handle-intent");
 const { jamBetaIntentHref, JAM_BETA_SITE_REF } = await import("./jam-intent");
 const listed = await import("./jam-beta-listed");
+const { isNewcomerAccount } = await import("./party-newcomer");
 
 const WANTING: Parameters<typeof store.jamTeaserWanted>[0] = {
   teaser: true,
@@ -30,6 +31,8 @@ const WANTING: Parameters<typeof store.jamTeaserWanted>[0] = {
   closed: false,
   automated: false,
   campaignsYield: false,
+  newAccount: false,
+  firstRunOnScreen: false,
 };
 
 describe("when the teaser card wants the corner", () => {
@@ -49,6 +52,8 @@ describe("when the teaser card wants the corner", () => {
     ["Agora não or the X was pressed", { closed: true }],
     ["a driver is controlling the browser", { automated: true }],
     ["a live party or the watch-now strip owns the moment", { campaignsYield: true }],
+    ["the account is brand new (first run under 24 h ago, or this session)", { newAccount: true }],
+    ["the first-run checklist or a first-run sheet is on screen", { firstRunOnScreen: true }],
   ];
   it.each(STOPS)("not when %s", (_name, patch) => {
     expect(store.jamTeaserWanted({ ...WANTING, ...patch })).toBe(false);
@@ -74,6 +79,32 @@ describe("when the teaser card wants the corner", () => {
   });
 });
 
+describe("not for a brand-new account", () => {
+  const NOW = Date.parse("2026-11-28T12:00:00Z");
+  const hoursAgo = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
+  const wanted = (onboardedAt: string | undefined) =>
+    store.jamTeaserWanted({
+      ...WANTING,
+      newAccount: isNewcomerAccount(onboardedAt, NOW),
+    });
+
+  it("an account onboarded 1 hour ago gets no teaser", () => {
+    expect(wanted(hoursAgo(1))).toBe(false);
+  });
+
+  it("an account onboarded 23 hours ago still gets none", () => {
+    expect(wanted(hoursAgo(23))).toBe(false);
+  });
+
+  it("an account onboarded 25 hours ago gets it", () => {
+    expect(wanted(hoursAgo(25))).toBe(true);
+  });
+
+  it("an account with no onboardedAt (an old one) gets it", () => {
+    expect(wanted(undefined)).toBe(true);
+  });
+});
+
 describe("where the card sits in the corner queue", () => {
   it("is after notifyOffer and before qg, for a member and for a newcomer", () => {
     for (const newcomer of [false, true]) {
@@ -88,6 +119,13 @@ describe("where the card sits in the corner queue", () => {
     expect(winningCornerHint({ jamTeaser: true, qg: true, jamNews: true })).toBe("jamTeaser");
     expect(winningCornerHint({ jamTeaser: true, notifyOffer: true })).toBe("notifyOffer");
     expect(winningCornerHint({ jamTeaser: true, communityHomePost: true })).toBe("communityHomePost");
+  });
+
+  it("never shows beside the beta card: the one wins in a server with Jam, the other is retired there", () => {
+    // jamBeta is ahead of qg and the rest; the teaser retires on `inBetaServer`.
+    expect(winningCornerHint({ jamTeaser: true, jamBeta: true })).toBe("jamTeaser");
+    expect(store.jamTeaserWanted({ ...WANTING, inBetaServer: true })).toBe(false);
+    expect(winningCornerHint({ jamTeaser: false, jamBeta: true, qg: true })).toBe("jamBeta");
   });
 
   it("is a campaign: a quiet context holds it, nothing is stored for it", () => {
