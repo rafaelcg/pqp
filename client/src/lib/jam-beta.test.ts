@@ -219,6 +219,18 @@ describe("the list store", () => {
     expect(store.readJamBetaForTests()).toMatchObject({ loaded: false, failed: true });
   });
 
+  it("an auth that has not settled (401, 403) is a failure to retry, never cached as 'off'", async () => {
+    for (const code of [401, 403]) {
+      store.resetJamBeta();
+      apiFetch.mockRejectedValueOnce(Object.assign(new Error("auth"), { status: code }));
+      await store.loadJamBeta();
+      expect(store.readJamBetaForTests()).toMatchObject({ loaded: false, failed: true });
+      apiFetch.mockResolvedValueOnce({ enabled: true, entry: null, servers: [], inBetaServer: false });
+      await store.loadJamBeta();
+      expect(store.readJamBetaForTests()).toMatchObject({ loaded: true, enabled: true, failed: false });
+    }
+  });
+
   it("a join the popup made is the truth at once, and another account empties it", async () => {
     store.setJamBetaOwner("alice");
     store.rememberJamBetaEntry(ENTRY);

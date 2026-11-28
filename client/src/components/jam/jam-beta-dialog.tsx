@@ -104,6 +104,8 @@ export function JamBetaDialog({
     }
     setPicked([]);
     setWantsServer(null);
+    // Cleared, so the next effect starts the select on THIS opening's server, not the last one's.
+    setServerId(null);
     setBusy(false);
     setFailed(false);
   }, [open]);

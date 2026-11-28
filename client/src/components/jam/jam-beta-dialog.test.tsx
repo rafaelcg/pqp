@@ -225,6 +225,21 @@ describe("the second question", () => {
     expect(body.serverId).toBe(GARAGEM.id);
   });
 
+  it("reopened on another server, the select starts on that one and not the last choice", async () => {
+    serve(state({ servers: [GARAGEM, SESSAO] }));
+    await open({ openServerId: SESSAO.id });
+    await choose(serverSelect()!, GARAGEM.id);
+    expect(serverSelect()!.value).toBe(GARAGEM.id);
+    await act(async () => {
+      root!.render(<JamBetaDialog open={false} onClose={closes} openServerId={SESSAO.id} refTag="jam-card" />);
+    });
+    await act(async () => {
+      root!.render(<JamBetaDialog open onClose={closes} openServerId={SESSAO.id} refTag="jam-card" />);
+    });
+    expect(serverSelect()!.value).toBe(SESSAO.id);
+    expect(q2("yes").getAttribute("aria-checked")).toBe("false");
+  });
+
   it("a server that is not one of the person's is not the starting value", async () => {
     serve(state({ servers: [GARAGEM, SESSAO] }));
     await open({ openServerId: "99999999-9999-4999-8999-999999999999" });

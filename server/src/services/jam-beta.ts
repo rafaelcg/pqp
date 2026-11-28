@@ -1,6 +1,8 @@
 import {
   JAM_BETA_ERRORS,
   JAM_BETA_INSTRUMENTS,
+  computePermissions,
+  hasPermission,
   Permission,
   type JamBetaEntry,
   type JamBetaInstrument,
@@ -84,9 +86,6 @@ async function canRequestFor(serverId: string, userId: string): Promise<boolean>
 
 /** Memberships read for one answer. A person in more servers than this is a bot, and is asked about the first ones. */
 const MEMBERSHIP_LIMIT = 300;
-/** Permission checks spent on members who might manage a server through a cargo. */
-const CARGO_CHECK_LIMIT = 20;
-
 interface Membership {
   id: string;
   name: string;
@@ -125,6 +124,61 @@ async function memberships(userId: string): Promise<Membership[]> {
   }));
 }
 
+/** The owner, or an admin by rank: may ask without looking at any cargo. */
+function isStaffRank(server: Membership): boolean {
+  return server.owner || server.rank === "owner" || server.rank === "admin";
+}
+
+/**
+ * Which of these servers does the account manage through a cargo? One read of
+ * the roles of all of them and the same pure arithmetic as everywhere else
+ * (`computePermissions`: @everyone plus the held cargos, Administrator is
+ * everything, and without VIEW_CHANNEL nothing), so a rule changed there changes
+ * here. `canRequestFor` stays the answer for the write, one server at a time.
+ */
+async function managingThroughCargo(userId: string, serverIds: readonly string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (serverIds.length === 0) {
+    return out;
+  }
+  const result = await getPool().query<{
+    server_id: string;
+    permissions: string;
+    is_everyone: boolean;
+    held: boolean;
+  }>(
+    `SELECT r.server_id, r.permissions::text AS permissions, r.is_everyone,
+            (mr.user_id IS NOT NULL) AS held
+       FROM roles r
+       LEFT JOIN member_roles mr
+         ON mr.role_id = r.id AND mr.server_id = r.server_id AND mr.user_id = $1
+      WHERE r.server_id = ANY($2::uuid[])`,
+    [userId, [...serverIds]],
+  );
+  const everyone = new Map<string, bigint>();
+  const held = new Map<string, bigint[]>();
+  for (const row of result.rows) {
+    const bits = BigInt(row.permissions);
+    if (row.is_everyone) {
+      everyone.set(row.server_id, bits);
+    } else if (row.held) {
+      held.set(row.server_id, [...(held.get(row.server_id) ?? []), bits]);
+    }
+  }
+  for (const id of serverIds) {
+    const perms = computePermissions({
+      isOwner: false,
+      everyonePermissions: everyone.get(id) ?? 0n,
+      rolePermissions: held.get(id) ?? [],
+      roleOverwrites: [],
+    });
+    if (hasPermission(perms, Permission.MANAGE_CHANNELS) || hasPermission(perms, Permission.MANAGE_SERVER)) {
+      out.add(id);
+    }
+  }
+  return out;
+}
+
 /**
  * `GET /api/jam-beta`: the caller's own row and what the second question may
  * name. With the flag off it answers `enabled: false` and nothing else, and
@@ -137,17 +191,16 @@ export async function getJamBetaState(userId: string): Promise<JamBetaState> {
   const [entry, mine] = await Promise.all([readEntry(userId), memberships(userId)]);
   const inBetaServer = mine.some((server) => jamOnFor(server.id));
   const servers: JamBetaServer[] = [];
-  let cargoChecks = 0;
+  // Cargo holders are resolved together, in one read, not one permission lookup per server.
+  const viaCargo = await managingThroughCargo(
+    userId,
+    mine.filter((server) => !jamOnFor(server.id) && !isStaffRank(server) && server.holdsCargo).map((server) => server.id),
+  );
   for (const server of mine) {
     if (jamOnFor(server.id)) {
       continue;
     }
-    let may = server.owner || server.rank === "owner" || server.rank === "admin";
-    if (!may && server.holdsCargo && cargoChecks < CARGO_CHECK_LIMIT) {
-      cargoChecks += 1;
-      may = await canRequestFor(server.id, userId);
-    }
-    if (may) {
+    if (isStaffRank(server) || viaCargo.has(server.id)) {
       servers.push({ id: server.id, name: server.name });
     }
   }
@@ -187,16 +240,23 @@ export async function joinJamBeta(
     }
     kind = "request";
   }
-  const result = await getPool().query<{ inserted: boolean }>(
-    `INSERT INTO jam_beta_signups (user_id, kind, instruments, server_id, ref)
-     VALUES ($1, $2, $3::text[], $4, $5)
-     ON CONFLICT (user_id) DO UPDATE SET
-       kind = EXCLUDED.kind,
-       instruments = EXCLUDED.instruments,
-       server_id = EXCLUDED.server_id,
-       ref = COALESCE(jam_beta_signups.ref, EXCLUDED.ref),
-       updated_at = NOW()
-     RETURNING (xmax = 0) AS inserted`,
+  // ONE statement: the write and the row the answer is built from (with the server's name), so a
+  // database that goes away after the commit cannot report a signup that happened as one that did not.
+  const result = await getPool().query<EntryRow & { inserted: boolean }>(
+    `WITH w AS (
+       INSERT INTO jam_beta_signups (user_id, kind, instruments, server_id, ref)
+       VALUES ($1, $2, $3::text[], $4, $5)
+       ON CONFLICT (user_id) DO UPDATE SET
+         kind = EXCLUDED.kind,
+         instruments = EXCLUDED.instruments,
+         server_id = EXCLUDED.server_id,
+         ref = COALESCE(jam_beta_signups.ref, EXCLUDED.ref),
+         updated_at = NOW()
+       RETURNING kind, instruments, server_id, ref, created_at, updated_at, (xmax = 0) AS inserted
+     )
+     SELECT w.kind, w.instruments, w.server_id, s.name AS server_name, w.ref,
+            w.created_at, w.updated_at, w.inserted
+       FROM w LEFT JOIN servers s ON s.id = w.server_id`,
     [userId, kind, [...input.instruments], input.serverId, input.ref],
   );
   if (result.rows[0]?.inserted) {
@@ -207,12 +267,7 @@ export async function joinJamBeta(
       ref: input.ref,
     });
   }
-  const entry = await readEntry(userId);
-  if (!entry) {
-    // Cannot happen: the row was just written. A deleted account is the only way.
-    throw new HttpError(404, "Not found");
-  }
-  return entry;
+  return toEntry(result.rows[0]!);
 }
 
 // ------------------------------------------------------------ operator
@@ -266,7 +321,7 @@ export async function listJamBetaForOperator(): Promise<OperatorJamBeta> {
     ),
     pool.query<{ ref: string; n: string }>(
       `SELECT COALESCE(ref, 'none') AS ref, COUNT(*)::text AS n
-         FROM jam_beta_signups GROUP BY 1 ORDER BY COUNT(*) DESC, 1 LIMIT 50`,
+         FROM jam_beta_signups GROUP BY 1 ORDER BY COUNT(*) DESC, 1 LIMIT 500`,
     ),
     pool.query<{
       handle: string | null;

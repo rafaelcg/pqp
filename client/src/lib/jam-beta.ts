@@ -130,12 +130,13 @@ export function loadJamBeta(options: { force?: boolean } = {}): Promise<void> {
     })
     .catch((error: unknown) => {
       if (mine !== epoch) return;
-      // An API without the route reads as off; a network failure keeps what was there.
+      // An API without the route (404) reads as off; anything else (a blip, an auth that has not settled) is a failure that a later ask may fix.
       const code = status(error);
-      if (code === 404 || code === 401 || code === 403) {
+      if (code === 404) {
         view = { ...UNKNOWN, loaded: true };
         emit();
       } else {
+        // 401 and 403 are an account not ready yet, not a list that is off: retryable, never cached as "off".
         view = { ...view, failed: true };
         emit();
       }
