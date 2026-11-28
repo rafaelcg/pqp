@@ -319,6 +319,54 @@ export function musicSkipVotesNeeded(roomSize: number): number {
   return Math.max(2, Math.ceil(roomSize / 2));
 }
 
+/**
+ * Why a member may skip the current track with no vote at all, or null
+ * when they have to take one.
+ *
+ * - `alone`: the writer is the only PERSON seated. A vote needs two, so a
+ *   room of one could never reach it and the person was stuck listening to
+ *   their own queue. Counted in distinct users, not seats: two tabs of the
+ *   same account are one person, and a second seat of theirs does not make
+ *   the room a crowd.
+ * - `adder`: the writer asked for this very track. The room's say over a
+ *   song somebody else chose is a vote; over your own it is you. A track
+ *   the room picked for itself (`autoplayed`, "Continuar com parecidas")
+ *   has no adder and keeps the vote.
+ *
+ * `addedByUserId` is safe to trust because it is read off the HELD state,
+ * never off the write: a member can only ever append a track under their
+ * own id (`appendsOwn`), and `musicAdvance` moves the head into `current`
+ * unchanged, so nobody can mint an adder for a song somebody else queued.
+ *
+ * The client and the server both ask this, with the same two inputs the
+ * vote threshold already uses, so the button and the rights check cannot
+ * disagree (the old bug of `voteSkip`). `seatedUserIds` omitted is the
+ * client's "not known here" and falls back to `roomSize`; the server always
+ * passes it, and a list that does not even contain the writer is not
+ * "alone", it is a roster that has not caught up, which falls back to votes.
+ */
+export type MusicSkipAtOnce = "alone" | "adder";
+
+export function musicSkipAtOnce(
+  current: MusicTrack | null,
+  userId: string,
+  roomSize: number,
+  seatedUserIds?: readonly string[],
+): MusicSkipAtOnce | null {
+  if (current === null) {
+    return null;
+  }
+  const people = seatedUserIds ? new Set(seatedUserIds) : null;
+  const alone = people ? people.size === 1 && people.has(userId) : roomSize <= 1;
+  if (alone) {
+    return "alone";
+  }
+  if (current.autoplayed !== true && current.addedByUserId === userId) {
+    return "adder";
+  }
+  return null;
+}
+
 function withMusicDefaults(
   state: MusicState,
 ): MusicState {
@@ -872,7 +920,17 @@ export function musicWriteAllowed(
     ? votesHeld.filter((id) => seated.has(id))
     : votesHeld;
   const votes = new Set([...liveVotes, rights.userId]);
-  const votedOut = votes.size >= musicSkipVotesNeeded(rights.roomSize);
+  // The vote is the way a room moves on from a song somebody else chose.
+  // Alone in the room, or having asked for this very track, there is
+  // nobody to take a vote from (`musicSkipAtOnce`).
+  const votedOut =
+    votes.size >= musicSkipVotesNeeded(rights.roomSize) ||
+    musicSkipAtOnce(
+      held.current,
+      rights.userId,
+      rights.roomSize,
+      seated ? [...seated] : undefined,
+    ) !== null;
   if (matchesAdvance(held, incoming)) {
     return ranOut || votedOut;
   }

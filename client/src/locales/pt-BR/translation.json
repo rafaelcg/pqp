@@ -1817,6 +1817,8 @@
   "music.play": "Tocar",
   "music.pause": "Pausar",
   "music.skip": "Pular",
+  "music.skip.alone": "Só tu na call, então pula direto",
+  "music.skip.own": "Foi tu que pediu essa, então pula direto",
   "music.previous": "Voltar",
   "music.stop": "Parar a música",
   "music.remove": "Tirar da fila",

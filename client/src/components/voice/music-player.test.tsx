@@ -1231,6 +1231,99 @@ describe("the composer bar a member sees", () => {
     expect(html).toContain(translateMessage("music.voteSkip.badge", { count: 1, needed: 2 }));
   });
 
+  /*
+   * "Votação pra pular música não faz sentido com 1 pessoa na call": with
+   * nobody else seated, or for a song you asked for yourself, the skip slot
+   * is a plain skip, and says why. Everything else keeps the vote.
+   */
+  describe("the skip slot for a member who may skip with no vote", () => {
+    const ME = "33333333-3333-4333-8333-333333333333";
+    const ANA = "22222222-2222-4222-8222-222222222222";
+    const barIn = (
+      occupancy: VoiceState["occupancy"][string],
+      current: MusicTrack,
+    ) =>
+      renderToStaticMarkup(
+        <TooltipProvider>
+          <MusicNowPlaying
+            tone="composer"
+            current={current}
+            music={{
+              channelId: CHANNEL,
+              state: state({ current }),
+              receivedAt: Date.now(),
+              open: false,
+              listening: true,
+              parked: null,
+            }}
+            voiceState={voiceState({
+              canManageMusic: false,
+              occupancy: { [CHANNEL]: occupancy },
+            })}
+            canManage={false}
+            canSetSwitches={false}
+            playing
+            needsTap={false}
+            onPlayPause={() => {}}
+            onSkip={() => {}}
+            onTapToPlay={() => {}}
+            {...knobs}
+          />
+        </TooltipProvider>,
+      );
+    const person = (userId: string, peerId: string) =>
+      ({ peerId, userId, displayName: peerId, avatarUrl: null }) as VoiceState["occupancy"][string][number];
+    const skipLabel = translateMessage("music.skip");
+
+    it("is a plain skip when alone in the call, with another person's song", () => {
+      const html = barIn([], track("now", { addedByUserId: ANA }));
+      expect(html).not.toContain("data-music-vote-skip");
+      expect(html).toContain(`aria-label="${skipLabel}"`);
+    });
+
+    it("counts one account on two seats as alone", () => {
+      const html = barIn(
+        [person(ME, "peer-me"), person(ME, "peer-me-2")],
+        track("now", { addedByUserId: ANA }),
+      );
+      expect(html).not.toContain("data-music-vote-skip");
+    });
+
+    it("is a plain skip for the person who added the song, with company", () => {
+      const html = barIn(
+        [person(ANA, "peer-ana"), person("u-4", "peer-4"), person("u-5", "peer-5")],
+        track("now", { addedByUserId: ME }),
+      );
+      expect(html).not.toContain("data-music-vote-skip");
+      expect(html).toContain(`aria-label="${skipLabel}"`);
+    });
+
+    it("keeps the vote for somebody else's song with company", () => {
+      const html = barIn(
+        [person(ANA, "peer-ana")],
+        track("now", { addedByUserId: ANA }),
+      );
+      expect(html).toContain("data-music-vote-skip");
+    });
+
+    it("keeps the vote for a song the room picked for itself, even filed under me", () => {
+      const html = barIn(
+        [person(ANA, "peer-ana")],
+        track("now", { addedByUserId: ME, autoplayed: true }),
+      );
+      expect(html).toContain("data-music-vote-skip");
+    });
+
+    it("keeps the vote for the next song once the one I added is over", () => {
+      // The track I added is in Tocadas; this one is Ana's.
+      const html = barIn(
+        [person(ANA, "peer-ana")],
+        track("next", { addedByUserId: ANA }),
+      );
+      expect(html).toContain("data-music-vote-skip");
+    });
+  });
+
   it("leaves a manager's bar working", () => {
     const html = bar(true);
     expect(html).toContain("data-music-autoplay");

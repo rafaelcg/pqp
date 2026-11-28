@@ -9,8 +9,13 @@ import {
   SkipForward,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { MUSIC_MAX_DURATION_MS } from "@pqp/shared";
-import type { MusicTrack, VoiceParticipant } from "@pqp/shared";
+import { MUSIC_MAX_DURATION_MS, musicSkipAtOnce } from "@pqp/shared";
+import type {
+  MusicSkipAtOnce,
+  MusicState,
+  MusicTrack,
+  VoiceParticipant,
+} from "@pqp/shared";
 import { Button } from "@/components/ui/button";
 import { MarqueeText } from "@/components/ui/marquee-text";
 import { Slider } from "@/components/ui/slider";
@@ -56,6 +61,30 @@ export function musicRoomPeople(voiceState: VoiceState): VoiceParticipant[] {
     return [...room, self];
   }
   return room;
+}
+
+/**
+ * Why this person may skip the current track with no vote, or null when
+ * they have to take one: alone in the call, or they asked for this very
+ * track. The same function the server's rights check calls, fed the same
+ * roster the vote count uses, so the button we draw is the button the
+ * server will honour (`voteSkip` once drew a button the server refused).
+ */
+export function musicSkipReason(
+  voiceState: VoiceState,
+  state: MusicState | null,
+): MusicSkipAtOnce | null {
+  const userId = voiceState.self?.userId ?? null;
+  if (!userId) {
+    return null;
+  }
+  const people = musicRoomPeople(voiceState);
+  return musicSkipAtOnce(
+    state?.current ?? null,
+    userId,
+    people.length,
+    people.map((person) => person.userId),
+  );
 }
 
 export function lookupAddedBy(
@@ -389,8 +418,18 @@ export function MusicNowPlaying({
     </Tooltip>
   );
 
-  const skipControl = canManage ? (
-    <Tooltip label={t("music.skip")}>
+  const skipAtOnce = canManage ? null : musicSkipReason(voiceState, music.state);
+  const skipControl = canManage || skipAtOnce ? (
+    <Tooltip
+      label={t("music.skip")}
+      detail={
+        skipAtOnce === "alone"
+          ? t("music.skip.alone")
+          : skipAtOnce === "adder"
+            ? t("music.skip.own")
+            : undefined
+      }
+    >
       <Button
         type="button"
         variant="ghost"
