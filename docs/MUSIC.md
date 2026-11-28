@@ -36,6 +36,7 @@ costs nothing per listener.
 | `skipVotes` | user ids that have voted to skip the current track. Any change of `current` clears it |
 | `history` | the last ten finished tracks, most recent first. A repeat of the same `videoId` moves that row to the front |
 | the end-of-track gate | reads the SERVER's clock, and refuses to decide without one. A room whose anchor is missing (the cold-row case, `musicCluster.anchorMissing`) falls back to votes rather than to `held.positionMs`, which is the last sample anybody seated wrote and therefore the very thing the anchor exists to distrust. The same rule applies to the seated roster: absent on the server, no held vote counts |
+| a skip with no vote | `musicSkipAtOnce` in `packages/shared/src/music.ts`, asked by the server's rights check and by the button, with the same two inputs the vote count uses. Two doors, both on the CURRENT track: **alone** (the roster holds exactly one distinct user and it is the writer; people, not seats, so two tabs of one account are still alone; a roster that does not contain the writer is not alone, it is a roster that has not caught up) and **adder** (`held.current.addedByUserId` is the writer and the track is not `autoplayed`). It only widens WHO may write the canonical `musicAdvance`; the write is still compared field for field. See "Who may do what" |
 | a skip vote | counted the same way on both sides: only the votes of people still seated. The client counted every held vote, reached the threshold first, wrote the advance and had it refused, so the vote was never recorded and pressing again did the same thing for ever. A vote that carries with "Continuar com parecidas" on takes the related pick rather than ending the room |
 | `actorId` | the writer's own peer id, and the tie-break between two writes at the same `rev` (higher string wins, in the cache and in the row alike). The server refuses a frame whose `actorId` is not the peer id of the socket it arrived on: it grants no permission, but an invented one wins every race it enters, including against a manager acting in the same instant |
 | filling a missing `durationMs` | the manager, or whoever added that track, **on every track and not only `current`**. The queue used to go through the same-tracks path, which allows null to a value for anybody: a listen-only seat could give a queued track a length of 1 ms and, once it became current, satisfy the end-of-track gate a millisecond later |
@@ -93,7 +94,8 @@ already holds `MUTE_MEMBERS` and to the seeded Moderator, never to
 | skip, pause, resume, seek, skip-back, reorder, shuffle, remove others' songs, put a song on once the current one has ended, "Parar para todos" | `MANAGE_MUSIC`, or SPEAK while `openControls` is on. Seek and skip-back are on this row because both are ordinary writes for whoever is running the music, and skip-back and the end-of-track add both rewrite `history` |
 | flip "Todo mundo controla" (`openControls`), set repeat, or flip "Continuar com parecidas" (`autoplay`) | `MANAGE_MUSIC` only, never a promoted speaker |
 | autoplay the next related track when the queue ran out | being in the call, while `autoplay` is on, the queue is empty, and the current track has run out. The write must put on your own track with `autoplayed: true`, playing at 0, history as `musicAdvance` would, votes cleared |
-| vote to skip | being in the call. A member may only add their own user id. The next write that matches `musicAdvance` is accepted once the held votes FROM PEOPLE STILL SEATED, plus that vote, reach `max(2, ceil(roomSize / 2))`. The threshold's denominator shrinks when somebody leaves, so its numerator does too: a vote is counted only while its owner holds a seat, and the votes themselves are left alone until the track changes |
+| skip with no vote | being in the call, and either alone in it (one person seated) or the one who asked for the track that is playing now. Never for a song somebody else added while others are seated, never for the adder of a previous track or of one still in the queue, never for an `autoplayed` pick (nobody asked for it; it keeps the vote). Read off the HELD state, so a forged adder on a write buys nothing: a member can only append a track under their own id, and an advance moves the head into `current` unchanged |
+| vote to skip | being in the call. A member may only add their own user id. The next write that matches `musicAdvance` is accepted once the held votes FROM PEOPLE STILL SEATED, plus that vote, reach `max(2, ceil(roomSize / 2))`, unless the skip-with-no-vote row above applies. The threshold's denominator shrinks when somebody leaves, so its numerator does too: a vote is counted only while its owner holds a seat, and the votes themselves are left alone until the track changes |
 | play a history row again | `SPEAK` (it is an ordinary own-append under your name) |
 
 `channel-music` also carries `listeners`: how many seated peers have `listeningMusic` true. That flag lives on `voice_peers.listening_music` (default true) and on the roster as `listeningMusic`, the same way `sharingScreen` does. A client that predates `set-music-listening` never turns it off, so they still count. The count is sent again when it changes.
@@ -117,6 +119,37 @@ oEmbed, so `resolveYouTube` asks InnerTube for one), and where it is still
 null only a manager or the person who added the track may fill it in.
 No bound on the filled value would do instead: any floor still lets the
 filler end the track one grace later.
+
+### Why a room of two still needs both votes, and what a lone member still cannot do
+
+The vote is `max(2, ceil(n / 2))`. The floor of two is deliberate: it is what
+stops one person from voting a song out from under somebody else, and
+lowering it to one would make every vote an outright skip. With the adder
+rule, two people are symmetric: each skips their own songs alone, and for the
+other's song (or an autoplayed pick) they need the other to agree. That is
+why the room of two was left alone.
+
+"Votação pra pular música não faz sentido com 1 pessoa na call" (QG forum)
+was a member without `MANAGE_MUSIC`, alone, stuck on their own playlist,
+because one vote can never reach two. Alone and adder are the two doors; they
+were added to the skip and nothing else. A member without the right who is
+alone still cannot: pause or resume, seek, skip back, remove a song somebody
+else added (one whose adder left stays), reorder, shuffle, play a song next,
+flip repeat, "Continuar com parecidas" or "Todo mundo controla", or "Parar
+para todos". Those stay behind `MANAGE_MUSIC` (or `openControls`) on purpose,
+and are the owner's call if a lone listener should have them. Nothing else in
+the room is decided by a vote.
+
+A client from before this (a tab that has not reloaded, or an older build)
+still computes the old threshold: it draws the vote button and, alone, never
+reaches two. That is the same stuck state as before and not a regression; it
+ends on reload. The server accepts exactly the writes it used to, plus the
+canonical advance from a person who now qualifies, which an old client never
+sends. A new client against a server that has not deployed yet writes the
+advance and is handed the held state back (`forced`), the same refusal as
+today. The phone apps have no music queue (nothing in `ios/` or `android/`
+reads or writes `set-music`; the wire fixture only pins the frame), so there
+is nothing to change there.
 
 ## Resolving a link
 
@@ -369,7 +402,7 @@ and leaves out the ones that would break sync.
 |---|---|
 | Play and pause, clicking the video, `k` and space | Play and pause on the music bar, for the whole room. Clicking the tile goes fullscreen instead. |
 | Seek bar, `j`, `l`, arrows, `0` to `9` | The seek bar on the music bar. Only someone who manages music may seek, on purpose. |
-| Next video | Skip on the bar. A member without the right gets vote skip. |
+| Next video | Skip on the bar. A member without the right gets a plain skip when alone in the call or when they added the track that is playing, and vote skip otherwise. |
 | Volume, mute, `m` | The speaker on the bar (`music-speaker-control.tsx`), in the sidebar radio and the composer alike. Personal: this machine's iframe, never the socket, kept in `localStorage` (`pqp:music-volume`, and `pqp:music-volume-restore`, the last audible level) and applied on ready and on every new track. On a mouse the click mutes and a slider floats up on hover or keyboard focus (arrows in 5% steps, Home, End, PageUp, PageDown; the wheel over the speaker moves 5% a notch). On touch or a window under 640px a tap opens a popover with the slider and a mute switch. Unmuting from a level dragged to 0 goes back to the last audible one. The model is `client/src/lib/music-volume.ts`. |
 | Current time and length | The clocks under the bar. |
 | Fullscreen, `f` | The fullscreen button on the stage tile. |

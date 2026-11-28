@@ -1235,7 +1235,13 @@ describe("a vote that carries, with the infinity on", () => {
    * track had RUN OUT, so the one write that would have kept the room
    * going was refused and the only thing a client could do was end it.
    */
-  const current = { ...(state().current as MusicTrack), durationMs: 200_000 };
+  // Somebody else's song: whoever asked for the current one skips it with
+  // no vote, which is not what this block is about.
+  const current = {
+    ...(state().current as MusicTrack),
+    addedByUserId: "u9",
+    durationMs: 200_000,
+  };
   const held = state({ current, queue: [], autoplay: true, skipVotes: ["u2"] });
   const pick: MusicTrack = {
     ...track("related"),
@@ -1276,7 +1282,9 @@ describe("a vote that carries, with the infinity on", () => {
         roomSize: 9,
         peerId: "p1",
         expectedPositionMs: 1_000,
-        seatedUserIds: ["u1"],
+        // A roster that matches the room size: one seat in a room of nine
+        // would be "alone", which skips with no vote.
+        seatedUserIds: ["u1", "u2", "u3", "u4", "u5", "u6", "u7", "u8", "u9"],
       }),
     ).toBe(false);
   });

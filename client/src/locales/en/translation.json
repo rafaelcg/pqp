@@ -1817,6 +1817,8 @@
   "music.play": "Play",
   "music.pause": "Pause",
   "music.skip": "Skip",
+  "music.skip.alone": "You are the only one in the call, so it skips right away",
+  "music.skip.own": "You added this song, so it skips right away",
   "music.previous": "Previous",
   "music.stop": "Stop the music",
   "music.remove": "Remove from the queue",

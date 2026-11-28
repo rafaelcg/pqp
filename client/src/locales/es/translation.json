@@ -1826,6 +1826,8 @@
   "music.play": "Reproducir",
   "music.pause": "Pausar",
   "music.skip": "Saltar",
+  "music.skip.alone": "Eres la única persona en la llamada, así que salta al instante",
+  "music.skip.own": "Tú pusiste esta canción, así que salta al instante",
   "music.previous": "Anterior",
   "music.stop": "Detener la música",
   "music.remove": "Quitar de la cola",
