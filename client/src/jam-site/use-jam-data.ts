@@ -37,14 +37,19 @@ export const CONFIG_RECHECK_MS = 65_000;
  * abriu". A re-check is silent (the page stays as it is until the answer changes) and never runs while the site
  * is on: the home does not go to a holding page under somebody who is listening.
  */
-export function useJamConfig(): { state: ConfigState; retry: () => void } {
+export function useJamConfig(): { state: ConfigState; teaser: boolean; retry: () => void } {
   const [state, setState] = useState<ConfigState>("loading");
+  /** The Jam beta list is open (`jam_teaser`): while the site is closed, the page says "Falta a tua parte" instead of "ainda não abriu". */
+  const [teaser, setTeaser] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     setState("loading");
     fetchJamConfig(controller.signal).then(
-      (config) => setState(config.enabled ? "on" : "off"),
+      (config) => {
+        setTeaser(config.teaser === true);
+        setState(config.enabled ? "on" : "off");
+      },
       (error: unknown) => {
         if (!(error instanceof DOMException && error.name === "AbortError")) {
           setState("error");
@@ -65,6 +70,7 @@ export function useJamConfig(): { state: ConfigState; retry: () => void } {
       controller = mine;
       fetchJamConfig(mine.signal, { fresh: true }).then(
         (config) => {
+          setTeaser(config.teaser === true);
           if (config.enabled) setState("on");
           else setState((before) => (before === "error" ? "off" : before));
         },
@@ -83,7 +89,7 @@ export function useJamConfig(): { state: ConfigState; retry: () => void } {
       controller?.abort();
     };
   }, [waiting]);
-  return { state, retry: () => setAttempt((n) => n + 1) };
+  return { state, teaser, retry: () => setAttempt((n) => n + 1) };
 }
 
 export type JamTab = "top" | "needs" | "new" | "done";

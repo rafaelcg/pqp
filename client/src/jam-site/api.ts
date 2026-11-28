@@ -104,7 +104,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
  */
 export async function fetchJamConfig(signal?: AbortSignal, options: { fresh?: boolean } = {}): Promise<PublicJamConfig> {
   const body = await read<unknown>("/api/public/jams/config", signal, options.fresh ? { cache: "reload" } : undefined);
-  return { enabled: isObject(body) && body.enabled === true };
+  return { enabled: isObject(body) && body.enabled === true, teaser: isObject(body) && body.teaser === true };
 }
 
 export interface JamListParams {

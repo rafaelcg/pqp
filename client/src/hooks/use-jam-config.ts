@@ -33,6 +33,23 @@ const inflight = new Map<string, Promise<void>>();
 const listeners = new Map<string, Set<() => void>>();
 let refreshRegistered = false;
 
+/**
+ * Is Jam on in any server this tab has asked about? The Jam beta list's corner
+ * card (`lib/jam-beta.ts`) stops the moment one is: that server's own beta card
+ * owns the corner then. Read from what is already held, never a new request;
+ * the server says the same for every server the account is in
+ * (`inBetaServer` on `GET /api/jam-beta`), this is only the part that moves
+ * while a tab is open.
+ */
+export function jamBetaOnInKnownServers(): boolean {
+  for (const state of settled.values()) {
+    if (state.enabled) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function stateFor(serverId: string | null | undefined): JamConfigState {
   return (serverId ? settled.get(serverId) : undefined) ?? UNKNOWN;
 }

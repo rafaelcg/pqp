@@ -1,0 +1,60 @@
+# Jam beta list
+
+Beats 1 and 2 of the Jam launch campaign: a teaser, and a list people join before Jam is on for
+their server. The copy is `~/.config/pqp/jam-launch/CAMPAIGN.md`; this file is how it is built.
+Nothing here turns Jam on for anybody. Jam is still switched on by hand, server by server
+(`jam_channels`), and the list is what the operator reads to choose where.
+
+Behind the global runtime flag `jam_teaser` (default off, `docs/FEATURE_FLAGS.md`). Off is exactly
+the product as it was, including the closed `jam.pqp.gg` page ("A jam ainda não abriu").
+
+## What is on screen
+
+| Where | What | Code |
+|---|---|---|
+| The app, corner | "Em breve" card, once per account | `components/layout/jam-teaser-hint.tsx`, `lib/jam-beta.ts`, `docs/ONBOARDING.md` |
+| The app, popup | "Entra no beta da Jam": what do you play, and (owners and managers) do you want it in a server | `components/jam/jam-beta-dialog.tsx`, `jam-beta-strip.tsx` |
+| The app, Ctrl/Cmd+K | Type "jam": "Entrar no beta da Jam", or "Tu tá na lista" | `lib/quick-switcher.ts` |
+| `jam.pqp.gg` while `jam_public` is off | "Falta a tua parte", the mosaic with a dashed fourth tile, one button | `client/src/jam-site/teaser.tsx` |
+
+The site loads no auth, so its button always hands over to the app: `pqp.gg/app?intent=jam-beta&ref=jam-teaser`
+(the tag the site was opened with when it has one, `?ref=clip-teaser` from a clip). The app stashes the
+intent at boot (`lib/handle-intent.ts`, the `?intent=watch-party-waitlist` shape), a signed-out visitor
+goes through sign-up and onboarding with it, and the popup opens once the account is ready.
+"Tu tá na lista" on the site is a hint the app writes (`lib/jam-beta-listed.ts`: a `.pqp.gg` cookie
+`pqp_jam_beta` and the app's own `localStorage`), read only beside the signed-in hint, and removed with the
+session. It grants nothing.
+
+## The list
+
+Table `jam_beta_signups`, one row per account (`server/src/schema.sql`). `kind` is decided by the server:
+
+- `request`: the answer to "Quer a Jam num servidor teu?" was a server, and the account owns it or holds
+  MANAGE_CHANNELS or MANAGE_SERVER there. A server where `jam_channels` is already on is refused (409), a
+  server the account is not in is a 404, one it may not ask for is a 403.
+- `interest`: everything else, including an owner who answered "Não, me chama no QG". An account that
+  manages no server is never asked the second question.
+
+`instruments` is what the person plays (`guitar`, `bass`, `drums`, `vocals`, `keys`, `other`), or `listen`
+alone. Joining twice replaces the answers (and the kind); the first `ref` is kept, like the acquisition
+record. A deleted server leaves the row, without the server.
+
+| Route | Who | What |
+|---|---|---|
+| `GET /api/jam-beta` | the account | its own row, the servers the second question may name, whether it is in a server where Jam is on. `enabled: false` and nothing else with the flag off |
+| `POST /api/jam-beta` | the account | `{ instruments, serverId?, ref? }`, idempotent, 404 with the flag off, 5 writes then one per 30 s |
+| `GET /api/admin/jam-beta` | the machine token (`ADMIN_MACHINE_ROUTES`) | counts by kind, instrument and door (`ref`), and the newest 500 rows with the account (handle and tag), the server, its member count, whether Jam is on there, `ref` and date. Read-only, and read whatever the flag says |
+
+The operator's read is not on the dashboard Worker's allowlist yet; call it with the machine token
+(`curl -H "Authorization: Bearer $ADMIN_METRICS_TOKEN" https://api.pqp.gg/api/admin/jam-beta`).
+
+## Stops and retirement
+
+The corner card stops at once when the account is on the list, when it is in a server where `jam_channels`
+is on (the server's own beta card owns the corner; read from `GET /api/jam-beta` and from the servers the
+tab already asked about), or when `jam_announcement` is on. The card, the popup entry points and the
+Ctrl/Cmd+K row all retire with the public launch.
+
+Pinned by `server/src/api/jam-beta.test.ts` (real Postgres), `client/src/lib/jam-beta.test.ts`,
+`client/src/components/jam/jam-beta-dialog.test.tsx`, `client/src/components/layout/jam-teaser-hint.test.tsx`
+and the closed-page block of `client/e2e/jam-site/jam-site.spec.ts`.

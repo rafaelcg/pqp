@@ -30,6 +30,8 @@
  * outlive a browser nobody opens.
  */
 
+import { forgetJamBetaListed } from "@/lib/jam-beta-listed";
+
 export interface JamSignedIn {
   /** First word of the display name, for the header; null when there is none. */
   name: string | null;
@@ -270,6 +272,8 @@ export function forgetSignedIn(): void {
   if (typeof window === "undefined") {
     return;
   }
+  // The list hint belongs to the same session (`lib/jam-beta-listed.ts`).
+  forgetJamBetaListed();
   clearStoredHint(local());
   clearStoredHint(session());
   try {

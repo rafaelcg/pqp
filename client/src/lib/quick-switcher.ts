@@ -45,7 +45,9 @@ export type SwitcherItem =
   /** "Abrir o Jam": the public jams, for anybody, whether or not their server has a Jam channel. */
   | { kind: "jam"; id: "jam:door" }
   /** "Começar uma jam", right under it: the same door's second action (user test round 2, N2). */
-  | { kind: "jam-start"; id: "jam:start" };
+  | { kind: "jam-start"; id: "jam:start" }
+  /** "Entrar no beta da Jam" / "Tu tá na lista": the Jam beta list (`lib/jam-beta.ts`), whether or not public jams are open. */
+  | { kind: "jam-beta"; id: "jam:beta"; listed: boolean };
 
 /** What a song row needs: a Jam song the server matched for this viewer. */
 export interface SwitcherSong {
@@ -74,6 +76,11 @@ export interface SwitcherSources {
   songs?: readonly SwitcherSong[];
   /** `jam_public` is on for this account: typing "jam" offers the public jams. */
   jamDoor?: boolean;
+  /**
+   * The Jam beta list is open (`jam_teaser`, and the launch card is not on yet):
+   * typing "jam" offers the way in, or says the account is already on it.
+   */
+  jamBeta?: "join" | "listed";
 }
 
 /** Whether what was typed is somebody looking for Jam (the switcher and the message search both offer the door). */
@@ -258,5 +265,10 @@ export function quickSwitcherItems(query: string, sources: SwitcherSources): Swi
         ]
       : [];
 
-  return [...jamDoorItems, ...personItems, ...groupItems, ...serverItems, ...channelItems, ...songItems];
+  const jamBetaItems: SwitcherItem[] =
+    sources.jamBeta && looksLikeJamQuery(query)
+      ? [{ kind: "jam-beta", id: "jam:beta", listed: sources.jamBeta === "listed" }]
+      : [];
+
+  return [...jamBetaItems, ...jamDoorItems, ...personItems, ...groupItems, ...serverItems, ...channelItems, ...songItems];
 }

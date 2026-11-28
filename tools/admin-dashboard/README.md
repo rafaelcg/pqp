@@ -223,6 +223,18 @@ as an operator does tomorrow: review the version (`app-review`, `approved`), set
 the app `live` and `globalEnabled`, then `server-apps` for the server, and turn
 the `apps` flag on for that server (`PUT /api/admin/flag-overrides`).
 
+### lista do beta da Jam: who wants in, and where
+
+One read on the machine token, `GET /api/admin/jam-beta` (`docs/JAM_BETA.md`,
+`server/src/services/jam-beta.ts`; no page draws it yet): counts by kind
+(`request` for a server, `interest` for everybody else), by instrument and by
+door (`ref`, `jam-teaser` from the closed site, `jam-card`, `jam-search`,
+`clip-teaser`), and the newest 500 rows with the account's handle and tag, the
+server named with its member count and whether Jam is on there, the instruments
+and the date. Read-only: Jam is switched on server by server with
+`PUT /api/admin/flag-overrides` for `jam_channels`. The list is read whatever the
+global flag `jam_teaser` says.
+
 ### jams públicas: the list, the review queue and the takedowns
 
 Public jams (`docs/JAM_PUBLIC.md`, contract in `packages/shared/src/jam-public.ts`)

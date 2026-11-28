@@ -205,6 +205,20 @@ export function jamAttributionQuery(attribution: JamAttribution | null): string 
   return params.toString();
 }
 
+/**
+ * The closed site's button (`jam.pqp.gg` while `jam_public` is off, `docs/JAM_BETA.md`):
+ * the app URL that opens the beta popup once the account exists, carrying
+ * `intent=jam-beta` and the tag of the door (`handle-intent.ts` reads both). The
+ * tag is the one the site was opened with (a clip's `?ref=clip-teaser`), else
+ * `jam-teaser`, so the list row and the account both say which door found them.
+ */
+export const JAM_BETA_SITE_REF = "jam-teaser";
+
+export function jamBetaIntentHref(origin = "", attribution: JamAttribution | null = null): string {
+  const query = jamAttributionQuery({ ...attribution, ref: attribution?.ref ?? JAM_BETA_SITE_REF });
+  return `${origin}/app?intent=jam-beta&${query}`;
+}
+
 /** A link to somewhere on the main site (not a jam intent) that keeps the attribution. */
 export function jamMainHref(path: string, origin = "", attribution: JamAttribution | null = null): string {
   return `${origin}${path}${path.includes("?") ? "&" : "?"}${jamAttributionQuery(attribution)}`;

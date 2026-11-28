@@ -549,7 +549,7 @@ describeDb("public jams", () => {
     it("answers config, and nothing else under /api/public/jams is even a route", async () => {
       const config = await anon("GET", "/api/public/jams/config");
       expect(config.status).toBe(200);
-      expect(publicJamConfigSchema.strict().parse(config.body)).toEqual({ enabled: false });
+      expect(publicJamConfigSchema.strict().parse(config.body)).toEqual({ enabled: false, teaser: false });
       expect(config.headers.get("cache-control")).toBe("public, max-age=60");
       const song = await channelSong(alice);
       // The unknown path's answer: no session, so 401, exactly like a typo.

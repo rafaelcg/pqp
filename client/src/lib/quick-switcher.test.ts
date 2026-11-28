@@ -134,3 +134,28 @@ describe("the Jam door", () => {
     expect(doors("jam", { ...sources, jamDoor: false })).toHaveLength(0);
   });
 });
+
+describe("the Jam beta row", () => {
+  const beta = (query: string, from: SwitcherSources) =>
+    quickSwitcherItems(query, from).filter((item) => item.kind === "jam-beta");
+
+  it("typing jam offers the way into the list, first, whether or not public jams are open", () => {
+    const closed = quickSwitcherItems("jam", { ...sources, jamBeta: "join" });
+    expect(closed[0]).toEqual({ kind: "jam-beta", id: "jam:beta", listed: false });
+    const open = quickSwitcherItems("jam", { ...sources, jamBeta: "join", jamDoor: true });
+    expect(open[0]?.kind).toBe("jam-beta");
+    expect(open[1]).toEqual({ kind: "jam", id: "jam:door" });
+  });
+
+  it("says the account is already on the list instead of offering to join", () => {
+    expect(beta("jam", { ...sources, jamBeta: "listed" })).toEqual([
+      { kind: "jam-beta", id: "jam:beta", listed: true },
+    ]);
+  });
+
+  it("is absent with the flag off, for an empty box and for other words", () => {
+    expect(beta("jam", sources)).toHaveLength(0);
+    expect(beta("", { ...sources, jamBeta: "join" })).toHaveLength(0);
+    expect(beta("caio", { ...sources, jamBeta: "join" })).toHaveLength(0);
+  });
+});

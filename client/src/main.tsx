@@ -30,6 +30,7 @@ import { rememberAcquisitionFromLocation } from "./lib/acquisition";
 import {
   rememberCreateIntentFromLocation,
   rememberWaitlistIntentFromLocation,
+  rememberJamBetaIntentFromLocation,
   rememberInviteRefFromLocation,
 } from "./lib/handle-intent";
 import { browserStorage } from "./lib/arrival";
@@ -647,6 +648,9 @@ rememberAcquisitionFromLocation(
 // (lib/handle-intent.ts).
 rememberCreateIntentFromLocation(browserStorage(), window.location);
 rememberWaitlistIntentFromLocation(browserStorage(), window.location);
+// The Jam beta list's popup, from the closed jam.pqp.gg or a clip
+// (`?intent=jam-beta&ref=...`, lib/handle-intent.ts).
+rememberJamBetaIntentFromLocation(browserStorage(), window.location);
 rememberInviteRefFromLocation(browserStorage(), window.location);
 // And the public jam site's: `?jam=<id>&record=1` or `?jam=new` on `/app`
 // (lib/jam-intent.ts), written down before Clerk's redirect drops the query.

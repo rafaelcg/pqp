@@ -460,6 +460,13 @@ export const userPreferencesSchema = z.object({
    */
   communityListingNudgeAt: z.string().optional(),
   /**
+   * When the Jam teaser corner card ("Em breve", the beta list) painted for
+   * this account, as an ISO instant. Stamped when it paints, so it is offered
+   * once per account and never again on another device, the
+   * `communityListingNudgeAt` pattern. Absent means "never shown".
+   */
+  jamTeaserAt: z.string().optional(),
+  /**
    * Personal favourite channels, keyed by server. The array is the order they
    * appear in that server's Favorites block.
    *

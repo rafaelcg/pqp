@@ -710,16 +710,16 @@ describe("jam_public against the public jam configs", () => {
     );
   });
 
-  it("the shared contract's public config is `{ enabled }` and nothing else, as the route sends it", () => {
+  it("the shared contract's public config is `{ enabled, teaser }` and nothing else, as the route sends it", () => {
     const shared = readFileSync(
       path.resolve(here, "../../../packages/shared/src/jam-public.ts"),
       "utf8",
     );
     const body = /export const publicJamConfigSchema = z\.object\(\{([\s\S]*?)\n\}\);/.exec(shared)?.[1];
     expect(body, "publicJamConfigSchema not found in jam-public.ts").toBeTruthy();
-    expect([...body!.matchAll(/^ {2}([A-Za-z]\w*):/gm)].map((match) => match[1])).toEqual(["enabled"]);
+    expect([...body!.matchAll(/^ {2}([A-Za-z]\w*):/gm)].map((match) => match[1])).toEqual(["enabled", "teaser"]);
     const routes = readFileSync(path.join(serverSrc, "api/jam-public-routes.ts"), "utf8");
-    expect(routes).toContain("sendPublic(req, res, { enabled: jamPublicEnabled() }, 60)");
+    expect(routes).toContain("sendPublic(req, res, { enabled: jamPublicEnabled(), teaser: jamTeaserEnabled() }, 60)");
     const lib = readFileSync(path.join(serverSrc, "lib/jam-public-config.ts"), "utf8");
     expect(lib).toMatch(/isEnabled\("jam_public"\)/);
   });
@@ -1034,6 +1034,7 @@ describe("jam_announcement against the jam-public config the client reads", () =
       "publishing",
       "uploads",
       "announce",
+      "teaser",
     ]);
   });
 
@@ -1042,5 +1043,45 @@ describe("jam_announcement against the jam-public config the client reads", () =
     expect(store).toMatch(/answer\.announce === true/);
     const app = readFileSync(path.join(clientSrc, "App.tsx"), "utf8");
     expect(app).toMatch(/jamPublicMe\.announce/);
+  });
+});
+
+/**
+ * `jam_teaser`: the Jam beta list (corner card, popup, the closed site page).
+ * Global, off by default, served as `teaser` on the signed-in jam-public config
+ * and on the public site's config, and as `enabled` on `GET /api/jam-beta`.
+ * UNLIKE `announce` it is not tied to `jam_public`: the list is joined while
+ * public jams are still closed.
+ */
+describe("jam_teaser against the configs the client and the site read", () => {
+  it("is global, off by default, and served where the client reads it", () => {
+    const def = FEATURE_FLAGS.jam_teaser;
+    expect(def.perServer).toBe(false);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toContain("GET /api/jam-public/config (teaser)");
+    expect(def.clientVia).toContain("GET /api/public/jams/config (teaser)");
+  });
+
+  it("the server sends it on both configs, from the flag alone", () => {
+    const lib = readFileSync(path.join(serverSrc, "lib/jam-public-config.ts"), "utf8");
+    expect(lib).toMatch(/jamTeaserEnabled\(\)[^{]*\{\s*return isEnabled\("jam_teaser"\);/);
+    const service = readFileSync(path.join(serverSrc, "services/jam-public.ts"), "utf8");
+    expect(service).toMatch(/teaser:\s*jamTeaserEnabled\(\)/);
+    const routes = readFileSync(path.join(serverSrc, "api/jam-public-routes.ts"), "utf8");
+    expect(routes).toMatch(/enabled: jamPublicEnabled\(\), teaser: jamTeaserEnabled\(\)/);
+  });
+
+  it("the client and the site keep the field and read it", () => {
+    const store = readFileSync(path.join(clientSrc, "lib/jam-public-store.ts"), "utf8");
+    expect(store).toMatch(/answer\.teaser === true/);
+    const app = readFileSync(path.join(clientSrc, "App.tsx"), "utf8");
+    expect(app).toMatch(/jamPublicMe\.teaser/);
+    const site = readFileSync(path.join(clientSrc, "jam-site/api.ts"), "utf8");
+    expect(site).toMatch(/body\.teaser === true/);
+  });
+
+  it("the dashboard has a note for it", () => {
+    const dashboard = readFileSync(path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"), "utf8");
+    expect(dashboard).toMatch(/\bjam_teaser:\s*"/);
   });
 });

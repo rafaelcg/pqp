@@ -618,6 +618,10 @@ variant set, and then use it everywhere.
 
 - **Select.** Native `<select>` is used today. It draws OS chrome, which
   `color-scheme` now at least tints correctly.
+- **Multi-select chips.** `RadioGroup variant="chips"` is one of many. The Jam
+  beta popup (`components/jam/jam-beta-dialog.tsx`) needs "as many as apply" and
+  draws toggle buttons (`aria-pressed`) with the same pill recipe, at the same
+  `sm` size, until `ui/` has one.
 - **Checkbox.** A bare `<input type="checkbox">` with `accent-[var(--color-accent)]`
   in PromptDialog. `CheckRow` covers the row case only.
 - **Tabs.** `SectionRail` is a tablist, but it is settings-shaped and not
