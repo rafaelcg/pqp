@@ -1131,6 +1131,34 @@ about the account, and the public site's visitor has no server.
 Turn it on from controles → interruptores, or `PUT /api/admin/flags
 { key: "jam_teaser", enabled: true }`. Pinned by
 `server/src/api/jam-beta.test.ts` and `server/src/lib/flag-client-contract.test.ts`.
+## `jam_beta_notice` (per server, default off, client presentation only)
+
+"A Jam tá no {servidor}": the one-time corner card of the Jam closed beta, the
+per-server moment BEFORE the public launch (`docs/ONBOARDING.md`, row "A Jam tá
+no {servidor} (beta)"). Behind `JAM_BETA_NOTICE` (only `true` turns it on), born
+as a flag, **per server**. The operator turns it on for the few chosen servers
+beside `jam_channels`; the public launch flags (`jam_public`,
+`jam_announcement`) stay off meanwhile.
+
+- **Served as** `betaNotice` on `GET /api/jam/config?serverId=` (the config the
+  "Criar Jam" row already reads, so no new request), true only where
+  `jam_channels` is on for that server too and only for a named server
+  (`jamConfigForServer` in `server/src/lib/jam-config.ts`). A global row never
+  turns it on without a server.
+- **Off is nothing at all**: no card, nothing stored. On, a member sees it once
+  per person per browser per server: "Abrir a Jam" when a jam channel exists,
+  "Criar a Jam" (the existing confirmation) for somebody who may create one and
+  there is none, nothing for a member who cannot until a channel exists.
+- **The public launch retires it.** With `jam_announcement` on (served as
+  `announce`, only ever beside `jam_public`) this card never shows, for
+  anybody, so no person gets "A Jam tá no X" and "A Jam abriu" back to back.
+  Turn it off per server when the launch goes out.
+- Neither phone app reads `betaNotice` or draws the card.
+
+Turn it on from controles → interruptores (per server override), or `PUT
+/api/admin/flag-overrides { key: "jam_beta_notice", serverId, enabled: true }`.
+Pinned by `server/src/api/jam-beta-notice-flag.test.ts` (with rows, the way
+production sets it) and `server/src/lib/flag-client-contract.test.ts`.
 
 ## `jam_take_notices` (global, default ON, a kill switch)
 

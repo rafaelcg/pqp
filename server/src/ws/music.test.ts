@@ -759,13 +759,17 @@ describe("the server's own clock for the room", () => {
     afterEach(() => vi.useRealTimers());
 
     it("is still refused while the track is playing", () => {
+      // Somebody who neither added the song nor is alone: a second person
+      // in the room, one vote of the two a room of two needs. (The adder,
+      // or a lone seat, skips with no vote: see the block at the end.)
+      const OTHER = { ...MEMBER_ALONE, userId: "u3", peerId: "p3", roomSize: 2, seatedUserIds: ["u2", "u3"] };
       applyMusicWrite(ROOM, own(200_000), MEMBER_ALONE);
       vi.setSystemTime(1_000_000 + 60_000);
       const held = getMusicState(ROOM) as MusicState;
       const write = applyMusicWrite(
         ROOM,
-        { ...musicAdvance(held), atMs: 0, rev: held.rev + 1, actorId: "p2" },
-        MEMBER_ALONE,
+        { ...musicAdvance(held), atMs: 0, rev: held.rev + 1, actorId: "p3" },
+        OTHER,
       );
       expect(write.kind).toBe("refused");
     });
@@ -842,5 +846,83 @@ describe("the server's own clock for the room", () => {
       );
       expect(write.kind).toBe("accepted");
     });
+  });
+});
+
+/*
+ * A skip with no vote: alone in the room, or the song is yours. The rule is
+ * in `@pqp/shared` and unit-tested there; this is the door the sockets use,
+ * with the writer's rights as the server builds them, mid-track so the
+ * end-of-track gate is not what lets it through.
+ */
+describe("a member's skip with no vote", () => {
+  const BIA = {
+    userId: "u2",
+    canManage: false,
+    canAdd: true,
+    peerId: "p2",
+  };
+  const song = (id: string, addedByUserId: string, extra = {}) => ({
+    id,
+    provider: "youtube" as const,
+    videoId: "dQw4w9WgXcQ",
+    title: id,
+    sourceUrl: null,
+    thumbnailUrl: null,
+    durationMs: 200_000,
+    addedByUserId,
+    addedByName: addedByUserId,
+    ...extra,
+  });
+  const playing = (current: ReturnType<typeof song>) =>
+    state({ current, queue: [song("next", "u1")], rev: 1, actorId: "p1" });
+
+  beforeEach(() => {
+    resetMusicForTests();
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const skip = (rights: typeof BIA & { roomSize: number; seatedUserIds: string[] }) => {
+    const held = getMusicState(ROOM) as MusicState;
+    vi.setSystemTime(1_000_000 + 30_000);
+    return applyMusicWrite(
+      ROOM,
+      { ...musicAdvance(held), atMs: 0, rev: held.rev + 1, actorId: "p2" },
+      rights,
+    );
+  };
+
+  it("takes a lone member's skip of a song somebody who left had queued", () => {
+    applyMusicWrite(ROOM, playing(song("a", "u1")), MANAGER);
+    const write = skip({ ...BIA, roomSize: 1, seatedUserIds: ["u2"] });
+    expect(write.kind).toBe("accepted");
+    expect(getMusicState(ROOM)?.current?.id).toBe("next");
+  });
+
+  it("takes the adder's skip in a room of five", () => {
+    applyMusicWrite(ROOM, playing(song("a", "u2")), MANAGER);
+    const write = skip({ ...BIA, roomSize: 5, seatedUserIds: ["u1", "u2", "u3", "u4", "u5"] });
+    expect(write.kind).toBe("accepted");
+  });
+
+  it("refuses somebody else's skip of that same song", () => {
+    applyMusicWrite(ROOM, playing(song("a", "u1")), MANAGER);
+    const write = skip({ ...BIA, roomSize: 5, seatedUserIds: ["u1", "u2", "u3", "u4", "u5"] });
+    expect(write.kind).toBe("refused");
+    expect(getMusicState(ROOM)?.current?.id).toBe("a");
+  });
+
+  it("refuses the adder of an autoplayed pick", () => {
+    applyMusicWrite(ROOM, playing(song("a", "u2", { autoplayed: true })), MANAGER);
+    const write = skip({ ...BIA, roomSize: 3, seatedUserIds: ["u1", "u2", "u3"] });
+    expect(write.kind).toBe("refused");
+  });
+
+  it("does not take a lone seat's word for it: the roster decides, not a roomSize of one", () => {
+    applyMusicWrite(ROOM, playing(song("a", "u1")), MANAGER);
+    const write = skip({ ...BIA, roomSize: 1, seatedUserIds: ["u1", "u2", "u3"] });
+    expect(write.kind).toBe("refused");
   });
 });

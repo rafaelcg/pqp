@@ -447,7 +447,11 @@ describeDb("jam channels", () => {
     await flag(null);
     const config = await call(bob, "GET", `/api/jam/config?serverId=${serverId}`);
     expect(config.status).toBe(200);
-    expect(jamConfigSchema.parse(config.body)).toEqual({ enabled: false, uploads: true });
+    expect(jamConfigSchema.parse(config.body)).toEqual({
+      enabled: false,
+      uploads: true,
+      betaNotice: false,
+    });
     const created = await call(alice, "POST", `/api/servers/${serverId}/channels`, {
       name: "outra",
       type: "jam",
@@ -1127,7 +1131,7 @@ describeDb("jam channels", () => {
     delete process.env.S3_ENDPOINT;
     try {
       const config = await call(bob, "GET", `/api/jam/config?serverId=${serverId}`);
-      expect(config.body).toEqual({ enabled: true, uploads: false });
+      expect(config.body).toEqual({ enabled: true, uploads: false, betaNotice: false });
       const ticket = await call(bob, "POST", `/api/jam-songs/${song}/uploads`, {
         kind: "audio",
         contentType: "audio/webm",
