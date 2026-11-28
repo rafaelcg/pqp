@@ -549,6 +549,13 @@ export const jamConfigSchema = z.object({
    * uploaded, so a client hides "add a track" even when `enabled`.
    */
   uploads: z.boolean(),
+  /**
+   * Show the members of this server the one-time "A Jam tá no {servidor}" corner card
+   * (`jam_beta_notice`, per server, default off). Only ever true where
+   * `enabled` is. Optional so a client reading an older API sees it absent,
+   * which is off.
+   */
+  betaNotice: z.boolean().optional(),
 });
 export type JamConfig = z.infer<typeof jamConfigSchema>;
 

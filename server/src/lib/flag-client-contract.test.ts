@@ -614,7 +614,7 @@ describe("jam_channels against the jam config", () => {
     expect(def.perServer).toBe(true);
     expect(def.codeDefault).toBe(false);
     expect(def.clientVia).toBe("GET /api/jam/config?serverId= (enabled)");
-    expect(Object.keys(jamConfigForServer(null))).toEqual(["enabled", "uploads"]);
+    expect(Object.keys(jamConfigForServer(null))).toEqual(["enabled", "uploads", "betaNotice"]);
     expect(jamConfigForServer(null).enabled).toBe(false);
   });
 
@@ -780,6 +780,41 @@ describe("forum_announcement against the forum config the client reads", () => {
       "utf8",
     );
     expect(dashboard).toMatch(/\bforum_announcement:\s*"/);
+  });
+});
+
+/**
+ * `jam_beta_notice`: the one-time "A Jam tá no {servidor}" corner card of the closed
+ * beta. Per server, off by default, served as `betaNotice` on the same jam
+ * config, and only ever true where `jam_channels` is on too.
+ */
+describe("jam_beta_notice against the jam config the client reads", () => {
+  it("is per server, off by default, and served as `betaNotice`", () => {
+    const def = FEATURE_FLAGS.jam_beta_notice;
+    expect(def.perServer).toBe(true);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toBe("GET /api/jam/config?serverId= (betaNotice)");
+    expect(jamConfigForServer(null).betaNotice).toBe(false);
+  });
+
+  it("the server reads it per server and only beside jam_channels", () => {
+    const lib = readFileSync(path.join(serverSrc, "lib/jam-config.ts"), "utf8");
+    expect(lib).toMatch(/enabled &&[\s\S]*?isEnabled\("jam_beta_notice",\s*\{\s*serverId\s*\}\)/);
+  });
+
+  it("the client keeps the field and the card reads it", () => {
+    const hook = readFileSync(path.join(clientSrc, "hooks/use-jam-config.ts"), "utf8");
+    expect(hook).toMatch(/answer\.betaNotice === true/);
+    const app = readFileSync(path.join(clientSrc, "App.tsx"), "utf8");
+    expect(app).toMatch(/jamConfig\.betaNotice/);
+  });
+
+  it("the dashboard has a note for it", () => {
+    const dashboard = readFileSync(
+      path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"),
+      "utf8",
+    );
+    expect(dashboard).toMatch(/\bjam_beta_notice:\s*"/);
   });
 });
 

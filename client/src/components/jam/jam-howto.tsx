@@ -23,8 +23,58 @@ const LANES: readonly { instrument: JamInstrument; seed: string; from: number; t
   { instrument: "drums", seed: "howto-drums", from: 0, to: 100 },
 ];
 
-export function JamHowToHero({ className, big = false }: { className?: string; big?: boolean }) {
+/**
+ * `label` replaces the last lane's words ("Tua parte entra aqui"). `empty` is the
+ * picture of a Jam that has no song yet (the beta card for somebody who may start
+ * it): four dashed lanes and nothing recorded, the first in the accent colour
+ * with `label` on it, so the one thing to do is the one lit thing.
+ */
+export function JamHowToHero({
+  className,
+  big = false,
+  label,
+  empty = false,
+}: {
+  className?: string;
+  big?: boolean;
+  label?: string;
+  empty?: boolean;
+}) {
   const { t } = useTranslation();
+  if (empty) {
+    return (
+      <div aria-hidden="true" className={cn("relative overflow-hidden bg-surface-0", big ? "px-5 py-6" : "px-4 py-5", className)}>
+        <div className={cn("relative flex flex-col", big ? "gap-2.5" : "gap-2")}>
+          {[0, 1, 2, 3].map((index) => {
+            const first = index === 0;
+            const Icon = first ? Mic : JAM_INSTRUMENT_LOOK[LANES[index - 1]!.instrument].icon;
+            return (
+              <div key={index} style={{ "--jam-l": index } as CSSProperties} className="jam-howto-lane flex items-center gap-2.5">
+                <span
+                  className={cn(
+                    "grid shrink-0 place-items-center rounded-full border-2 border-dashed",
+                    big ? "h-8 w-8" : "h-7 w-7",
+                    first ? "border-accent text-accent" : "border-border text-text-tertiary",
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                </span>
+                <div
+                  className={cn(
+                    "flex min-w-0 flex-1 items-center rounded-[var(--radius-control)] border-2 border-dashed px-3 text-xs font-bold",
+                    big ? "h-9" : "h-8",
+                    first ? "border-accent text-accent" : "border-border",
+                  )}
+                >
+                  {first && label ? <span className="truncate">{label}</span> : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
   return (
     <div aria-hidden="true" className={cn("relative overflow-hidden bg-surface-0", big ? "px-5 py-6" : "px-4 py-5", className)}>
       <div className={cn("relative flex flex-col", big ? "gap-2.5" : "gap-2")}>
@@ -63,7 +113,7 @@ export function JamHowToHero({ className, big = false }: { className?: string; b
             )}
           >
             <Mic className="h-3.5 w-3.5 shrink-0" />
-            <span className="relative z-20 truncate rounded-[var(--radius-tick)] bg-surface-0 px-1">{t("jam.howto.you")}</span>
+            <span className="relative z-20 truncate rounded-[var(--radius-tick)] bg-surface-0 px-1">{label ?? t("jam.howto.you")}</span>
           </div>
         </div>
         {/* one playhead for every lane: it is one song */}
