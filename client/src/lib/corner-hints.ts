@@ -26,6 +26,12 @@ import { hintDietHides } from "./hint-diet";
  *     server where `forum_announcement` is on (`lib/forum-announcement.ts`).
  *     News about the server on screen, so it beats the year-round campaigns;
  *     it never wants the corner in a call, so it never meets voiceClean
+ *  4d. jamBeta: "A Jam tá no {servidor}", once per server, to the members
+ *     of a server in the Jam closed beta (`jam_beta_notice` beside
+ *     `jam_channels`, `lib/jam-beta-notice.ts`). News about the server on
+ *     screen, so it sits beside the forum's. Never beside `jamNews`: while the
+ *     public launch's `jam_announcement` is on this card does not want the
+ *     corner at all, so the two never compete for it
  *  3b. jamNews: "A Jam abriu", once per browser, to anybody signed in while
  *     `jam_announcement` is on beside `jam_public` (`lib/jam-announcement.ts`).
  *     NEWS, so its audience is somebody who already knew pqp: for a member it
@@ -54,6 +60,7 @@ export const CORNER_HINT_ORDER = [
   "qg",
   "listingNudge",
   "forumNews",
+  "jamBeta",
   "voiceClean",
   "seasonalLook",
   "mobileBeta",

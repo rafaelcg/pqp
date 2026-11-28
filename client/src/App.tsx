@@ -501,6 +501,13 @@ import {
   jamAnnouncementWanted,
   rememberJamAnnouncement,
 } from "@/lib/jam-announcement";
+import { JamBetaNoticeHint } from "@/components/layout/jam-beta-notice-hint";
+import {
+  isJamBetaNoticeSeen,
+  jamBetaNoticeAction,
+  openJamBetaChannel,
+  rememberJamBetaNotice,
+} from "@/lib/jam-beta-notice";
 import { JamArrivalCard } from "@/components/onboarding/jam-arrival-card";
 import { JamHoldingScreen } from "@/components/onboarding/jam-holding-screen";
 import { JamPublicHost } from "@/components/jam/jam-public-host";
@@ -1873,6 +1880,10 @@ function MainAppContent({
   // "A Jam abriu" (`lib/jam-announcement.ts`), the same two.
   const [jamNewsShowing, setJamNewsShowing] = useState(false);
   const [, setJamNewsStamps] = useState(0);
+  // "A Jam tá no {servidor}" (`lib/jam-beta-notice.ts`): on screen or not, and
+  // a tick for the per-server stamp.
+  const [jamBetaShowing, setJamBetaShowing] = useState(false);
+  const [, setJamBetaStamps] = useState(0);
   // The seasonal look invite (Halloween, Christmas): which look it is for, or
   // null out of season, once seen this season, or once dismissed this load.
   const [seasonalLookOffer, setSeasonalLookOffer] = useState(seasonalLookToOffer);
@@ -8810,6 +8821,20 @@ function MainAppContent({
       setJamNewsStamps((n) => n + 1);
     }
   }, [jamNewsPending, inJam]);
+  // Opening the server's Jam by any route is the beta card done for that server,
+  // like the forum's. Only while the card is live: with the flag off nothing is stored.
+  const openJamBetaServerId =
+    selection.kind === "server" &&
+    jamConfig.betaNotice &&
+    channels.find((c) => c.id === selectedChannelId)?.type === "jam"
+      ? selection.serverId
+      : null;
+  useEffect(() => {
+    if (openJamBetaServerId && !isJamBetaNoticeSeen(openJamBetaServerId)) {
+      rememberJamBetaNotice(openJamBetaServerId);
+      setJamBetaStamps((n) => n + 1);
+    }
+  }, [openJamBetaServerId]);
   // Opening a forum by any route (the list, a link, the card) is the "O fórum
   // abriu" card done for that server: nobody needs to be told about a forum
   // they are reading. Only while the card is live: with the flag off nothing
@@ -11990,6 +12015,57 @@ function MainAppContent({
       listenToPublicJam(jamNewsSong.id);
     }
   };
+  /**
+   * "A Jam tá no {servidor}" (`lib/jam-beta-notice.ts`): what its button does,
+   * or null when it must not want the corner. The public launch's card owns the
+   * moment while `jam_announcement` is on (and the card waits for that answer).
+   */
+  const jamBetaServerId =
+    selection.kind === "server" && jamConfig.betaNotice ? selection.serverId : null;
+  const jamBetaAction = jamBetaServerId
+    ? jamBetaNoticeAction({
+        betaNotice: jamConfig.betaNotice,
+        jamEnabled: jamConfig.enabled,
+        publicReady: jamPublicMe.loaded,
+        publicAnnounce: jamPublicMe.announce,
+        member: servers.some((s) => s.id === jamBetaServerId),
+        jamChannelId: channels.find((c) => c.type === "jam")?.id ?? null,
+        canCreate: canManageChannels,
+        viewingJam: selectedChannel?.type === "jam",
+        seen: isJamBetaNoticeSeen(jamBetaServerId),
+        automated: isAutomatedBrowser(),
+        inCall: voiceState.status !== "idle",
+        sharing: voiceState.isSharingScreen || watchingAShare,
+        appRunning: hintQuietSources.appRunning,
+        campaignsYield,
+        arriving: arrivalServerId === jamBetaServerId,
+        typing: hintQuietSources.composerBusy,
+        showing: jamBetaShowing,
+      })
+    : null;
+  const jamBetaServerName = servers.find((s) => s.id === jamBetaServerId)?.name ?? "";
+  /** Every way out stamps the server, except an "Abrir a Jam" that failed to open it. */
+  const closeJamBeta = (act: boolean) => {
+    if (!jamBetaServerId) {
+      return;
+    }
+    const action = jamBetaAction;
+    const serverId = jamBetaServerId;
+    const stamp = () => {
+      rememberJamBetaNotice(serverId);
+      setJamBetaStamps((n) => n + 1);
+    };
+    if (act && action?.kind === "open") {
+      // Stamped once the Jam opened: a failed open keeps the card for a retry.
+      void openJamBetaChannel(() => selectChannel(action.channelId), stamp);
+      return;
+    }
+    stamp();
+    if (act && action?.kind === "create") {
+      // The existing question, the same one the "+" menu's "Criar Jam" asks.
+      setJamCreateAsk({ parentId: null });
+    }
+  };
   const cornerHint = winningCornerHint(
     {
       communityHomePost: Boolean(
@@ -12020,6 +12096,7 @@ function MainAppContent({
       }),
       forumNews: forumNewsChannelId !== null && qgHintReady,
       jamNews: jamNewsWanted && qgHintReady,
+      jamBeta: jamBetaAction !== null && qgHintReady,
       voiceClean: wantsVoiceCleanHint,
       seasonalLook:
         seasonalLookOffer !== null && qgHintReady && !campaignsYield,
@@ -15595,6 +15672,14 @@ function MainAppContent({
         onShowingChange={setForumNewsShowing}
         onOpen={() => closeForumNews(true)}
         onDismiss={() => closeForumNews(false)}
+      />
+      <JamBetaNoticeHint
+        enabled={effectiveCornerHint === "jamBeta"}
+        serverName={jamBetaServerName}
+        action={jamBetaAction}
+        onShowingChange={setJamBetaShowing}
+        onAct={() => closeJamBeta(true)}
+        onDismiss={() => closeJamBeta(false)}
       />
       <JamAnnouncementHint
         enabled={effectiveCornerHint === "jamNews"}

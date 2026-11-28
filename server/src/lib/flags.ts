@@ -891,6 +891,20 @@ export const FEATURE_FLAGS = {
     perServer: true,
     clientVia: "GET /api/jam/config?serverId= (enabled)",
   },
+  jam_beta_notice: {
+    description:
+      "Aviso da beta da Jam (só cliente): quem é membro do servidor vê uma vez um cartão no canto, \"A Jam tá no servidor\", dizendo que o servidor está entre os primeiros a testar. Com canal jam: Abrir a Jam. Sem canal jam: Criar a Jam, só pra quem pode criar (quem não pode só vê o cartão depois que existir um canal). Só aparece com o jam_channels ligado no mesmo servidor; nunca numa call, compartilhando, numa watch party ou digitando. Com o jam_announcement ligado (o lançamento público) o cartão público é o dono do momento e este não aparece.",
+    env: "JAM_BETA_NOTICE",
+    parseEnv: exactTrue,
+    // Off: the closed beta is switched on for a few chosen servers (the
+    // override) beside `jam_channels`, and off again when the public launch
+    // takes over. Only `true`.
+    codeDefault: false,
+    // The client asks `GET /api/jam/config?serverId=` for the server it has
+    // open; nothing else reads it.
+    perServer: true,
+    clientVia: "GET /api/jam/config?serverId= (betaNotice)",
+  },
   report_attachment_preview: {
     description:
       "Moderação: no cartão de uma denúncia, o botão Mostrar que abre, borrado e só com um clique, a imagem ou o gif da mensagem denunciada. Desligado: a lista de anexos (tipo, veredito do scanner) continua aparecendo, só o botão e a rota somem.",

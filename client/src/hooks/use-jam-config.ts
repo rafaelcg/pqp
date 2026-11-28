@@ -23,10 +23,16 @@ import { fetchJamConfig } from "@/lib/jam-api";
 export interface JamConfigState {
   enabled: boolean;
   uploads: boolean;
+  /**
+   * `jam_beta_notice`: the one-time "A Jam tá no {servidor}" corner card may be offered to
+   * this server's members (`lib/jam-beta-notice.ts`). The server only says yes
+   * where `enabled` is, and this keeps that promise on its own side too.
+   */
+  betaNotice: boolean;
   loaded: boolean;
 }
 
-const UNKNOWN: JamConfigState = { enabled: false, uploads: false, loaded: false };
+const UNKNOWN: JamConfigState = { enabled: false, uploads: false, betaNotice: false, loaded: false };
 
 const settled = new Map<string, JamConfigState>();
 const inflight = new Map<string, Promise<void>>();
@@ -42,17 +48,27 @@ function load(serverId: string): Promise<void> {
   if (!pending) {
     pending = fetchJamConfig(serverId)
       .then((answer) => {
-        const next = { enabled: answer.enabled === true, uploads: answer.uploads === true, loaded: true };
+        const next = {
+          enabled: answer.enabled === true,
+          uploads: answer.uploads === true,
+          betaNotice: answer.enabled === true && answer.betaNotice === true,
+          loaded: true,
+        };
         const before = settled.get(serverId);
         settled.set(serverId, next);
-        if (!before || before.enabled !== next.enabled || before.uploads !== next.uploads) {
+        if (
+          !before ||
+          before.enabled !== next.enabled ||
+          before.uploads !== next.uploads ||
+          before.betaNotice !== next.betaNotice
+        ) {
           for (const listener of listeners.get(serverId) ?? []) listener();
         }
       })
       .catch((error: unknown) => {
         const status = (error as { status?: unknown } | null)?.status;
         if (status === 404) {
-          settled.set(serverId, { enabled: false, uploads: false, loaded: true });
+          settled.set(serverId, { enabled: false, uploads: false, betaNotice: false, loaded: true });
           for (const listener of listeners.get(serverId) ?? []) listener();
         }
       })
