@@ -1865,6 +1865,78 @@ export function pushWatchPartyWaitlistApproved(
   });
 }
 
+// ------------------------------------------------------------ Jam beta approval
+
+/**
+ * "A Jam chegou no {servidor}": the operator switched Jam on for a server the
+ * person asked it for (`services/jam-beta-approval.ts`). Fixed copy in the
+ * recipient's language (the push locales are pt-BR and en; the in-app card also
+ * speaks es). A tap opens the server through the same path the waitlist's push
+ * uses, so no phone build needs to learn anything: the card the app draws on
+ * boot is the "Criar a Jam" step. One per server per person (`tag`).
+ */
+export interface JamBetaApprovedPush {
+  userIds: readonly string[];
+  serverId: string;
+  serverName: string;
+}
+
+const JAM_BETA_APPROVED_TITLE: Record<PushLocale, (server: string) => string> = {
+  "pt-BR": (server) => `A Jam chegou no ${server}`,
+  en: (server) => `Jam is on in ${server}`,
+};
+
+const JAM_BETA_APPROVED_BODY: Record<PushLocale, string> = {
+  "pt-BR": "Tu pediu, a gente ligou. Cria o canal da Jam e grava a primeira parte.",
+  en: "You asked, we switched it on. Create the Jam channel and record the first part.",
+};
+
+export function buildJamBetaApprovedPayload(
+  event: JamBetaApprovedPush,
+  locale: PushLocale,
+): PushPayload {
+  return {
+    title: JAM_BETA_APPROVED_TITLE[locale](truncateLabel(event.serverName)),
+    body: JAM_BETA_APPROVED_BODY[locale],
+    path: `/app/server/${event.serverId}`,
+    tag: `jam-beta-approved:${event.serverId}`,
+  };
+}
+
+/** Fire-and-forget, same contract as `pushWatchPartyWaitlistApproved`. */
+export function pushJamBetaApproved(event: JamBetaApprovedPush): void {
+  if (!isAnyPushEnabled() || event.userIds.length === 0) {
+    return;
+  }
+  void (async () => {
+    const transports = readTransports();
+    if (!transports) {
+      return;
+    }
+    const preferenceRows = await getPool().query<{
+      user_id: string;
+      settings: { locale?: unknown } | null;
+    }>(
+      `SELECT user_id, settings FROM user_preferences
+        WHERE user_id = ANY($1::uuid[])`,
+      [event.userIds],
+    );
+    const locales = new Map(
+      preferenceRows.rows.map((row) => [row.user_id, resolvePushLocale(row.settings?.locale)]),
+    );
+    await deliverToUsers(
+      event.userIds,
+      (userId) =>
+        buildJamBetaApprovedPayload(event, locales.get(userId) ?? resolvePushLocale(undefined)),
+      transports,
+      SESSION_REMINDER_DELIVERY,
+      "waitlist",
+    );
+  })().catch((error: unknown) => {
+    console.error(`[push] jam beta approval fan-out failed for server ${event.serverId}:`, error);
+  });
+}
+
 // ------------------------------------------------------------ Jam take notice
 
 /**

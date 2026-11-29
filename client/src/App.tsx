@@ -513,6 +513,17 @@ import {
 } from "@/lib/jam-announcement";
 import { JamBetaNoticeHint } from "@/components/layout/jam-beta-notice-hint";
 import {
+  JamBetaApprovedToasts,
+  type JamBetaApprovedCard,
+} from "@/components/jam/jam-beta-approved-toasts";
+import {
+  ackJamBetaApproval,
+  fetchJamBetaApprovals,
+  jamBetaApprovedFrame,
+  jamBetaApprovalGo,
+  withJamBetaApprovalCard,
+} from "@/lib/jam-beta-approval";
+import {
   isJamBetaNoticeSeen,
   jamBetaNoticeAction,
   openJamBetaChannel,
@@ -2410,6 +2421,8 @@ function MainAppContent({
   const [waitlistApprovals, setWaitlistApprovals] = useState<
     WatchPartyApprovedCard[]
   >([]);
+  /** "A Jam chegou no {servidor}" (`lib/jam-beta-approval.ts`): servers the account asked Jam for that got it. */
+  const [jamBetaApprovals, setJamBetaApprovals] = useState<JamBetaApprovedCard[]>([]);
   /**
    * The draft THIS TAB opened and has not published yet, plus whether its
    * setup surface was ever actually on screen. See `watch-party-draft.ts`:
@@ -6168,6 +6181,15 @@ function MainAppContent({
           // told apart by its type and handed to the public jam store.
           if (isJamPublicNotice(message)) {
             dispatchJamPublicNotice(message);
+            return;
+          }
+
+          // --- "A Jam chegou no {servidor}" --- an operator switched Jam on for
+          // a server this account asked it for. Not a chat frame either.
+          const jamBetaFrame = jamBetaApprovedFrame(message);
+          if (jamBetaFrame) {
+            const card = { serverId: jamBetaFrame.serverId, serverName: jamBetaFrame.serverName };
+            setJamBetaApprovals((current) => withJamBetaApprovalCard(current, card));
             return;
           }
 
@@ -10118,6 +10140,38 @@ function MainAppContent({
       setJamBetaOpen(true);
     }
   }, [bootstrapReady, needsOnboarding, pendingJamBeta, jamPublicMe.loaded, jamPublicMe.teaser]);
+
+  /**
+   * "A Jam chegou no {servidor}" for anybody who was offline when the operator
+   * switched Jam on. Read once per load; the live frame covers the rest.
+   */
+  useEffect(() => {
+    if (!bootstrapReady) {
+      return;
+    }
+    let cancelled = false;
+    void fetchJamBetaApprovals()
+      .then(({ approvals }) => {
+        if (!cancelled && approvals.length > 0) {
+          setJamBetaApprovals((current) =>
+            approvals.reduce<JamBetaApprovedCard[]>(
+              (cards, approval) =>
+                withJamBetaApprovalCard(cards, {
+                  serverId: approval.serverId,
+                  serverName: approval.serverName,
+                }),
+              current,
+            ),
+          );
+        }
+      })
+      .catch(() => {
+        // A missed card is shown on the next load; not worth a banner.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bootstrapReady]);
 
   /**
    * "Watch party liberada!" for anybody who was offline when the operator
@@ -14201,6 +14255,38 @@ function MainAppContent({
         onClose={() => setJamBetaOpen(false)}
         openServerId={selectedServerId}
         refTag={jamBetaRef}
+      />
+      <JamBetaApprovedToasts
+        cards={jamBetaApprovals}
+        onOpen={(serverId) => {
+          const card = jamBetaApprovals.find((one) => one.serverId === serverId);
+          setJamBetaApprovals((current) => current.filter((one) => one.serverId !== serverId));
+          // The server's own beta card says the same thing again: this is it, answered.
+          rememberJamBetaNotice(serverId);
+          setJamBetaStamps((n) => n + 1);
+          void (async () => {
+            try {
+              // What the server's own card does (`closeJamBeta`): the jam channel
+              // when there is one, otherwise the existing "Criar a Jam" question.
+              const { channels: list } = await fetchChannels(serverId);
+              const go = jamBetaApprovalGo(list);
+              await applyChannelRoute(serverId, go.kind === "open" ? go.channelId : null);
+              if (go.kind === "create") {
+                setJamCreateAsk({ parentId: null });
+              }
+              void ackJamBetaApproval(serverId).catch(() => {});
+            } catch {
+              // Nothing opened: the card comes back for another try.
+              if (card) {
+                setJamBetaApprovals((current) => withJamBetaApprovalCard(current, card));
+              }
+            }
+          })();
+        }}
+        onDismiss={(serverId) => {
+          setJamBetaApprovals((current) => current.filter((one) => one.serverId !== serverId));
+          void ackJamBetaApproval(serverId).catch(() => {});
+        }}
       />
       <WatchPartyApprovedToasts
         cards={waitlistApprovals}

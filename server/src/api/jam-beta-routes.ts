@@ -1,7 +1,8 @@
-import { joinJamBetaSchema } from "@pqp/shared";
+import { ackJamBetaApprovalSchema, joinJamBetaSchema } from "@pqp/shared";
 import { HttpError, readJsonBody } from "../lib/http.js";
 import { createRateLimiter } from "../lib/rate-limit.js";
 import type { Router } from "../lib/router.js";
+import { ackJamBetaApproval, listUnseenJamBetaApprovals } from "../services/jam-beta-approval.js";
 import { getJamBetaState, joinJamBeta } from "../services/jam-beta.js";
 
 /**
@@ -38,5 +39,18 @@ export function registerJamBetaRoutes(router: Router): void {
       ref: body.ref,
     });
     return { entry };
+  });
+
+  // "A Jam chegou no {servidor}": the durable half of the notice an operator's
+  // write sends (`services/jam-beta-approval.ts`). Not behind `jam_teaser`: a
+  // row only exists here once its server was switched on AND its notice was on.
+  router.get("/api/jam-beta/approvals", async ({ user }) => ({
+    approvals: await listUnseenJamBetaApprovals(user.id),
+  }));
+
+  router.post("/api/jam-beta/approvals/ack", async ({ req, user }) => {
+    const body = ackJamBetaApprovalSchema.parse(await readJsonBody(req));
+    await ackJamBetaApproval(user.id, body.serverId);
+    return { ok: true };
   });
 }

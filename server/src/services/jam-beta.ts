@@ -251,6 +251,13 @@ export async function joinJamBeta(
          instruments = EXCLUDED.instruments,
          server_id = EXCLUDED.server_id,
          ref = COALESCE(jam_beta_signups.ref, EXCLUDED.ref),
+         -- A different server is a different ask: it is approved and told on its own.
+         approved_at = CASE WHEN jam_beta_signups.server_id IS NOT DISTINCT FROM EXCLUDED.server_id
+                            THEN jam_beta_signups.approved_at END,
+         notified_at = CASE WHEN jam_beta_signups.server_id IS NOT DISTINCT FROM EXCLUDED.server_id
+                            THEN jam_beta_signups.notified_at END,
+         seen_at = CASE WHEN jam_beta_signups.server_id IS NOT DISTINCT FROM EXCLUDED.server_id
+                        THEN jam_beta_signups.seen_at END,
          updated_at = NOW()
        RETURNING kind, instruments, server_id, ref, created_at, updated_at, (xmax = 0) AS inserted
      )
@@ -288,6 +295,10 @@ export interface OperatorJamBetaRow {
   ref: string | null;
   createdAt: string;
   updatedAt: string;
+  /** An operator write left Jam on for this request's server (`services/jam-beta-approval.ts`); null until then, and always null on an `interest`. */
+  approvedAt: string | null;
+  /** The owner was told (needs `jam_beta_notice` on too); null while approved-but-not-told. */
+  notifiedAt: string | null;
 }
 
 export interface OperatorJamBeta {
@@ -335,12 +346,14 @@ export async function listJamBetaForOperator(): Promise<OperatorJamBeta> {
       ref: string | null;
       created_at: Date;
       updated_at: Date;
+      approved_at: Date | null;
+      notified_at: Date | null;
     }>(
       `SELECT u.handle, u.username, u.discriminator, b.kind, b.instruments,
               b.server_id, s.name AS server_name,
               (SELECT COUNT(*) FROM server_members m WHERE m.server_id = b.server_id)::text
                 AS member_count,
-              b.ref, b.created_at, b.updated_at
+              b.ref, b.created_at, b.updated_at, b.approved_at, b.notified_at
          FROM jam_beta_signups b
          JOIN users u ON u.id = b.user_id
          LEFT JOIN servers s ON s.id = b.server_id
@@ -382,6 +395,8 @@ export async function listJamBetaForOperator(): Promise<OperatorJamBeta> {
       ref: row.ref,
       createdAt: row.created_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),
+      approvedAt: row.approved_at ? row.approved_at.toISOString() : null,
+      notifiedAt: row.notified_at ? row.notified_at.toISOString() : null,
     })),
   };
 }

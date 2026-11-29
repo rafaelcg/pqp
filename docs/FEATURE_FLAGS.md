@@ -1131,7 +1131,14 @@ about the account, and the public site's visitor has no server.
 Turn it on from controles → interruptores, or `PUT /api/admin/flags
 { key: "jam_teaser", enabled: true }`. Pinned by
 `server/src/api/jam-beta.test.ts` and `server/src/lib/flag-client-contract.test.ts`.
-## `jam_beta_notice` (per server, default off, client presentation only)
+## `jam_beta_notice` (per server, default off, client presentation and the owner's notice)
+
+Also the gate on telling the owner (`docs/JAM_BETA.md`, "Telling the owner"): an
+operator write of `jam_channels` or `jam_beta_notice` for a server approves that
+server's Jam beta `request` rows, and notifies them ("A Jam chegou no {servidor}":
+socket frame, push, durable card) only while this flag is on for the server. Off,
+the approval is recorded and nobody is told; turning it on later tells them. No
+second flag.
 
 "A Jam tá no {servidor}": the one-time corner card of the Jam closed beta, the
 per-server moment BEFORE the public launch (`docs/ONBOARDING.md`, row "A Jam tá
