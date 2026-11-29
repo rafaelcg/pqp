@@ -1,6 +1,6 @@
 import type { Channel, JamInstrument, JamSongSummary } from "@pqp/shared";
-import { CirclePause, CircleHelp, Headphones, ListMusic, Menu as MenuIcon, Mic, Music2, Plus, RefreshCw, Send, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { CirclePause, CircleHelp, ListMusic, Menu as MenuIcon, Mic, Music2, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FeatureHint, useFeatureHintEnabled } from "@/components/layout/feature-hint";
@@ -43,6 +43,7 @@ import { isolate } from "@/lib/bidi";
 import "./jam.css";
 import { coverGradient } from "./jam-art";
 import { useElementWidth } from "./jam-bars";
+import { JamEmptyWall } from "./jam-empty-wall";
 import { JamHowToDialog, JamHowToHero } from "./jam-howto";
 import { openMyJams } from "@/lib/jam-public-nav";
 import { useJamPublicMe } from "@/lib/jam-public-store";
@@ -72,6 +73,8 @@ export interface JamPaneProps {
   channel: Channel;
   server: { id: string; name: string };
   viewerId: string | null;
+  /** Whose name goes on the default title of a new song. */
+  viewerName?: string | null;
   /** SEND_MESSAGES on the jam channel: may start a song or add a track. */
   canPost: boolean;
   /**
@@ -101,6 +104,7 @@ export function JamPane({
   channel,
   server,
   viewerId,
+  viewerName = null,
   canPost,
   routeSongId = null,
   onRouteSongChange,
@@ -1008,7 +1012,7 @@ export function JamPane({
         />
       )}
 
-      <JamStartSheet open={startOpen} onClose={() => setStartOpen(false)} onStart={onStart} />
+      <JamStartSheet open={startOpen} onClose={() => setStartOpen(false)} onStart={onStart} viewerName={viewerName} />
       <JamHowToDialog open={howToOpen} onClose={() => setHowToOpen(false)} />
     </div>
   );
@@ -1057,56 +1061,5 @@ function JamCallCard({
         aria-hidden
       />
     </button>
-  );
-}
-
-/**
- * The first visit: no songs yet. The picture of what a Jam is (lanes stacking
- * up), the one button, and three steps in plain words.
- */
-function JamEmptyWall({ canCreate, onRecord }: { canCreate: boolean; onRecord: () => void }) {
-  const { t } = useTranslation();
-  const steps = [
-    { icon: Headphones, title: t("jam.howto.one.title"), body: t("jam.howto.one.body") },
-    { icon: Mic, title: t("jam.howto.two.title"), body: t("jam.howto.two.body") },
-    { icon: Send, title: t("jam.howto.three.title"), body: t("jam.howto.three.body") },
-  ];
-  return (
-    <div className="mx-auto flex min-h-[60vh] w-full max-w-3xl flex-col items-center justify-center gap-7 py-6 text-center" data-jam-empty="">
-      <JamHowToHero className="w-full max-w-lg rounded-[var(--radius-panel)] shadow-[var(--shadow-2)] ring-1 ring-inset ring-border" big />
-      <div className="flex max-w-xl flex-col gap-2">
-        <h2 className="font-display text-3xl font-extrabold tracking-[-0.01em] text-text [text-wrap:balance] sm:text-4xl">
-          {t("jam.wall.empty.title")}
-        </h2>
-        <p className="text-base leading-relaxed text-text-secondary [text-wrap:pretty]">{t("jam.wall.empty.body")}</p>
-      </div>
-      {canCreate ? (
-        <Button className="h-14 gap-2.5 rounded-full px-8 text-base font-bold shadow-[var(--shadow-2)]" onClick={onRecord} data-jam-empty-record="">
-          <Mic className="h-5 w-5" aria-hidden />
-          {t("jam.wall.empty.cta")}
-        </Button>
-      ) : null}
-      <ol className="grid w-full gap-3 text-left sm:grid-cols-3">
-        {steps.map((step, index) => {
-          const Icon = step.icon;
-          return (
-            <li
-              key={step.title}
-              style={{ "--jam-i": index + 3 } as CSSProperties}
-              className="jam-tile-in flex flex-col gap-2 rounded-[var(--radius-panel)] bg-surface-1 p-4 ring-1 ring-inset ring-border"
-            >
-              <span className="flex items-center gap-2">
-                <span className="grid h-8 w-8 place-items-center rounded-full bg-accent-soft text-on-accent-soft">
-                  <Icon className="h-4 w-4" aria-hidden />
-                </span>
-                <span className="font-display text-sm font-extrabold tabular-nums text-text-tertiary">{index + 1}</span>
-              </span>
-              <h3 className="text-sm font-bold text-text">{step.title}</h3>
-              <p className="text-sm leading-snug text-text-secondary [text-wrap:pretty]">{step.body}</p>
-            </li>
-          );
-        })}
-      </ol>
-    </div>
   );
 }

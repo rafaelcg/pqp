@@ -428,7 +428,7 @@ export function JamStudio({
             ? t("jam.mic.lost")
             : null;
 
-  const canRecord = studio.mic === "ready" && phase === "setup" && studio.check !== "measuring";
+  const canRecord = (studio.mic === "ready" || studio.mic === "waiting") && phase === "setup" && studio.check !== "measuring";
   const progressText =
     studio.progress.stage === "claiming"
       ? t("jam.post.claiming")
@@ -652,7 +652,7 @@ export function JamStudio({
                 </div>
               )}
 
-              {phase === "setup" && !studio.needsCheck && studio.mic === "ready" && <StudioTip />}
+              {phase === "setup" && !studio.needsCheck && (studio.mic === "ready" || studio.mic === "waiting") && <StudioTip />}
 
               {/* with the camera on, the picture sits beside the band on a wide screen, so the lanes stay above the fold */}
               <div className={cn("flex min-w-0 flex-col gap-5 [@media(max-height:32rem)]:gap-3", videoOn && "lg:grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start")}>
@@ -971,7 +971,7 @@ export function JamStudio({
               <span aria-hidden className="h-12 w-12 rounded-full bg-danger transition-transform duration-[var(--duration-base)] ease-[var(--ease-emphasized)] group-enabled:group-hover:scale-90 [@media(max-height:32rem)]:h-8 [@media(max-height:32rem)]:w-8" />
             </button>
             <p className="text-center text-[13px] font-semibold text-text-secondary [text-wrap:pretty] [@media(max-height:32rem)]:hidden">
-              {studio.mic === "opening" ? t("jam.studio.opening") : backing.length === 0 ? t("jam.studio.recordHintAlone") : t("jam.studio.recordHint")}
+              {studio.mic === "opening" ? t("jam.studio.opening") : studio.mic === "waiting" ? t("jam.studio.micWhy") : backing.length === 0 ? t("jam.studio.recordHintAlone") : t("jam.studio.recordHint")}
             </p>
           </div>
         )}

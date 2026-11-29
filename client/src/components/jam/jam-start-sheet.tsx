@@ -1,22 +1,43 @@
 import { JAM_ARTIST_MAX, JAM_TITLE_MAX, type JamInstrument, type JamJoinMode } from "@pqp/shared";
 import { Check } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { RadioGroup } from "@/components/ui/radio-group";
+import { useMediaQuery } from "@/components/ui/use-media-query";
 import type { NewSongDraft } from "@/hooks/use-jam-studio";
-import { useTranslation, type MessageKey } from "@/lib/i18n";
+import { useTranslation, type MessageKey, type MessageVars } from "@/lib/i18n";
 import { JAM_INSTRUMENT_LOOK, JAM_INSTRUMENT_ORDER } from "@/lib/jam-instruments";
 import { newJamNonce } from "@/lib/jam-nonce";
 import { jamArtistCheck, jamTitleCheck } from "@/lib/jam-text";
 import { cn } from "@/lib/utils";
 
 /**
- * Starting a song: one small sheet, then the studio. The title is the only
- * thing asked for; an empty artist means it is yours (an original); "who may
- * join" defaults to anybody, which is the point of a jam.
+ * Starting a song: one small sheet, then the studio. Nothing here is required:
+ * the title comes filled in (the person's name on it, selected, so typing
+ * replaces it), the song is an original, and it is open to anybody, which is
+ * the point of a jam. The artist and "who may join" are one tap away behind
+ * "Mudar", and the line above that tap says what the default is. A first
+ * visitor with no song in mind presses one button.
  */
+
+/** The default name of a song, as long as the server's own rule would take it. */
+export function defaultJamTitle(
+  name: string | null | undefined,
+  t: (key: MessageKey, vars?: MessageVars) => string,
+): string {
+  // The name goes through the server's own rule first: one that draws nothing (zero-width spaces) must not
+  // leave a title that is only "'s jam".
+  const own = jamTitleCheck([...(name ?? "")].slice(0, 40).join(""));
+  if (own.ok) {
+    const candidate = t("jam.start.defaultTitle", { name: own.title });
+    if (jamTitleCheck(candidate).ok) {
+      return candidate;
+    }
+  }
+  return t("jam.start.defaultTitleBare");
+}
 
 export interface JamStartResult {
   draft: NewSongDraft;
@@ -29,9 +50,12 @@ export function JamStartSheet({
   onClose,
   onStart,
   standalone = false,
+  viewerName = null,
 }: {
   /** A public jam with no server: it says so, and "anybody" is anybody. */
   standalone?: boolean;
+  /** Whose name goes on the default title. */
+  viewerName?: string | null;
   open: boolean;
   onClose: () => void;
   onStart: (result: JamStartResult) => void;
@@ -43,18 +67,36 @@ export function JamStartSheet({
   const [joinMode, setJoinMode] = useState<JamJoinMode>("open");
   const [wanted, setWanted] = useState<JamInstrument[]>([]);
   const [touched, setTouched] = useState(false);
+  /** The artist and "who may join" stay folded away until somebody asks. */
+  const [moreOpen, setMoreOpen] = useState(false);
+  // A touch screen's keyboard would cover the sheet before it is read; the Dialog settles focus on the panel instead.
+  const fine = useMediaQuery("(any-pointer: fine)", true);
+  const nameRef = useRef(viewerName);
+  nameRef.current = viewerName;
+  const titleRef = useRef<HTMLInputElement>(null);
+  /** The default title was just put in the field: select it, so typing replaces it. */
+  const selectNext = useRef(false);
 
-  // The sheet stays mounted between songs: every time it opens it is a blank
+  // The sheet stays mounted between songs: every time it opens it is a fresh
   // sheet for a new song, not the last song's answers.
   useEffect(() => {
     if (open) {
-      setTitle("");
+      setTitle(defaultJamTitle(nameRef.current, t));
       setArtist("");
       setJoinMode("open");
       setWanted([]);
       setTouched(false);
+      setMoreOpen(false);
+      selectNext.current = fine;
     }
-  }, [open]);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- a fresh sheet per opening; the name and language are read at that moment
+
+  useEffect(() => {
+    if (open && selectNext.current && title !== "") {
+      selectNext.current = false;
+      titleRef.current?.select();
+    }
+  }, [open, title]);
 
   // The server's own rule (`jam-text.ts`): bidi controls out, one line, and something to read. A
   // title of only zero-width spaces is "invisible", told apart from an empty one, and never reaches
@@ -127,7 +169,8 @@ export function JamStartSheet({
         <label className="flex flex-col gap-1.5 text-xs font-semibold text-text-secondary">
           {t("jam.start.songTitle")}
           <Input
-            autoFocus
+            ref={titleRef}
+            autoFocus={fine}
             value={title}
             maxLength={JAM_TITLE_MAX}
             onChange={(event) => setTitle(event.target.value)}
@@ -155,6 +198,27 @@ export function JamStartSheet({
           )}
         </label>
 
+        {!moreOpen && (
+          <div className="flex items-start justify-between gap-3" data-jam-start-summary="">
+            <p className="text-[13px] leading-snug text-text-secondary [text-wrap:pretty]">
+              {standalone ? t("jam.public.start.summary") : t("jam.start.summary")}
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="shrink-0"
+              aria-expanded={false}
+              onClick={() => setMoreOpen(true)}
+              data-jam-start-more=""
+            >
+              {t("jam.start.change")}
+            </Button>
+          </div>
+        )}
+
+        {moreOpen && (
+        <>
         <label className="flex flex-col gap-1.5 text-xs font-semibold text-text-secondary">
           {t("jam.start.artist")}
           <Input
@@ -231,6 +295,8 @@ export function JamStartSheet({
               </span>
             )}
           </div>
+        )}
+        </>
         )}
       </form>
       </DialogBody>
