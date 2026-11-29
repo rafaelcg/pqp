@@ -94,15 +94,29 @@ export async function noteJamFunnel(row: JamFunnelRow): Promise<void> {
   await noteJamFunnelMany([row]);
 }
 
+/**
+ * How long a caller that already did its real work waits for the funnel's row. The write is
+ * best-effort telemetry: past this the caller moves on (the insert keeps going in the
+ * background, and its failure is still logged), so a stalled pool never holds a finished
+ * signup, notice or part upload open.
+ */
+export const JAM_FUNNEL_WRITE_WAIT_MS = 500;
+
 export async function noteJamFunnelMany(rows: readonly JamFunnelRow[]): Promise<void> {
   if (!jamFunnelEnabled() || rows.length === 0) {
     return;
   }
-  try {
-    await insertRows(rows);
-  } catch (error) {
+  const write = insertRows(rows).catch((error: unknown) => {
     logEvent("jamFunnel.writeFailed", { reason: error instanceof Error ? error.message.slice(0, 120) : "unknown" });
-  }
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    write,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, JAM_FUNNEL_WRITE_WAIT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
 }
 
 /**
