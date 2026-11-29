@@ -60,6 +60,18 @@ export function linuxShellShareAudioReady(): boolean {
   return readiness?.flag === true && readiness.available === true;
 }
 
+/**
+ * The shell can build the bus and the runtime flag is on, but this machine
+ * has no sound server `pactl` can reach (the tool is missing, which is how a
+ * stock Ubuntu 24.04 desktop ships: `pulseaudio-utils` is not installed there)
+ * or no server is answering. Said to the person instead of leaving them a
+ * share that goes out silent. False until warmed, and false whenever the
+ * shell or the flag says no, which is a different story.
+ */
+export function linuxShellShareAudioSoundServerMissing(): boolean {
+  return readiness?.flag === true && readiness.available === false;
+}
+
 export interface EnsureDeps {
   shellCan: () => boolean;
   fetchConfig: () => Promise<ShareConfig>;

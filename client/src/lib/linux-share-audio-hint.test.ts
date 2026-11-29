@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   HINTS_PERSIST_OVERRIDE_KEY,
   LINUX_SHARE_AUDIO_HINT_STORAGE_KEY,
+  LINUX_SHARE_AUDIO_SOUND_SERVER_HINT_STORAGE_KEY,
   isLinuxPlatform,
   isLinuxShareAudioHintSeen,
+  isLinuxShareAudioSoundServerHintSeen,
   linuxShareAudioHintContext,
   linuxShareAudioHintPersists,
   rememberLinuxShareAudioHint,
+  rememberLinuxShareAudioSoundServerHint,
   shouldShowLinuxShareAudioHint,
   shouldShowLinuxShareAudioNoticeForStartedShare,
 } from "./linux-share-audio-hint";
@@ -130,6 +133,20 @@ describe("persistence", () => {
     rememberLinuxShareAudioHint(storage, true);
     expect(storage.map.get(LINUX_SHARE_AUDIO_HINT_STORAGE_KEY)).toBe("1");
     expect(isLinuxShareAudioHintSeen(storage, true)).toBe(true);
+  });
+
+  it("the install-pactl hint has its own memory, apart from the September one", () => {
+    const storage = memoryStorage();
+    rememberLinuxShareAudioHint(storage, true);
+    // Dismissing "this app cannot send sound" must not hide the line that
+    // tells the same person how to make it work.
+    expect(isLinuxShareAudioSoundServerHintSeen(storage, true)).toBe(false);
+    rememberLinuxShareAudioSoundServerHint(storage, true);
+    expect(storage.map.get(LINUX_SHARE_AUDIO_SOUND_SERVER_HINT_STORAGE_KEY)).toBe("1");
+    expect(isLinuxShareAudioSoundServerHintSeen(storage, true)).toBe(true);
+    expect(LINUX_SHARE_AUDIO_SOUND_SERVER_HINT_STORAGE_KEY).not.toBe(
+      LINUX_SHARE_AUDIO_HINT_STORAGE_KEY,
+    );
   });
 
   it("without persistence nothing is written and nothing is seen", () => {

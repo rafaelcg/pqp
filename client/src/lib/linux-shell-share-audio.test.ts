@@ -6,6 +6,7 @@ import {
   ensureLinuxShellShareAudio,
   isLinuxShellShareAudioTrack,
   linuxShellShareAudioReady,
+  linuxShellShareAudioSoundServerMissing,
   pickShareAudioInput,
   resetLinuxShellShareAudioForTests,
   shareAudioInputConstraints,
@@ -111,6 +112,30 @@ describe("ensureLinuxShellShareAudio", () => {
     expect(await ensureLinuxShellShareAudio(deps(false))).toBe(false);
     expect(await ensureLinuxShellShareAudio(deps("throws"))).toBe(false);
     expect(asked).toBe(0);
+  });
+
+  it("says the sound server is missing only when shell and flag said yes and pactl did not answer", async () => {
+    // A stock Ubuntu 24.04 desktop: no `pulseaudio-utils`, so no `pactl`.
+    setShell(linuxShell({ linuxShareAudioStatus: async () => ({ available: false, server: null }) }));
+    expect(linuxShellShareAudioSoundServerMissing()).toBe(false);
+    expect(await ensureLinuxShellShareAudio(deps(true))).toBe(false);
+    expect(linuxShellShareAudioSoundServerMissing()).toBe(true);
+    // Flag off: nobody asked the shell, so nothing is "missing".
+    resetLinuxShellShareAudioForTests();
+    expect(await ensureLinuxShellShareAudio(deps(false))).toBe(false);
+    expect(linuxShellShareAudioSoundServerMissing()).toBe(false);
+    // A shell that cannot build the bus: the old "this app cannot" line is true there.
+    resetLinuxShellShareAudioForTests();
+    const shell = linuxShell();
+    delete (shell.capabilities as { linuxShareAudio?: boolean }).linuxShareAudio;
+    setShell(shell);
+    expect(await ensureLinuxShellShareAudio(deps(true))).toBe(false);
+    expect(linuxShellShareAudioSoundServerMissing()).toBe(false);
+    // A machine where it works.
+    resetLinuxShellShareAudioForTests();
+    setShell(linuxShell());
+    expect(await ensureLinuxShellShareAudio(deps(true))).toBe(true);
+    expect(linuxShellShareAudioSoundServerMissing()).toBe(false);
   });
 
   it("stays off without a sound server, and when the config cannot be read", async () => {

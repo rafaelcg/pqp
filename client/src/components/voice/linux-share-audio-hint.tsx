@@ -5,10 +5,14 @@ import { useTranslation } from "@/lib/i18n";
 import {
   ensureLinuxShellShareAudio,
   linuxShellShareAudioReady,
+  linuxShellShareAudioSoundServerMissing,
 } from "@/lib/linux-shell-share-audio";
 import {
+  isLinuxPlatform,
+  isLinuxShareAudioSoundServerHintSeen,
   linuxShareAudioHintContext,
   rememberLinuxShareAudioHint,
+  rememberLinuxShareAudioSoundServerHint,
   shouldShowLinuxShareAudioHint,
 } from "@/lib/linux-share-audio-hint";
 import { cn } from "@/lib/utils";
@@ -19,6 +23,11 @@ import { cn } from "@/lib/utils";
  * in the desktop shell, no share on Linux carries the computer's sound at
  * all (loopback capture is Windows-only in Chromium, and there is no tab to
  * fall back to inside Electron's picker). See `lib/linux-share-audio-hint.ts`.
+ *
+ * A third case, the one a stock Ubuntu 24.04 install lands in: the shell CAN
+ * carry the sound and the flag is on, but `pactl` is not on the machine. The
+ * "this app cannot send sound" line would be false there, so it steps aside
+ * for one that names the package to install.
  *
  * Remembered only when the person dismisses it: merely showing it does not
  * count, so a call that ends before they read it shows it again next time.
@@ -56,8 +65,33 @@ export function LinuxShareAudioHint({
       live = false;
     };
   }, [isDesktopShell, eligible]);
-  const show = eligible && visible && open && !shellCarriesSound;
-  const context = linuxShareAudioHintContext(isDesktopShell, desktopShareCapabilities());
+  const [soundServerEligible] = useState(
+    () => isDesktopShell && isLinuxPlatform() && !isLinuxShareAudioSoundServerHintSeen(),
+  );
+  const [soundServerMissing, setSoundServerMissing] = useState(
+    () => isDesktopShell && linuxShellShareAudioSoundServerMissing(),
+  );
+  const [soundServerOpen, setSoundServerOpen] = useState(true);
+  useEffect(() => {
+    if (!isDesktopShell || !soundServerEligible) {
+      return;
+    }
+    let live = true;
+    void ensureLinuxShellShareAudio().then(() => {
+      if (live) {
+        setSoundServerMissing(linuxShellShareAudioSoundServerMissing());
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [isDesktopShell, soundServerEligible]);
+  const showSoundServer =
+    soundServerEligible && soundServerMissing && visible && soundServerOpen;
+  const show = showSoundServer || (eligible && visible && open && !shellCarriesSound && !soundServerMissing);
+  const context = showSoundServer
+    ? "soundServer"
+    : linuxShareAudioHintContext(isDesktopShell, desktopShareCapabilities());
 
   if (!show) {
     return null;
@@ -88,6 +122,11 @@ export function LinuxShareAudioHint({
         aria-label={t("voice.share.linuxAudioHint.dismiss")}
         className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-paper-muted hover:bg-ink-3 hover:text-paper"
         onClick={() => {
+          if (showSoundServer) {
+            rememberLinuxShareAudioSoundServerHint();
+            setSoundServerOpen(false);
+            return;
+          }
           rememberLinuxShareAudioHint();
           setOpen(false);
         }}
