@@ -42,6 +42,7 @@ import { sharedRateLimit } from "../lib/cluster-rate-limit.js";
 import { HttpError } from "../lib/http.js";
 import {
   jamAnnouncementEnabled,
+  jamSiteInboxEnabled,
   jamTeaserEnabled,
   jamPublicEnabled,
   jamPublicLimits,
@@ -215,13 +216,26 @@ async function standingOf(
 export async function jamPublicConfigFor(userId: string): Promise<JamPublicMeConfig> {
   const enabled = jamPublicEnabled();
   const standing = await standingOf(userId, null);
+  const siteInbox = jamSiteInboxEnabled();
   return {
     enabled,
     publishing: standing.blocked ? "blocked" : standing.young ? "review" : "open",
     uploads: isStorageConfigured(),
     announce: jamAnnouncementEnabled(),
     teaser: jamTeaserEnabled(),
+    siteInbox,
+    // Asked only with the flag on: nothing about where an account came from is read otherwise.
+    siteOrigin: siteInbox ? await cameFromJamSite(userId) : false,
   };
+}
+
+/** Was this account created from the Jam site (`users.jam_site_origin_at`, set once from the first-touch acquisition)? */
+async function cameFromJamSite(userId: string): Promise<boolean> {
+  const result = await getPool().query<{ site: boolean }>(
+    `SELECT (jam_site_origin_at IS NOT NULL) AS site FROM users WHERE id = $1`,
+    [userId],
+  );
+  return result.rows[0]?.site === true;
 }
 
 /**

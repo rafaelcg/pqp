@@ -397,6 +397,111 @@ the site too (`leavesToJamSite` with the handover target `mine`). Three rounds o
 testers, nobody saw it, so it went rather than stay a surface nobody can reach.
 The handover record stays: the first run and the leave-on-close read it.
 
+## Your Jam on the site (`jam_site_inbox`)
+
+The way back. An independent two-friends test (2026-11-29) found the first take and
+the link fast and clear and **the return broken**: the starter was not told on the
+site that a friend sent a part; "Entrar", "Músicas" and "Ver a música" landed in the
+chat app (Amigos, "Três coisas e aqui já funciona", a server rail, "Baixa o app");
+and the friend learned their part was accepted only inside the app. This is the fix,
+behind the global runtime flag `jam_site_inbox` (default off, needs `jam_public`;
+`docs/FEATURE_FLAGS.md`). Off, every surface below is today's.
+
+**What a signed-in person sees on the site.**
+
+| Where | What | Code |
+|---|---|---|
+| Header chip | the initial with a count (parts waiting on their songs, plus answers to their parts not seen yet); opens the site's own "Tuas músicas" | `shell.tsx` `AccountLink`, `inbox.ts` `badgeCount` |
+| Top of the home | one plain line, "Bruna mandou uma parte de voz pra "Fim de tarde". Ouvir", or "Rafael aceitou tua parte de baixo em "Fim de tarde"" (and the plain "não entrou desta vez") | `inbox-ui.tsx`, `inbox.ts` `pickLine` |
+| "Tuas músicas" (`/?mine=1`, `/jam?mine=1`) | waiting for their answer, the songs they started, the parts they sent, each with its state in words ("Esperando Caio", "Entrou na música", "Não entrou desta vez") | `mine.tsx` |
+| A song page | for its starter, "N partes esperando tua resposta" with the way to answer; for a sender, where their part stands | `SongInboxNotice` |
+
+**Why the site can know (the security shape).** The site loads no auth and the account
+lives on the app's origin. So the app, which is signed in, hands the site a **scoped,
+read-only token**: `POST /api/jam-site/session` (the account, Bearer, 404 while off)
+mints `jst1.<payload>.<hmac>`, thirty days at most, renewed on every boot, written
+next to the signed-in hint (`pqp_jam_tok` on `.pqp.gg`, `localStorage` on a same-origin
+mount, removed on sign-out with the hint, `lib/jam-signed-in.ts`). The site sends it as
+the Bearer of exactly one route, `GET /api/jam-site/inbox`, which is answered **before
+the Bearer resolution** (like the public routes; pitfall 8 and 16: a Clerk token never
+reaches it, and this token never reaches a route that resolves a session). It lists
+song titles, first names, states and cover addresses: no media, no ids of people, no
+write, nothing else accepts the token. The key is derived from `CLERK_SECRET_KEY`
+(`pqp-jam-site-inbox`) so the playlist tokens and this one cannot verify as each other.
+The honest cost of a stateless token is no revocation: a copied one reads an inbox list
+until it expires (and a deleted account stops answering at once, the route asks the
+database). It is a bearer secret in a cookie a script on any `*.pqp.gg` host can read;
+what it can read is what the page itself draws. 401 on the site is "nothing", never an
+error: no badge, no line, the chip goes back to the app's own "Tuas músicas".
+
+**The choice (A): the site draws the list, the app draws the accept.** Two ways were on
+the table: (1) bring "Tuas músicas" and the accept card to the site, or (2) render the
+app's Jam views in a chrome-less "jam mode". Both are here, each where it is smaller and
+safer. The read-only list (badge, line, "Tuas músicas") is a few KB of JSON and a screen
+of plain markup, so the site draws it itself, in the site's look, with the site's
+read-only token. The accept card is not: it needs the pending part's media (which is not
+public), the lane audition ("Ouvir com a banda", the rest of the band playing) and a
+**write** (Aceitar, Recusar, Desfazer). Bringing that to the site would mean a
+write-capable credential on a subdomain and a second copy of the audition engine, so it
+stays in the app, in **jam mode**, where the real session authorises the write and the
+existing card is the only one.
+
+**Jam mode** (`lib/jam-mode.ts`, `components/jam/jam-mode-app.tsx`). An account created
+from the site must never be shown the chat app when a Jam link sends it through the app
+origin. When the flag is on, the account is jam-born and a Jam link brought it here (the
+visit's handover from the site is alive, or the address is already `/app/jam/...`),
+`App` returns the Jam view and nothing else: no rail, no Amigos, no first-run checklist,
+no corner cards, no "Baixa o app", no import. Closing a song, the back arrow and
+"Tuas músicas" all leave for the site (`JamPublicHost`'s `siteOnly`; the way out waits a
+moment for the token, `leaveForSite`, because a navigation aborts a request on its way).
+While the Jam config is on its way the app holds with the Jam holding screen rather than
+drawing the chat app. Anybody else is on the app as before: a member of a server who opens
+a public jam, and a jam-born account that opens `/app` with no Jam link. The age gate and
+the jam path of the first run (`lib/onboarding.ts`, age only) are untouched.
+
+**How an account is known to be jam-born.** There was no durable marker: `acquisition_ref`
+is a free label (a clip's `ref=clip-ana` is a jam door too). Every link the site hands
+to the app now ends with `site=jam` (`jamAttributionQuery`); `acquisitionFromLocation`
+reads it (that one value only) into the first-touch acquisition, which the app already
+sends once after sign-up; `recordAcquisition` writes `users.jam_site_origin_at` in the same
+guarded first-touch UPDATE (a timestamp, no default, a day-old account at most). It reaches
+the client as `siteOrigin` on `GET /api/jam-public/config` (flag on only). For the seconds
+before that read can say so, the browser keeps a marker scoped to ONE account id
+(`pqp:jam-born`). With the flag on, "Entrar" on the site is a Jam link too
+(`/app?jam=mine&ref=jam&site=jam`), so signing in lands on "Tuas músicas" and a jam-born
+account goes straight back to the site.
+
+**Notices.** The site shows them on its next load, from the same rows the app reads
+(`jamPublicInboxFor`, `myPublicParts`, `listJamTakeNotices`), so site and app cannot
+disagree. Parts waiting count for as long as they wait. Answers (`accepted`, `refused`)
+count until seen, and "seen" is this browser's own memory (opening "Tuas músicas", or
+closing the line): the token reads and never writes, so the app's own notice cards are
+untouched. The page re-reads when the tab comes back into view and every 90 seconds while
+visible. **Not in this change: email and push.** What they would take: the push exists
+for the starter (`sendJamTakePush`, `jam_take_notices`), so "a part arrived" already
+reaches a phone with a live token; for a person who has only ever been on the site that
+is nobody (no device token), so it needs (a) an email address, which the Jam site never
+asks for and Clerk holds, (b) a sender (`CLOUDFLARE_EMAIL` or similar, SPF/DKIM on
+`pqp.gg`), (c) a per-person opt-in and an unsubscribe route, (d) the same batching as
+`jam_take_notices` (one open item per song, at most one send per 30 minutes), and (e)
+copy review. Web push on the site is a service worker the site deliberately does not
+register. None of that was attempted.
+
+**Verified with** two real accounts on a two-origin rig (a local TLS site that answers
+`jam.pqp.gg` and `pqp.gg` over one CONNECT-only proxy, so the browser really holds two
+origins and a shared `.pqp.gg` cookie), a fake microphone fed from a wav, phone then
+desktop: Camila starts a song and copies the link, Diego sends a voice from it, Camila
+opens the bare site and sees the badge and the line, hears the part with the band and
+accepts in **three taps from the home** ("Ouvir", "Ouvir com a banda", "Aceitar"), and
+Diego's bare site says "Camila aceitou tua parte de voz". At no step either of them
+saw the chat app. **What localhost hides:** the real Cloudflare edge (Pages middleware,
+the 60 s config cache in front of `inbox`), Clerk (the dev bypass has no Clerk redirect
+round trip, so `site=jam` surviving a real sign-up redirect is covered by the stash's
+unit tests and by the same stash the other intents use, not observed), the production
+`Secure; Domain=.pqp.gg` cookie under Safari's tracking prevention and Brave (same-site,
+so they should not matter; not observed), and the real CORS answer from `api.pqp.gg`
+(the API's dev origin policy is looser).
+
 ## Where visitors came from (attribution)
 
 **Decision D7: no third-party analytics on the site.** It has no tag, pixel or

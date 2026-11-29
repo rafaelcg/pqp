@@ -12,7 +12,9 @@
  * of "Entrar"). Every call the site hands over still lands in the app, which
  * authorises it with the real session. A hint that is wrong (a copied cookie, a
  * sign-out in another browser) costs one click that ends on the app's own sign-in.
- * Never a token, an id, an email or an avatar address (those carry an id).
+ * Never a token, an id, an email or an avatar address (those carry an id). The one exception
+ * is a different thing with its own cookie, below: the site's read-only inbox token
+ * (`jam_site_inbox`), which opens a single list and nothing else.
  *
  * THREE CARRIERS, because the site and the app are not always one origin:
  *
@@ -253,6 +255,121 @@ function session(): Storage | null {
   }
 }
 
+// ------------------------------------------------------------ the site's token
+
+/**
+ * THE SITE'S READ-ONLY TOKEN (`jam_site_inbox`, `docs/JAM_SITE.md`). The hint above says WHO to draw;
+ * to draw what is WAITING for them the site must ask the API, and it has no session. The app hands it
+ * a token that opens exactly one read (`GET /api/jam-site/inbox`: song titles, first names, states),
+ * minted by `POST /api/jam-site/session`. It travels the same two carriers as the hint (a `.pqp.gg`
+ * cookie on the hosted instance, `localStorage` on a same-origin mount), is removed with the hint on
+ * sign-out, and is renewed on every boot. Unlike the hint it IS a bearer secret, of the smallest kind
+ * there is: it reads nothing but this one list, writes nothing and opens no media, so a script on a
+ * sibling subdomain that read the cookie learns what the person's inbox says and no more, and a
+ * deleted account stops answering at once.
+ */
+export const JAM_SITE_TOKEN_COOKIE = "pqp_jam_tok";
+export const JAM_SITE_TOKEN_KEY = "pqp:jam-site-token";
+
+/** Never longer than the server's own thirty days, whatever a response said. */
+const JAM_SITE_TOKEN_MAX_MS = JAM_SIGNED_IN_TTL_MS;
+
+/** What a token looks like: the server's `jst1.<payload>.<signature>`, URL-safe, so it needs no cookie escaping. */
+const TOKEN_SHAPE = /^jst1\.[A-Za-z0-9_-]{1,512}\.[A-Za-z0-9_-]{1,128}$/;
+
+export function isJamSiteToken(value: unknown): value is string {
+  return typeof value === "string" && TOKEN_SHAPE.test(value);
+}
+
+export function tokenCookie(token: string, expiresAtMs: number, now: number, hostname: string, secure: boolean): string {
+  const seconds = Math.max(0, Math.min(Math.floor((expiresAtMs - now) / 1000), Math.floor(JAM_SITE_TOKEN_MAX_MS / 1000)));
+  return `${JAM_SITE_TOKEN_COOKIE}=${token}; ${cookieAttributes(hostname, secure, seconds)}`;
+}
+
+export function clearedTokenCookie(hostname: string, secure: boolean): string {
+  return `${JAM_SITE_TOKEN_COOKIE}=; ${cookieAttributes(hostname, secure, 0)}`;
+}
+
+export function tokenFromCookieHeader(header: string | null | undefined): string | null {
+  if (!header) {
+    return null;
+  }
+  for (const part of header.split(";")) {
+    const at = part.indexOf("=");
+    if (at > 0 && part.slice(0, at).trim() === JAM_SITE_TOKEN_COOKIE) {
+      const value = part.slice(at + 1).trim();
+      return isJamSiteToken(value) ? value : null;
+    }
+  }
+  return null;
+}
+
+export function readStoredToken(storage: ReadableStorage | null, now: number = Date.now()): string | null {
+  if (!storage) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(storage.getItem(JAM_SITE_TOKEN_KEY) ?? "null");
+    if (!parsed || typeof parsed !== "object") {
+      return null;
+    }
+    const { token, until } = parsed as { token?: unknown; until?: unknown };
+    return isJamSiteToken(token) && typeof until === "number" && until > now ? token : null;
+  } catch {
+    // User-writable storage: anything unreadable is "no token".
+    return null;
+  }
+}
+
+/** The app, with a fresh token from the API: write it where the site reads it. */
+export function rememberJamSiteToken(token: string, expiresAtMs: number, now: number = Date.now()): void {
+  if (typeof window === "undefined" || !isJamSiteToken(token)) {
+    return;
+  }
+  const until = Math.min(expiresAtMs, now + JAM_SITE_TOKEN_MAX_MS);
+  try {
+    local()?.setItem(JAM_SITE_TOKEN_KEY, JSON.stringify({ token, until }));
+  } catch {
+    // Storage denied: the cookie still carries it.
+  }
+  try {
+    document.cookie = tokenCookie(token, until, now, window.location.hostname, window.location.protocol === "https:");
+  } catch {
+    // Cookies denied: a same-origin mount still reads the stored copy.
+  }
+}
+
+/** Take the token away everywhere it was written (sign-out, or Clerk found nobody). */
+export function forgetJamSiteToken(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    local()?.removeItem(JAM_SITE_TOKEN_KEY);
+  } catch {
+    // Nothing to do.
+  }
+  try {
+    document.cookie = clearedTokenCookie(window.location.hostname, window.location.protocol === "https:");
+  } catch {
+    // Nothing to do.
+  }
+}
+
+/** What the site holds now: the cookie, else the app's stored copy (same origin). Null when there is none or it ended. */
+export function readJamSiteToken(): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  let cookie: string | null = null;
+  try {
+    cookie = document.cookie;
+  } catch {
+    cookie = null;
+  }
+  return tokenFromCookieHeader(cookie) ?? readStoredToken(local());
+}
+
 /** The app, with an account ready: say so, for the site (every call renews the thirty days). */
 export function rememberSignedIn(displayName: string | null | undefined): void {
   if (typeof window === "undefined") {
@@ -274,6 +391,7 @@ export function forgetSignedIn(): void {
   }
   // The list hint belongs to the same session (`lib/jam-beta-listed.ts`).
   forgetJamBetaListed();
+  forgetJamSiteToken();
   clearStoredHint(local());
   clearStoredHint(session());
   try {

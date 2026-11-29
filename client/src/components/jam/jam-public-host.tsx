@@ -4,10 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
+import { leaveForSite } from "@/lib/jam-site-session";
 import { setJamHintContext, useJamHintContext } from "@/lib/jam-hint-context";
 import { jamNoticePlacement, jamNoticeQueue } from "@/lib/jam-notice-placement";
 import { leavesToJamSite, peekJamHandover, rebindJamHandover } from "@/lib/jam-handover";
-import { jamSiteHomeUrl, parsePublicJamPath, publicJamAppPath } from "@/lib/jam-public-links";
+import { jamSiteHomeUrl, jamSiteMineUrl, parsePublicJamPath, publicJamAppPath } from "@/lib/jam-public-links";
 import {
   openPublicJamById,
   publicJamRequestPath,
@@ -46,15 +47,26 @@ export interface JamPublicHostProps {
   ready: boolean;
   /** The view was left with no history to go back to: put the app's own address back. */
   onClosed: () => void;
+  /**
+   * Jam mode (`lib/jam-mode.ts`): the visitor came to jam, so there is no app to go back to. Every way out
+   * leaves for the site, and "Tuas músicas" is the site's own page, not the app's.
+   */
+  siteOnly?: boolean;
 }
 
-export function JamPublicHost({ viewerId, ready, onClosed }: JamPublicHostProps) {
+export function JamPublicHost({ viewerId, ready, onClosed, siteOnly = false }: JamPublicHostProps) {
   const { t, locale } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
   const me = useJamPublicMe(ready);
-  const { notices } = useJamPublicWaiting();
+  const { notices: allNotices } = useJamPublicWaiting();
   const route = ready ? parsePublicJamPath(location.pathname) : null;
+  // In jam mode the song that waiting parts belong to is already open, with the accept card on top of it:
+  // the card that says "chegou uma parte, ver e responder" above it would only say it twice.
+  const notices =
+    siteOnly && route?.kind === "song"
+      ? allNotices.filter((one) => !(one.kind === "take" && one.songId === route.songId))
+      : allNotices;
   const request = usePublicJamRequest();
   const handled = useRef(0);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -81,6 +93,10 @@ export function JamPublicHost({ viewerId, ready, onClosed }: JamPublicHostProps)
     // from. The browser's Back still returns to the app, and the app keeps its
     // "Voltar pra jam" strip for that. A different jam opened from the wall of a
     // member's own server closes the way it always did.
+    if (siteOnly) {
+      void leaveForSite(jamSiteHomeUrl(window.location, locale));
+      return;
+    }
     if (routeTarget && leavesToJamSite(peekJamHandover(), routeTarget)) {
       window.location.assign(jamSiteHomeUrl(window.location, locale));
       return;
@@ -92,7 +108,15 @@ export function JamPublicHost({ viewerId, ready, onClosed }: JamPublicHostProps)
     } else {
       onClosed();
     }
-  }, [location.key, locale, navigate, onClosed, routeTarget]);
+  }, [location.key, locale, navigate, onClosed, routeTarget, siteOnly]);
+
+  // Jam mode has no "Tuas músicas" of its own: the site draws it, in its own look.
+  const leavingForMine = siteOnly && route?.kind === "mine";
+  useEffect(() => {
+    if (leavingForMine) {
+      void leaveForSite(jamSiteMineUrl(window.location, locale), { replace: true });
+    }
+  }, [leavingForMine, locale]);
 
   // The account's own notices, as one toast.
   useEffect(() => {
@@ -179,7 +203,7 @@ export function JamPublicHost({ viewerId, ready, onClosed }: JamPublicHostProps)
   );
   return (
     <>
-      {route?.kind === "mine" && <JamMineView onClose={close} />}
+      {route?.kind === "mine" && !siteOnly && <JamMineView onClose={close} />}
       {route && route.kind !== "mine" && (
         <JamPublicView
           key={`${route.kind === "new" ? "new" : route.songId}:${viewEpoch}`}

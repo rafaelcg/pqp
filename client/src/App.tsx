@@ -139,6 +139,7 @@ import {
   isJamPublicNotice,
   canRecordOnFeatured,
   jamPublicReconnected,
+  loadJamPublicMe,
   openPublicJamsDoor,
   useJamPublicMe,
   useJamPublicTop,
@@ -489,6 +490,8 @@ import {
   takeJamIntent,
 } from "@/lib/jam-intent";
 import { noteJamHandover, useJamArrival } from "@/lib/jam-handover";
+import { jamBornHere, jamModeState, rememberJamBorn } from "@/lib/jam-mode";
+import { ensureJamSiteToken } from "@/lib/jam-site-session";
 import { parsePublicJamPath } from "@/lib/jam-public-links";
 import { forgetSignedIn, rememberSignedIn } from "@/lib/jam-signed-in";
 import {
@@ -531,6 +534,7 @@ import {
 } from "@/lib/jam-beta-notice";
 import { JamArrivalCard } from "@/components/onboarding/jam-arrival-card";
 import { JamHoldingScreen } from "@/components/onboarding/jam-holding-screen";
+import { JamModeApp } from "@/components/jam/jam-mode-app";
 import { JamPublicHost } from "@/components/jam/jam-public-host";
 import {
   addIntentFromSearch,
@@ -8845,6 +8849,35 @@ function MainAppContent({
   const jamPublicMe = useJamPublicMe(bootstrapReady);
   const jamNewsPending = jamPublicMe.announce && !isJamAnnouncementSeen();
   const jamTop = useJamPublicTop(jamNewsPending);
+  // The Jam site's inbox (`jam_site_inbox`, `docs/JAM_SITE.md`): with the flag on the app hands the
+  // site its read-only token, and an account that came to jam through a Jam link is shown the Jam
+  // view and nothing of the chat app (`lib/jam-mode.ts`).
+  const jamSiteAccountId = user?.id ?? null;
+  useEffect(() => {
+    if (bootstrapReady && jamSiteAccountId && jamPublicMe.siteInbox) {
+      ensureJamSiteToken(jamSiteAccountId);
+    }
+  }, [bootstrapReady, jamSiteAccountId, jamPublicMe.siteInbox]);
+  const jamModeRoute = parsePublicJamPath(location.pathname);
+  const jamModeWaiting = bootstrapReady && !jamPublicMe.loaded && (jamArrival !== null || jamModeRoute !== null);
+  const [jamModeGaveUp, setJamModeGaveUp] = useState(false);
+  useEffect(() => {
+    if (!jamModeWaiting) {
+      return;
+    }
+    // The answer never came (a network failure): the app is shown as it was rather than held for good.
+    const timer = window.setTimeout(() => setJamModeGaveUp(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, [jamModeWaiting]);
+  const jamMode = jamModeState({
+    configLoaded: jamPublicMe.loaded,
+    siteInbox: jamPublicMe.siteInbox,
+    siteOrigin: jamPublicMe.siteOrigin,
+    bornHere: jamBornHere(jamSiteAccountId),
+    handover: jamArrival,
+    route: jamModeRoute,
+    gaveUp: jamModeGaveUp,
+  });
   // The Jam beta list (`jam_teaser`, `lib/jam-beta.ts`, `docs/JAM_BETA.md`): this
   // account's row, asked once while the flag is on. A different account empties
   // the store. Off, nothing is asked and nothing below draws.
@@ -10364,7 +10397,16 @@ function MainAppContent({
      */
     if (acquisition) {
       void updateMe({ acquisition })
-        .then(() => acknowledgeAcquisition(storage, true))
+        .then((updated) => {
+          acknowledgeAcquisition(storage, true);
+          // Made from the Jam site (`site=jam` on every link it hands over): this browser knows it a
+          // moment before the config read can say so, so the account is marked here (`lib/jam-mode.ts`)
+          // and the config is read again for the durable answer (`users.jam_site_origin_at`).
+          if (acquisition.site === "jam" && typeof updated?.id === "string") {
+            rememberJamBorn(updated.id);
+            void loadJamPublicMe({ force: true });
+          }
+        })
         .catch((error: unknown) => {
           // A refusal for good (a 4xx) is cleared so it cannot loop; a
           // transient failure keeps the stash for the next load. Not worth a
@@ -11409,6 +11451,26 @@ function MainAppContent({
       />
       </>
     );
+  }
+
+  // Somebody who came to jam is shown the Jam and nothing of the chat app (`lib/jam-mode.ts`).
+  if (jamMode === "wait") {
+    return (
+      <JamHoldingScreen
+        handover={
+          jamArrival ?? {
+            target: jamModeRoute ? (jamModeRoute.kind === "song" ? jamModeRoute.songId : jamModeRoute.kind) : "mine",
+            record: false,
+            instrument: null,
+            title: null,
+            at: Date.now(),
+          }
+        }
+      />
+    );
+  }
+  if (jamMode === "on") {
+    return <JamModeApp viewerId={user?.id ?? null} handover={jamArrival} onClosed={closePublicJam} />;
   }
 
   const activeConversation =

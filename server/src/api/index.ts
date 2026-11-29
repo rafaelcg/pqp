@@ -397,6 +397,7 @@ import {
   adminJamPublicSongs,
   adminJamPublicUnpublish,
   handleJamPublicPublicRoute,
+  handleJamSiteInboxRoute,
   registerJamPublicRoutes,
   resetJamPublicRateLimits,
 } from "./jam-public-routes.js";
@@ -15537,6 +15538,13 @@ export async function handleApi(
   // other `/api/public/jams*` route is not matched at all while `jam_public`
   // is off, so it falls through to the 401 an unknown path gets.
   if (await handleJamPublicPublicRoute(req, res, pathname)) {
+    return;
+  }
+
+  // The Jam site's inbox read (`jam_site_inbox`): its own scoped token, not a
+  // Clerk session, so it is answered here and never reaches the Bearer
+  // resolution below. Not matched while the flag is off.
+  if (await handleJamSiteInboxRoute(req, res, pathname)) {
     return;
   }
 

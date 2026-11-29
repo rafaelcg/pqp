@@ -37,10 +37,12 @@ export const CONFIG_RECHECK_MS = 65_000;
  * abriu". A re-check is silent (the page stays as it is until the answer changes) and never runs while the site
  * is on: the home does not go to a holding page under somebody who is listening.
  */
-export function useJamConfig(): { state: ConfigState; teaser: boolean; retry: () => void } {
+export function useJamConfig(): { state: ConfigState; teaser: boolean; inbox: boolean; retry: () => void } {
   const [state, setState] = useState<ConfigState>("loading");
   /** The Jam beta list is open (`jam_teaser`): while the site is closed, the page says "Falta a tua parte" instead of "ainda não abriu". */
   const [teaser, setTeaser] = useState(false);
+  /** `jam_site_inbox`: the site draws the signed-in person's Jam state (`inbox.ts`). Only read while the site is on. */
+  const [inbox, setInbox] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -48,6 +50,7 @@ export function useJamConfig(): { state: ConfigState; teaser: boolean; retry: ()
     fetchJamConfig(controller.signal).then(
       (config) => {
         setTeaser(config.teaser === true);
+        setInbox(config.enabled && config.inbox === true);
         setState(config.enabled ? "on" : "off");
       },
       (error: unknown) => {
@@ -89,7 +92,7 @@ export function useJamConfig(): { state: ConfigState; teaser: boolean; retry: ()
       controller?.abort();
     };
   }, [waiting]);
-  return { state, teaser, retry: () => setAttempt((n) => n + 1) };
+  return { state, teaser, inbox, retry: () => setAttempt((n) => n + 1) };
 }
 
 export type JamTab = "top" | "needs" | "new" | "done";

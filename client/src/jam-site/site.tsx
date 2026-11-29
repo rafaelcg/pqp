@@ -3,6 +3,8 @@ import { mainHref } from "./attribution";
 import { AskProvider } from "./auth-sheet";
 import { useHead } from "./head";
 import { HomeBooting, HomePage } from "./home";
+import { InboxProvider } from "./inbox-context";
+import { MinePage } from "./mine";
 import { Link, mainOrigin, useJamRoute } from "./router";
 import { jamPath } from "./route";
 import { Page, Wordmark, CONTAINER, ThemeToggle } from "./shell";
@@ -66,7 +68,7 @@ function Booting() {
 
 export function JamSite() {
   const config = useJamConfig();
-  const { view } = useJamRoute();
+  const { view, search } = useJamRoute();
 
   if (config.state === "off") {
     // The Jam beta list is open (`jam_teaser`): "Falta a tua parte" instead of "ainda não abriu" (`teaser.tsx`).
@@ -74,6 +76,7 @@ export function JamSite() {
   }
   return (
     <AskProvider>
+      <InboxProvider enabled={config.state === "on" && config.inbox}>
       <Page>
         {config.state === "loading" ? (
           view.kind === "home" ? <HomeBooting /> : <Booting />
@@ -87,11 +90,13 @@ export function JamSite() {
         ) : view.kind === "song" ? (
           <SongPage key={view.songId} songId={view.songId} />
         ) : view.kind === "home" ? (
-          <HomePage />
+          // "Tuas músicas" is the home with `?mine=1`: no address of its own for the edge to learn (`mine.tsx`).
+          config.inbox && search.get("mine") === "1" ? <MinePage /> : <HomePage />
         ) : (
           <NotFound />
         )}
       </Page>
+      </InboxProvider>
     </AskProvider>
   );
 }

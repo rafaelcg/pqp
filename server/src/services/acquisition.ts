@@ -115,11 +115,12 @@ export async function recordAcquisition(
        acquisition_ref = $6,
        acquisition_landing = $7,
        acquisition_signup_s = $8,
+       jam_site_origin_at = CASE WHEN $9::boolean THEN now() END,
        acquisition_at = now()
      WHERE id = $1
        AND acquisition_at IS NULL
        AND created_at > now() - interval '1 day'`,
-    [userId, ...values, signupSeconds],
+    [userId, ...values, signupSeconds, input.site === "jam"],
   );
   if ((result.rowCount ?? 0) > 0) {
     logAcquired(userId, input);

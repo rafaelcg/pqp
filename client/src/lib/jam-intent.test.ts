@@ -57,7 +57,7 @@ describe("the URL", () => {
   it("\"my songs\" is an intent of its own, the one the site's account chip hands over (round 3, N-3)", () => {
     expect(jamIntentFromSearch("?jam=mine")).toEqual({ kind: "mine" });
     expect(jamIntentFromSearch("?jam=MINE&ref=jam")).toEqual({ kind: "mine" });
-    expect(jamIntentHref({ kind: "mine" })).toBe("/app?jam=mine&ref=jam");
+    expect(jamIntentHref({ kind: "mine" })).toBe("/app?jam=mine&ref=jam&site=jam");
     expect(jamReturnPath({ kind: "mine" })).toBe("/jam");
     const storage = new Map<string, string>();
     const store = {
@@ -99,9 +99,9 @@ describe("the URL", () => {
     const intent = { kind: "song", songId: ID, record: true, instrument: "keys", act: null, trackId: null } as const;
     const href = jamIntentHref(intent, "https://pqp.gg");
     // No `ref` on the site's own address: the hand-over says `ref=jam`.
-    expect(href).toBe(`https://pqp.gg/app?jam=${ID}&record=1&instrument=keys&ref=jam`);
+    expect(href).toBe(`https://pqp.gg/app?jam=${ID}&record=1&instrument=keys&ref=jam&site=jam`);
     expect(jamIntentFromSearch(new URL(href).search)).toEqual(intent);
-    expect(jamIntentHref({ kind: "new" })).toBe("/app?jam=new&ref=jam");
+    expect(jamIntentHref({ kind: "new" })).toBe("/app?jam=new&ref=jam&site=jam");
   });
 
   it("names where the app sends somebody back to", () => {
@@ -190,8 +190,8 @@ describe("attribution through the hand-over", () => {
   const intent = { kind: "song", songId: ID, record: true, instrument: null, act: null, trackId: null } as const;
 
   it("says ref=jam when the site was opened with no ref", () => {
-    expect(jamAttributionQuery(null)).toBe("ref=jam");
-    expect(jamAttributionQuery({ utm_source: "newsletter" })).toBe("ref=jam&utm_source=newsletter");
+    expect(jamAttributionQuery(null)).toBe("ref=jam&site=jam");
+    expect(jamAttributionQuery({ utm_source: "newsletter" })).toBe("ref=jam&utm_source=newsletter&site=jam");
     expect(jamIntentHref(intent, "https://pqp.gg", null)).toContain("&ref=jam");
   });
 
@@ -276,8 +276,8 @@ describe("attribution through the hand-over", () => {
   });
 
   it("keeps the attribution on a plain link to the main site", () => {
-    expect(jamMainHref("/app", "https://pqp.gg", null)).toBe("https://pqp.gg/app?ref=jam");
-    expect(jamMainHref("/c/ensaio", "https://pqp.gg", { ref: "clip-ana" })).toBe("https://pqp.gg/c/ensaio?ref=clip-ana");
-    expect(jamMainHref("/", "", null)).toBe("/?ref=jam");
+    expect(jamMainHref("/app", "https://pqp.gg", null)).toBe("https://pqp.gg/app?ref=jam&site=jam");
+    expect(jamMainHref("/c/ensaio", "https://pqp.gg", { ref: "clip-ana" })).toBe("https://pqp.gg/c/ensaio?ref=clip-ana&site=jam");
+    expect(jamMainHref("/", "", null)).toBe("/?ref=jam&site=jam");
   });
 });

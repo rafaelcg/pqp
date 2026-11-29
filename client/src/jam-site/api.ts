@@ -1,4 +1,5 @@
 import type {
+  JamSiteInboxResponse,
   PublicJamConfig,
   PublicJamListResponse,
   PublicJamSongDetail,
@@ -76,7 +77,7 @@ async function read<T>(path: string, signal?: AbortSignal, init?: RequestInit): 
     response = await fetch(`${base()}${path}`, {
       ...init,
       signal,
-      headers: { accept: "application/json" },
+      headers: { accept: "application/json", ...(init?.headers as Record<string, string> | undefined) },
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
@@ -104,7 +105,88 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
  */
 export async function fetchJamConfig(signal?: AbortSignal, options: { fresh?: boolean } = {}): Promise<PublicJamConfig> {
   const body = await read<unknown>("/api/public/jams/config", signal, options.fresh ? { cache: "reload" } : undefined);
-  return { enabled: isObject(body) && body.enabled === true, teaser: isObject(body) && body.teaser === true };
+  return {
+    enabled: isObject(body) && body.enabled === true,
+    teaser: isObject(body) && body.teaser === true,
+    // `jam_site_inbox`: the site may draw the signed-in person's Jam state (`inbox.ts`).
+    inbox: isObject(body) && body.inbox === true,
+  };
+}
+
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const text = (value: unknown): string => (typeof value === "string" ? clean(value) : "");
+const textOrNull = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? clean(value) : null);
+const INSTRUMENT_NAMES = ["guitar", "bass", "drums", "vocals", "keys", "other"] as const;
+const instruments = (value: unknown): JamSiteInboxResponse["waiting"][number]["instruments"] =>
+  list(value).filter((one): one is (typeof INSTRUMENT_NAMES)[number] => typeof one === "string" && (INSTRUMENT_NAMES as readonly string[]).includes(one));
+const count = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
+
+/**
+ * The site's inbox (`GET /api/jam-site/inbox`, `jam_site_inbox`): the ONE read that is not public, made
+ * with the token the app left (`lib/jam-signed-in.ts`) as the Bearer, never a Clerk session. A 401 means
+ * the token ended or the person signed out elsewhere; the caller treats it as "nothing to show".
+ * Every field is checked here because the site draws it as text: an entry that is not the shape is dropped,
+ * and a body that is not an object is an error, like a down API.
+ */
+export async function fetchJamInbox(token: string, signal?: AbortSignal): Promise<JamSiteInboxResponse> {
+  const body = await read<unknown>("/api/jam-site/inbox", signal, { headers: { authorization: `Bearer ${token}` } });
+  if (!isObject(body)) {
+    throw new JamApiError(502, "bad inbox");
+  }
+  const id = (value: unknown): value is string => typeof value === "string" && value !== "";
+  return {
+    waiting: list(body.waiting).flatMap((raw) =>
+      isObject(raw) && id(raw.songId) && count(raw.count) > 0
+        ? [{ songId: raw.songId, title: text(raw.title), count: count(raw.count), instruments: instruments(raw.instruments), from: textOrNull(raw.from), at: text(raw.at) }]
+        : [],
+    ),
+    songs: list(body.songs).flatMap((raw) =>
+      isObject(raw) && id(raw.songId)
+        ? [
+            {
+              songId: raw.songId,
+              title: text(raw.title),
+              coverUrl: typeof raw.coverUrl === "string" && raw.coverUrl !== "" ? resolveApiUrl(raw.coverUrl) : null,
+              parts: count(raw.parts),
+              plays: count(raw.plays),
+              status: raw.status === "review" ? ("review" as const) : ("live" as const),
+              publishedAt: text(raw.publishedAt),
+            },
+          ]
+        : [],
+    ),
+    sent: list(body.sent).flatMap((raw) =>
+      isObject(raw) && id(raw.trackId) && id(raw.songId)
+        ? [
+            {
+              trackId: raw.trackId,
+              songId: raw.songId,
+              title: text(raw.title),
+              instrument: instruments([raw.instrument])[0] ?? ("other" as const),
+              state: raw.state === "in" || raw.state === "refused" ? raw.state : ("waiting" as const),
+              startedBy: textOrNull(raw.startedBy),
+              sentAt: text(raw.sentAt),
+              answeredAt: textOrNull(raw.answeredAt),
+            },
+          ]
+        : [],
+    ),
+    answers: list(body.answers).flatMap((raw) =>
+      isObject(raw) && id(raw.id) && id(raw.songId)
+        ? [
+            {
+              id: raw.id,
+              kind: raw.kind === "refused" ? ("refused" as const) : ("accepted" as const),
+              songId: raw.songId,
+              title: text(raw.title),
+              instruments: instruments(raw.instruments),
+              by: textOrNull(raw.by),
+              at: text(raw.at),
+            },
+          ]
+        : [],
+    ),
+  };
 }
 
 export interface JamListParams {

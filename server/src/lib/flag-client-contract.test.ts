@@ -710,16 +710,18 @@ describe("jam_public against the public jam configs", () => {
     );
   });
 
-  it("the shared contract's public config is `{ enabled, teaser }` and nothing else, as the route sends it", () => {
+  it("the shared contract's public config is `{ enabled, teaser, inbox }` and nothing else, as the route sends it", () => {
     const shared = readFileSync(
       path.resolve(here, "../../../packages/shared/src/jam-public.ts"),
       "utf8",
     );
     const body = /export const publicJamConfigSchema = z\.object\(\{([\s\S]*?)\n\}\);/.exec(shared)?.[1];
     expect(body, "publicJamConfigSchema not found in jam-public.ts").toBeTruthy();
-    expect([...body!.matchAll(/^ {2}([A-Za-z]\w*):/gm)].map((match) => match[1])).toEqual(["enabled", "teaser"]);
+    expect([...body!.matchAll(/^ {2}([A-Za-z]\w*):/gm)].map((match) => match[1])).toEqual(["enabled", "teaser", "inbox"]);
     const routes = readFileSync(path.join(serverSrc, "api/jam-public-routes.ts"), "utf8");
-    expect(routes).toContain("sendPublic(req, res, { enabled: jamPublicEnabled(), teaser: jamTeaserEnabled() }, 60)");
+    expect(routes).toMatch(
+      /sendPublic\(\s*req,\s*res,\s*\{ enabled: jamPublicEnabled\(\), teaser: jamTeaserEnabled\(\), inbox: jamSiteInboxEnabled\(\) \},\s*60,?\s*\)/,
+    );
     const lib = readFileSync(path.join(serverSrc, "lib/jam-public-config.ts"), "utf8");
     expect(lib).toMatch(/isEnabled\("jam_public"\)/);
   });
@@ -1070,6 +1072,8 @@ describe("jam_announcement against the jam-public config the client reads", () =
       "uploads",
       "announce",
       "teaser",
+      "siteInbox",
+      "siteOrigin",
     ]);
   });
 
@@ -1118,5 +1122,42 @@ describe("jam_teaser against the configs the client and the site read", () => {
   it("the dashboard has a note for it", () => {
     const dashboard = readFileSync(path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"), "utf8");
     expect(dashboard).toMatch(/\bjam_teaser:\s*"/);
+  });
+});
+
+/**
+ * `jam_site_inbox`: the Jam site's inbox (badge, line, "Tuas músicas" on the site, the chrome-less
+ * Jam view for an account that came from the site). Global, off by default, riding on `jam_public`,
+ * served as `inbox` on the site's config and as `siteInbox` / `siteOrigin` on the signed-in one.
+ */
+describe("jam_site_inbox against the configs the client and the site read", () => {
+  it("is global, off by default, and served where the client reads it", () => {
+    const def = FEATURE_FLAGS.jam_site_inbox;
+    expect(def.perServer).toBe(false);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toContain("GET /api/public/jams/config (inbox)");
+    expect(def.clientVia).toContain("GET /api/jam-public/config (siteInbox, siteOrigin)");
+  });
+
+  it("the server sends it on both configs, from the flag AND jam_public", () => {
+    const lib = readFileSync(path.join(serverSrc, "lib/jam-public-config.ts"), "utf8");
+    expect(lib).toMatch(/jamSiteInboxEnabled\(\)[^{]*\{\s*return jamPublicEnabled\(\) && isEnabled\("jam_site_inbox"\);/);
+    const service = readFileSync(path.join(serverSrc, "services/jam-public.ts"), "utf8");
+    expect(service).toMatch(/siteInbox,\s/);
+    const routes = readFileSync(path.join(serverSrc, "api/jam-public-routes.ts"), "utf8");
+    expect(routes).toMatch(/inbox: jamSiteInboxEnabled\(\)/);
+  });
+
+  it("the client and the site keep the fields and read them", () => {
+    const store = readFileSync(path.join(clientSrc, "lib/jam-public-store.ts"), "utf8");
+    expect(store).toMatch(/answer\.siteInbox === true/);
+    expect(store).toMatch(/answer\.siteOrigin === true/);
+    const site = readFileSync(path.join(clientSrc, "jam-site/api.ts"), "utf8");
+    expect(site).toMatch(/body\.inbox === true/);
+  });
+
+  it("the dashboard has a note for it", () => {
+    const dashboard = readFileSync(path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"), "utf8");
+    expect(dashboard).toMatch(/\bjam_site_inbox:\s*"/);
   });
 });

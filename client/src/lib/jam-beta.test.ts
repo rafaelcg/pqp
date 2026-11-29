@@ -329,7 +329,7 @@ describe("the intent that carries the popup through sign-up", () => {
 
   it("the site's button goes to the app with the intent, the site's tag by default and the clip's when it has one", () => {
     expect(jamBetaIntentHref("https://pqp.gg", null)).toBe(
-      `https://pqp.gg/app?intent=jam-beta&ref=${JAM_BETA_SITE_REF}`,
+      `https://pqp.gg/app?intent=jam-beta&ref=${JAM_BETA_SITE_REF}&site=jam`,
     );
     expect(JAM_BETA_SITE_REF).toBe("jam-teaser");
     const url = new URL(jamBetaIntentHref("https://pqp.gg", { ref: "clip-teaser", utm_source: "x" }));

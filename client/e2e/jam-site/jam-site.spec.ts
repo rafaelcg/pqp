@@ -1521,13 +1521,13 @@ test.describe("the language", () => {
     test("a language asked for rides into the app, and one only implied by the browser does not", async ({ page }) => {
       await mockApi(page);
       await page.goto("/jam");
-      await expect(page.locator("header").getByRole("link", { name: "Entrar" })).toHaveAttribute("href", "/app?ref=jam");
+      await expect(page.locator("header").getByRole("link", { name: "Entrar" })).toHaveAttribute("href", "/app?ref=jam&site=jam");
       await page.getByRole("button", { name: "English" }).click();
       await expect(page.locator("html")).toHaveAttribute("lang", "en");
-      await expect(page.locator("header").getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/app?ref=jam&lang=en");
+      await expect(page.locator("header").getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/app?ref=jam&site=jam&lang=en");
       await page.locator("[data-jam-start]").click();
       await page.getByRole("button", { name: "Create an account and start" }).click();
-      await expect(page).toHaveURL(/\/app\?jam=new&ref=jam&lang=en$/);
+      await expect(page).toHaveURL(/\/app\?jam=new&ref=jam&site=jam&lang=en$/);
     });
   });
 

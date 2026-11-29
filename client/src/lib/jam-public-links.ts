@@ -71,6 +71,17 @@ export function jamSiteHomeUrl(where: Where = window.location, lang: string | nu
 }
 
 /**
+ * The site's own "Tuas músicas" (`/?mine=1` on the host, `/jam?mine=1` on a path mount): the songs a
+ * person started and the parts they sent, drawn by the site (`jam_site_inbox`). Like the home, it says
+ * the visitor is signed in and carries the app's language on the hosted instance.
+ */
+export function jamSiteMineUrl(where: Where = window.location, lang: string | null = null): string {
+  const hosted = hostedOnPqp(where.hostname);
+  const href = withSignedParam(`${jamSiteBase(where)}?mine=1`);
+  return hosted && lang ? `${href}&lang=${encodeURIComponent(lang)}` : href;
+}
+
+/**
  * The address anybody can open a public jam at, for a link the person follows
  * themselves ("see it live"). What is shared or copied is `jamPublicSongLink`
  * (`lib/jam-share-link.ts`), the one builder, which tags it `ref=share`.

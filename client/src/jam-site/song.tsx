@@ -10,6 +10,7 @@ import { ShareMenu, shareFromButton } from "./share-menu";
 import { useAsk } from "./auth-sheet";
 import { useHead } from "./head";
 import { SongCover } from "./art";
+import { SongInboxNotice } from "./inbox-ui";
 import { takesParts } from "./featured";
 import { asInstrument, type Instrument } from "./instruments";
 import { usePauseWhenCovered } from "./cover";
@@ -189,6 +190,7 @@ function Ready({ detail, fromApp, appRecord, player }: { detail: PublicJamSongDe
       </Link>
 
       {fromApp && <FromAppNotice body={appRecord ? jt("fromApp.record") : jt("fromApp.body")} />}
+      <SongInboxNotice songId={song.id} />
 
       <div className="mt-4 flex items-center gap-4 sm:gap-5">
         <SongCover song={song} className="h-16 w-16 sm:h-24 sm:w-24" />

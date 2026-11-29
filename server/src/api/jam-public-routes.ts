@@ -28,7 +28,7 @@ import {
   sendDatabaseUnavailable,
   sendError,
 } from "../lib/http.js";
-import { jamPublicEnabled, jamTeaserEnabled } from "../lib/jam-public-config.js";
+import { jamPublicEnabled, jamSiteInboxEnabled, jamTeaserEnabled } from "../lib/jam-public-config.js";
 import { clientAddress, createRateLimiter } from "../lib/rate-limit.js";
 import { Created, NoContent } from "../lib/route-results.js";
 import type { Router } from "../lib/router.js";
@@ -62,6 +62,8 @@ import {
   type JamPublicActor,
 } from "../services/jam-public.js";
 import { jamPlays, jamPlayViewer } from "../services/jam-public-plays.js";
+import { jamSiteAccountActive, jamSiteInboxFor } from "../services/jam-site-inbox.js";
+import { bearerOf, mintJamSiteToken, verifyJamSiteToken } from "../services/jam-site-token.js";
 import { ackJamTakeNotice, listJamTakeNotices } from "../services/jam-take-notices.js";
 import { computeMemberPermissions } from "../services/permissions.js";
 import { isInstanceModerator } from "../services/reports.js";
@@ -192,7 +194,12 @@ export async function handleJamPublicPublicRoute(
     if (take(configLimiter, "config", req, res)) {
       // `teaser` is the closed page's list state (`jam_teaser`); it is only
       // read while `enabled` is false, and false itself is the page as it was.
-      sendPublic(req, res, { enabled: jamPublicEnabled(), teaser: jamTeaserEnabled() }, 60);
+      sendPublic(
+        req,
+        res,
+        { enabled: jamPublicEnabled(), teaser: jamTeaserEnabled(), inbox: jamSiteInboxEnabled() },
+        60,
+      );
     }
     return true;
   }
@@ -298,6 +305,88 @@ export async function handleJamPublicPublicRoute(
   }
 }
 
+// ------------------------------------------------------ the site's inbox door
+
+const INBOX_PATH = "/api/jam-site/inbox";
+/** A page load of the site, and the tab coming back into view: a few a minute at most. */
+const inboxLimiter = createRateLimiter({ capacity: 30, refillPerSecond: 0.5 });
+const inboxAddressLimiter = createRateLimiter({ capacity: 120, refillPerSecond: 2 });
+const sessionLimiter = createRateLimiter({ capacity: 10, refillPerSecond: 1 / 30 });
+
+export function resetJamSiteRateLimits(): void {
+  inboxLimiter.reset();
+  inboxAddressLimiter.reset();
+  sessionLimiter.reset();
+}
+
+function sendPrivate(req: IncomingMessage, res: ServerResponse, status: number, body: unknown): void {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    "Content-Type": "application/json",
+    "Content-Length": String(Buffer.byteLength(payload)),
+    // Per person: no cache keeps a copy for anybody else.
+    "Cache-Control": "no-store",
+    ...SECURITY_HEADERS,
+    ...corsHeaders(req),
+  });
+  res.end(payload);
+}
+
+/**
+ * `GET /api/jam-site/inbox`, the site's one read (`jam_site_inbox`). Answered BEFORE the
+ * Bearer resolution (pitfall 8, and 16: the header here is NOT a Clerk token and must not be
+ * resolved as one), with the site's own scoped token, which opens this route and no other.
+ * Not matched at all while the flag is off, so it falls through to the 401 of an unknown
+ * path. Returns true when it answered the request.
+ */
+export async function handleJamSiteInboxRoute(
+  req: IncomingMessage,
+  res: ServerResponse,
+  pathname: string,
+): Promise<boolean> {
+  if (pathname !== INBOX_PATH || !jamSiteInboxEnabled()) {
+    return false;
+  }
+  try {
+    if (req.method !== "GET") {
+      res.setHeader("Allow", "GET, OPTIONS");
+      sendError(res, 405, "Method not allowed", req);
+      return true;
+    }
+    const address = `jam-site-inbox:${clientAddress(req as never)}`;
+    if (!inboxAddressLimiter.take(address)) {
+      res.setHeader("Retry-After", String(inboxAddressLimiter.retryAfter(address)));
+      sendError(res, 429, "Too many requests", req);
+      return true;
+    }
+    const userId = verifyJamSiteToken(bearerOf(req.headers.authorization));
+    if (!userId) {
+      // One answer for missing, malformed, forged and expired: the site clears its copy and shows nothing.
+      sendError(res, 401, "Unauthorized", req);
+      return true;
+    }
+    if (!inboxLimiter.take(userId)) {
+      res.setHeader("Retry-After", String(inboxLimiter.retryAfter(userId)));
+      sendError(res, 429, "Too many requests", req);
+      return true;
+    }
+    if (!(await jamSiteAccountActive(userId))) {
+      sendError(res, 401, "Unauthorized", req);
+      return true;
+    }
+    sendPrivate(req, res, 200, await jamSiteInboxFor(userId));
+    return true;
+  } catch (error) {
+    if (error instanceof DatabaseUnavailableError) {
+      sendDatabaseUnavailable(res, req);
+      return true;
+    }
+    console.error("[jam-site] inbox failed:", error);
+    sendError(res, 503, "Temporarily unavailable", req);
+    return true;
+  }
+}
+
 // ----------------------------------------------------- authenticated routes
 
 /**
@@ -357,6 +446,23 @@ async function songForPublication(
 
 export function registerJamPublicRoutes(router: Router): void {
   router.get("/api/jam-public/config", async ({ user }) => jamPublicConfigFor(user.id));
+
+  // The site's read-only inbox token (`jam_site_inbox`): the app, which is signed in, asks for it
+  // once per boot and writes it where jam.pqp.gg can read it. 404 with the flag off, like a route
+  // that does not exist.
+  router.post("/api/jam-site/session", async ({ user }) => {
+    if (!jamSiteInboxEnabled()) {
+      throw new HttpError(404, JAM_NOT_FOUND);
+    }
+    if (!sessionLimiter.take(user.id)) {
+      throw new HttpError(429, "Too many requests");
+    }
+    const minted = mintJamSiteToken(user.id);
+    if (!minted) {
+      throw new HttpError(404, JAM_NOT_FOUND);
+    }
+    return minted;
+  });
 
   // A standalone public jam. 201, or 200 for a nonce retry.
   router.post("/api/jam-public/songs", async ({ req, user }) => {

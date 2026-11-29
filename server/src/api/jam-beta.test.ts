@@ -199,7 +199,7 @@ describeDb("the Jam beta list", () => {
         jamPublicMeConfigSchema.parse((await call(owner, "GET", "/api/jam-public/config")).body),
       ).toMatchObject({ enabled: false, teaser: false });
       const site = await call(stranger, "GET", "/api/public/jams/config");
-      expect(publicJamConfigSchema.parse(site.body)).toEqual({ enabled: false, teaser: false });
+      expect(publicJamConfigSchema.parse(site.body)).toEqual({ enabled: false, teaser: false, inbox: false });
     });
   });
 
@@ -213,11 +213,11 @@ describeDb("the Jam beta list", () => {
         jamPublicMeConfigSchema.parse((await call(owner, "GET", "/api/jam-public/config")).body),
       ).toMatchObject({ enabled: false, teaser: true });
       const site = await call("public", "GET", "/api/public/jams/config");
-      expect(site.body).toEqual({ enabled: false, teaser: true });
+      expect(site.body).toEqual({ enabled: false, teaser: true, inbox: false });
       // Public jams opening later does not take the list away; the site draws it only while closed.
       await flag("jam_public", true);
       const open = await call("public", "GET", "/api/public/jams/config");
-      expect(open.body).toEqual({ enabled: true, teaser: true });
+      expect(open.body).toEqual({ enabled: true, teaser: true, inbox: false });
     });
 
     it("turning it off again is the same nothing", async () => {

@@ -426,6 +426,12 @@ export const publicJamConfigSchema = z.object({
    * Absent from an API that predates it: read it as off.
    */
   teaser: z.boolean().optional(),
+  /**
+   * The site may draw a signed-in person's Jam state (`jam_site_inbox`, only ever true beside
+   * `enabled`): the header badge, the line at the top of the home and "Tuas músicas" on the site
+   * itself. Absent from an API that predates it: read it as off. `docs/JAM_SITE.md`.
+   */
+  inbox: z.boolean().optional(),
 });
 export type PublicJamConfig = z.infer<typeof publicJamConfigSchema>;
 
@@ -588,6 +594,18 @@ export const jamPublicMeConfigSchema = z.object({
    * that predates it: read it as off. `docs/JAM_BETA.md`.
    */
   teaser: z.boolean().optional(),
+  /**
+   * `jam_site_inbox` (only ever true beside `enabled`): the app mints the site's read-only inbox
+   * token for this account (`POST /api/jam-site/session`) and a Jam link opens the chrome-less
+   * Jam view for an account that came from the site. Absent from an API that predates it: off.
+   */
+  siteInbox: z.boolean().optional(),
+  /**
+   * This account was created from the Jam site (`users.jam_site_origin_at`, set once from the
+   * first-touch acquisition's `site: "jam"`). Only ever true beside `siteInbox`: it is what keeps
+   * the chat app's first-run surfaces off a person who came to jam.
+   */
+  siteOrigin: z.boolean().optional(),
 });
 export type JamPublicMeConfig = z.infer<typeof jamPublicMeConfigSchema>;
 
@@ -771,6 +789,77 @@ export const jamPublicMyPartsResponseSchema = z.object({
   parts: z.array(jamPublicMyPartSchema),
 });
 export type JamPublicMyPartsResponse = z.infer<typeof jamPublicMyPartsResponseSchema>;
+
+// ------------------------------------------------------- the site's inbox
+
+/**
+ * THE SITE'S INBOX (`jam_site_inbox`, `docs/JAM_SITE.md` "Your Jam on the site").
+ *
+ * The site (`jam.pqp.gg`) loads no auth, so it cannot ask the account's own routes anything. The
+ * app, which is signed in, hands it a SCOPED, READ-ONLY token instead:
+ *
+ *   POST /api/jam-site/session   (the account, Bearer)   -> { token, expiresAt }
+ *   GET  /api/jam-site/inbox     (that token as Bearer)  -> jamSiteInboxResponseSchema
+ *
+ * The token names an account and nothing else, opens exactly the one read below (a list of
+ * song titles, first names and states: no media, no write, no other route), and is thirty days
+ * at most. The read is handled BEFORE the Bearer resolution, like the public routes, so a Clerk
+ * token never reaches it and this one never reaches anything else.
+ */
+export const jamSiteSessionResponseSchema = z.object({
+  token: z.string(),
+  expiresAt: z.string(),
+});
+export type JamSiteSessionResponse = z.infer<typeof jamSiteSessionResponseSchema>;
+
+/** One of the account's own songs, with parts waiting on it, from the starter's point of view. */
+export const jamSiteWaitingSchema = z.object({
+  songId: uuid,
+  title: z.string(),
+  /** Parts waiting on this song (not in the mix yet). */
+  count: z.number().int().positive(),
+  instruments: z.array(jamInstrumentSchema.catch("other")),
+  /** First name of whoever sent the newest one; null when the account is gone. */
+  from: z.string().nullable(),
+  /** When the newest one arrived. */
+  at: z.string(),
+});
+export type JamSiteWaiting = z.infer<typeof jamSiteWaitingSchema>;
+
+export const jamSiteSongSchema = z.object({
+  songId: uuid,
+  title: z.string(),
+  /** The public cover's address, or null (the site draws its generated one). */
+  coverUrl: z.string().nullable(),
+  /** Parts in the mix. */
+  parts: z.number().int().nonnegative(),
+  plays: z.number().int().nonnegative(),
+  /** `live`: the public page answers. `review`: held for an operator, no page yet. */
+  status: z.enum(["live", "review"]),
+  publishedAt: z.string(),
+});
+export type JamSiteSong = z.infer<typeof jamSiteSongSchema>;
+
+/** The starter's answer to a part the account sent, from the open `accepted` and `refused` notices. */
+export const jamSiteAnswerSchema = z.object({
+  id: uuid,
+  kind: z.enum(["accepted", "refused"]),
+  songId: uuid,
+  title: z.string(),
+  instruments: z.array(jamInstrumentSchema.catch("other")),
+  /** First name of the starter; null when the account is gone. */
+  by: z.string().nullable(),
+  at: z.string(),
+});
+export type JamSiteAnswer = z.infer<typeof jamSiteAnswerSchema>;
+
+export const jamSiteInboxResponseSchema = z.object({
+  waiting: z.array(jamSiteWaitingSchema),
+  songs: z.array(jamSiteSongSchema),
+  sent: z.array(jamPublicMyPartSchema),
+  answers: z.array(jamSiteAnswerSchema),
+});
+export type JamSiteInboxResponse = z.infer<typeof jamSiteInboxResponseSchema>;
 
 // -------------------------------------------------------------- frames
 

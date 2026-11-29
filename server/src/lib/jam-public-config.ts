@@ -46,6 +46,17 @@ export function jamTeaserEnabled(): boolean {
   return isEnabled("jam_teaser");
 }
 
+/**
+ * The site's inbox: the badge, the line and "Tuas músicas" on `jam.pqp.gg`, the token that
+ * feeds them, and the chrome-less Jam view for an account that came from the site (runtime flag
+ * `jam_site_inbox`, global, default off, `JAM_SITE_INBOX` as its environment default). Rides on
+ * `jam_public`, like `jam_announcement`: it can never point at a door that is shut. Served as
+ * `inbox` on `GET /api/public/jams/config` and `siteInbox` on `GET /api/jam-public/config`.
+ */
+export function jamSiteInboxEnabled(): boolean {
+  return jamPublicEnabled() && isEnabled("jam_site_inbox");
+}
+
 /** The `error` token of a write refused while the flag is off. */
 export const JAM_PUBLIC_OFF = JAM_PUBLIC_ERRORS.off;
 

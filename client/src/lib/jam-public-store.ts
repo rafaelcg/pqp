@@ -54,6 +54,14 @@ export interface JamPublicMeState {
    * `enabled`: the list exists to be joined while public jams are still closed.
    */
   teaser: boolean;
+  /**
+   * `jam_site_inbox`: the site's inbox is on (the server only says yes beside `enabled`). The app
+   * hands the site its read-only token, and a Jam link opens the chrome-less Jam view for an
+   * account that came from the site (`lib/jam-mode.ts`).
+   */
+  siteInbox: boolean;
+  /** This account was created from the Jam site (`users.jam_site_origin_at`); only ever true beside `siteInbox`. */
+  siteOrigin: boolean;
 }
 
 const UNKNOWN: JamPublicMeState = {
@@ -63,6 +71,8 @@ const UNKNOWN: JamPublicMeState = {
   uploads: false,
   announce: false,
   teaser: false,
+  siteInbox: false,
+  siteOrigin: false,
 };
 
 export interface JamPublicWaiting {
@@ -153,6 +163,8 @@ export function loadJamPublicMe(options: { force?: boolean } = {}): Promise<void
         uploads: answer.uploads === true,
         announce: answer.enabled === true && answer.announce === true,
         teaser: answer.teaser === true,
+        siteInbox: answer.enabled === true && answer.siteInbox === true,
+        siteOrigin: answer.enabled === true && answer.siteInbox === true && answer.siteOrigin === true,
       };
       const changed =
         !me.loaded ||
@@ -160,7 +172,9 @@ export function loadJamPublicMe(options: { force?: boolean } = {}): Promise<void
         me.publishing !== next.publishing ||
         me.uploads !== next.uploads ||
         me.announce !== next.announce ||
-        me.teaser !== next.teaser;
+        me.teaser !== next.teaser ||
+        me.siteInbox !== next.siteInbox ||
+        me.siteOrigin !== next.siteOrigin;
       me = next;
       if (!next.enabled && waiting !== NOTHING) {
         waiting = NOTHING;
