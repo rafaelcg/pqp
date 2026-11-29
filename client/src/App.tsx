@@ -14916,6 +14916,7 @@ function MainAppContent({
             channel={selectedChannel}
             server={{ id: selectedServerId, name: selectedServer?.name ?? "" }}
             viewerId={user?.id ?? null}
+            viewerName={user?.displayName ?? user?.username ?? null}
             canPost={canSendHere}
             routeSongId={
               jamRouteSong?.jamId === selectedChannel.id ? jamRouteSong.songId : null

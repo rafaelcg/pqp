@@ -60,8 +60,17 @@ export type StudioPhase =
   | "posting"
   | "done";
 
-/** `lost`: the input was working and went away (unplugged, permission taken back). */
-export type MicState = "opening" | "ready" | "denied" | "none" | "error" | "lost";
+/**
+ * `waiting`: the browser has not been asked for the microphone yet and will not
+ * be until the person presses record. A first visitor who just pressed "start a
+ * song" gets a studio first and the permission prompt at the moment the take
+ * begins, with a line above the button saying why. Where the permission is
+ * already decided (granted, or refused) the input opens at once as before, so
+ * the meter works and a refusal is said up front.
+ *
+ * `lost`: the input was working and went away (unplugged, permission taken back).
+ */
+export type MicState = "waiting" | "opening" | "ready" | "denied" | "none" | "error" | "lost";
 
 /** The first-use latency screen: not asked yet, measuring, measured, or skipped. */
 export type CheckState =
@@ -117,6 +126,21 @@ const BEATS_PER_BAR = 4;
 const MIN_KEPT_MS = 1000;
 /** A take stops itself a few seconds before the server's ten-minute ceiling. */
 const AUTO_STOP_MS = JAM_TRACK_MAX_DURATION_MS - 5000;
+
+/**
+ * Whether opening the microphone now would put the browser's permission prompt
+ * on screen. Asked of the Permissions API; a browser that cannot answer for
+ * "microphone" (Safari, Firefox) is treated as one that would ask, which is the
+ * safe side: the prompt then comes with the press of the record button.
+ */
+export async function micWouldAsk(): Promise<boolean> {
+  try {
+    const status = await navigator.permissions?.query({ name: "microphone" as PermissionName });
+    return !status || status.state === "prompt";
+  } catch {
+    return true;
+  }
+}
 
 export function useJamStudio(args: UseJamStudioArgs) {
   const { channelId, songId, backing, draft, viewerId, canSwitchMix, standalone = false } = args;
@@ -208,8 +232,9 @@ export function useJamStudio(args: UseJamStudioArgs) {
     }
   }, []);
 
+  /** Opens the input; true when it is open and ready to record from. */
   const openMic = useCallback(
-    async (live: JamEngine, wanted?: string | null) => {
+    async (live: JamEngine, wanted?: string | null): Promise<boolean> => {
       setMic("opening");
       let opened: JamInput;
       try {
@@ -223,7 +248,7 @@ export function useJamStudio(args: UseJamStudioArgs) {
               ? "none"
               : "error",
         );
-        return;
+        return false;
       }
       // The studio went away while the browser was asking: nobody is left to close
       // what has just opened, so it is closed here (only if it is still the one
@@ -233,12 +258,12 @@ export function useJamStudio(args: UseJamStudioArgs) {
           opened.close();
           live.input = null;
         }
-        return;
+        return false;
       }
       const input = live.input;
       if (!input) {
         setMic("error");
-        return;
+        return false;
       }
       meter.current?.close();
       meter.current = createLevelMeter(live.context, input.stream);
@@ -257,6 +282,7 @@ export function useJamStudio(args: UseJamStudioArgs) {
         // Skipped before on this very pair: only the chip and the quiet "Calibrar".
         setCheck("skipped");
       }
+      return true;
     },
     [refreshLatency],
   );
@@ -301,6 +327,13 @@ export function useJamStudio(args: UseJamStudioArgs) {
           setDeviceId(live.input?.deviceId ?? null);
           void listInputs().then(setDevices, () => undefined);
         });
+        if (await micWouldAsk()) {
+          // Nothing is asked until the person presses record (`startRecording`).
+          if (!cancelled) {
+            setMic("waiting");
+          }
+          return;
+        }
         await openMic(live);
       } catch {
         if (!cancelled) {
@@ -428,12 +461,16 @@ export function useJamStudio(args: UseJamStudioArgs) {
 
   const startRecording = useCallback(async () => {
     const live = engine;
-    if (!live || mic !== "ready") {
+    if (!live || (mic !== "ready" && mic !== "waiting")) {
       return;
     }
     setStartError(null);
     setMicLost(null);
     clearReviewTimer();
+    if (mic === "waiting" && !(await openMic(live))) {
+      // Refused, or no microphone: `mic` now says which, and the studio says it in words.
+      return;
+    }
     try {
       // The click that got us here is the gesture the audio needs.
       await live.context.resume();
@@ -461,7 +498,7 @@ export function useJamStudio(args: UseJamStudioArgs) {
     } catch {
       setStartError("start");
     }
-  }, [engine, mic, countIn, wantsVideo, resetPeaks, clearReviewTimer]);
+  }, [engine, mic, openMic, countIn, wantsVideo, resetPeaks, clearReviewTimer]);
 
   /** A finished take goes on the song, on screen, and plays with the band. */
   const acceptTake = useCallback(
