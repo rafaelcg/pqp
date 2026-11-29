@@ -236,11 +236,9 @@ export function JamInviteCard({
                   rel="noopener noreferrer"
                   aria-label={t("jam.invite.shareOn", { network: NETWORK_LABEL[network] })}
                   data-jam-invite-network={network}
-                  onClick={() => {
-                    tap(network);
-                    // The network's own page opens with the message in it: that is the link leaving.
-                    trackJamFunnel("invite_sent", { props: { surface: "public_invite" } });
-                  }}
+                  // A network's own page opens in another tab and nothing tells us it was sent there:
+                  // the press stays `jam_share_tap`, and the funnel counts only a link we know left.
+                  onClick={() => tap(network)}
                   className="inline-flex h-10 items-center rounded-full border border-border-strong bg-surface-2 px-4 text-sm font-semibold text-text outline-none hover:bg-surface-3 focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >
                   {NETWORK_LABEL[network]}
