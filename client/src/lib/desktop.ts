@@ -101,7 +101,12 @@ export interface PqpDesktop {
    * Linux share audio: can this machine build the "everything but pqp" bus?
    * `available: false` off Linux and where `pactl` is missing.
    */
-  linuxShareAudioStatus?(): Promise<{ available: boolean; server: string | null }>;
+  linuxShareAudioStatus?(): Promise<{
+    available: boolean;
+    server: string | null;
+    /** `no-pactl` or `no-server` when unavailable. Absent in shells before 0.2.12. */
+    reason?: string | null;
+  }>;
   /**
    * Right before the `getDisplayMedia` of a share the person said yes to
    * sound for: lets the shell build the bus for the next display request only.

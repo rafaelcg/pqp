@@ -165,6 +165,12 @@
       "maintainer": "pqp <pqp@users.noreply.github.com>",
       "executableName": "pqp"
     },
+    "deb": {
+      "fpm": [
+        "-d",
+        "pulseaudio-utils"
+      ]
+    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,

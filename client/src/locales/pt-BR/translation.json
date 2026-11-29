@@ -2034,6 +2034,8 @@
   "voice.share.linuxAudioHint": "No Linux, o som só vai junto quando tu compartilha uma aba do Chrome e marca Compartilhar áudio da aba. Tela inteira e janela ficam sem som por aqui.",
   "voice.share.linuxAudioHint_desktop": "No Linux, o app de mesa não consegue mandar o som do computador em nenhum tipo de compartilhamento. Abre o pqp no navegador e compartilha uma aba do Chrome se o som for importante.",
   "voice.share.linuxAudioHint_flatpak": "Na versão Flatpak do pqp, o som do computador não vai junto no compartilhamento: o sandbox não deixa o app tirar a call do som. Se o som importa, instala o .deb ou o AppImage do pqp.gg, ou compartilha uma aba do Chrome pelo navegador.",
+  "voice.share.linuxAudioHint_soundServer": "Pra compartilhar o som do computador, o pqp precisa da ferramenta pactl e não achou ela. No Ubuntu ou Debian, roda sudo apt install pulseaudio-utils no terminal e reabre o pqp.",
+  "voice.share.linuxAudioHint_soundServerOther": "O pqp não conseguiu falar com o servidor de som do computador, então o som não pode ser compartilhado. Se o áudio funciona nos outros apps, confere se o pulseaudio-utils tá instalado (no Ubuntu ou Debian: sudo apt install pulseaudio-utils) e reabre o pqp.",
   "voice.share.linuxAudioHint.dismiss": "Fechar dica",
   "voice.share.systemAudioOn": "O som do computador vai junto: jogo, música, o que estiver tocando. A call não vai.",
   "voice.share.systemAudioOff": "Som do computador desligado. Uma guia do Chrome ainda manda o som dela.",

@@ -355,6 +355,22 @@ PipeWire without those two tools, keep the move path, which now traces a native
 stream to its client's process, asks a refused stream once instead of every two
 seconds, and says why in the report.
 
+**`pactl` is the one hard requirement (2026-11).** Feedback #133, a `.deb` on
+Ubuntu: the mic worked, share sound did not, and a friend's did. Ubuntu's desktop
+image runs PipeWire since 23.04 and `pipewire-pulse` only *suggests*
+`pulseaudio-utils`; the 24.04 desktop ISO manifest carries `pipewire-pulse`,
+`pipewire-bin` and `libpulse0` but not `pulseaudio-utils`, so a stock install has
+the sound server and no `pactl`. 22.04 (PulseAudio) has it. The probe answers
+`no-pactl`, the page never offers the sound, and it used to show "this app cannot
+send sound", which is false there. Now the `.deb` depends on `pulseaudio-utils`
+(`build.deb.fpm` in `electron/package.json`; a hard Depends because the in-app
+update runs `dpkg -i`, which skips Recommends and falls back to `apt-get install
+-f` on an unmet dependency), the page says "install `pulseaudio-utils`" when the
+shell can and the flag is on but the probe fails
+(`linuxShellShareAudioSoundServerMissing`), and a share the person said yes to
+sound for that comes out silent says so (`voice.notice.shareAudioFallback`).
+The AppImage cannot declare a dependency, so the page line is its only help.
+
 **Which streams are pqp's.** Process ids only: the stream's own
 `application.process.id`, its client's, and its client's `pipewire.sec.pid` (the
 socket peer as the kernel reports it, which a Flatpak cannot choose; inside its

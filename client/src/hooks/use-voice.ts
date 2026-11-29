@@ -7701,7 +7701,13 @@ export function createVoiceController(transport: RealtimeTransport) {
       // track where every other share keeps its sound. Silent on any failure,
       // exactly like a share without the box ticked.
       if (captureEnv.shellLinuxShareAudio && askedForAudio && !intent.stream) {
-        await attachLinuxShellShareAudio(stream);
+        const linuxAttach = await attachLinuxShellShareAudio(stream);
+        // The person said yes to sound and the bus did not come up (a sound
+        // server that went away, a bus that took too long): say so instead of
+        // going out silent. The watch party preview has its own line.
+        if (linuxAttach === "unavailable" && intent.watchParty !== true && !state.notice) {
+          state.notice = translateMessage("voice.notice.shareAudioFallback");
+        }
       }
       rememberShareAudioTrack(stream.getAudioTracks()[0] ?? null);
       // The single most effective line in this feature. A capture track carries

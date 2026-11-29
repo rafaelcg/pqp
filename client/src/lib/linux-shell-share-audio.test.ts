@@ -6,6 +6,7 @@ import {
   ensureLinuxShellShareAudio,
   isLinuxShellShareAudioTrack,
   linuxShellShareAudioReady,
+  linuxShellShareAudioUnavailableReason,
   pickShareAudioInput,
   resetLinuxShellShareAudioForTests,
   shareAudioInputConstraints,
@@ -111,6 +112,45 @@ describe("ensureLinuxShellShareAudio", () => {
     expect(await ensureLinuxShellShareAudio(deps(false))).toBe(false);
     expect(await ensureLinuxShellShareAudio(deps("throws"))).toBe(false);
     expect(asked).toBe(0);
+  });
+
+  it("names pactl as the cause only when the shell says the tool is missing", async () => {
+    // A stock Ubuntu 24.04 desktop: no `pulseaudio-utils`, so no `pactl`.
+    const status = (reason?: string) =>
+      linuxShell({
+        linuxShareAudioStatus: async () => ({ available: false, server: null, reason }),
+      });
+    setShell(status("no-pactl"));
+    expect(linuxShellShareAudioUnavailableReason()).toBeNull();
+    expect(await ensureLinuxShellShareAudio(deps(true))).toBe(false);
+    expect(linuxShellShareAudioUnavailableReason()).toBe("no-pactl");
+    // `pactl` ran and no sound server answered: nothing to install.
+    resetLinuxShellShareAudioForTests();
+    setShell(status("no-server"));
+    await ensureLinuxShellShareAudio(deps(true));
+    expect(linuxShellShareAudioUnavailableReason()).toBe("unknown");
+    // A shell from before the reason existed cannot say, so the page does not claim it.
+    resetLinuxShellShareAudioForTests();
+    setShell(status(undefined));
+    await ensureLinuxShellShareAudio(deps(true));
+    expect(linuxShellShareAudioUnavailableReason()).toBe("unknown");
+    // Flag off: nobody asked the shell, so nothing is "unavailable".
+    resetLinuxShellShareAudioForTests();
+    setShell(status("no-pactl"));
+    expect(await ensureLinuxShellShareAudio(deps(false))).toBe(false);
+    expect(linuxShellShareAudioUnavailableReason()).toBeNull();
+    // A shell that cannot build the bus: the old "this app cannot" line is true there.
+    resetLinuxShellShareAudioForTests();
+    const shell = linuxShell();
+    delete (shell.capabilities as { linuxShareAudio?: boolean }).linuxShareAudio;
+    setShell(shell);
+    expect(await ensureLinuxShellShareAudio(deps(true))).toBe(false);
+    expect(linuxShellShareAudioUnavailableReason()).toBeNull();
+    // A machine where it works.
+    resetLinuxShellShareAudioForTests();
+    setShell(linuxShell());
+    expect(await ensureLinuxShellShareAudio(deps(true))).toBe(true);
+    expect(linuxShellShareAudioUnavailableReason()).toBeNull();
   });
 
   it("stays off without a sound server, and when the config cannot be read", async () => {
