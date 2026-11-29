@@ -36,11 +36,13 @@ export const LINUX_SHARE_AUDIO_TTL_MS = 60_000;
 interface Readiness {
   flag: boolean;
   available: boolean;
+  /** The shell's own words for "not available", when it gave any (0.2.12+). */
+  reason: string | null;
 }
 
 let readiness: Readiness | null = null;
 /** The shell's last answer about the sound server, and when it gave it. */
-let availability: { available: boolean; at: number } | null = null;
+let availability: { available: boolean; reason: string | null; at: number } | null = null;
 let inflight: Promise<boolean> | null = null;
 
 /** This shell can build the bus at all. Says nothing about the flag. */
@@ -61,21 +63,28 @@ export function linuxShellShareAudioReady(): boolean {
 }
 
 /**
- * The shell can build the bus and the runtime flag is on, but this machine
- * has no sound server `pactl` can reach (the tool is missing, which is how a
- * stock Ubuntu 24.04 desktop ships: `pulseaudio-utils` is not installed there)
- * or no server is answering. Said to the person instead of leaving them a
- * share that goes out silent. False until warmed, and false whenever the
- * shell or the flag says no, which is a different story.
+ * Why a machine the shell and the flag said yes to still cannot share sound.
+ *
+ * - `no-pactl`: the shell itself says the tool is not there (how a stock
+ *   Ubuntu 24.04 desktop ships: `pulseaudio-utils` is not installed). The one
+ *   case where "install pulseaudio-utils" is the honest advice.
+ * - `unknown`: anything else, including a sound server that is stopped or
+ *   unreachable, and every shell before 0.2.12, which only said "not
+ *   available". The copy for it names no package as the cause.
+ * - `null`: not applicable (the shell or the flag says no, or it works, or the
+ *   answer is not warmed yet).
  */
-export function linuxShellShareAudioSoundServerMissing(): boolean {
-  return readiness?.flag === true && readiness.available === false;
+export function linuxShellShareAudioUnavailableReason(): "no-pactl" | "unknown" | null {
+  if (readiness?.flag !== true || readiness.available !== false) {
+    return null;
+  }
+  return readiness.reason === "no-pactl" ? "no-pactl" : "unknown";
 }
 
 export interface EnsureDeps {
   shellCan: () => boolean;
   fetchConfig: () => Promise<ShareConfig>;
-  status: () => Promise<{ available: boolean } | undefined> | undefined;
+  status: () => Promise<{ available: boolean; reason?: string | null } | undefined> | undefined;
   now: () => number;
 }
 
@@ -106,14 +115,18 @@ export async function ensureLinuxShellShareAudio(
       if (!flag) {
         // Off: not ready now, and the shell is not asked anything (it runs
         // `pactl info`), so nothing here reaches the user's sound server.
-        readiness = { flag: false, available: false };
+        readiness = { flag: false, available: false, reason: null };
         return false;
       }
       if (!availability || deps.now() - availability.at >= LINUX_SHARE_AUDIO_TTL_MS) {
         const status = await Promise.resolve(deps.status()).catch(() => undefined);
-        availability = { available: status?.available === true, at: deps.now() };
+        availability = {
+          available: status?.available === true,
+          reason: status?.reason ?? null,
+          at: deps.now(),
+        };
       }
-      readiness = { flag: true, available: availability.available };
+      readiness = { flag: true, available: availability.available, reason: availability.reason };
       return linuxShellShareAudioReady();
     })().finally(() => {
       inflight = null;

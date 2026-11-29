@@ -2514,6 +2514,9 @@ if (probingShareAudio) {
       return {
         available: probe?.available === true,
         server: probe?.server ?? null,
+        // Why not, when not: `no-pactl` (the tool is missing) or `no-server`
+        // (it ran and no sound server answered). The page words them apart.
+        reason: probe?.available === true ? null : (probe?.reason ?? null),
       };
     },
     { rejected: { available: false, server: null } },

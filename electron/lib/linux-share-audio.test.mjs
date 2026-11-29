@@ -441,6 +441,33 @@ describe("createLinuxShareAudio", () => {
     assert.equal(shareAudio.isActive(), false);
   });
 
+  it("says no-server, not no-pactl, when pactl ran and the sound server did not answer", async () => {
+    const server = fakeServer();
+    const { shareAudio } = harness({
+      ...server,
+      run: () =>
+        Promise.reject(
+          Object.assign(new Error("Command failed: pactl info"), {
+            code: 1,
+            stderr: "Connection failure: Connection refused",
+          }),
+        ),
+    });
+
+    assert.equal((await shareAudio.probe()).reason, "no-server");
+    assert.deepEqual(await shareAudio.start(), { ok: false, reason: "no-server" });
+  });
+
+  it("recognises a missing tool by the error code too, not only by the message", async () => {
+    const server = fakeServer();
+    const { shareAudio } = harness({
+      ...server,
+      run: () => Promise.reject(Object.assign(new Error("not found"), { code: "ENOENT" })),
+    });
+
+    assert.equal((await shareAudio.probe()).reason, "no-pactl");
+  });
+
   it("unloads what it loaded when a module refuses to load", async () => {
     const server = fakeServer();
     const realRun = server.run;

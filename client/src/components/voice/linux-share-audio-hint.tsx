@@ -5,7 +5,7 @@ import { useTranslation } from "@/lib/i18n";
 import {
   ensureLinuxShellShareAudio,
   linuxShellShareAudioReady,
-  linuxShellShareAudioSoundServerMissing,
+  linuxShellShareAudioUnavailableReason,
 } from "@/lib/linux-shell-share-audio";
 import {
   isLinuxPlatform,
@@ -68,8 +68,8 @@ export function LinuxShareAudioHint({
   const [soundServerEligible] = useState(
     () => isDesktopShell && isLinuxPlatform() && !isLinuxShareAudioSoundServerHintSeen(),
   );
-  const [soundServerMissing, setSoundServerMissing] = useState(
-    () => isDesktopShell && linuxShellShareAudioSoundServerMissing(),
+  const [unavailableReason, setUnavailableReason] = useState(() =>
+    isDesktopShell ? linuxShellShareAudioUnavailableReason() : null,
   );
   const [soundServerOpen, setSoundServerOpen] = useState(true);
   useEffect(() => {
@@ -79,7 +79,7 @@ export function LinuxShareAudioHint({
     let live = true;
     void ensureLinuxShellShareAudio().then(() => {
       if (live) {
-        setSoundServerMissing(linuxShellShareAudioSoundServerMissing());
+        setUnavailableReason(linuxShellShareAudioUnavailableReason());
       }
     });
     return () => {
@@ -87,10 +87,15 @@ export function LinuxShareAudioHint({
     };
   }, [isDesktopShell, soundServerEligible]);
   const showSoundServer =
-    soundServerEligible && soundServerMissing && visible && soundServerOpen;
-  const show = showSoundServer || (eligible && visible && open && !shellCarriesSound && !soundServerMissing);
+    soundServerEligible && unavailableReason !== null && visible && soundServerOpen;
+  const show = showSoundServer || (eligible && visible && open && !shellCarriesSound && unavailableReason === null);
+  // Only a shell that says `no-pactl` gets the install line; every other way
+  // of being unavailable (server stopped, an older shell) gets one that does
+  // not claim to know the cause.
   const context = showSoundServer
-    ? "soundServer"
+    ? unavailableReason === "no-pactl"
+      ? "soundServer"
+      : "soundServerOther"
     : linuxShareAudioHintContext(isDesktopShell, desktopShareCapabilities());
 
   if (!show) {

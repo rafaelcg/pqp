@@ -928,7 +928,17 @@ function createLinuxShareAudio({
       // No `pactl` on PATH (a minimal install, a Flatpak sandbox) or no sound
       // server answering. Not cached as final for long: a sound server that
       // was restarting will answer the next share.
-      const result = { available: false, server: null, mode: null, reason: "no-pactl" };
+      // `no-pactl` only when the tool itself is not there (ENOENT). A `pactl`
+      // that ran and failed ("Connection failure", a timeout) means the sound
+      // server is stopped or unreachable, and telling that person to install a
+      // package they already have would be wrong.
+      const missing = err?.code === "ENOENT" || /\bENOENT\b/.test(String(err?.message ?? ""));
+      const result = {
+        available: false,
+        server: null,
+        mode: null,
+        reason: missing ? "no-pactl" : "no-server",
+      };
       log("probe failed", err?.message ?? err);
       return result;
     }
