@@ -68,9 +68,30 @@ way the watch party waitlist tells its requesters (`services/jam-beta-approval.t
   `POST /api/jam-beta/approvals/ack`, read once at boot so somebody offline still sees it).
   With the notice flag off the approval is recorded and nobody is told; switching the notice on
   later is the write that tells them. Only members of the server are told.
-- **The card's button** does what the server's own beta card does: opens the jam channel when
-  there is one, otherwise opens the server and the existing "Criar a Jam" confirmation. It
-  also marks that server's own beta card as seen, so the person is not told twice in a row.
+- **The card's button is one tap.** Where the server has no Jam channel it says "Criar a Jam e
+  gravar": it opens the server, makes the channel through `createJamOnce` (the never-make-two
+  path, so a retry after a lost answer finds the channel instead of making another) and lands on
+  the start-a-song sheet in it (`lib/jam-start-intent.ts`: a one-shot wish the pane takes when it
+  mounts, two minutes at most), the title filled in as ever. No confirmation question in between,
+  because the button names what it does; the "+" menu's "Criar Jam" keeps its own. Where the
+  channel exists it says "Abrir a Jam" and opens it. A refusal (no right, Jam off) leaves the
+  notice where it was and says why in the banner. The quiet button is "Agora não". The server's
+  own beta card does the same one-tap, and the two never draw together: while an unseen notice
+  exists for a server the corner card waits, and answering the notice (either button) stamps the
+  corner card as seen, so one message is one card.
+- **The first part is preselected.** The studio's "O que tu vai tocar?" starts on the first
+  instrument the person answered at sign-up ("O que tu toca?", their own `jam_beta_signups` row,
+  already on `GET /api/jam-beta` as `entry.instruments`), still changeable, with `listen` or no
+  answer meaning today's default. On a song that is asking for something they play, that one
+  wins. No new question anywhere (`preselectInstrument`, `lib/jam-record.ts`).
+- **"Chama a galera" after the first part.** After somebody sends the FIRST part of a NEW song in a
+  server's Jam channel the "done" screen offers one card: a line for the server's chat ("Botei uma
+  música na Jam: {título}. Falta a tua parte."), editable, with the song's link under it (the chat
+  draws it as the Jam song card), "em #canal" (the main chat, **Mudar** for another text channel
+  they may write in, the same list "Mandar no chat" offers) and **Avisar a galera**, which posts it
+  as THEIR message through the song panel's sender (`lib/jam-share-send.ts`). Nothing is posted
+  without that tap. Public songs keep the public-link card (`jam-invite.tsx`); the two share the
+  title and the song line.
 - **Phones.** No native work. The push uses the same server path as the waitlist's
   (`/app/server/<id>`), so on a phone it opens the app normally; the frame is not in the chat
   frame union (like `jam-public-notice`), so the native frame contract is untouched. The card
@@ -89,6 +110,59 @@ A person who asks for a different server starts over for that one.
 `GET /api/admin/jam-beta` carries `approvedAt` and `notifiedAt` on every row (null until
 then): approved with no `notifiedAt` means the notice flag was off. Pinned by
 `server/src/api/jam-beta-approval.test.ts` (real Postgres, real bus, the flags as rows).
+
+## Where people stop (the funnel log)
+
+Seven owners were given the Jam and none made the channel: the beta needed eyes on WHERE people
+stop. Table `jam_funnel_events` (`id`, `created_at`, `user_id` and `server_id` nullable, `name`,
+`props` JSONB), behind the global runtime flag `jam_funnel_events` (**default off**,
+`docs/FEATURE_FLAGS.md`). No free text, no message or song content, no IP, no user agent: `name` is
+one of a fixed list and `props` holds only the enumerated keys of `jamFunnelPropsSchema`
+(`surface`, `action`, `instrument`, `part`, `by`), each with a closed set of values
+(`packages/shared/src/jam-funnel.ts`). A key or value outside them refuses the whole batch.
+
+| Step | Written by | Where |
+|---|---|---|
+| `teaser_card_shown` `_clicked` `_dismissed` | client | the "Em breve" card |
+| `beta_signup` | server | the first time an account joins the list (`POST /api/jam-beta`) |
+| `owner_notice_sent` | server | the claim that tells an owner (`services/jam-beta-approval.ts`) |
+| `owner_notice_shown` `_clicked` | client | "A Jam chegou" (surface `approval_notice`) and the server's corner card (`beta_card`) |
+| `channel_created` | server | a `jam` channel is created |
+| `empty_state_shown` `_start_clicked` | client | the empty Jam channel (not drawn as a step when the sheet opened itself) |
+| `studio_opened` | client | the studio opens, with the instrument |
+| `mic_prompt_shown` `mic_granted` `mic_denied` | client | the press of record that makes the browser ask; its answer |
+| `record_started` `take_discarded` | client | the count-in begins; a take is thrown away |
+| `part_sent` | server | a part is stored (`part` first or later, `by` starter or other, `instrument`); a retried claim is not a second part |
+| `invite_shown` `invite_sent` | client | "Chama a galera" (`chat_invite`) and the public invite card (`public_invite`) |
+| `song_opened_by_other` | client | somebody other than the starter opens a song |
+
+- **Client steps** go through ONE authenticated `POST /api/jam/funnel` (`server/src/api/jam-funnel-routes.ts`):
+  a batch of at most 20, allowlisted names (the four server-only names are refused from a client),
+  20 batches then one per 2 s per account (429 beyond), answered **204 whatever the flag says**: off,
+  the batch is accepted and dropped. The client (`lib/jam-funnel.ts`) is fire-and-forget: it queues,
+  sends after 1.5 s or when hidden (`keepalive`), drops a failure, never retries, never throws, and
+  sends nothing at all until `funnel` on `GET /api/jam-public/config` says the flag is on. A server id
+  is kept only if the sender is a member of it.
+- **Once a day.** `*_shown` steps are one row per account, name and surface per São Paulo day, kept by a
+  unique key in the database (`dedupe`), not by the client; the client also sends each once per load.
+- **Off is nothing.** The four server writers return before touching the database, and a failure of any
+  writer is logged and swallowed: the funnel never fails a channel create or a part upload.
+- **Retention.** The daily `jam-funnel` job (`jobs.ts`, the worker's) deletes rows older than 90 days,
+  whatever the flag says.
+- **Operator read.** `GET /api/admin/jam-funnel?days=14` (machine token, `ADMIN_MACHINE_ROUTES`, 1 to 90
+  days): per step the count and distinct people, the same per day, per server that asked for the Jam
+  its way from `notifiedAt` to `channelCreatedAt`, `firstPartAt` and `secondPersonPartAt` (read from the
+  Jam's own tables, so true for everything before the flag went on), and the headline
+  `songsWithTwoPeople` (all time, songs with parts from two or more people). Counts and server names
+  only.
+
+Pinned by `server/src/api/jam-funnel.test.ts` (real Postgres, the flag as a row, `CLUSTER_BUS=postgres`),
+`client/src/lib/jam-funnel.test.ts` and `server/src/lib/flag-client-contract.test.ts`.
+
+## Phones
+
+None of this touches `ios/` or `android/`: the new route and the `funnel` config field are additive,
+and the notice, the sheet and the card are web and desktop.
 
 ## Stops and retirement
 

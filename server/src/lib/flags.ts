@@ -1323,6 +1323,19 @@ export const FEATURE_FLAGS = {
     // public site's visitor has none either.
     perServer: false,
   },
+  jam_funnel_events: {
+    description:
+      "Registro dos passos da Jam (funil da beta): liga a tabela jam_funnel_events, com o nome do passo (o aviso ao dono, o canal criado, a primeira parte, a parte de uma segunda pessoa...), o dia e no máximo uma pessoa e um servidor. Sem texto, sem conteúdo de mensagem ou de música, sem IP. O cliente só manda os passos dele enquanto isto está ligado (vem em GET /api/jam-public/config, funnel). A leitura é o GET /api/admin/jam-funnel, e linhas com mais de 90 dias são apagadas todo dia. Desligado, a rota aceita e joga fora, quem escreve do lado do servidor pula e o cliente não envia nada.",
+    env: "JAM_FUNNEL_EVENTS",
+    parseEnv: exactTrue,
+    // Off: it adds a write on the part and channel paths and a table nobody has
+    // asked to fill yet. It goes on when Rafael says so, for the beta. Only `true`.
+    codeDefault: false,
+    // GLOBAL: the funnel is about the beta as a whole, not one server's choice,
+    // and the client's steps (the teaser card) have no server at all.
+    perServer: false,
+    clientVia: "GET /api/jam-public/config (funnel)",
+  },
 } as const satisfies Record<string, FlagDefinition>;
 
 export type FlagKey = keyof typeof FEATURE_FLAGS;

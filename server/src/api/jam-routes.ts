@@ -20,6 +20,7 @@ import { HttpError, readJsonBody } from "../lib/http.js";
 import { jamChannelsEnabled, jamConfigForServer, JAM_CHANNELS_OFF } from "../lib/jam-config.js";
 import { jamPublicEnabled, JAM_PUBLIC_OFF } from "../lib/jam-public-config.js";
 import { Created, NoContent } from "../lib/route-results.js";
+import { noteJamFunnel } from "../services/jam-funnel.js";
 import type { Router } from "../lib/router.js";
 import {
   addableInstruments,
@@ -562,6 +563,20 @@ export function registerJamRoutes(router: Router): void {
         throw new HttpError(404, JAM_NOT_FOUND);
       }
       ({ song: summary, track } = settled);
+    }
+    // The funnel's "part sent" (flag `jam_funnel_events`; never throws). Only a part that
+    // was made now: a retry of a claim that already made its track is not a second part.
+    if (result.created) {
+      await noteJamFunnel({
+        userId: user.id,
+        serverId: song.server_id,
+        name: "part_sent",
+        props: {
+          part: summary.trackCount <= 1 ? "first" : "later",
+          by: isSongAuthor(song, user.id) ? "starter" : "other",
+          instrument: request.instrument,
+        },
+      });
     }
     // Announced for a retry too: a frame is applied by id and is idempotent, and
     // the retry may be the first request whose post-write read succeeded (the

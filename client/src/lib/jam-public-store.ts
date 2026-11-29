@@ -54,6 +54,11 @@ export interface JamPublicMeState {
    * `enabled`: the list exists to be joined while public jams are still closed.
    */
   teaser: boolean;
+  /**
+   * `jam_funnel_events`: the server wants the Jam beta's steps (`lib/jam-funnel.ts`).
+   * Independent of `enabled`: the beta runs while public jams are closed. Off, nothing is sent.
+   */
+  funnel: boolean;
 }
 
 const UNKNOWN: JamPublicMeState = {
@@ -63,6 +68,7 @@ const UNKNOWN: JamPublicMeState = {
   uploads: false,
   announce: false,
   teaser: false,
+  funnel: false,
 };
 
 export interface JamPublicWaiting {
@@ -153,6 +159,7 @@ export function loadJamPublicMe(options: { force?: boolean } = {}): Promise<void
         uploads: answer.uploads === true,
         announce: answer.enabled === true && answer.announce === true,
         teaser: answer.teaser === true,
+        funnel: answer.funnel === true,
       };
       const changed =
         !me.loaded ||
@@ -160,7 +167,8 @@ export function loadJamPublicMe(options: { force?: boolean } = {}): Promise<void
         me.publishing !== next.publishing ||
         me.uploads !== next.uploads ||
         me.announce !== next.announce ||
-        me.teaser !== next.teaser;
+        me.teaser !== next.teaser ||
+        me.funnel !== next.funnel;
       me = next;
       if (!next.enabled && waiting !== NOTHING) {
         waiting = NOTHING;

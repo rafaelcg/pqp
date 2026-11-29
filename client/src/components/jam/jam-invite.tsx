@@ -15,6 +15,7 @@ import {
 } from "@/lib/jam-share-link";
 import { canShareNatively, copyShareLink, shareNatively } from "@/lib/jam-share-run";
 import { jamShareKind, jamShareText, jamStillNeeds, type JamShareKind } from "@/lib/jam-share-text";
+import { trackJamFunnel } from "@/lib/jam-funnel";
 import { track } from "@/lib/track";
 import { cn } from "@/lib/utils";
 import { bandOrder } from "./jam-art";
@@ -89,7 +90,10 @@ export function useJamInviteMessage(subject: JamInviteSubject) {
 function useShareActions(url: string, text: string, title: string, surface: JamInviteSurface, kind: JamShareKind) {
   const [state, setState] = useState<"idle" | "shared" | "copied" | "copyFailed">("idle");
   const tap = useCallback(
-    (target: JamShareTarget) => track("jam_share_tap", { target, surface, kind }),
+    (target: JamShareTarget) => {
+      track("jam_share_tap", { target, surface, kind });
+      trackJamFunnel("invite_sent", { props: { surface: "public_invite" } });
+    },
     [surface, kind],
   );
   const copy = useCallback(
@@ -114,7 +118,7 @@ function useShareActions(url: string, text: string, title: string, surface: JamI
   return { state, tap, copy, share };
 }
 
-function SongLine({ subject, kind, needs }: { subject: JamInviteSubject; kind: JamShareKind; needs: readonly string[] }) {
+export function SongLine({ subject, kind, needs }: { subject: JamInviteSubject; kind: JamShareKind; needs: readonly string[] }) {
   const { t } = useTranslation();
   const needLabel = useNeedLabel();
   const cover = useJamCover(subject.coverUrl ?? null);
@@ -166,6 +170,7 @@ export function JamInviteCard({
     if (!shown.current) {
       shown.current = true;
       track("jam_share_shown", { surface, kind, native });
+      trackJamFunnel("invite_shown", { props: { surface: "public_invite" } });
     }
   }, [surface, kind, native]);
 

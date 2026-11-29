@@ -4,6 +4,7 @@ import { CornerCard } from "@/components/layout/corner-card";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/lib/i18n";
 import type { JamBetaNoticeAction } from "@/lib/jam-beta-notice";
+import { trackJamFunnel } from "@/lib/jam-funnel";
 import { track } from "@/lib/track";
 
 /**
@@ -32,6 +33,7 @@ let viewedThisLoad = false;
 export function JamBetaNoticeHint({
   enabled,
   serverName,
+  serverId = null,
   action,
   onShowingChange,
   onAct,
@@ -39,6 +41,8 @@ export function JamBetaNoticeHint({
 }: {
   enabled: boolean;
   serverName: string;
+  /** The server the card is about, for the funnel's step. */
+  serverId?: string | null;
   /** What the primary button does. Null only while the card is leaving. */
   action: JamBetaNoticeAction | null;
   /** Told whether the card is up, so typing only holds its entrance. */
@@ -66,7 +70,11 @@ export function JamBetaNoticeHint({
       viewedThisLoad = true;
       track("jam_beta_view", { action: kind });
     }
-  }, [enabled, kind]);
+    // The funnel (`lib/jam-funnel.ts`): the same step as the approval notice, told apart by its surface.
+    if (enabled) {
+      trackJamFunnel("owner_notice_shown", { serverId, props: { surface: "beta_card", action: kind } });
+    }
+  }, [enabled, kind, serverId]);
 
   const rememberWhereFrom = (event: FocusEvent<HTMLDivElement>) => {
     const from = event.relatedTarget;
@@ -133,6 +141,7 @@ export function JamBetaNoticeHint({
               data-jam-beta-notice-action={kind}
               onClick={() => {
                 track("jam_beta_click", { action: kind });
+                trackJamFunnel("owner_notice_clicked", { serverId, props: { surface: "beta_card", action: kind } });
                 close(onAct, false);
               }}
             >

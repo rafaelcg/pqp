@@ -383,6 +383,13 @@ import { registerAppRoutes } from "./app-routes.js";
 import { registerJamRoutes } from "./jam-routes.js";
 import { registerJamBetaRoutes, resetJamBetaRateLimits } from "./jam-beta-routes.js";
 import { OPERATOR_JAM_BETA_PATH, listJamBetaForOperator } from "../services/jam-beta.js";
+import { registerJamFunnelRoutes, resetJamFunnelRateLimits } from "./jam-funnel-routes.js";
+import {
+  OPERATOR_JAM_FUNNEL_PATH,
+  jamFunnelQuery,
+  jamFunnelReport,
+  noteJamFunnel,
+} from "../services/jam-funnel.js";
 import {
   ADMIN_JAM_PUBLIC_BLOCK_PATH,
   ADMIN_JAM_PUBLIC_QUEUE_PATH,
@@ -1528,6 +1535,7 @@ export function resetApiRateLimits(): void {
   reportRevealLimiter.reset();
   watchPartyWaitlistLimiter.reset();
   resetJamBetaRateLimits();
+  resetJamFunnelRateLimits();
   // Declared in the depoimentos section at the foot of this file. Safe to name
   // here: this function only ever runs after module evaluation, so the `const`
   // is out of its temporal dead zone by the time a test calls it.
@@ -1764,6 +1772,8 @@ registerJamRoutes(router);
 registerJamPublicRoutes(router);
 // The Jam beta list (`jam-beta-routes.ts`), behind the global `jam_teaser` flag.
 registerJamBetaRoutes(router);
+// The Jam beta's funnel (`jam-funnel-routes.ts`), behind the global `jam_funnel_events` flag.
+registerJamFunnelRoutes(router);
 registerBauPaymentsRoutes(router);
 // The owner's switches for the apps the operator released (`app-owner-routes.ts`).
 registerAppOwnerRoutes(router);
@@ -3119,6 +3129,14 @@ const ADMIN_MACHINE_ROUTES: {
     method: "GET",
     path: OPERATOR_JAM_BETA_PATH,
     run: async () => listJamBetaForOperator(),
+  },
+  // Where the Jam beta stops (`docs/JAM_BETA.md`, "Where people stop"): counts
+  // per step per day, people per step, each server's way from "told" to "a
+  // second person's part", and the headline. Counts and server names only.
+  {
+    method: "GET",
+    path: OPERATOR_JAM_FUNNEL_PATH,
+    run: async (_req, query) => jamFunnelReport(jamFunnelQuery(query)),
   },
   // Public jams (`jam-public-routes.ts`, docs/JAM_PUBLIC.md): the list and
   // the review queue (they name people, like the feedback queue), and four
@@ -8318,6 +8336,10 @@ router.post(
     }
     if (channel.is_private) {
       await addChannelMember(channel.id, user.id);
+    }
+    // The Jam funnel's "channel created" (flag `jam_funnel_events`; never throws).
+    if (body.type === "jam") {
+      await noteJamFunnel({ userId: user.id, serverId: serverId!, name: "channel_created" });
     }
     // After the creator's own access row, so a private channel's audience
     // already holds them, and before the audit write, so a failed audit

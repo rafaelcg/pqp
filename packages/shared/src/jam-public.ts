@@ -588,6 +588,12 @@ export const jamPublicMeConfigSchema = z.object({
    * that predates it: read it as off. `docs/JAM_BETA.md`.
    */
   teaser: z.boolean().optional(),
+  /**
+   * The Jam funnel event log is on (`jam_funnel_events`, global, default off).
+   * Off, the client sends nothing. Absent from an API that predates it: read it
+   * as off. `docs/JAM_BETA.md`, "Where people stop".
+   */
+  funnel: z.boolean().optional(),
 });
 export type JamPublicMeConfig = z.infer<typeof jamPublicMeConfigSchema>;
 

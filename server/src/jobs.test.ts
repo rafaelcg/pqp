@@ -55,6 +55,10 @@ vi.mock("./services/jam-audio-copy.js", () => ({
   enqueueMissingJamAudioCopies: vi.fn(async () => 0),
 }));
 
+vi.mock("./services/jam-funnel.js", () => ({
+  pruneJamFunnelEvents: vi.fn(async () => 0),
+}));
+
 vi.mock("./services/jam-public.js", () => ({
   sweepJamPublic: vi.fn(async () => ({ orphans: 0, playMarks: 0 })),
 }));
@@ -235,6 +239,7 @@ import { getPool } from "./db.js";
 import { deliverDueReminders } from "./services/bot-reminders.js";
 import { sweepQuarantinedServerEmoji } from "./services/server-emoji-scan.js";
 import { sweepJamPublic } from "./services/jam-public.js";
+import { pruneJamFunnelEvents } from "./services/jam-funnel.js";
 import { processJamPublicScans, sweepJamPublicQuarantine } from "./services/jam-public-scan.js";
 import {
   OCCUPANCY_SAMPLE_INTERVAL_MS,
@@ -342,11 +347,12 @@ describe("cold jobs", () => {
     // (a minute, asserted below); 40 with the jam video backfill (a minute,
     // asserted below); 41 with the jam audio copy backfill (a minute, asserted
     // below); 43 with the public jams' scans (10 s) and their quarantine sweep
-    // (hourly), both asserted below.
+    // (hourly), both asserted below; 44 with the Jam funnel's 90-day prune
+    // (daily, asserted below).
     // Bump this when a job is added, and assert the new job's cadence below
     // rather than only moving the number: a count on its own passes for a
     // job that is registered and never fires.
-    expect(jobs.count).toBe(43);
+    expect(jobs.count).toBe(44);
 
     // The Baú translation sweep: one a minute, none at boot (nothing to
     // catch up on a process that has only just started reading the flag).
@@ -437,6 +443,8 @@ describe("cold jobs", () => {
     expect(sweepMessageRetention).toHaveBeenCalledTimes(1);
     expect(sweepSlowModeClocks).toHaveBeenCalledTimes(1);
     expect(sweepClientPlatforms).toHaveBeenCalledTimes(1);
+    // The Jam funnel's 90-day prune: daily, no boot run.
+    expect(pruneJamFunnelEvents).toHaveBeenCalledTimes(1);
     expect(pruneExpiredServerIdempotencyKeys).toHaveBeenCalledTimes(1);
     // Refilled cluster rate-limit buckets: rows, not disk pages, and nothing
     // depends on the tick landing — a refilled row is spent exactly like an

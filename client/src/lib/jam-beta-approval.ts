@@ -43,10 +43,19 @@ export function withJamBetaApprovalCard<T extends { serverId: string }>(
   return current.some((one) => one.serverId === card.serverId) ? [...current] : [...current, card];
 }
 
+/** Is an unanswered notice up for this server? The server's own corner card waits while it is. */
+export function hasJamBetaApprovalCard(
+  cards: readonly { serverId: string }[],
+  serverId: string | null,
+): boolean {
+  return serverId !== null && cards.some((one) => one.serverId === serverId);
+}
+
 /**
  * What the card's button does once the server is open: the jam channel when the
- * server has one the person can see, otherwise the existing "Criar a Jam"
- * confirmation (what the server's own beta card does, `closeJamBeta` in `App`).
+ * server has one the person can see, otherwise make it and land on the start
+ * sheet in it ("Criar a Jam e gravar": what the server's own beta card does too,
+ * `closeJamBeta` in `App`, with no confirmation question in between).
  */
 export type JamBetaApprovalGo = { kind: "open"; channelId: string } | { kind: "create" };
 

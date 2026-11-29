@@ -11,6 +11,7 @@ import {
 import { logEvent } from "../lib/log.js";
 import { broadcastEncoded, encodeFrame } from "../ws/fanout.js";
 import { forEachAuthenticatedSocket } from "../ws/sockets.js";
+import { noteJamFunnelMany } from "./jam-funnel.js";
 import { pushJamBetaApproved } from "./push.js";
 
 /**
@@ -181,6 +182,11 @@ export async function approveJamBetaRequests(serverId: string): Promise<JamBetaA
     }
   }
   logEvent("jamBeta.notified", { serverId, people: userIds.length });
+  // The funnel's "owner told" (flag `jam_funnel_events`; never throws). After the claim, so
+  // two machines splitting the rows write each person once, like the notice itself.
+  await noteJamFunnelMany(
+    userIds.map((userId) => ({ userId, serverId, name: "owner_notice_sent" as const })),
+  );
   return { approved: approvedCount, notified: userIds.length };
 }
 

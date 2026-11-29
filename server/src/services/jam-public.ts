@@ -42,6 +42,7 @@ import { sharedRateLimit } from "../lib/cluster-rate-limit.js";
 import { HttpError } from "../lib/http.js";
 import {
   jamAnnouncementEnabled,
+  jamFunnelEnabled,
   jamTeaserEnabled,
   jamPublicEnabled,
   jamPublicLimits,
@@ -221,6 +222,7 @@ export async function jamPublicConfigFor(userId: string): Promise<JamPublicMeCon
     uploads: isStorageConfigured(),
     announce: jamAnnouncementEnabled(),
     teaser: jamTeaserEnabled(),
+    funnel: jamFunnelEnabled(),
   };
 }
 

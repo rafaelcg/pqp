@@ -591,7 +591,7 @@ export function DoneOverlay({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const hasMore = Boolean(children);
   useEffect(() => {
-    const primary = rootRef.current?.querySelector<HTMLElement>("[data-jam-invite-share], [data-jam-invite-copy]");
+    const primary = rootRef.current?.querySelector<HTMLElement>("[data-jam-invite-share], [data-jam-invite-copy], [data-jam-chat-invite-send]");
     (primary ?? buttonRef.current)?.focus({ preventScroll: true });
   }, []);
   return (

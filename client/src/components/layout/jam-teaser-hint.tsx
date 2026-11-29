@@ -4,6 +4,7 @@ import { CornerCard } from "@/components/layout/corner-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/lib/i18n";
+import { trackJamFunnel } from "@/lib/jam-funnel";
 import { track } from "@/lib/track";
 
 /**
@@ -57,6 +58,8 @@ export function JamTeaserHint({
       viewedThisLoad = true;
       track("jam_teaser_view");
     }
+    // The funnel (`lib/jam-funnel.ts`): once a load here, once a day on the server.
+    trackJamFunnel("teaser_card_shown", { props: { surface: "teaser_card" } });
   }, [enabled, onSeen]);
 
   const rememberWhereFrom = (event: FocusEvent<HTMLDivElement>) => {
@@ -79,6 +82,7 @@ export function JamTeaserHint({
 
   const dismiss = () => {
     track("jam_teaser_dismiss");
+    trackJamFunnel("teaser_card_dismissed", { props: { surface: "teaser_card" } });
     close(onDismiss, true);
   };
 
@@ -102,6 +106,7 @@ export function JamTeaserHint({
               data-jam-teaser-action="join"
               onClick={() => {
                 track("jam_teaser_click");
+                trackJamFunnel("teaser_card_clicked", { props: { surface: "teaser_card" } });
                 close(onJoin, false);
               }}
             >
