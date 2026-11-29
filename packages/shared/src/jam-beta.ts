@@ -118,3 +118,38 @@ export const JAM_BETA_ERRORS = {
   notAllowed: "jam_beta_server_not_allowed",
   alreadyOn: "jam_beta_server_already_on",
 } as const;
+
+// ------------------------------------------------------- "A Jam chegou no {servidor}"
+
+/**
+ * A server the caller asked Jam for (a `request` row) where an operator has since
+ * switched Jam on, and whose notice they have not answered. `GET
+ * /api/jam-beta/approvals`, read once at boot by a client, so somebody who was
+ * offline when it happened still hears about it. Only rows the server actually
+ * notified: with `jam_beta_notice` off for the server there is nothing here.
+ */
+export const jamBetaApprovalSchema = z.object({
+  serverId: z.string().guid(),
+  serverName: z.string(),
+  approvedAt: z.string(),
+});
+export type JamBetaApproval = z.infer<typeof jamBetaApprovalSchema>;
+
+/** `POST /api/jam-beta/approvals/ack`: the person tapped or dismissed the card. */
+export const ackJamBetaApprovalSchema = z.object({
+  serverId: z.string().guid(),
+});
+
+/**
+ * The live half: to every socket of each requester whose server just got Jam,
+ * over the cluster bus like `watch-party-waitlist-approved`. Not in the chat
+ * frame union, like the `jam-public-notice` frames (one account, no channel, and
+ * the native clients' frame contract scans that union): the client tells it
+ * apart with `isJamBetaApproved`. A nudge only; the durable list is the truth.
+ */
+export const jamBetaApprovedSchema = z.object({
+  type: z.literal("jam-beta-approved"),
+  serverId: z.string().guid(),
+  serverName: z.string(),
+});
+export type JamBetaApprovedMessage = z.infer<typeof jamBetaApprovedSchema>;

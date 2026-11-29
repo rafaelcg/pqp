@@ -893,7 +893,7 @@ export const FEATURE_FLAGS = {
   },
   jam_beta_notice: {
     description:
-      "Aviso da beta da Jam (só cliente): quem é membro do servidor vê uma vez um cartão no canto, \"A Jam tá no servidor\", dizendo que o servidor está entre os primeiros a testar. Com canal jam: Abrir a Jam. Sem canal jam: Criar a Jam, só pra quem pode criar (quem não pode só vê o cartão depois que existir um canal). Só aparece com o jam_channels ligado no mesmo servidor; nunca numa call, compartilhando, numa watch party ou digitando. Com o jam_announcement ligado (o lançamento público) o cartão público é o dono do momento e este não aparece.",
+      "Aviso da beta da Jam: quem pediu a Jam pra esse servidor na lista da beta é avisado uma vez, \"A Jam chegou no {servidor}\" (cartão no app, aviso ao vivo e push), quando o jam_channels é ligado ali; salvar de novo o interruptor do servidor reenvia só pra quem ainda não foi avisado. Desligado, a aprovação fica registrada e ninguém é avisado. Fora isso é só cliente: quem é membro do servidor vê uma vez um cartão no canto, \"A Jam tá no servidor\", dizendo que o servidor está entre os primeiros a testar. Com canal jam: Abrir a Jam. Sem canal jam: Criar a Jam, só pra quem pode criar (quem não pode só vê o cartão depois que existir um canal). Só aparece com o jam_channels ligado no mesmo servidor; nunca numa call, compartilhando, numa watch party ou digitando. Com o jam_announcement ligado (o lançamento público) o cartão público é o dono do momento e este não aparece.",
     env: "JAM_BETA_NOTICE",
     parseEnv: exactTrue,
     // Off: the closed beta is switched on for a few chosen servers (the
@@ -901,7 +901,8 @@ export const FEATURE_FLAGS = {
     // takes over. Only `true`.
     codeDefault: false,
     // The client asks `GET /api/jam/config?serverId=` for the server it has
-    // open; nothing else reads it.
+    // open; the server reads it per server when an operator write approves the
+    // Jam beta list's requests (`services/jam-beta-approval.ts`).
     perServer: true,
     clientVia: "GET /api/jam/config?serverId= (betaNotice)",
   },
@@ -1885,7 +1886,35 @@ export async function setServerFlagOverride(
     logEvent("flags.override", { key, serverId, enabled, actor: actor.kind });
     applied = await afterWrite(key, serverId);
   }
+  // After the commit and the reload, and whether or not the value moved: a
+  // re-save of an unchanged override is how an operator re-runs what hangs off
+  // a flag (`services/jam-beta-approval.ts`). A listener that throws fails the
+  // request, never the write (it is committed); every listener is idempotent,
+  // so the operator saves again.
+  for (const listener of serverFlagWriteListeners) {
+    await listener({ key, serverId, enabled, changed });
+  }
   return writeResult(key, applied, changed);
+}
+
+export interface ServerFlagWrite {
+  key: FlagKey;
+  serverId: string;
+  /** What the operator saved: a decision, or null for "clear the override". */
+  enabled: boolean | null;
+  /** The stored value moved. False is a re-save of what was already there. */
+  changed: boolean;
+}
+
+const serverFlagWriteListeners: Array<(write: ServerFlagWrite) => Promise<void>> = [];
+
+/**
+ * Run something after every operator write of a per-server override. Called
+ * once per write, in this process only (the machine that took the request), so
+ * what it does must be safe on two machines at once. Registered at import.
+ */
+export function onServerFlagWritten(listener: (write: ServerFlagWrite) => Promise<void>): void {
+  serverFlagWriteListeners.push(listener);
 }
 
 // ------------------------------------------------------------ operator view

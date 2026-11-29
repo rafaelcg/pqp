@@ -5346,6 +5346,18 @@ CREATE TABLE IF NOT EXISTS jam_beta_signups (
   CHECK (server_id IS NULL OR kind = 'request')
 );
 
+-- "A Jam chegou no {servidor}" (`services/jam-beta-approval.ts`, docs/JAM_BETA.md
+-- "Telling the owner"). `approved_at`: an operator write left jam_channels on for
+-- the request's server. `notified_at`: the one claim that sends the notice, taken
+-- by a single UPDATE so two API machines yield one notice per row, ever; it stays
+-- NULL while `jam_beta_notice` is off for the server, so turning that on later is
+-- what tells them. `seen_at`: the person answered the durable card. All NULL for
+-- every row that exists today: nothing fires on deploy, a re-save of the override
+-- is what approves and notifies.
+ALTER TABLE jam_beta_signups ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+ALTER TABLE jam_beta_signups ADD COLUMN IF NOT EXISTS notified_at TIMESTAMPTZ;
+ALTER TABLE jam_beta_signups ADD COLUMN IF NOT EXISTS seen_at TIMESTAMPTZ;
+
 CREATE INDEX IF NOT EXISTS idx_jam_beta_signups_created
   ON jam_beta_signups (created_at DESC);
 

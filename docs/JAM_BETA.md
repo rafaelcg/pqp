@@ -48,6 +48,48 @@ record. A deleted server leaves the row, without the server.
 The operator's read is not on the dashboard Worker's allowlist yet; call it with the machine token
 (`curl -H "Authorization: Bearer $ADMIN_METRICS_TOKEN" https://api.pqp.gg/api/admin/jam-beta`).
 
+## Telling the owner
+
+Turning Jam on for a server used to tell the person who asked only through the
+server's corner card, the next time they opened the app. In production seven owners
+were given access and none had made the channel a day later. Now they are told, the
+way the watch party waitlist tells its requesters (`services/jam-beta-approval.ts`):
+
+- **Approval.** An operator write of `jam_channels` or `jam_beta_notice` for a server
+  (`PUT /api/admin/flag-overrides`, the dashboard's switch, a moderator's session) that
+  leaves `jam_channels` effectively on there stamps `approved_at` on that server's
+  `request` rows. `interest` rows are never approved or told.
+- **Notice.** With `jam_beta_notice` also on for that server (no new flag), each approved
+  row not told yet is claimed by one `UPDATE ... SET notified_at WHERE notified_at IS NULL
+  RETURNING`, so two API machines (or two presses) split the rows and every row is told once,
+  ever. The person gets "A Jam chegou no {servidor}" / "Tu pediu, a gente ligou. Cria o canal da
+  Jam e grava a primeira parte." as a socket frame (`jam-beta-approved`, over `CLUSTER_BUS`),
+  a push (`pushJamBetaApproved`), and a durable card (`GET /api/jam-beta/approvals`, spent by
+  `POST /api/jam-beta/approvals/ack`, read once at boot so somebody offline still sees it).
+  With the notice flag off the approval is recorded and nobody is told; switching the notice on
+  later is the write that tells them. Only members of the server are told.
+- **The card's button** does what the server's own beta card does: opens the jam channel when
+  there is one, otherwise opens the server and the existing "Criar a Jam" confirmation. It
+  also marks that server's own beta card as seen, so the person is not told twice in a row.
+- **Phones.** No native work. The push uses the same server path as the waitlist's
+  (`/app/server/<id>`), so on a phone it opens the app normally; the frame is not in the chat
+  frame union (like `jam-public-notice`), so the native frame contract is untouched. The card
+  itself is web and desktop.
+
+**Re-saving is how people already approved get told.** Nothing runs at boot and nothing
+runs when this ships: rows for a server where Jam was switched on before keep
+`approved_at` and `notified_at` empty. The approval also runs when the operator saves the
+override of a server again with the SAME value (the write path runs it whether or not the
+value moved), so to notify the owners of a server that is already on, save its `jam_channels`
+(or `jam_beta_notice`) override again. A second re-save finds nothing left and tells nobody
+twice. If the approval statement itself fails the request errors although the flag is
+committed; save again. A global write of `jam_channels` is not per server and does not run it.
+A person who asks for a different server starts over for that one.
+
+`GET /api/admin/jam-beta` carries `approvedAt` and `notifiedAt` on every row (null until
+then): approved with no `notifiedAt` means the notice flag was off. Pinned by
+`server/src/api/jam-beta-approval.test.ts` (real Postgres, real bus, the flags as rows).
+
 ## Stops and retirement
 
 The corner card stops at once when the account is on the list, when it is in a server where `jam_channels`

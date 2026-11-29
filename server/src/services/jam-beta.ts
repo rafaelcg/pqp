@@ -15,6 +15,7 @@ import { isEnabled } from "../lib/flags.js";
 import { HttpError } from "../lib/http.js";
 import { jamTeaserEnabled } from "../lib/jam-public-config.js";
 import { logEvent } from "../lib/log.js";
+import { approveJamBetaRequests } from "./jam-beta-approval.js";
 import { memberHasPermission } from "./permissions.js";
 import { getMemberRole } from "./users.js";
 
@@ -251,6 +252,13 @@ export async function joinJamBeta(
          instruments = EXCLUDED.instruments,
          server_id = EXCLUDED.server_id,
          ref = COALESCE(jam_beta_signups.ref, EXCLUDED.ref),
+         -- A different server is a different ask: it is approved and told on its own.
+         approved_at = CASE WHEN jam_beta_signups.server_id IS NOT DISTINCT FROM EXCLUDED.server_id
+                            THEN jam_beta_signups.approved_at END,
+         notified_at = CASE WHEN jam_beta_signups.server_id IS NOT DISTINCT FROM EXCLUDED.server_id
+                            THEN jam_beta_signups.notified_at END,
+         seen_at = CASE WHEN jam_beta_signups.server_id IS NOT DISTINCT FROM EXCLUDED.server_id
+                        THEN jam_beta_signups.seen_at END,
          updated_at = NOW()
        RETURNING kind, instruments, server_id, ref, created_at, updated_at, (xmax = 0) AS inserted
      )
@@ -266,6 +274,19 @@ export async function joinJamBeta(
       serverId: input.serverId,
       ref: input.ref,
     });
+  }
+  // THE RACE WITH THE OPERATOR'S SWITCH. The "is Jam on" check above and this write are
+  // separate statements, and the operator's approval can run between them: it would not
+  // see a row that is not committed yet, and this one would wait for a re-save. Asking
+  // again afterwards closes it: if Jam is on now, approving is idempotent and tells this
+  // person exactly as the sweep would have. The signup is already stored, so a failure
+  // here is logged, never the join's error.
+  if (kind === "request" && input.serverId && jamOnFor(input.serverId)) {
+    try {
+      await approveJamBetaRequests(input.serverId);
+    } catch (error) {
+      console.error("[jam-beta] approval after join failed:", error);
+    }
   }
   return toEntry(result.rows[0]!);
 }
@@ -288,6 +309,10 @@ export interface OperatorJamBetaRow {
   ref: string | null;
   createdAt: string;
   updatedAt: string;
+  /** An operator write left Jam on for this request's server (`services/jam-beta-approval.ts`); null until then, and always null on an `interest`. */
+  approvedAt: string | null;
+  /** The owner was told (needs `jam_beta_notice` on too); null while approved-but-not-told. */
+  notifiedAt: string | null;
 }
 
 export interface OperatorJamBeta {
@@ -335,12 +360,14 @@ export async function listJamBetaForOperator(): Promise<OperatorJamBeta> {
       ref: string | null;
       created_at: Date;
       updated_at: Date;
+      approved_at: Date | null;
+      notified_at: Date | null;
     }>(
       `SELECT u.handle, u.username, u.discriminator, b.kind, b.instruments,
               b.server_id, s.name AS server_name,
               (SELECT COUNT(*) FROM server_members m WHERE m.server_id = b.server_id)::text
                 AS member_count,
-              b.ref, b.created_at, b.updated_at
+              b.ref, b.created_at, b.updated_at, b.approved_at, b.notified_at
          FROM jam_beta_signups b
          JOIN users u ON u.id = b.user_id
          LEFT JOIN servers s ON s.id = b.server_id
@@ -382,6 +409,8 @@ export async function listJamBetaForOperator(): Promise<OperatorJamBeta> {
       ref: row.ref,
       createdAt: row.created_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),
+      approvedAt: row.approved_at ? row.approved_at.toISOString() : null,
+      notifiedAt: row.notified_at ? row.notified_at.toISOString() : null,
     })),
   };
 }
