@@ -15,6 +15,7 @@ import { isEnabled } from "../lib/flags.js";
 import { HttpError } from "../lib/http.js";
 import { jamTeaserEnabled } from "../lib/jam-public-config.js";
 import { logEvent } from "../lib/log.js";
+import { approveJamBetaRequests } from "./jam-beta-approval.js";
 import { memberHasPermission } from "./permissions.js";
 import { getMemberRole } from "./users.js";
 
@@ -273,6 +274,19 @@ export async function joinJamBeta(
       serverId: input.serverId,
       ref: input.ref,
     });
+  }
+  // THE RACE WITH THE OPERATOR'S SWITCH. The "is Jam on" check above and this write are
+  // separate statements, and the operator's approval can run between them: it would not
+  // see a row that is not committed yet, and this one would wait for a re-save. Asking
+  // again afterwards closes it: if Jam is on now, approving is idempotent and tells this
+  // person exactly as the sweep would have. The signup is already stored, so a failure
+  // here is logged, never the join's error.
+  if (kind === "request" && input.serverId && jamOnFor(input.serverId)) {
+    try {
+      await approveJamBetaRequests(input.serverId);
+    } catch (error) {
+      console.error("[jam-beta] approval after join failed:", error);
+    }
   }
   return toEntry(result.rows[0]!);
 }

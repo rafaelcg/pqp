@@ -150,11 +150,16 @@ export async function approveJamBetaRequests(serverId: string): Promise<JamBetaA
   }
   const serverName = claimed.rows[0]!.name;
   const userIds = claimed.rows.map((row) => row.user_id);
-  if (claims.length < 1000) {
+  // The test seam only, never in a running server: the recipients of a big fan-out
+  // must not be held by a module-level list.
+  if (process.env.VITEST && claims.length < 1000) {
     claims.push({ serverId, serverName, userIds });
   }
   // This machine's own sockets are walked once with every recipient; the bus
-  // frames and the push lookups are bounded batches.
+  // frames and the push lookups are bounded batches. Each leg has its own try:
+  // `notified_at` is already stamped, so a leg that throws must not take the
+  // others with it. A lost live frame is not a lost notice (the durable card
+  // is the row itself, read at boot); the push is a separate leg for the same reason.
   try {
     deliverApproved({ serverId, serverName, userIds });
   } catch (error) {
@@ -166,9 +171,13 @@ export async function approveJamBetaRequests(serverId: string): Promise<JamBetaA
       if (isBusEnabled()) {
         publishToCluster(APPROVED_TOPIC, { serverId, serverName, userIds: batch });
       }
+    } catch (error) {
+      console.error("[jam-beta] approval bus frame failed:", error);
+    }
+    try {
       pushJamBetaApproved({ serverId, serverName, userIds: batch });
     } catch (error) {
-      console.error("[jam-beta] approval notice failed:", error);
+      console.error("[jam-beta] approval push failed:", error);
     }
   }
   logEvent("jamBeta.notified", { serverId, people: userIds.length });

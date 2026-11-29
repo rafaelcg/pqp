@@ -456,6 +456,43 @@ describeDb("Jam beta: telling the owner when their server gets the Jam", () => {
     expect(await row(owner)).toEqual({ approved_at: null, notified_at: null, seen_at: null });
   });
 
+  it("a signup that races the operator's switch is still told, not left until a re-save", async () => {
+    await setGlobalFlag("jam_teaser", true, { kind: "dashboard" });
+    await write("jam_beta_notice", serverId, true);
+    const pool = getPool();
+    const original = pool.query.bind(pool) as (...args: unknown[]) => Promise<unknown>;
+    // The operator's switch lands between the "is Jam on" check and the signup's write:
+    // its approval sweep (not run here, the write goes straight to the table) saw no row.
+    const spy = vi.spyOn(pool, "query").mockImplementation(((...args: unknown[]) => {
+      const text = typeof args[0] === "string" ? args[0] : "";
+      if (text.startsWith("WITH w AS")) {
+        return (async () => {
+          await original(
+            `INSERT INTO feature_flag_overrides (key, server_id, enabled)
+             VALUES ('jam_channels', $1, TRUE)`,
+            [serverId],
+          );
+          await reloadFeatureFlags();
+          return original(...args);
+        })();
+      }
+      return original(...args);
+    }) as never);
+    try {
+      const joined = await call(owner, "POST", "/api/jam-beta", {
+        instruments: ["guitar"],
+        serverId,
+      });
+      expect(joined.status).toBe(200);
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await row(owner)).notified_at).not.toBeNull();
+    expect(framesOf(owner)).toEqual([
+      { type: "jam-beta-approved", serverId, serverName: "Sessão do sodtz" },
+    ]);
+  });
+
   it("the push says it in the person's language and opens the server", () => {
     const event = { userIds: [owner.id], serverId, serverName: "Sessão do sodtz" };
     expect(buildJamBetaApprovedPayload(event, "pt-BR")).toEqual({
