@@ -493,7 +493,7 @@ struct JamStudioView: View {
                 tracks: model.band, originMs: bandTl.originMs, spanMs: span,
                 live: .init(instrument: model.instrument, levels: model.levels, elapsedMs: max(0, model.elapsedMs)),
                 moving: model.phase == .recording, position: { max(0, model.elapsedMs) },
-                listening: listening
+                listening: model.bandMixAppliesWhileRecording ? listening : nil
             )
             .padding(.vertical, 4)
         }

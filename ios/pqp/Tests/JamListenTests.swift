@@ -71,6 +71,16 @@ final class JamListenRulesTests: XCTestCase {
         XCTAssertFalse(mix.isAudible("c"))
     }
 
+    func testHearEveryoneAgainEndsTheWholeSoloGroup() {
+        var mix = JamListenMix()
+        mix.toggleSolo("a")
+        mix.toggleMute("b")   // b joins the group
+        XCTAssertTrue(mix.isAudible("b"))
+        mix.toggleSolo("a")
+        XCTAssertTrue(mix.isDefault)
+        XCTAssertTrue(mix.isAudible("c"))
+    }
+
     func testMutingASoloedLaneTakesItOutOfTheGroup() {
         var mix = JamListenMix()
         mix.toggleSolo("a")

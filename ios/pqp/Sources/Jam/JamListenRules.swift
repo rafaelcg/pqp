@@ -46,11 +46,12 @@ struct JamListenMix: Equatable, Sendable {
     }
 
     /// Hear only this lane (long-press). On a lane that is already soloed it
-    /// takes the lane out of the group again. Soloing a muted lane is asking to
-    /// hear it, so it also lifts its mute.
+    /// ends the solo for everybody ("hear everyone again", also when speakers
+    /// joined the group). Soloing a muted lane is asking to hear it, so it also
+    /// lifts its mute.
     mutating func toggleSolo(_ id: String) {
         if soloed.contains(id) {
-            soloed.remove(id)
+            soloed = []
         } else {
             muted.remove(id)
             soloed.insert(id)

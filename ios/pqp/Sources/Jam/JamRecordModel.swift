@@ -451,7 +451,7 @@ final class JamRecordModel {
         let recorder = JamRecorder()
         let failures = recorder.loadBand(bandStems())
         if !failures.isEmpty { notice = .unplayable(failures.count) }
-        for track in band { recorder.setBandAudible(listen.isAudible(track.id), for: track.id) }
+        applyListenMix(to: recorder)
         recorder.onEvent = { [weak self] event in self?.recorderEvent(event) }
         let raw = Self.takesDirectory().appendingPathComponent("\(UUID().uuidString)-raw.caf")
         let countIn: JamCountIn? = countInOn ? .standard : nil
@@ -690,7 +690,14 @@ final class JamRecordModel {
 
     func scrub(to positionMs: Double) {
         guard isScrubbing else { return }
-        try? review.seek(to: positionMs)
+        // The engine is paused for the whole scrub, so a seek only moves its
+        // anchor and cannot fail today. If it ever does, the song must not
+        // resume as though the finger's position had been reached.
+        do {
+            try review.seek(to: positionMs)
+        } catch {
+            resumeAfterScrub = false
+        }
         seekRevision += 1
     }
 
@@ -727,10 +734,20 @@ final class JamRecordModel {
     /// take is being recorded, the recorder's band.
     private func applyListenMix() {
         for id in review.stemIds { review.setAudible(listen.isAudible(id), for: id) }
-        if let recorder {
-            for track in band { recorder.setBandAudible(listen.isAudible(track.id), for: track.id) }
+        if let recorder { applyListenMix(to: recorder) }
+    }
+
+    private func applyListenMix(to recorder: JamRecorder) {
+        for track in band {
+            recorder.setBandAudible(!bandMixAppliesWhileRecording || listen.isAudible(track.id), for: track.id)
         }
     }
+
+    /// Whether silencing a band lane also silences it while a take is being
+    /// recorded. Over the phone's speaker the microphone hears the band, so a
+    /// quieter band would change the recording itself, and mute is listening
+    /// only: there the band always plays in full while recording.
+    var bandMixAppliesWhileRecording: Bool { route.assessment != .speaker }
 
     private func reviewStopped() {
         isPlaying = false
