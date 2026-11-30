@@ -216,6 +216,11 @@ function set(next: JamHandover | null): void {
   emit();
 }
 
+/** The visit's hand-over is over (the person chose to open the app itself): jam mode has no reason to hold them. */
+export function clearJamHandover(): void {
+  set(null);
+}
+
 export function peekJamHandover(): JamHandover | null {
   const held = current();
   if (held && Date.now() - held.at > JAM_HANDOVER_TTL_MS) {

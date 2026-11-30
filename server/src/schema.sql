@@ -3191,6 +3191,21 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition_at TIMESTAMPTZ;
 -- unmeasured. A duration, never a timestamp: it identifies nobody and is read
 -- only as percentiles by GET /api/admin/acquisition.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition_signup_s INTEGER;
+-- The account was created from the public Jam site (jam.pqp.gg): the first-touch acquisition
+-- said `site: "jam"` (every link the site hands over carries `site=jam`). The one durable
+-- marker for it (acquisition_ref is a free label: a clip's `ref=clip-ana` is a jam door too).
+-- Written once, by the same guarded UPDATE as the rest of the first touch; read only as a
+-- boolean on GET /api/jam-public/config (`siteOrigin`, behind the runtime flag `jam_site_inbox`),
+-- where it keeps the chat app's first-run surfaces off a person who came to jam. A timestamp
+-- and no default, so adding it rewrites nothing.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS jam_site_origin_at TIMESTAMPTZ;
+-- The generation of the Jam site's read-only inbox token (`jam_site_inbox`,
+-- services/jam-site-token.ts). A token carries the generation it was minted at and the inbox
+-- read answers only while it still equals this column, so bumping it revokes every token of
+-- the account at once: sign-out (from the app or from the site), an operator's block of the
+-- publisher, and the start of an account deletion all do. Read together with
+-- `deletion_started_at` and `jam_public_blocks`, so a missed bump is still a refusal.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS jam_site_token_epoch INTEGER NOT NULL DEFAULT 0;
 
 -- --------------------------------------------------------------- connections
 --

@@ -813,7 +813,8 @@ export async function deleteAccount(
   ];
 
   const stamped = await getPool().query(
-    `UPDATE users SET deletion_started_at = NOW()
+    `UPDATE users SET deletion_started_at = NOW(),
+            jam_site_token_epoch = jam_site_token_epoch + 1
      WHERE id = $1 AND clerk_id = $2`,
     [userId, clerkId],
   );

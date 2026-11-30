@@ -3,6 +3,7 @@ import {
   ACQUISITION_KEY,
   ACQUISITION_TTL_MS,
   acquisitionFromLocation,
+  peekAcquisition,
   rememberAcquisitionFromLocation,
   stashAcquisition,
   takeAcquisition,
@@ -62,6 +63,24 @@ describe("acquisitionFromLocation", () => {
       ref: "newsletter",
       landing: "/",
     });
+  });
+
+  it("reads the Jam site's own marker, and only that one value of it", () => {
+    // Every link the public Jam site hands over says `site=jam` (`lib/jam-intent.ts`): it is what makes an account
+    // created from there recognisable afterwards, because `ref` is a free label (a clip's own `ref=clip-ana`).
+    expect(acquisitionFromLocation("?jam=mine&ref=clip-ana&site=jam", "/app")).toEqual({
+      ref: "clip-ana",
+      site: "jam",
+      landing: "/app",
+    });
+    expect(acquisitionFromLocation("?ref=jam&site=somewhere-else", "/app")).toEqual({ ref: "jam", landing: "/app" });
+    expect(acquisitionFromLocation("?site=jam", "/app")).toEqual({ site: "jam", landing: "/app" });
+  });
+
+  it("keeps the marker through the stash, which is how it survives the sign-up round trip", () => {
+    const storage = memoryStorage();
+    stashAcquisition(storage, acquisitionFromLocation("?ref=jam&site=jam", "/app"), 1000);
+    expect(peekAcquisition(storage, 2000)).toEqual({ ref: "jam", site: "jam", landing: "/app" });
   });
 
   it("answers null when the URL carries no campaign at all", () => {

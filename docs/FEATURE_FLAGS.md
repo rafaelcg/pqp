@@ -1102,6 +1102,40 @@ Turn it on from controles → interruptores, or `PUT /api/admin/flags
 `server/src/api/jam-announcement-flag.test.ts` (with the flag as a row, the way
 production sets it) and `server/src/lib/flag-client-contract.test.ts`.
 
+## `jam_site_inbox` (global, default off, the site's inbox and the chrome-less Jam view)
+
+"The way back" for someone who came to jam (`docs/JAM_SITE.md`, "Your Jam on the
+site"): the `jam.pqp.gg` header badge, the line at the top of the home ("Fulana
+mandou uma parte de voz pra 'Fim de tarde'. Ouvir"), **Tuas músicas** drawn by the
+site itself, and, in the app, a Jam link that shows only the Jam (no rail, no
+Amigos, no first-run cards) to an account that was created from the site. Behind
+`JAM_SITE_INBOX` (only `true` turns it on), born as a flag. **Global**, like
+`jam_public`, which it also needs: `jamSiteInboxEnabled()` is
+`jamPublicEnabled() && isEnabled("jam_site_inbox")`, so it can never point at a
+door that is shut.
+
+- **Served as** `inbox` on `GET /api/public/jams/config` (the site) and
+  `siteInbox` plus `siteOrigin` on `GET /api/jam-public/config` (signed in).
+  `siteOrigin` is `users.jam_site_origin_at`, set once from the first-touch
+  acquisition's `site: "jam"`, and is only read with the flag on.
+- **What it adds on the server**: `POST /api/jam-site/session` (the account, 404
+  while off) mints a **read-only token** (seven days, HMAC, revocable: it carries the account's `jam_site_token_epoch`, which
+  sign-out, a block and a deletion bump), `POST /api/jam-site/signout` and `/revoke` (sign-out), and
+  `GET /api/jam-site/inbox` (that token as the Bearer, answered before the Bearer
+  resolution, not matched while off) lists what is waiting, the songs, the parts
+  sent and where each stands, and the open answers. Nothing else accepts the token.
+- **Off is exactly today**: both routes unmatched or 404, no `siteInbox`, the site
+  draws no badge and its account chip opens "Tuas músicas" in the app, no link carries
+  `site=jam`, nothing is written to `jam_site_origin_at`, the app never enters the Jam
+  view for a Jam link and never shows a holding screen for one.
+- **No email and no push** in this flag. What it would take is in the PR that
+  added it.
+
+Turn it on from controles → interruptores, or `PUT /api/admin/flags
+{ key: "jam_site_inbox", enabled: true }`. Pinned by
+`server/src/api/jam-site-inbox.test.ts` (with the flag as a row, the way production
+sets it) and `server/src/lib/flag-client-contract.test.ts`.
+
 ## `jam_teaser` (global, default off, client presentation plus a list)
 
 The Jam beta list (`docs/JAM_BETA.md`): beats 1 and 2 of the launch campaign.

@@ -42,6 +42,7 @@ import { sharedRateLimit } from "../lib/cluster-rate-limit.js";
 import { HttpError } from "../lib/http.js";
 import {
   jamAnnouncementEnabled,
+  jamSiteInboxEnabled,
   jamFunnelEnabled,
   jamTeaserEnabled,
   jamPublicEnabled,
@@ -216,14 +217,27 @@ async function standingOf(
 export async function jamPublicConfigFor(userId: string): Promise<JamPublicMeConfig> {
   const enabled = jamPublicEnabled();
   const standing = await standingOf(userId, null);
+  const siteInbox = jamSiteInboxEnabled();
   return {
     enabled,
     publishing: standing.blocked ? "blocked" : standing.young ? "review" : "open",
     uploads: isStorageConfigured(),
     announce: jamAnnouncementEnabled(),
     teaser: jamTeaserEnabled(),
+    siteInbox,
+    // Asked only with the flag on: nothing about where an account came from is read otherwise.
+    siteOrigin: siteInbox ? await cameFromJamSite(userId) : false,
     funnel: jamFunnelEnabled(),
   };
+}
+
+/** Was this account created from the Jam site (`users.jam_site_origin_at`, set once from the first-touch acquisition)? */
+async function cameFromJamSite(userId: string): Promise<boolean> {
+  const result = await getPool().query<{ site: boolean }>(
+    `SELECT (jam_site_origin_at IS NOT NULL) AS site FROM users WHERE id = $1`,
+    [userId],
+  );
+  return result.rows[0]?.site === true;
 }
 
 /**
@@ -2379,6 +2393,8 @@ export async function adminBlockJamPublisher(
          ON CONFLICT (user_id) DO UPDATE SET reason = EXCLUDED.reason, blocked_at = NOW()`,
         [body.userId, body.reason ?? null, "userId" in actor ? actor.userId : null],
       );
+      // A blocked publisher's Jam site token ends with the block (`users.jam_site_token_epoch`).
+      await client.query(`UPDATE users SET jam_site_token_epoch = jam_site_token_epoch + 1 WHERE id = $1`, [body.userId]);
     } else {
       await client.query(`DELETE FROM jam_public_blocks WHERE user_id = $1`, [body.userId]);
     }

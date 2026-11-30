@@ -4,7 +4,17 @@ import {
   JAM_SIGNED_IN_COOKIE,
   JAM_SIGNED_IN_KEY,
   JAM_SIGNED_IN_TTL_MS,
+  JAM_SITE_TOKEN_COOKIE,
+  JAM_SITE_TOKEN_KEY,
   adoptSignedParam,
+  clearedTokenCookie,
+  forgetJamSiteToken,
+  isJamSiteToken,
+  readJamSiteToken,
+  readStoredToken,
+  rememberJamSiteToken,
+  tokenCookie,
+  tokenFromCookieHeader,
   clearedHintCookie,
   decodeHint,
   encodeHint,
@@ -218,5 +228,81 @@ describe("in the browser", () => {
     adoptSignedParam();
     forgetSignedIn();
     expect(readSignedIn()).toBeNull();
+  });
+});
+
+describe("the site's read-only token", () => {
+  const TOKEN = "jst1.eyJ1IjoieCIsImUiOjF9.c2ln";
+
+  function clearTokenCookie() {
+    document.cookie = `${JAM_SITE_TOKEN_COOKIE}=; Path=/; Max-Age=0`;
+  }
+  beforeEach(clearTokenCookie);
+  afterEach(clearTokenCookie);
+
+  it("is only what the server mints: a shape, never an arbitrary string", () => {
+    expect(isJamSiteToken(TOKEN)).toBe(true);
+    for (const bad of ["", "1", "jst1.x", "jst2.a.b", "Bearer jst1.a.b", `${TOKEN};x=1`, `${TOKEN} `, null, 3]) {
+      expect(isJamSiteToken(bad)).toBe(false);
+    }
+  });
+
+  it("is scoped like the hint: .pqp.gg and Secure on the hosted instance, host-only on localhost, and never past seven days", () => {
+    const now = 1_000_000;
+    const hosted = tokenCookie(TOKEN, now + 90 * 24 * 60 * 60 * 1000, now, "jam.pqp.gg", true);
+    expect(hosted).toContain(`${JAM_SITE_TOKEN_COOKIE}=${TOKEN}`);
+    expect(hosted).toContain("Domain=.pqp.gg");
+    expect(hosted).toContain("Secure");
+    // The token is read from script and never has to be sent on a cross-site navigation: Strict (the hint beside it is Lax).
+    expect(hosted).toContain("SameSite=Strict");
+    expect(hosted).not.toContain("SameSite=Lax");
+    expect(hosted).toContain("Path=/;");
+    expect(hosted).toContain(`Max-Age=${7 * 24 * 60 * 60}`);
+    expect(hintCookie("Ana", "jam.pqp.gg", true)).toContain("SameSite=Lax");
+    const local = tokenCookie(TOKEN, now + 60_000, now, "localhost", false);
+    expect(local).not.toContain("Domain=");
+    expect(local).not.toContain("Secure");
+    expect(local).toContain("Max-Age=60");
+    // The one that removes it has the scope it was written with.
+    expect(clearedTokenCookie("jam.pqp.gg", true)).toContain("Domain=.pqp.gg");
+    expect(clearedTokenCookie("jam.pqp.gg", true)).toContain("Max-Age=0");
+  });
+
+  it("is found among other cookies, and a lookalike or a hand-written value is nobody", () => {
+    expect(tokenFromCookieHeader(`a=1; ${JAM_SITE_TOKEN_COOKIE}=${TOKEN}; b=2`)).toBe(TOKEN);
+    expect(tokenFromCookieHeader(`x${JAM_SITE_TOKEN_COOKIE}=${TOKEN}`)).toBeNull();
+    expect(tokenFromCookieHeader(`${JAM_SITE_TOKEN_COOKIE}=not-a-token`)).toBeNull();
+    expect(tokenFromCookieHeader(null)).toBeNull();
+  });
+
+  it("is kept in the app's storage until it ends, and a hand-edited record is nobody", () => {
+    const now = 5_000;
+    const store = new Map<string, string>();
+    const storage = { getItem: (key: string) => store.get(key) ?? null };
+    store.set(JAM_SITE_TOKEN_KEY, JSON.stringify({ token: TOKEN, until: now + 1 }));
+    expect(readStoredToken(storage, now)).toBe(TOKEN);
+    expect(readStoredToken(storage, now + 1)).toBeNull();
+    store.set(JAM_SITE_TOKEN_KEY, JSON.stringify({ token: "nope", until: now + 1 }));
+    expect(readStoredToken(storage, now)).toBeNull();
+    store.set(JAM_SITE_TOKEN_KEY, "{broken");
+    expect(readStoredToken(storage, now)).toBeNull();
+  });
+
+  it("is written where the site reads it, and goes with the hint when the session ends", () => {
+    expect(readJamSiteToken()).toBeNull();
+    rememberJamSiteToken(TOKEN, Date.now() + 60_000);
+    expect(readJamSiteToken()).toBe(TOKEN);
+    expect(document.cookie).toContain(JAM_SITE_TOKEN_COOKIE);
+    // A value that is not a token is never written.
+    forgetJamSiteToken();
+    rememberJamSiteToken("<script>", Date.now() + 60_000);
+    expect(readJamSiteToken()).toBeNull();
+    // Sign-out takes it away with the hint: nobody inherits a person's inbox on a shared browser.
+    rememberSignedIn("Ana");
+    rememberJamSiteToken(TOKEN, Date.now() + 60_000);
+    forgetSignedIn();
+    expect(readJamSiteToken()).toBeNull();
+    expect(localStorage.getItem(JAM_SITE_TOKEN_KEY)).toBeNull();
+    expect(document.cookie).not.toContain(JAM_SITE_TOKEN_COOKIE);
   });
 });

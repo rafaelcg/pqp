@@ -1501,6 +1501,12 @@ export const acquisitionSchema = z
      * client rounds to 5 s); the server clamps rather than trusts it.
      */
     signupSeconds: z.number().int().min(0).max(3600),
+    /**
+     * The first touch came from the public Jam site (`jam.pqp.gg`): every link it hands over
+     * says `site=jam`. Kept as `users.jam_site_origin_at`, the durable marker that keeps the
+     * chat app's first-run surfaces off an account that came to jam. Only that one value.
+     */
+    site: z.literal("jam"),
   })
   .partial();
 

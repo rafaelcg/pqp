@@ -1296,6 +1296,20 @@ export const FEATURE_FLAGS = {
     clientVia:
       "GET /api/jam-public/config (teaser), GET /api/public/jams/config (teaser), GET /api/jam-beta (enabled)",
   },
+  jam_site_inbox: {
+    description:
+      "Caixa da Jam no site (jam.pqp.gg): quem está logado vê no próprio site um selo com o número de partes esperando resposta (e de partes suas aceitas ou recusadas), uma linha no topo da home (\"Fulana mandou uma parte de voz pra 'Fim de tarde'. Ouvir\") e a página Tuas músicas, no visual do site. Quem chegou pelo site e criou a conta lá nunca vê o app de chat: um link da Jam abre só a Jam, com o cartão de aceitar, e volta pro site. O app passa a entregar ao site um token só de leitura (7 dias) que abre uma única leitura, a lista de títulos, primeiros nomes e estados. Só aparece com o jam_public ligado. Desligado, o site e o app ficam exatamente como antes (o chip do site abre Tuas músicas no app).",
+    env: "JAM_SITE_INBOX",
+    parseEnv: exactTrue,
+    // Off: a new door between two origins, and a token nobody has asked for
+    // yet. It goes on when Rafael says so. Only `true`.
+    codeDefault: false,
+    // GLOBAL like `jam_public`, whose answer it rides on: the site's visitor
+    // has no server, and a standalone public jam belongs to none.
+    perServer: false,
+    clientVia:
+      "GET /api/public/jams/config (inbox), GET /api/jam-public/config (siteInbox, siteOrigin)",
+  },
   jam_take_notices: {
     description:
       "Avisos de partes na Jam pública: quem começou a música é avisado (cartão no app, ao vivo se estiver online, push se o celular estiver fechado) quando um visitante manda uma parte, e quem mandou é avisado quando a parte é aceita ou recusada. Várias partes na mesma música viram um aviso só, com a contagem. Respeita DND, silenciar e bloqueios. Desligado, nada disso é escrito nem enviado; a lista de pedidos na música e o marcador no app continuam, porque leem o estado e não o aviso.",

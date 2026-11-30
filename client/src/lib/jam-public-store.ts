@@ -55,6 +55,14 @@ export interface JamPublicMeState {
    */
   teaser: boolean;
   /**
+   * `jam_site_inbox`: the site's inbox is on (the server only says yes beside `enabled`). The app
+   * hands the site its read-only token, and a Jam link opens the chrome-less Jam view for an
+   * account that came from the site (`lib/jam-mode.ts`).
+   */
+  siteInbox: boolean;
+  /** This account was created from the Jam site (`users.jam_site_origin_at`); only ever true beside `siteInbox`. */
+  siteOrigin: boolean;
+  /**
    * `jam_funnel_events`: the server wants the Jam beta's steps (`lib/jam-funnel.ts`).
    * Independent of `enabled`: the beta runs while public jams are closed. Off, nothing is sent.
    */
@@ -68,6 +76,8 @@ const UNKNOWN: JamPublicMeState = {
   uploads: false,
   announce: false,
   teaser: false,
+  siteInbox: false,
+  siteOrigin: false,
   funnel: false,
 };
 
@@ -159,6 +169,8 @@ export function loadJamPublicMe(options: { force?: boolean } = {}): Promise<void
         uploads: answer.uploads === true,
         announce: answer.enabled === true && answer.announce === true,
         teaser: answer.teaser === true,
+        siteInbox: answer.enabled === true && answer.siteInbox === true,
+        siteOrigin: answer.enabled === true && answer.siteInbox === true && answer.siteOrigin === true,
         funnel: answer.funnel === true,
       };
       const changed =
@@ -168,6 +180,8 @@ export function loadJamPublicMe(options: { force?: boolean } = {}): Promise<void
         me.uploads !== next.uploads ||
         me.announce !== next.announce ||
         me.teaser !== next.teaser ||
+        me.siteInbox !== next.siteInbox ||
+        me.siteOrigin !== next.siteOrigin ||
         me.funnel !== next.funnel;
       me = next;
       if (!next.enabled && waiting !== NOTHING) {

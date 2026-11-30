@@ -1,4 +1,5 @@
 import type { JamFrame, JamInstrument, JamSongSummary, JamTrack, JamVoteResponse } from "@pqp/shared";
+import { useJamModeMenuItems } from "@/lib/jam-mode-menu";
 import { ArrowLeft, Camera, Check, ChevronDown, Lock, LockOpen, Mic, MoreHorizontal, Pause, Pencil, Play, Plus, Send, Share2, Trash2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -387,11 +388,15 @@ export function JamSongPanel({
           { id: "delete", label: t("jam.song.delete"), icon: Trash2, danger: true, onSelect: () => setConfirmSong(true) },
         ]
       : [];
+  const accountItems = useJamModeMenuItems();
   const songMenu: ContextMenuItemDef[] = [
     ...(canShare && !publicView ? [{ id: "share", label: t("jam.share.title"), icon: Send, onSelect: () => setSharing(true) }] : []),
     ...pub.menuItems,
     ...((canShare || pub.menuItems.length > 0) && manageItems.length > 0 ? [{ id: "share-sep", label: "", separator: true }] : []),
     ...manageItems,
+    ...(accountItems.length > 0
+      ? [{ id: "account-sep", label: "", separator: true } as ContextMenuItemDef, ...accountItems]
+      : []),
   ];
 
   // An outside take is a request: the button says so, and a line under it says who decides.

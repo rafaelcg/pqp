@@ -430,6 +430,14 @@ Not in this PR: a list of all public jams inside the app (the shelf links to the
 public site), the operator's review screens (they are in the dashboard), and
 votes on public songs (the contract has none).
 
+**The way back for somebody who came from the site (`jam_site_inbox`).** With that
+flag on (global, default off, needs `jam_public`), the signed-in config also says
+`siteInbox` and `siteOrigin`, an account created from the site is shown the Jam view
+alone when a Jam link sends it through the app (no chat app around it), and the site
+itself draws a badge, a line and "Tuas músicas" from a read-only inbox route
+(`GET /api/jam-site/inbox`). `docs/JAM_SITE.md` "Your Jam on the site" has the whole
+design and the security shape; `docs/FEATURE_FLAGS.md` the flag.
+
 ## Telling the starter (`jam_take_notices`)
 
 Launch user test, round 2, finding N1: a stranger sent a part to a public song and

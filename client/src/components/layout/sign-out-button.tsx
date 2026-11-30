@@ -6,6 +6,7 @@ import { desktopSignedOutPath } from "@/lib/desktop-auth-flow";
 import { isDevAuthBypassEnabled } from "@/lib/dev-auth";
 import { useTranslation } from "@/lib/i18n";
 import { forgetSignedIn } from "@/lib/jam-signed-in";
+import { revokeJamSiteTokens } from "@/lib/jam-site-session";
 
 /**
  * Sign out, from inside the app.
@@ -53,8 +54,11 @@ function ClerkSignOut({ className }: { className?: string }) {
       // into Chrome. The signed-out prompt is the next screen there.
       onClick={() => {
         if (holdForDrafts()) return;
-        forgetSignedIn();
-        void signOut({ redirectUrl: desktopSignedOutPath() });
+        // The site's Jam token ends with the session, on the server, while the session can still say who is leaving.
+        void revokeJamSiteTokens().then(() => {
+          forgetSignedIn();
+          void signOut({ redirectUrl: desktopSignedOutPath() });
+        });
       }}
     >
       <LogOut aria-hidden className="h-4 w-4" />

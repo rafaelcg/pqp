@@ -1,12 +1,15 @@
 import { MoonIcon as Moon, Music2Icon, SunIcon as Sun, UserIcon, XIcon } from "./icons";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { jamLanguage, jt } from "@/lib/i18n/jam-site";
 import { useAsk } from "./auth-sheet";
-import { mainHref } from "./attribution";
-import { chooseLanguage, JAM_LANGUAGES } from "./language";
+import { jamAttribution, mainHref } from "./attribution";
+import { useInbox } from "./inbox-context";
+import { minePath } from "./inbox-ui";
+import { jamIntentHref } from "@/lib/jam-intent";
+import { chooseLanguage, JAM_LANGUAGES, withLanguage } from "./language";
 import { Link, mainOrigin, useJamRoute } from "./router";
 import { jamPath } from "./route";
-import { appHref, useSignedIn } from "./session";
+import { appHref, signOutFromSite, useSignedIn } from "./session";
 import { setBrightness, useBrightness } from "./theme";
 import { buttonClass } from "./ui";
 import { cn } from "./util";
@@ -46,23 +49,104 @@ export function ThemeToggle() {
  * "Entrar". Both are drawn at every width: at 390 px "Entrar" used to be hidden
  * altogether (finding m10), which left a signed-out phone with no way to sign in.
  */
+const MENU_ITEM =
+  "flex min-h-11 w-full items-center rounded-[var(--radius-control)] px-3 text-left text-[15px] font-semibold text-text outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus-ring";
+
+/**
+ * The account chip as a menu (only while `jam_site_inbox` is on). Two entries: "Tuas músicas" and "Sair". "Sair" ends
+ * the site's token, takes every local copy away and goes to the app's origin to sign out of the account there
+ * (`signOutFromSite`), and comes back to this site signed out. Closes on an outside press and on Escape.
+ */
+function AccountMenu({
+  chip,
+  label,
+  title,
+  className,
+  mine,
+}: {
+  chip: ReactNode;
+  label: string;
+  title: string;
+  className: string;
+  mine: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const press = (event: PointerEvent) => {
+      if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", press);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("pointerdown", press);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  return (
+    <div ref={box} className="relative" onClick={(event) => (event.target as HTMLElement).closest("[role=menuitem]") && setOpen(false)}>
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        title={title}
+        data-jam-account=""
+        data-jam-account-menu=""
+        onClick={() => setOpen((before) => !before)}
+        className={className}
+      >
+        {chip}
+      </button>
+      {open && (
+        <div
+          role="menu"
+          aria-label={jt("account.menu")}
+          data-jam-menu=""
+          className="absolute right-0 top-full z-40 mt-2 w-56 rounded-[var(--radius-panel)] border border-border bg-surface-1 p-1 shadow-lg"
+        >
+          {mine}
+          <button type="button" role="menuitem" data-jam-signout="" onClick={signOutFromSite} className={MENU_ITEM}>
+            {jt("account.signOut")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AccountLink() {
   const signedIn = useSignedIn();
+  const inbox = useInbox();
+  const { mount } = useJamRoute();
   if (signedIn) {
     const initial = signedIn.name ? (Array.from(signedIn.name)[0] ?? "").toLocaleUpperCase() : "";
-    return (
-      <a
-        href={appHref("/app?jam=mine")}
-        aria-label={jt("nav.account")}
-        title={signedIn.name ? `${signedIn.name} · ${jt("nav.account")}` : jt("nav.account")}
-        data-jam-account=""
-        className={cn(buttonClass.base, buttonClass.ghost, "h-11 gap-1.5 px-1 text-sm min-[390px]:gap-2 sm:pl-1.5 sm:pr-4")}
-      >
-        <span
-          aria-hidden="true"
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent-soft text-sm font-extrabold text-on-accent-soft"
-        >
-          {initial || <UserIcon className="h-4 w-4" />}
+    // With the site's inbox on and a token the app left, "Tuas músicas" is a page of THIS site (`mine.tsx`) and the
+    // chip carries a count; otherwise it is the app's own view, as it always was (`jam_site_inbox`).
+    const onSite = inbox.status !== "off";
+    const label = inbox.badge > 0 ? `${jt("nav.account")}, ${jt("inbox.badge", { count: inbox.badge })}` : jt("nav.account");
+    const chip = (
+      <>
+        <span className="relative shrink-0">
+          <span
+            aria-hidden="true"
+            className="grid h-8 w-8 place-items-center rounded-full bg-accent-soft text-sm font-extrabold text-on-accent-soft"
+          >
+            {initial || <UserIcon className="h-4 w-4" />}
+          </span>
+          {inbox.badge > 0 && (
+            <span
+              aria-hidden="true"
+              data-jam-badge={inbox.badge}
+              className="jam-badge absolute -right-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent px-1 text-[11px] font-extrabold leading-none text-on-accent ring-2 ring-surface-0"
+            >
+              {inbox.badge > 9 ? "9+" : inbox.badge}
+            </span>
+          )}
         </span>
         {/* On a phone the short word says what the initial opens ("Músicas"): a bare note read as an unlabelled icon (launch screenshots, problem 7). Under 360 px there is no room for it, and the note stays, named by the link's own label. */}
         <Music2Icon className="h-4 w-4 shrink-0 text-text-secondary min-[360px]:hidden" aria-hidden />
@@ -73,11 +157,49 @@ function AccountLink() {
         <span className="max-w-[9rem] truncate max-sm:hidden" data-jam-account-label="">
           {jt("nav.account")}
         </span>
+      </>
+    );
+    const title = signedIn.name ? `${signedIn.name} · ${jt("nav.account")}` : jt("nav.account");
+    const className = cn(buttonClass.base, buttonClass.ghost, "h-11 gap-1.5 px-1 text-sm min-[390px]:gap-2 sm:pl-1.5 sm:pr-4");
+    if (inbox.enabled) {
+      // The inbox is on: the chip is an account menu ("Tuas músicas", "Sair"), so a person who came to jam can leave.
+      return (
+        <AccountMenu
+          chip={chip}
+          label={label}
+          title={title}
+          className={className}
+          mine={
+            onSite ? (
+              <Link role="menuitem" href={minePath(mount)} className={MENU_ITEM} data-jam-menu-mine="">
+                {jt("nav.account")}
+              </Link>
+            ) : (
+              <a role="menuitem" href={appHref("/app?jam=mine")} className={MENU_ITEM} data-jam-menu-mine="">
+                {jt("nav.account")}
+              </a>
+            )
+          }
+        />
+      );
+    }
+    return onSite ? (
+      <Link href={minePath(mount)} aria-label={label} title={title} data-jam-account="" className={className}>
+        {chip}
+      </Link>
+    ) : (
+      <a href={appHref("/app?jam=mine")} aria-label={label} title={title} data-jam-account="" className={className}>
+        {chip}
       </a>
     );
   }
+  // With the site's inbox on, "Entrar" is a Jam link too: after signing in a person lands on "Tuas músicas" (and,
+  // for an account made here, goes straight back to this site), never on the app's front door.
+  const signInHref = inbox.enabled
+    ? withLanguage(jamIntentHref({ kind: "mine" }, mainOrigin(), jamAttribution()))
+    : mainHref("/app", mainOrigin());
   return (
-    <a href={mainHref("/app", mainOrigin())} data-jam-signin="" className={cn(buttonClass.base, buttonClass.ghost, "h-11 px-2 text-sm max-[359px]:px-1.5 min-[390px]:px-2.5 min-[430px]:px-[18px]")}>
+    <a href={signInHref} data-jam-signin="" className={cn(buttonClass.base, buttonClass.ghost, "h-11 px-2 text-sm max-[359px]:px-1.5 min-[390px]:px-2.5 min-[430px]:px-[18px]")}>
       {jt("nav.signIn")}
     </a>
   );

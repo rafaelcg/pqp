@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { acquisitionFromLocation, peekAcquisition, rememberAcquisitionFromLocation } from "./acquisition";
 import {
   JAM_ATTRIBUTION_TTL_MS,
@@ -6,7 +6,9 @@ import {
   currentJamAttribution,
   jamAttributionFromSearch,
   jamAttributionQuery,
+  setJamSiteMarker,
   jamIntentFromSearch,
+  jamBetaIntentHref,
   jamMainHref,
   rememberJamAttribution,
   jamIntentHref,
@@ -279,5 +281,24 @@ describe("attribution through the hand-over", () => {
     expect(jamMainHref("/app", "https://pqp.gg", null)).toBe("https://pqp.gg/app?ref=jam");
     expect(jamMainHref("/c/ensaio", "https://pqp.gg", { ref: "clip-ana" })).toBe("https://pqp.gg/c/ensaio?ref=clip-ana");
     expect(jamMainHref("/", "", null)).toBe("/?ref=jam");
+  });
+});
+
+describe("the Jam site marker (`site=jam`)", () => {
+  afterEach(() => setJamSiteMarker(false));
+
+  it("is not on any link while jam_site_inbox is off: every link is exactly what it was", () => {
+    expect(jamAttributionQuery(null)).toBe("ref=jam");
+    expect(jamIntentHref({ kind: "mine" }, "https://pqp.gg")).toBe("https://pqp.gg/app?jam=mine&ref=jam");
+    expect(jamMainHref("/app", "https://pqp.gg", null)).toBe("https://pqp.gg/app?ref=jam");
+    expect(jamBetaIntentHref("https://pqp.gg", null)).not.toContain("site=");
+  });
+
+  it("is on every link, last, once the site's config says the flag is on", () => {
+    setJamSiteMarker(true);
+    expect(jamAttributionQuery(null)).toBe("ref=jam&site=jam");
+    expect(jamAttributionQuery({ ref: "clip-ana", utm_source: "x" })).toBe("ref=clip-ana&utm_source=x&site=jam");
+    expect(jamIntentHref({ kind: "mine" }, "https://pqp.gg")).toBe("https://pqp.gg/app?jam=mine&ref=jam&site=jam");
+    expect(jamMainHref("/app", "https://pqp.gg", null)).toBe("https://pqp.gg/app?ref=jam&site=jam");
   });
 });

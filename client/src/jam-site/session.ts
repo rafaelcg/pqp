@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { readJamBetaListed } from "@/lib/jam-beta-listed";
-import { adoptSignedParam, readSignedIn, type JamSignedIn } from "@/lib/jam-signed-in";
+import { adoptSignedParam, forgetSignedIn, readJamSiteToken, readSignedIn, type JamSignedIn } from "@/lib/jam-signed-in";
+import { endJamSiteToken } from "./api";
 import { withLanguage } from "./language";
 import { mainOrigin } from "./router";
 
@@ -59,4 +60,20 @@ export function useJamBetaListed(): boolean {
 /** A link to a path of the app, in the language the visitor chose. No attribution: this person has an account. */
 export function appHref(path: string): string {
   return withLanguage(`${mainOrigin()}${path}`);
+}
+
+/**
+ * "Sair" on the site. The token that proves who is leaving ends every token of the account first (a request that
+ * outlives this page: `keepalive`), then every local copy goes (the hint cookie, the token cookie, the stored
+ * copies), and the person is taken to the app's origin, which signs the account out there and brings them back
+ * to the site signed out (`?jamout=1`, `lib/jam-site-session.ts`). If anything in the middle fails the person
+ * is still signed out of what the site holds, and the token ends by itself.
+ */
+export function signOutFromSite(): void {
+  const token = readJamSiteToken();
+  if (token) {
+    endJamSiteToken(token);
+  }
+  forgetSignedIn();
+  window.location.assign(appHref("/app?jamout=1"));
 }

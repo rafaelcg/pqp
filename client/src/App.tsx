@@ -139,6 +139,7 @@ import {
   isJamPublicNotice,
   canRecordOnFeatured,
   jamPublicReconnected,
+  loadJamPublicMe,
   openPublicJamsDoor,
   useJamPublicMe,
   useJamPublicTop,
@@ -494,7 +495,9 @@ import {
   takeJamIntent,
 } from "@/lib/jam-intent";
 import { noteJamHandover, useJamArrival } from "@/lib/jam-handover";
-import { parsePublicJamPath } from "@/lib/jam-public-links";
+import { jamBornHere, jamModeState, rememberJamBorn } from "@/lib/jam-mode";
+import { ensureJamSiteToken, signOutOfJam } from "@/lib/jam-site-session";
+import { jamSiteSignedOutUrl, parsePublicJamPath } from "@/lib/jam-public-links";
 import { forgetSignedIn, rememberSignedIn } from "@/lib/jam-signed-in";
 import {
   listenToPublicJam,
@@ -539,6 +542,7 @@ import {
 } from "@/lib/jam-beta-notice";
 import { JamArrivalCard } from "@/components/onboarding/jam-arrival-card";
 import { JamHoldingScreen } from "@/components/onboarding/jam-holding-screen";
+import { JamModeApp } from "@/components/jam/jam-mode-app";
 import { JamPublicHost } from "@/components/jam/jam-public-host";
 import {
   addIntentFromSearch,
@@ -1043,7 +1047,7 @@ function useSignedOutInvitePreview(
 }
 
 function ClerkAppGate() {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const { isLoaded, isSignedIn } = useAuth();
   const { signIn, setActive } = useSignIn();
   const location = useLocation();
@@ -1256,7 +1260,12 @@ function ClerkAppGate() {
   useEffect(() => {
     if (clerkSaysSignedOut) {
       forgetSignedIn();
+      // Already signed out when "Sair" arrived from the Jam site: nothing to end, the site is where they go.
+      if (new URLSearchParams(location.search).get("jamout") === "1") {
+        window.location.replace(jamSiteSignedOutUrl(window.location, locale));
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clerkSaysSignedOut]);
 
   if (!isLoaded) {
@@ -3909,6 +3918,15 @@ function MainAppContent({
   useEffect(() => {
     setAuthTokenProvider(resolveToken);
   }, [resolveToken]);
+
+  // "Sair" from the Jam site (`?jamout=1`, `lib/jam-site-session.ts`): declared AFTER the token provider above, so the
+  // request that ends the site's tokens leaves with the session's Authorization.
+  const jamSignOutRequested = new URLSearchParams(location.search).get("jamout") === "1";
+  useEffect(() => {
+    if (jamSignOutRequested) {
+      void signOutOfJam(locale);
+    }
+  }, [jamSignOutRequested, locale]);
 
   // `null` until the config probe answers; unknown is not the same as off.
   // DECLARED AFTER the token provider effect above on purpose: effects run in
@@ -8902,6 +8920,48 @@ function MainAppContent({
   }, [jamPublicMe.funnel]);
   const jamNewsPending = jamPublicMe.announce && !isJamAnnouncementSeen();
   const jamTop = useJamPublicTop(jamNewsPending);
+  // The Jam site's inbox (`jam_site_inbox`, `docs/JAM_SITE.md`): with the flag on the app hands the
+  // site its read-only token, and an account that came to jam through a Jam link is shown the Jam
+  // view and nothing of the chat app (`lib/jam-mode.ts`).
+  const jamSiteAccountId = user?.id ?? null;
+  useEffect(() => {
+    if (bootstrapReady && jamSiteAccountId && jamPublicMe.siteInbox) {
+      ensureJamSiteToken(jamSiteAccountId);
+    }
+  }, [bootstrapReady, jamSiteAccountId, jamPublicMe.siteInbox]);
+  // The server says this account came from the Jam site: this browser remembers it (for ONE account id), so the next
+  // visit through a Jam link is held for the config instead of showing a flash of the app (`lib/jam-mode.ts`).
+  useEffect(() => {
+    if (jamPublicMe.siteOrigin && jamSiteAccountId) {
+      rememberJamBorn(jamSiteAccountId);
+    }
+  }, [jamPublicMe.siteOrigin, jamSiteAccountId]);
+  const jamModeRoute = parsePublicJamPath(location.pathname);
+  const jamModeWaiting = bootstrapReady && !jamPublicMe.loaded && (jamArrival !== null || jamModeRoute !== null);
+  // What the wait is for: a different Jam link is a different wait, with its own six seconds.
+  const jamModeTarget = jamModeRoute
+    ? jamModeRoute.kind === "song"
+      ? jamModeRoute.songId
+      : jamModeRoute.kind
+    : (jamArrival?.target ?? null);
+  const [jamModeGaveUpFor, setJamModeGaveUpFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!jamModeWaiting || jamModeTarget === null) {
+      return;
+    }
+    // The answer never came (a network failure): the app is shown as it was rather than held for good.
+    const timer = window.setTimeout(() => setJamModeGaveUpFor(jamModeTarget), 6000);
+    return () => window.clearTimeout(timer);
+  }, [jamModeWaiting, jamModeTarget]);
+  const jamMode = jamModeState({
+    configLoaded: jamPublicMe.loaded,
+    siteInbox: jamPublicMe.siteInbox,
+    siteOrigin: jamPublicMe.siteOrigin,
+    bornHere: jamBornHere(jamSiteAccountId),
+    handover: jamArrival,
+    route: jamModeRoute,
+    gaveUp: jamModeTarget !== null && jamModeGaveUpFor === jamModeTarget,
+  });
   // The Jam beta list (`jam_teaser`, `lib/jam-beta.ts`, `docs/JAM_BETA.md`): this
   // account's row, asked once while the flag is on. A different account empties
   // the store. Off, nothing is asked and nothing below draws.
@@ -10421,7 +10481,16 @@ function MainAppContent({
      */
     if (acquisition) {
       void updateMe({ acquisition })
-        .then(() => acknowledgeAcquisition(storage, true))
+        .then((updated) => {
+          acknowledgeAcquisition(storage, true);
+          // Made from the Jam site (`site=jam` on every link it hands over): this browser knows it a
+          // moment before the config read can say so, so the account is marked here (`lib/jam-mode.ts`)
+          // and the config is read again for the durable answer (`users.jam_site_origin_at`).
+          if (acquisition.site === "jam" && typeof updated?.id === "string") {
+            rememberJamBorn(updated.id);
+            void loadJamPublicMe({ force: true });
+          }
+        })
         .catch((error: unknown) => {
           // A refusal for good (a 4xx) is cleared so it cannot loop; a
           // transient failure keeps the stash for the next load. Not worth a
@@ -11296,6 +11365,11 @@ function MainAppContent({
       }
     : null;
 
+  if (jamSignOutRequested) {
+    // Leaving: nothing of the app is drawn on the way out.
+    return <div data-jam-signing-out="" aria-busy="true" className="h-full min-h-dvh bg-surface-0" />;
+  }
+
   if (bootstrapError) {
     return (
       <AppBootstrapError
@@ -11466,6 +11540,26 @@ function MainAppContent({
       />
       </>
     );
+  }
+
+  // Somebody who came to jam is shown the Jam and nothing of the chat app (`lib/jam-mode.ts`).
+  if (jamMode === "wait") {
+    return (
+      <JamHoldingScreen
+        handover={
+          jamArrival ?? {
+            target: jamModeRoute ? (jamModeRoute.kind === "song" ? jamModeRoute.songId : jamModeRoute.kind) : "mine",
+            record: false,
+            instrument: null,
+            title: null,
+            at: Date.now(),
+          }
+        }
+      />
+    );
+  }
+  if (jamMode === "on") {
+    return <JamModeApp viewerId={user?.id ?? null} handover={jamArrival} onClosed={closePublicJam} />;
   }
 
   const activeConversation =

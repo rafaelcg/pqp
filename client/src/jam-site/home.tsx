@@ -6,6 +6,7 @@ import { detectLocale } from "@/lib/locale";
 import { SongArt, SongCover } from "./art";
 import { pickFeatured, pickWantingParts } from "./featured";
 import { HowItWorks } from "./how-it-works";
+import { InboxLineCard } from "./inbox-ui";
 import { useAsk } from "./auth-sheet";
 import { useHead } from "./head";
 import { INSTRUMENT_LOOK, INSTRUMENTS, asInstrument, inkMix, type Instrument } from "./instruments";
@@ -465,6 +466,8 @@ export function HomePage() {
         {jt("home.tagline")}
       </h1>
       {fromApp && <FromAppNotice body={jt("fromApp.start")} />}
+      {/* A part somebody sent to a song of yours, or the answer to one you sent (`jam_site_inbox`): one plain line, nothing when there is none. */}
+      <InboxLineCard />
       {/* On a phone the strip comes first: the hero's play button is a screen down, and a cold visitor should know what a jam is before it. From lg the hero sits beside its art and the strip goes under it. */}
       {/* No song has earned the hero (`pickFeatured`): the page leads with how it works and the list, never with a weak song. */}
       <div className="flex flex-col" data-jam-lead={hasHero ? "hero" : "how"}>

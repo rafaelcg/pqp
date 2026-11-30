@@ -47,6 +47,17 @@ export function jamTeaserEnabled(): boolean {
 }
 
 /**
+ * The site's inbox: the badge, the line and "Tuas músicas" on `jam.pqp.gg`, the token that
+ * feeds them, and the chrome-less Jam view for an account that came from the site (runtime flag
+ * `jam_site_inbox`, global, default off, `JAM_SITE_INBOX` as its environment default). Rides on
+ * `jam_public`, like `jam_announcement`: it can never point at a door that is shut. Served as
+ * `inbox` on `GET /api/public/jams/config` and `siteInbox` on `GET /api/jam-public/config`.
+ */
+export function jamSiteInboxEnabled(): boolean {
+  return jamPublicEnabled() && isEnabled("jam_site_inbox");
+}
+
+/**
  * `funnel` on `GET /api/jam-public/config`: the Jam funnel event log is on
  * (runtime flag `jam_funnel_events`, global, default off, `JAM_FUNNEL_EVENTS` as
  * its environment default). Read by the writers in `services/jam-funnel.ts` on

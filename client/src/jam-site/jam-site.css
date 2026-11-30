@@ -132,3 +132,34 @@ html[data-jam-site][data-theme="light"] {
     transform: none;
   }
 }
+
+/* The inbox: the line arrives, and the badge pops once, and neither moves for somebody who asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-jam-inbox-line],
+  [data-jam-song-inbox] {
+    animation: jam-inbox-in var(--duration-base) var(--ease-emphasized);
+  }
+  .jam-badge {
+    animation: jam-badge-pop var(--duration-base) var(--ease-emphasized);
+  }
+}
+
+@keyframes jam-inbox-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes jam-badge-pop {
+  from {
+    transform: scale(0.4);
+  }
+  to {
+    transform: none;
+  }
+}

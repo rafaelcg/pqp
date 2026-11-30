@@ -7852,6 +7852,8 @@
   "jam.howto.you": "Your part goes here",
   "jam.howto.instruments": "Any instrument works: {list}, and whatever else you play.",
   "jam.song.more": "More for this song",
+  "jam.mode.openPqp": "Open pqp",
+  "jam.mode.signOut": "Sign out",
   "jam.share.title": "Send to chat",
   "jam.share.search": "Find a channel",
   "jam.share.loading": "Loading channels",

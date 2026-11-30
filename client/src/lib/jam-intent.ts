@@ -155,6 +155,19 @@ export interface JamAttribution {
   utm_campaign?: string;
 }
 
+/** The marker the public site's links to the app carry while `jam_site_inbox` is on: `site=jam`. */
+export const JAM_SITE_PARAM = "site";
+export const JAM_SITE_VALUE = "jam";
+
+/**
+ * Off until the site's config says `jam_site_inbox` is on (`setJamSiteMarker`, `jam-site/use-jam-data.ts`): with the
+ * flag off the links are exactly the links they always were, and nothing about where an account came from is carried.
+ */
+let siteMarkerOn = false;
+export function setJamSiteMarker(on: boolean): void {
+  siteMarkerOn = on;
+}
+
 /** What `ref` is when the public site was opened with none: "came from jam.pqp.gg". */
 export const JAM_DEFAULT_REF = "jam";
 
@@ -201,6 +214,12 @@ export function jamAttributionQuery(attribution: JamAttribution | null): string 
     if (value) {
       params.set(key, value);
     }
+  }
+  // Every link the site hands over says so, last: `ref` is a free label (a clip's `ref=clip-ana` is a
+  // jam door too), and this is what makes an account created from here recognisable afterwards
+  // (`users.jam_site_origin_at`, `lib/acquisition.ts`).
+  if (siteMarkerOn) {
+    params.set(JAM_SITE_PARAM, JAM_SITE_VALUE);
   }
   return params.toString();
 }
