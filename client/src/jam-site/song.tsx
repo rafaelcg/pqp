@@ -23,7 +23,7 @@ import { SongStage } from "./song-stage";
 import { SongTransport } from "./song-transport";
 import { button, Skeleton } from "./ui";
 import { useJamSong } from "./use-jam-data";
-import { usePlayerState } from "./use-player";
+import { usePlayerMuted } from "./use-player";
 import { ago, compactCount, clock, cn, initials, listOf, instrumentName, personLabel } from "./util";
 
 /** The song page: the mosaic, one play button, the lanes, where it was born. */
@@ -109,7 +109,7 @@ function Ready({ detail, fromApp, appRecord, player }: { detail: PublicJamSongDe
   const locale = detectLocale();
   const ask = useAsk();
   const [spot, setSpot] = useState<number | null>(null);
-  const playerState = usePlayerState(player);
+  const muted = usePlayerMuted(player);
   const [shareOpen, setShareOpen] = useState(false);
   // The account sheet (and any other) covers the song: it pauses under it instead of playing at a person who is reading.
   usePauseWhenCovered(player);
@@ -283,7 +283,7 @@ function Ready({ detail, fromApp, appRecord, player }: { detail: PublicJamSongDe
           durationMs={duration}
           player={player}
           spot={spot}
-          muted={playerState.muted}
+          muted={muted}
           onMute={(trackId) => player.toggleMute(trackId)}
           onSolo={(index) => select(spot === index ? null : index)}
           onReport={(trackId) => ask({ kind: "reportPart", songId: song.id, trackId })}

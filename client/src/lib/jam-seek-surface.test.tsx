@@ -95,6 +95,10 @@ describe("a mouse on a lane or the ruler", () => {
     const off = mountSurface({ disabled: true });
     pointer(off.surface, "pointerdown", { x: 150 });
     expect(off.onSeek).not.toHaveBeenCalled();
+    // a press on a surface that cannot seek (the studio while a take is made) must not pause the band either
+    expect(off.hold).not.toHaveBeenCalled();
+    pointer(off.surface, "pointerup", { x: 150 });
+    expect(off.release).not.toHaveBeenCalled();
   });
 
   it("lets vertical scrolling through to the browser", () => {

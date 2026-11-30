@@ -828,7 +828,7 @@ export function JamStudio({
                   </p>
                 )}
                 <div className={cn("relative [--lane-ctl:8.75rem]", JAM_BAND_BOX)}>
-                <Ruler timeline={timeline} onSeek={seekFraction} hold={holdPlayback} onScrubbed={scrubbed} />
+                <Ruler timeline={timeline} onSeek={seekFraction} hold={holdPlayback} onScrubbed={scrubbed} disabled={recording} />
                 <ul className="flex flex-col gap-1" aria-label={t("jam.song.tracks")}>
                   <li data-jam-your-lane="" className="rounded-[var(--radius-card)] p-1.5">
                     <JamLaneFrame

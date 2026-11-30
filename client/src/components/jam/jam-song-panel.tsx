@@ -1084,11 +1084,14 @@ export function Ruler({
   onSeek,
   hold,
   onScrubbed,
+  disabled = false,
 }: {
   timeline: { startMs: number; endMs: number };
   onSeek: (fraction: number) => void;
   hold?: () => () => void;
   onScrubbed?: () => void;
+  /** No seeking (the studio while a take is being made): a press must not even hold the sound. */
+  disabled?: boolean;
 }) {
   const length = timeline.endMs - timeline.startMs;
   // About one label per 56 px, on a round number of seconds.
@@ -1103,7 +1106,7 @@ export function Ruler({
       aria-hidden="true"
     >
       {/* the keyboard's way is the position bar above; the ruler and the lanes take a tap or a drag */}
-      <JamSeekSurface onSeek={onSeek} hold={hold} onScrubbed={onScrubbed} data-jam-ruler="" className="relative h-5 @min-[40rem]/band:col-start-2 pointer-coarse:h-8">
+      <JamSeekSurface onSeek={onSeek} hold={hold} onScrubbed={onScrubbed} disabled={disabled} data-jam-ruler="" className="relative h-5 @min-[40rem]/band:col-start-2 pointer-coarse:h-8">
         <div ref={ref} className="absolute inset-0">
           {marks.map((at) => (
             <span key={at} className="pointer-events-none absolute bottom-0 flex flex-col items-start" style={{ left: `${(at / length) * 100}%` }}>
