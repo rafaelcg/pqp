@@ -98,6 +98,22 @@ extension APIClient {
     /// `GET /api/jam-songs/:id/public`: where the song stands as a public jam,
     /// or nil when it was never published or the read failed. Only the status
     /// is read; "do not know" is "not public", which keeps today's link.
+    /// Where a song stands as a public jam, telling "not public" from "could not
+    /// be read": a part posted on a public song must carry its consent, so an
+    /// unreadable answer is a wait and never a guess (`JamPublicConsent`).
+    func jamPublicationLookup(songId: String) async -> (status: String?, failed: Bool) {
+        struct Answer: Decodable {
+            struct Publication: Decodable { let status: String }
+            let publication: Publication?
+        }
+        do {
+            let answer: Answer = try await get("/api/jam-songs/\(songId)/public")
+            return (answer.publication?.status, false)
+        } catch {
+            return (nil, true)
+        }
+    }
+
     func jamPublicationStatus(songId: String) async -> String? {
         struct Answer: Decodable {
             struct Publication: Decodable { let status: String }

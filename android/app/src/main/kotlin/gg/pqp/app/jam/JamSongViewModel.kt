@@ -18,6 +18,7 @@ import gg.pqp.app.jam.audio.JamStemSpec
 import gg.pqp.app.jam.audio.JamVideoStage
 import gg.pqp.app.jam.record.BackingStem
 import gg.pqp.app.jam.record.JamStudioLaunch
+import kotlin.math.max
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -160,6 +161,29 @@ class JamSongViewModel(
     private var resumeOnGain = false
     private var ducked = false
     private var lastVideoSyncNanos = 0L
+
+    /** A seek made before the stems were in (the song has no length yet): the place is kept and applied the moment they are. */
+    private var pendingSeekMs: Double? = null
+
+    /** One drag or tap on a lane or the bar: the song goes quiet under the finger and goes on where it lets go. */
+    private val scrub = JamScrubSession(object : ScrubTransport {
+        override val isPlaying: Boolean get() = _ui.value.playing
+        override val durationMs: Double get() = seekDurationMs()
+        override val positionMs: Double get() = player.positionMs()
+        override fun holdForScrub() {
+            player.pause()
+            video.pause()
+        }
+
+        override fun seekTo(ms: Double) = this@JamSongViewModel.seekTo(ms)
+
+        override fun resume() {
+            player.play()
+            lastVideoSyncNanos = 0
+        }
+
+        override fun stopAtEnd() = pause()
+    })
 
     private val focus = JamAudioFocus(
         appContext,
@@ -324,7 +348,14 @@ class JamSongViewModel(
         val loadedBefore = ui.durationMs > 0
         val songTimeMs = ui.originMs + player.positionMs()
         player.load(placed)
-        if (loadedBefore && origin != ui.originMs) {
+        val pending = pendingSeekMs
+        if (pending != null && player.durationMs.value > 0) {
+            // A place chosen while the stems were loading: the song opens there.
+            pendingSeekMs = null
+            val at = JamScrub.clamp(pending, player.durationMs.value)
+            player.seekTo(at)
+            positionMs = at
+        } else if (loadedBefore && origin != ui.originMs) {
             val keep = (songTimeMs - origin).coerceAtLeast(0.0)
             player.seekTo(keep)
             positionMs = keep
@@ -376,6 +407,11 @@ class JamSongViewModel(
             return
         }
         resumeOnGain = false
+        // A song parked on its last moment (a scrub let go at the end) would finish at once and say nothing: from the top.
+        if (ui.durationMs > 0 && player.positionMs() >= ui.durationMs - 1) {
+            player.seekTo(0.0)
+            positionMs = 0.0
+        }
         player.play()
         _ui.update { it.copy(playing = true) }
         lastVideoSyncNanos = 0
@@ -395,17 +431,37 @@ class JamSongViewModel(
      * published, never from a value a gesture handler captured: a handler built before the stems finished loading
      * held a duration of 0 and sent every tap to the start of the song.
      */
-    fun seekToX(x: Float, width: Float) = seekTo(JamPlayhead.position(x, width, _ui.value.durationMs))
+    fun seekToX(x: Float, width: Float) = seekTo(JamPlayhead.position(x, width, seekDurationMs()))
+
+    /**
+     * The length a touch is measured against: the engine's once the stems are in, the tracks' own numbers before
+     * (they agree within a millisecond), so a tap on a song that is still loading lands where it was aimed.
+     */
+    fun seekDurationMs(): Double =
+        _ui.value.durationMs.takeIf { it > 0 } ?: JamMixRules.timeline(JamMixRules.activeTracks(_ui.value.liveTracks, _ui.value.auditioning)).durationMs
 
     fun seekTo(ms: Double) {
+        val ui = _ui.value
+        if (ui.durationMs <= 0) {
+            // Nothing is loaded to seek: remember the place, show it, and apply it when the stems are in.
+            pendingSeekMs = max(0.0, ms)
+            positionMs = pendingSeekMs ?: 0.0
+            return
+        }
         player.seekTo(ms)
         positionMs = ms
-        if (_ui.value.playing) video.sync(_ui.value.originMs + ms) else video.park(_ui.value.originMs + ms)
+        if (ui.playing && !scrub.active) video.sync(ui.originMs + ms) else video.park(ui.originMs + ms)
     }
+
+    fun beginScrub() = scrub.begin()
+
+    fun scrubToFraction(fraction: Float) = scrub.moveTo(fraction.coerceIn(0f, 1f).toDouble() * seekDurationMs())
+
+    fun endScrub() = scrub.end()
 
     /** From the screen's frame clock while it is showing: the heard position, and the video kept on it. */
     fun onClock(nowNanos: Long) {
-        if (!_ui.value.playing) return
+        if (!_ui.value.playing || scrub.active) return
         val pos = player.positionMs()
         positionMs = pos
         if (nowNanos - lastVideoSyncNanos >= VIDEO_SYNC_NANOS) {

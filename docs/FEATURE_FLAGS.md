@@ -1250,6 +1250,31 @@ Turn it on from controles → interruptores, or `PUT /api/admin/flags
 `server/src/api/jam-public-default.test.ts` (with the flag as a row, the rule table and the
 never-publish-private rule) and `server/src/lib/flag-client-contract.test.ts`.
 
+## `jam_phone_video` (global, default off, client presentation, restarts nothing)
+
+Video from the phone's Jam studio (iOS now, Android when it lands). Behind
+`JAM_PHONE_VIDEO` (only `true` turns it on), born as a flag, **global**: it is
+about which app builds offer the choice, not one server's.
+
+- **Served as** `phoneVideo` on `GET /api/jam/config` (the answer the studio
+  already reads for `enabled` and `uploads`). Absent, from an older API, is off.
+  The phone offers the choice only when `enabled`, `uploads` and `phoneVideo` are
+  all true.
+- **What it gates**: the "Só áudio / Áudio e vídeo" control before a take, the
+  camera (asked only when video is chosen), the self-view, the video in the
+  review and the video upload with the part (`docs/JAM_PHONE_VIDEO.md`).
+- **What it does not gate**: the server. A track's video upload is the same
+  ticket, PUT and claim the web studio uses, so turning the flag off deletes
+  nothing and refuses nothing; it only takes the choice out of the app. Parts
+  already sent with a video keep playing.
+- **Off is exactly today**: the studio is audio only and never touches the
+  camera or its permission.
+
+Turn it on from controles → interruptores, or `PUT /api/admin/flags
+{ key: "jam_phone_video", enabled: true }`, after the clap test on a real device.
+Pinned by `server/src/api/jam-phone-video-flag.test.ts` (with the flag as a row,
+the way production sets it) and `server/src/lib/flag-client-contract.test.ts`.
+
 ## `jam_take_notices` (global, default ON, a kill switch)
 
 Notices about parts sent to public jams (`docs/JAM_PUBLIC.md` §"Telling the

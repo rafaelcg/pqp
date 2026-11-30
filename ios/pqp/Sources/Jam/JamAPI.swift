@@ -157,6 +157,11 @@ struct JamUploadRequest: Encodable, Equatable, Sendable {
         JamUploadRequest(kind: "audio", contentType: contentType, byteSize: byteSize)
     }
 
+    /// A take's picture (`video/mp4`, at most 100 MiB): the same ticket the web asks for.
+    static func video(contentType: String, byteSize: Int) -> JamUploadRequest {
+        JamUploadRequest(kind: "video", contentType: contentType, byteSize: byteSize)
+    }
+
     /// A song's cover: the song's author or a moderator, flag on. The type and
     /// length are signed into the URL like a take's.
     static func cover(contentType: String, byteSize: Int) -> JamUploadRequest {
@@ -199,10 +204,15 @@ struct JamAddTrackBody: Encodable, Equatable, Sendable {
     var trimEndMs: Int
     var gain: Double
     var peaks: [Double]
+    /// The picture's upload, claimed with the sound (nil: sound only).
+    var videoUploadId: String?
+    /// A part on a public jam carries the person's answer: "yes" or
+    /// "audio_only". Absent on a song that is not public.
+    var publicConsent: String?
 
     private enum CodingKeys: String, CodingKey {
         case instrument, label, audioUploadId, videoUploadId, durationMs, offsetMs
-        case trimStartMs, trimEndMs, gain, peaks
+        case trimStartMs, trimEndMs, gain, peaks, publicConsent
     }
 
     func encode(to encoder: Encoder) throws {
@@ -210,12 +220,13 @@ struct JamAddTrackBody: Encodable, Equatable, Sendable {
         try c.encode(instrument.rawValue, forKey: .instrument)
         try c.encode(label, forKey: .label)
         try c.encode(audioUploadId, forKey: .audioUploadId)
-        try c.encodeNil(forKey: .videoUploadId)
+        if let videoUploadId { try c.encode(videoUploadId, forKey: .videoUploadId) } else { try c.encodeNil(forKey: .videoUploadId) }
         try c.encode(durationMs, forKey: .durationMs)
         try c.encode(offsetMs, forKey: .offsetMs)
         try c.encode(trimStartMs, forKey: .trimStartMs)
         try c.encode(trimEndMs, forKey: .trimEndMs)
         try c.encode(gain, forKey: .gain)
         try c.encode(peaks, forKey: .peaks)
+        try c.encodeIfPresent(publicConsent, forKey: .publicConsent)
     }
 }

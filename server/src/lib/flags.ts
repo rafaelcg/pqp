@@ -1363,6 +1363,19 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/jam-public/config (funnel)",
   },
+  jam_phone_video: {
+    description:
+      "Vídeo da Jam no celular: liga, no estúdio do app do iPhone (e do Android quando chegar), a escolha \"Só áudio\" ou \"Áudio e vídeo\" antes de gravar, a câmera da frente, a janelinha com a tua imagem, o vídeo tocando na revisão junto com a banda e o envio do vídeo com a parte. A câmera só é pedida quando a pessoa escolhe vídeo. Só cliente: o servidor já aceita o vídeo de uma parte (é o mesmo envio do site), então desligar não apaga nada, só tira a escolha do app. Precisa de uma versão do app que leia o campo phoneVideo de GET /api/jam/config.",
+    env: "JAM_PHONE_VIDEO",
+    parseEnv: exactTrue,
+    // Off: a new capture path on a phone that has only ever been measured on a
+    // simulator without a camera. It goes on when Rafael says so, after the
+    // clap test on a real device. Only `true`.
+    codeDefault: false,
+    // GLOBAL: it is about which app builds offer the choice, not one server.
+    perServer: false,
+    clientVia: "GET /api/jam/config (phoneVideo)",
+  },
 } as const satisfies Record<string, FlagDefinition>;
 
 export type FlagKey = keyof typeof FEATURE_FLAGS;

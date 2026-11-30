@@ -70,21 +70,27 @@ struct JamConfig: Decodable, Equatable, Sendable {
     let enabled: Bool
     /// Object storage is configured, so a track could be added at all.
     let uploads: Bool
+    /// The studio may offer "audio only / audio and video" (`jam_phone_video`,
+    /// global, default off, served as `phoneVideo`). Missing, from an older API,
+    /// is off.
+    let phoneVideo: Bool
 
     static let off = JamConfig(enabled: false, uploads: false)
 
-    init(enabled: Bool, uploads: Bool) {
+    init(enabled: Bool, uploads: Bool, phoneVideo: Bool = false) {
         self.enabled = enabled
         self.uploads = uploads
+        self.phoneVideo = phoneVideo
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
         uploads = try c.decodeIfPresent(Bool.self, forKey: .uploads) ?? false
+        phoneVideo = (try? c.decodeIfPresent(Bool.self, forKey: .phoneVideo)) ?? false
     }
 
-    private enum CodingKeys: String, CodingKey { case enabled, uploads }
+    private enum CodingKeys: String, CodingKey { case enabled, uploads, phoneVideo }
 }
 
 /// A person with a track in a song, as the summary names them (`contributors`).

@@ -47,7 +47,7 @@ class JamStudioViewModelTest {
     private lateinit var kv: MapKv
     private lateinit var dispatcher: TestDispatcher
     private val world = SimulatedWorld()
-    private val route = JamRoute(Device(AudioDeviceInfo.TYPE_BUILTIN_MIC, "Microphone"), Device(AudioDeviceInfo.TYPE_WIRED_HEADSET, "Headset"), rate)
+    private var route = JamRoute(Device(AudioDeviceInfo.TYPE_BUILTIN_MIC, "Microphone"), Device(AudioDeviceInfo.TYPE_WIRED_HEADSET, "Headset"), rate)
     private val callActive = MutableStateFlow(false)
 
     private class MapKv : KeyValue {
@@ -187,7 +187,12 @@ class JamStudioViewModelTest {
         initialInstrument = JamInstrument.Guitar,
     )
 
-    private fun model(target: JamStudioLaunch = launch(), routes: FakeRoutes = FakeRoutes(route), backend: JamPostBackend = post): JamStudioViewModel {
+    private fun model(
+        target: JamStudioLaunch = launch(),
+        routes: FakeRoutes = FakeRoutes(route),
+        backend: JamPostBackend = post,
+        hints: gg.pqp.app.jam.JamListenHintStore = gg.pqp.app.jam.JamListenHintStore(null),
+    ): JamStudioViewModel {
         val streamFrames = JamTakeRenderer.plan(1, 4, 100).p0.toInt() + 16 * rate
         return JamStudioViewModel(
             target = target,
@@ -209,6 +214,7 @@ class JamStudioViewModelTest {
             now = { 1_000L },
             newId = { "take-${takes.all().size + duplexes.size}" },
             openPcm = { gg.pqp.app.jam.audio.MappedPcm(it) },
+            hints = hints,
         )
     }
 
@@ -724,5 +730,143 @@ class JamStudioViewModelTest {
         val vm = recordedReview()
         // The take of the simulated world is the band's echo: not silent. The flag is computed off the main thread and set after.
         assertFalse(vm.ui.value.silent)
+    }
+
+    // --- scrub, mute and solo (this phone's ears only) ---
+
+    /** The loudest sample the band put in a saved take: 20 000 when it was heard, the count-in's clicks are quieter. */
+    private fun loudestBandSample(take: SavedTake): Int {
+        val bytes = takes.pcm(take.id).readBytes()
+        var loudest = 0
+        for (i in take.dropFrames until bytes.size / 2) {
+            val v = ((bytes[2 * i].toInt() and 0xFF) or (bytes[2 * i + 1].toInt() shl 8)).toShort().toInt()
+            loudest = maxOf(loudest, abs(v))
+        }
+        return loudest
+    }
+
+    private fun speakerRoute() {
+        route = JamRoute(Device(AudioDeviceInfo.TYPE_BUILTIN_MIC, "Microphone"), Device(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, "Speaker"), rate)
+    }
+
+    @Test
+    fun `before a take the band can be scrubbed, and a take still starts from the top`() = runTest(dispatcher) {
+        calibrated()
+        val vm = model().ready()
+        advanceUntilIdle()
+        assertTrue(vm.ui.value.canScrub)
+        assertEquals(20_000.0, vm.ui.value.durationMs, 1.0)
+        vm.beginScrub()
+        vm.scrubTo(12_000.0)
+        vm.endScrub()
+        assertEquals(12_000.0, vm.reviewPositionMs(), 1.0)
+        assertFalse("a scrub of a song that was not playing does not start it", vm.ui.value.playing)
+        assertFalse(vm.ui.value.scrubbing)
+        vm.record()
+        assertFalse("never while the take is made", vm.ui.value.canScrub)
+        vm.beginScrub()
+        assertFalse(vm.ui.value.scrubbing)
+        vm.stop()
+        advanceUntilIdle()
+        // The band's 500 ms click is where it always is: the scrub moved the preview, not the take.
+        assertEquals(500.0, firstClickSongMs(vm.ui.value.take!!), 1.0)
+    }
+
+    @Test
+    fun `a first take with no band has nothing to scrub or mute`() = runTest(dispatcher) {
+        val vm = model(launch(songId = null, withBand = false, draft = NewSongDraft("t", null, "open", emptyList(), "n"))).ready()
+        assertFalse(vm.ui.value.canScrub)
+        assertFalse(vm.ui.value.listenHintVisible)
+    }
+
+    @Test
+    fun `playing the band before a take, then recording, stops the preview`() = runTest(dispatcher) {
+        calibrated()
+        val vm = model().ready()
+        advanceUntilIdle()
+        vm.togglePlay()
+        assertTrue(vm.ui.value.playing)
+        vm.pauseReview()
+        assertFalse(vm.ui.value.playing)
+        vm.togglePlay()
+        vm.record()
+        assertFalse("the preview gives way to the take", vm.ui.value.playing)
+        vm.discardAndClose()
+    }
+
+    @Test
+    fun `muting the band over headphones silences it in the take, solo wins and the mute comes back`() = runTest(dispatcher) {
+        calibrated()
+        val vm = model().ready()
+        vm.toggleMute("band")
+        assertFalse(vm.ui.value.listen.isAudible("band"))
+        vm.record()
+        vm.stop()
+        advanceUntilIdle()
+        assertTrue("the band was silent in the take's headphones", loudestBandSample(vm.ui.value.take!!) < 15_000)
+        vm.toggleSolo("band")
+        assertTrue(vm.ui.value.listen.isAudible("band"))
+        vm.toggleSolo("band")
+        assertFalse(vm.ui.value.listen.isAudible("band"))
+        vm.discardAndClose()
+    }
+
+    @Test
+    fun `over the phone's speaker a muted band is still in the take`() = runTest(dispatcher) {
+        speakerRoute()
+        calibrated()
+        val vm = model().ready()
+        assertFalse(vm.bandMixAppliesWhileRecording())
+        vm.toggleMute("band")
+        vm.record()
+        vm.stop()
+        advanceUntilIdle()
+        assertTrue("mute is listening only: the take carries the band in full", loudestBandSample(vm.ui.value.take!!) >= 15_000)
+        vm.discardAndClose()
+    }
+
+    @Test
+    fun `the person's own take is a lane too, mutable in review and forgotten when it is thrown away`() = runTest(dispatcher) {
+        val vm = recordedReview()
+        vm.beginScrub()
+        vm.scrubTo(3_000.0)
+        vm.endScrub()
+        vm.toggleMute(JamStudioViewModel.TAKE_ID)
+        vm.toggleMute("band")
+        assertFalse(vm.ui.value.listen.isAudible(JamStudioViewModel.TAKE_ID))
+        assertFalse(vm.ui.value.listen.isAudible("band"))
+        vm.recordAgain()
+        assertTrue("the next take does not start muted", vm.ui.value.listen.isAudible(JamStudioViewModel.TAKE_ID))
+        assertFalse("the band's mute is the person's, and stays", vm.ui.value.listen.isAudible("band"))
+        assertEquals("back to the band alone", 1, vm.ui.value.lanes.size)
+        assertTrue(vm.ui.value.canScrub)
+    }
+
+    @Test
+    fun `the first-time note shows until the studio has closed once`() = runTest(dispatcher) {
+        val store = gg.pqp.app.jam.JamListenHintStore(kv)
+        val first = model(hints = store)
+        assertTrue(first.ui.value.listenHintVisible)
+        first.toggleMute("band")
+        assertTrue("using it does not hide it mid-session", first.ui.value.listenHintVisible)
+        first.keepAndClose()
+        assertTrue(store.seen)
+        assertFalse(model(hints = store).ui.value.listenHintVisible)
+    }
+
+    @Test
+    fun `a scrub let go on the last moment of a playing review stays at the end instead of starting over`() = runTest(dispatcher) {
+        val vm = recordedReview()
+        assertTrue(vm.ui.value.playing)
+        val end = vm.ui.value.durationMs
+        vm.beginScrub()
+        vm.scrubTo(end)
+        vm.endScrub()
+        assertFalse("parked on the end, not playing", vm.ui.value.playing)
+        assertEquals(end, vm.reviewPositionMs(), 1.0)
+        // Play from the end starts from the top, never a silent bounce.
+        vm.togglePlay()
+        assertTrue(vm.ui.value.playing)
+        assertTrue(vm.reviewPositionMs() < end / 2)
     }
 }

@@ -221,6 +221,8 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   jam_audio_copy: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   jam_funnel_events: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
+  jam_phone_video: (raw) => raw === "true",
 };
 
 const SAMPLES = [

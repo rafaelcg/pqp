@@ -556,6 +556,13 @@ export const jamConfigSchema = z.object({
    * which is off.
    */
   betaNotice: z.boolean().optional(),
+  /**
+   * The phone apps may offer "audio only / audio and video" before a take
+   * (`jam_phone_video`, global, default off). Optional so a client reading an
+   * older API sees it absent, which is off. Not tied to `enabled`: it only
+   * matters where a part can be recorded at all, and the client checks both.
+   */
+  phoneVideo: z.boolean().optional(),
 });
 export type JamConfig = z.infer<typeof jamConfigSchema>;
 

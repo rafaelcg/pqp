@@ -434,7 +434,7 @@ private jam (iOS #1572, #1594, #1604; Android #1578, #1605; the code is
 `docs/ANDROID.md` describe them): the wall, the song view, recording an audio
 part, voting, and putting a take in or out of the mix. What the phones still lack,
 as the code has it: editing a song's title, artist or cover; adjusting a take's
-gain, offset or trim; recording with the camera (the studio is audio only);
+gain, offset or trim; recording with the camera (iOS has it behind `jam_phone_video`, `docs/JAM_PHONE_VIDEO.md`; Android not yet);
 sharing a song to chat (Android can send its link through the system share sheet);
 song search; reporting a part; and anything public (publishing, consent, the
 public site). Android opens a jam song's link (`/app/server/.../song/...`); iOS

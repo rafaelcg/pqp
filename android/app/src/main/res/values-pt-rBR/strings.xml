@@ -1778,6 +1778,11 @@
     <string name="jam_rec_ms_earlier">%d ms mais cedo</string>
     <string name="jam_rec_ms_later">%d ms mais tarde</string>
     <string name="jam_rec_hold_hint">Segura o botão pra ir mais rápido.</string>
+    <string name="jam_seek_label">Posição na música</string>
+    <string name="jam_listen_hint">Só pra ti ouvir. Não muda a música. Segura o alto-falante pra ouvir só uma faixa.</string>
+    <string name="jam_hear_only">Ouvir só %s</string>
+    <string name="jam_hear_all">Ouvir todo mundo de novo</string>
+    <string name="jam_rec_starts_at_zero">A gravação sempre começa do começo da música.</string>
     <string name="jam_rec_nudge_reset">Voltar ao automático</string>
     <string name="jam_rec_nudge_keep">Usar esse ajuste nas próximas</string>
     <string name="jam_rec_silent_title">Essa gravação está sem som</string>

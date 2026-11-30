@@ -625,6 +625,29 @@ automatically**. Paste it by hand into either:
   from the internal track is being promoted to production, since Play asks
   for one string per locale there regardless of what the upload carried.
 
+### 0.4.41 (`versionCode` 48)
+
+Since 0.4.40 (`versionCode` 47): in Jam you can drag anywhere on a song to jump
+to that point, in the studio, in the review and in the open song. You can also
+silence any track, or listen to just one, while you record or review, which
+only changes what you hear.
+
+**pt-BR**:
+
+```
+No Jam, dá pra arrastar em qualquer ponto da música pra pular direto pra ali,
+no estúdio, na revisão e na música aberta. Tu também pode silenciar qualquer
+faixa ou ouvir só uma enquanto grava ou revisa. Isso só muda o que tu ouve.
+```
+
+**en-US**:
+
+```
+In Jam you can drag anywhere on a song to jump straight to that point, in the
+studio, in the review and in the open song. You can also silence any track, or
+listen to just one, while you record or review. That only changes what you hear.
+```
+
 ### 0.4.40 (`versionCode` 47)
 
 Since 0.4.39 (`versionCode` 46): in Jam you hear when someone sends a part to a
