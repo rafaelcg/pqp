@@ -147,7 +147,12 @@ import { JamPane } from "@/components/jam/jam-pane";
 import { createJamOnce } from "@/lib/jam-create";
 import { setJamViewer } from "@/lib/jam-store";
 import { useJamHintContext } from "@/lib/jam-hint-context";
-import { jamBetaOnInKnownServers, useJamConfig } from "@/hooks/use-jam-config";
+import {
+  jamBetaOnInKnownServers,
+  refreshJamConfig,
+  refreshJamConfigWithin,
+  useJamConfig,
+} from "@/hooks/use-jam-config";
 import { useJamSidebar } from "@/hooks/use-jam-sidebar";
 import { emitBauPlusUpdate, onBauPayRequest } from "@/lib/bau-plus/updates";
 import { ChannelList } from "@/components/layout/channel-list";
@@ -519,10 +524,13 @@ import {
 import {
   ackJamBetaApproval,
   fetchJamBetaApprovals,
+  hasJamBetaApprovalCard,
   jamBetaApprovedFrame,
   jamBetaApprovalGo,
   withJamBetaApprovalCard,
 } from "@/lib/jam-beta-approval";
+import { requestJamStart } from "@/lib/jam-start-intent";
+import { setJamFunnelEnabled } from "@/lib/jam-funnel";
 import {
   isJamBetaNoticeSeen,
   jamBetaNoticeAction,
@@ -2423,6 +2431,28 @@ function MainAppContent({
   >([]);
   /** "A Jam chegou no {servidor}" (`lib/jam-beta-approval.ts`): servers the account asked Jam for that got it. */
   const [jamBetaApprovals, setJamBetaApprovals] = useState<JamBetaApprovedCard[]>([]);
+  /** Does each notice's server already have a Jam channel? It decides the button's words ("Abrir a Jam" or "Criar a Jam e gravar"). */
+  const [jamBetaApprovalHasJam, setJamBetaApprovalHasJam] = useState<Record<string, boolean>>({});
+  const jamBetaApprovalProbed = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const card of jamBetaApprovals.slice(0, 3)) {
+      if (jamBetaApprovalProbed.current.has(card.serverId)) {
+        continue;
+      }
+      jamBetaApprovalProbed.current.add(card.serverId);
+      void fetchChannels(card.serverId)
+        .then(({ channels: list }) => {
+          setJamBetaApprovalHasJam((current) => ({
+            ...current,
+            [card.serverId]: list.some((one) => one.type === "jam"),
+          }));
+        })
+        .catch(() => {
+          // Unknown reads as "create"; the tap reads the list again and does the right thing.
+          jamBetaApprovalProbed.current.delete(card.serverId);
+        });
+    }
+  }, [jamBetaApprovals]);
   /**
    * The draft THIS TAB opened and has not published yet, plus whether its
    * setup surface was ever actually on screen. See `watch-party-draft.ts`:
@@ -6190,6 +6220,10 @@ function MainAppContent({
           if (jamBetaFrame) {
             const card = { serverId: jamBetaFrame.serverId, serverName: jamBetaFrame.serverName };
             setJamBetaApprovals((current) => withJamBetaApprovalCard(current, card));
+            // The flag just moved for this server: whatever Jam config this tab holds for it says
+            // "off" until a focus or a slow timer, and a wall that reads it shows "paused" and never
+            // offers the start sheet. Read it again now, before anybody taps.
+            void refreshJamConfig(jamBetaFrame.serverId).catch(() => {});
             return;
           }
 
@@ -7298,18 +7332,29 @@ function MainAppContent({
    * overlay, where nobody reads it. Only what fails after the dialog closed
    * still goes to the banner.
    */
-  async function handleCreateJam(parentId: string | null) {
-    if (!selectedServerId || jamCreating.current) {
-      return;
+  async function handleCreateJam(
+    parentId: string | null,
+    opts: {
+      /** The server to make it in, when it is not the one on screen (the owner's notice opens it first). */
+      serverId?: string;
+      /** That server's channels as the caller just read them, so "new" means new to them. */
+      known?: readonly Channel[];
+      /** "Criar a Jam e gravar": land on the start-a-song sheet in the new channel (`lib/jam-start-intent.ts`). */
+      thenStart?: boolean;
+    } = {},
+  ): Promise<boolean> {
+    const targetServerId = opts.serverId ?? selectedServerId;
+    if (!targetServerId || jamCreating.current) {
+      return false;
     }
     // One create at a time, and no second one until the first is settled: a retry
     // that races an answer still on its way is how a second channel gets made.
     jamCreating.current = true;
-    const serverId = selectedServerId;
+    const serverId = targetServerId;
     try {
       const unsure = jamCreateUnsure.current?.serverId === serverId ? jamCreateUnsure.current.known : null;
       const result = await createJamOnce<Channel>({
-        known: new Set(channels.map((one) => one.id)),
+        known: new Set((opts.known ?? channels).map((one) => one.id)),
         unsure,
         create: async () => (await createChannel(serverId, "jam", "jam", false, undefined, parentId)).channel,
         list: async () => (await fetchChannels(serverId)).channels,
@@ -7333,7 +7378,7 @@ function MainAppContent({
                 : "Channel action failed",
           );
         }
-        return;
+        return false;
       }
       channelListTickets.created(made);
       setChannels((before) =>
@@ -7342,9 +7387,16 @@ function MainAppContent({
           : [...before, made].sort((a, b) => a.position - b.position),
       );
       setAppError(null);
-      await selectChannel(made.id);
+      if (opts.thenStart) {
+        // Before the channel opens, so the pane that draws it finds the wish waiting.
+        requestJamStart(made.id);
+      }
+      // The latest selection, not this render's: the server may have been opened a moment ago.
+      await selectChannelRef.current(made.id, serverId);
+      return true;
     } catch (error) {
       setAppError(error instanceof Error ? error.message : "Channel action failed");
+      return false;
     } finally {
       jamCreating.current = false;
     }
@@ -8843,6 +8895,11 @@ function MainAppContent({
   // Asked once per identity, as soon as the account is ready; off or an older API
   // reads as nothing. The top song is only looked up while the card could be drawn.
   const jamPublicMe = useJamPublicMe(bootstrapReady);
+  // The Jam funnel (`lib/jam-funnel.ts`, flag `jam_funnel_events`): the client sends its steps only
+  // while the server says it wants them.
+  useEffect(() => {
+    setJamFunnelEnabled(jamPublicMe.funnel);
+  }, [jamPublicMe.funnel]);
   const jamNewsPending = jamPublicMe.announce && !isJamAnnouncementSeen();
   const jamTop = useJamPublicTop(jamNewsPending);
   // The Jam beta list (`jam_teaser`, `lib/jam-beta.ts`, `docs/JAM_BETA.md`): this
@@ -12204,6 +12261,8 @@ function MainAppContent({
         appRunning: hintQuietSources.appRunning,
         campaignsYield,
         arriving: arrivalServerId === jamBetaServerId,
+        // "A Jam chegou no {servidor}" says the same thing with the same button: one at a time.
+        approvalPending: hasJamBetaApprovalCard(jamBetaApprovals, jamBetaServerId),
         typing: hintQuietSources.composerBusy,
         showing: jamBetaShowing,
       })
@@ -12225,11 +12284,19 @@ function MainAppContent({
       void openJamBetaChannel(() => selectChannel(action.channelId), stamp);
       return;
     }
-    stamp();
     if (act && action?.kind === "create") {
-      // The existing question, the same one the "+" menu's "Criar Jam" asks.
-      setJamCreateAsk({ parentId: null });
+      // "Criar a Jam e gravar": the button says what it does, so no confirmation in between. It makes
+      // the channel (`createJamOnce`, which never makes two) and lands on the start sheet in it.
+      // Stamped once it worked: a refusal (no right, Jam switched off) leaves the card where it was,
+      // with the reason in the banner.
+      void openJamBetaChannel(async () => {
+        if (!(await handleCreateJam(null, { thenStart: true }))) {
+          throw new Error("jam create failed");
+        }
+      }, stamp);
+      return;
     }
+    stamp();
   };
   const cornerHint = winningCornerHint(
     {
@@ -14258,6 +14325,7 @@ function MainAppContent({
       />
       <JamBetaApprovedToasts
         cards={jamBetaApprovals}
+        hasJam={(serverId) => jamBetaApprovalHasJam[serverId] ?? null}
         onOpen={(serverId) => {
           const card = jamBetaApprovals.find((one) => one.serverId === serverId);
           setJamBetaApprovals((current) => current.filter((one) => one.serverId !== serverId));
@@ -14266,17 +14334,29 @@ function MainAppContent({
           setJamBetaStamps((n) => n + 1);
           void (async () => {
             try {
-              // What the server's own card does (`closeJamBeta`): the jam channel
-              // when there is one, otherwise the existing "Criar a Jam" question.
-              const { channels: list } = await fetchChannels(serverId);
+              // What the server's own card does (`closeJamBeta`): the jam channel when
+              // there is one, otherwise "Criar a Jam e gravar" (the channel, made through
+              // the never-make-two path, and the start sheet in it).
+              // The tap reads the Jam config again BEFORE navigating (the live notice did too, but
+              // the durable card at boot did not, and a read may have been in flight across the
+              // flip): the pane the channel opens in must see Jam on, or it shows "paused" and the
+              // start sheet never opens.
+              const [{ channels: list }] = await Promise.all([
+                fetchChannels(serverId),
+                refreshJamConfigWithin(serverId),
+              ]);
               const go = jamBetaApprovalGo(list);
-              await applyChannelRoute(serverId, go.kind === "open" ? go.channelId : null);
-              if (go.kind === "create") {
-                setJamCreateAsk({ parentId: null });
+              if (go.kind === "open") {
+                await applyChannelRoute(serverId, go.channelId);
+              } else {
+                await applyChannelRoute(serverId, null);
+                if (!(await handleCreateJam(null, { serverId, known: list, thenStart: true }))) {
+                  throw new Error("jam create failed");
+                }
               }
               void ackJamBetaApproval(serverId).catch(() => {});
             } catch {
-              // Nothing opened: the card comes back for another try.
+              // Nothing opened or made: the card comes back for another try.
               if (card) {
                 setJamBetaApprovals((current) => withJamBetaApprovalCard(current, card));
               }
@@ -14285,6 +14365,9 @@ function MainAppContent({
         }}
         onDismiss={(serverId) => {
           setJamBetaApprovals((current) => current.filter((one) => one.serverId !== serverId));
+          // "Agora não" answers the same message the server's corner card carries: told once.
+          rememberJamBetaNotice(serverId);
+          setJamBetaStamps((n) => n + 1);
           void ackJamBetaApproval(serverId).catch(() => {});
         }}
       />
@@ -15895,6 +15978,7 @@ function MainAppContent({
       <JamBetaNoticeHint
         enabled={effectiveCornerHint === "jamBeta"}
         serverName={jamBetaServerName}
+        serverId={jamBetaServerId}
         action={jamBetaAction}
         onShowingChange={setJamBetaShowing}
         onAct={() => closeJamBeta(true)}

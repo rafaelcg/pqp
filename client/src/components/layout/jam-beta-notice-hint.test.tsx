@@ -82,7 +82,7 @@ describe("the Jam beta notice card", () => {
     expect(text).toContain("Songs in parts: you record the first one");
     expect(text).toContain("Start here");
     expect(text).not.toContain("One part missing. Yours.");
-    expect(button("create")?.textContent).toBe("Create Jam");
+    expect(button("create")?.textContent).toBe("Create the Jam and record");
     expect(button("open")).toBeNull();
     await act(async () => button("create")!.click());
     expect(act_).toHaveBeenCalledTimes(1);

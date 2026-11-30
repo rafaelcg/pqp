@@ -179,6 +179,25 @@ export function useJamBeta(active: boolean): JamBetaView {
   return useSyncExternalStore(subscribe, () => view, () => UNKNOWN);
 }
 
+/** No answers: what a person who never joined (or only listens) holds. Stable, so a hook does not re-render on it. */
+const NO_INSTRUMENTS: readonly JamBetaInstrument[] = [];
+
+/**
+ * What the person said they play when they joined the list, for the studio's
+ * first choice (`preselectInstrument` in `lib/jam-record.ts`). Reads what the
+ * store already holds and asks nothing: the store is loaded once per account by
+ * `App` while the list is open, and a person who never joined, or whom the
+ * server answered `enabled: false`, holds no answers. Their own row only
+ * (`GET /api/jam-beta` never answers about anybody else).
+ */
+export function useJamBetaInstruments(): readonly JamBetaInstrument[] {
+  return useSyncExternalStore(
+    subscribe,
+    () => view.entry?.instruments ?? NO_INSTRUMENTS,
+    () => NO_INSTRUMENTS,
+  );
+}
+
 /** Test seam. */
 export function readJamBetaForTests(): JamBetaView {
   return view;

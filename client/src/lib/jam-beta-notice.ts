@@ -101,6 +101,13 @@ export interface JamBetaNoticeFacts {
   campaignsYield: boolean;
   /** The arrival strip is up for this server (joined this session). */
   arriving: boolean;
+  /**
+   * An unanswered "A Jam chegou no {servidor}" notice is up for this server
+   * (`lib/jam-beta-approval.ts`). It says the same thing to the person who asked
+   * for the Jam, with the same button, so the corner card waits until it is
+   * answered: two cards side by side for one message is the bug this fact is for.
+   */
+  approvalPending: boolean;
   /** The composer has focus or holds a draft. */
   typing: boolean;
   /** The card is on screen already; typing does not take it away. */
@@ -126,7 +133,8 @@ export function jamBetaNoticeAction(facts: JamBetaNoticeFacts): JamBetaNoticeAct
     facts.sharing ||
     facts.appRunning ||
     facts.campaignsYield ||
-    facts.arriving
+    facts.arriving ||
+    facts.approvalPending
   ) {
     return null;
   }

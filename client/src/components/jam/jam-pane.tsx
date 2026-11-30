@@ -7,7 +7,7 @@ import { FeatureHint, useFeatureHintEnabled } from "@/components/layout/feature-
 import { Button } from "@/components/ui/button";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { Tooltip } from "@/components/ui/tooltip";
-import { useJamConfig } from "@/hooks/use-jam-config";
+import { useJamConfig, useJamConfigRecovery } from "@/hooks/use-jam-config";
 import type { NewSongDraft } from "@/hooks/use-jam-studio";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
 import { JAM_INSTRUMENT_LOOK, JAM_INSTRUMENT_ORDER } from "@/lib/jam-instruments";
@@ -15,7 +15,10 @@ import { isJamStudioOpen, setJamHintContext } from "@/lib/jam-hint-context";
 import { parseAppRoute } from "@/lib/app-route";
 import { jamHistoryState, jamStepOf, type JamRouteMode } from "@/lib/jam-history";
 import { takeHandoffAutoplay, useJamChatSongPlaying } from "@/lib/jam-chat-player";
-import { pickInstrument } from "@/lib/jam-record";
+import { pickInstrument, preselectInstrument } from "@/lib/jam-record";
+import { useJamBetaInstruments } from "@/lib/jam-beta";
+import { jamStartWanted, takeJamStart } from "@/lib/jam-start-intent";
+import { trackJamFunnel } from "@/lib/jam-funnel";
 import { rememberJamSeen } from "@/lib/jam-seen";
 import { releaseJamEngine, unlockJamAudio } from "@/lib/jam-session";
 import { fetchJamSong } from "@/lib/jam-api";
@@ -95,6 +98,12 @@ const FILTERS: readonly JamWallFilter[] = ["all", "missing", "ready"];
  */
 const SHOW_CALLS_STRIP: boolean = false;
 
+/** The instruments a song is asking for, none when it asks for nothing. */
+function missingOf(song: JamSongSummary): readonly JamInstrument[] {
+  const need = songNeed(song);
+  return need.kind === "missing" ? need.instruments : [];
+}
+
 type StudioState =
   /** `chosen`: the person picked the instrument (a "falta baixo" call, a missing lane), so it is not re-guessed. */
   | { mode: "over"; songId: string; instrument: JamInstrument; chosen?: boolean }
@@ -115,6 +124,8 @@ export function JamPane({
   const channelId = channel.id;
   const state = useJamChannel(channelId);
   const config = useJamConfig(server.id);
+  // A wall drawn as "paused" looks again by itself until the flag is on (`useJamConfigRecovery`).
+  useJamConfigRecovery(server.id, config);
   const publicMe = useJamPublicMe();
   const [filter, setFilter] = useState<JamWallFilter>("all");
   const [openSongId, setOpenSongIdState] = useState<string | null>(routeSongId);
@@ -172,6 +183,7 @@ export function JamPane({
 
   /** Open the studio: a history step of its own, so Back asks before it throws a take away. */
   function openStudio(next: StudioState) {
+    trackJamFunnel("studio_opened", { serverId: server.id, props: { instrument: next.instrument } });
     belowStudio.current = stepRef.current === "song" ? "song" : null;
     setStudio(next);
     navigate(pathRef.current, { state: jamHistoryState("studio") });
@@ -568,6 +580,43 @@ export function JamPane({
     setStartOpen(true);
   }
 
+  // "Criar a Jam e gravar" made this channel a moment ago and wanted to land on the start sheet
+  // (`lib/jam-start-intent.ts`): open it as soon as the pane may start a song. One-shot, so a
+  // later visit to the channel never reopens it.
+  // The wish is spent when the person answers the sheet (closes it or starts), not when it opens:
+  // the pane can be mounted twice while the channel opens, and a wish spent by the first mount
+  // would leave the second with nothing.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (canCreate && jamStartWanted(channelId)) {
+      autoStarted.current = true;
+      setStartOpen(true);
+    }
+  }, [canCreate, channelId]);
+
+  // The funnel (`lib/jam-funnel.ts`): the empty channel was drawn for somebody who can start a
+  // song. Not when the start sheet was opened for them on arrival: they were never asked to tap it.
+  const empty0 = state.status === "ready" && songs.length === 0;
+  useEffect(() => {
+    if (empty0 && canCreate && !autoStarted.current) {
+      trackJamFunnel("empty_state_shown", { serverId: server.id, props: { surface: "empty_wall" } });
+    }
+  }, [empty0, canCreate, server.id]);
+
+  // A song somebody else started was opened (the second person's door into the Jam).
+  // `openSong` is looked up in the wall's list, which a chat-link open reloads and refills several
+  // times (the song is read by id, then the list arrives, then the frames), so it flips between
+  // null and the song: the effect would fire for each. One note per song per pane, by id; the funnel
+  // keeps one per person per song per day on top of that (`songId` is only the key, never stored).
+  const openedByOther = openSong && viewerId && openSong.authorId !== viewerId ? openSong.id : null;
+  const notedOpen = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (openedByOther && !notedOpen.current.has(openedByOther)) {
+      notedOpen.current.add(openedByOther);
+      trackJamFunnel("song_opened_by_other", { serverId: server.id, songId: openedByOther });
+    }
+  }, [openedByOther, server.id]);
+
   /**
    * A tile opens its song, and the tile's cover travels into the panel's (a
    * View Transition, where the browser has one and motion is welcome; the tile
@@ -635,9 +684,28 @@ export function JamPane({
     return ids.size;
   }, [songs]);
 
+  // What the person said they play when they joined the beta list: the studio's first choice,
+  // changeable there. "Só ouvir" and no answer leave the default (`preselectInstrument`).
+  const played = useJamBetaInstruments();
+  // The person's own songs on this wall, so the start sheet's pre-filled title is not a copy of one.
+  const ownTitles = useMemo(
+    () => (viewerId ? songs.filter((song) => song.authorId === viewerId).map((song) => song.title) : []),
+    [songs, viewerId],
+  );
+
   function onStart(result: JamStartResult) {
+    takeJamStart(channelId);
     setStartOpen(false);
-    openStudio({ mode: "new", draft: result.draft, instrument: result.instrument });
+    // A song asking for instruments (`wanted`) keeps the author off the ones they are asking
+    // for, which is what `result.instrument` already guarantees; their own answer only
+    // replaces it when it is not one of those.
+    const asking = result.draft.joinMode === "wanted" ? result.draft.wantedInstruments : [];
+    const instrument = preselectInstrument({
+      played: played.filter((one) => !asking.includes(one as JamInstrument)),
+      addable: JAM_INSTRUMENT_ORDER,
+      fallback: result.instrument,
+    });
+    openStudio({ mode: "new", draft: result.draft, instrument });
   }
 
   const filterLabels: Record<JamWallFilter, string> = {
@@ -860,7 +928,15 @@ export function JamPane({
             </div>
           )}
 
-          {empty && <JamEmptyWall canCreate={canCreate} onRecord={beginSong} />}
+          {empty && (
+            <JamEmptyWall
+              canCreate={canCreate}
+              onRecord={() => {
+                trackJamFunnel("empty_state_start_clicked", { serverId: server.id });
+                beginSong();
+              }}
+            />
+          )}
 
           {SHOW_CALLS_STRIP && !loading && !failed && !empty && canCreate && calls.length > 0 && filter !== "ready" && (
             <section aria-labelledby="jam-calls-title" className="mb-5 rounded-[var(--radius-panel)] bg-surface-1/60 px-3 pb-3 pt-2.5 ring-1 ring-inset ring-border" data-jam-calls="">
@@ -986,9 +1062,16 @@ export function JamPane({
           }
           initialInstrument={
             studio.mode === "over" && !studio.chosen && studioSong && studioDetail
-              ? (pickInstrument(studioSong, studioDetail.viewer.addableInstruments, []) ?? studio.instrument)
+              ? preselectInstrument({
+                  played,
+                  addable: studioDetail.viewer.addableInstruments,
+                  fallback:
+                    pickInstrument(studioSong, studioDetail.viewer.addableInstruments, []) ?? studio.instrument,
+                  needed: missingOf(studioSong),
+                })
               : studio.instrument
           }
+          serverId={server.id}
           onClose={() => closeStudio()}
           onLeaveToWall={() => closeStudio({ toWall: true })}
           leaveTick={leaveTick}
@@ -1012,7 +1095,16 @@ export function JamPane({
         />
       )}
 
-      <JamStartSheet open={startOpen} onClose={() => setStartOpen(false)} onStart={onStart} viewerName={viewerName} />
+      <JamStartSheet
+        open={startOpen}
+        onClose={() => {
+          takeJamStart(channelId);
+          setStartOpen(false);
+        }}
+        onStart={onStart}
+        viewerName={viewerName}
+        ownTitles={ownTitles}
+      />
       <JamHowToDialog open={howToOpen} onClose={() => setHowToOpen(false)} />
     </div>
   );

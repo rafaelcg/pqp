@@ -5364,6 +5364,40 @@ CREATE INDEX IF NOT EXISTS idx_jam_beta_signups_created
 CREATE INDEX IF NOT EXISTS idx_jam_beta_signups_server
   ON jam_beta_signups (server_id) WHERE server_id IS NOT NULL;
 
+-- The Jam funnel (`docs/JAM_BETA.md`, "Where people stop"; runtime flag
+-- `jam_funnel_events`, default off): one row per step of the closed beta, so the
+-- operator can see where people stop. NO FREE TEXT: `name` is one of a fixed list
+-- (`packages/shared/src/jam-funnel.ts`, validated in the service so adding a step
+-- is not a schema change; the CHECK only keeps it a short slug) and `props` holds
+-- only the enumerated keys of `jamFunnelPropsSchema`, never a title, a message, an
+-- IP or a user agent. `user_id` and `server_id` go NULL when the account or the
+-- server is deleted: the count outlives them, the person does not. `dedupe` is set
+-- only on the `*_shown` events (name, surface and UTC day) and unique per account,
+-- so a card painted fifty times is one row a day, kept by the database and not
+-- by the client. Pruned at 90 days by the daily `jam-funnel` job (`jobs.ts`).
+CREATE TABLE IF NOT EXISTS jam_funnel_events (
+  id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  user_id    UUID REFERENCES users(id) ON DELETE SET NULL,
+  server_id  UUID REFERENCES servers(id) ON DELETE SET NULL,
+  name       TEXT NOT NULL CHECK (name ~ '^[a-z_]{1,40}$'),
+  props      JSONB NOT NULL DEFAULT '{}'::jsonb
+               CHECK (jsonb_typeof(props) = 'object' AND pg_column_size(props) <= 512),
+  dedupe     TEXT CHECK (dedupe IS NULL OR length(dedupe) <= 100)
+);
+
+CREATE INDEX IF NOT EXISTS idx_jam_funnel_events_created
+  ON jam_funnel_events (created_at);
+CREATE INDEX IF NOT EXISTS idx_jam_funnel_events_name
+  ON jam_funnel_events (name, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_jam_funnel_events_dedupe
+  ON jam_funnel_events (user_id, dedupe) WHERE dedupe IS NOT NULL;
+-- The ON DELETE SET NULL probes: an account or a server delete finds its rows.
+CREATE INDEX IF NOT EXISTS idx_jam_funnel_events_user
+  ON jam_funnel_events (user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_jam_funnel_events_server
+  ON jam_funnel_events (server_id) WHERE server_id IS NOT NULL;
+
 -- Runtime feature flags (`server/src/lib/flags.ts`, `docs/FEATURE_FLAGS.md`).
 -- A flag is only a row here once an operator has decided something about it:
 -- no row, or `enabled` NULL, means "follow the environment variable, then the
