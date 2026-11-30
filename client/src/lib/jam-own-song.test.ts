@@ -22,17 +22,24 @@ describe("a song of mine with only my own part", () => {
     expect(isOwnSinglePartSong(song({ authorId: ME, trackCount: 1, contributorCount: 1 }), ME)).toBe(true);
   });
 
+  it("is still that song after a retake: the replaced recording stays in as a second track, out of the mix", () => {
+    // "Regravar" swaps the old take out of the mix; it is not deleted, so trackCount reads 2 and the instrument is the same
+    const retaken = song({ authorId: ME, trackCount: 2, instruments: ["guitar"], contributorCount: 1 });
+    expect(isOwnSinglePartSong(retaken, ME)).toBe(true);
+    expect(continuableSong([retaken], ME)?.id).toBe(retaken.id);
+  });
+
   it("is not somebody else's song", () => {
     expect(isOwnSinglePartSong(song({ authorId: OTHER, trackCount: 1, contributorCount: 1 }), ME)).toBe(false);
   });
 
-  it("stops being one the moment a second part or a second person arrives", () => {
-    expect(isOwnSinglePartSong(song({ authorId: ME, trackCount: 2, contributorCount: 1 }), ME)).toBe(false);
-    expect(isOwnSinglePartSong(song({ authorId: ME, trackCount: 2, contributorCount: 2 }), ME)).toBe(false);
+  it("stops being one the moment a second instrument or a second person arrives", () => {
+    expect(isOwnSinglePartSong(song({ authorId: ME, trackCount: 2, instruments: ["guitar", "vocals"], contributorCount: 1 }), ME)).toBe(false);
+    expect(isOwnSinglePartSong(song({ authorId: ME, trackCount: 2, instruments: ["guitar"], contributorCount: 2 }), ME)).toBe(false);
   });
 
   it("is not a song with nothing on it yet, and nobody signed out has one", () => {
-    expect(isOwnSinglePartSong(song({ authorId: ME, trackCount: 0, contributorCount: 0 }), ME)).toBe(false);
+    expect(isOwnSinglePartSong(song({ authorId: ME, trackCount: 0, instruments: [], contributorCount: 0 }), ME)).toBe(false);
     expect(isOwnSinglePartSong(song({ authorId: ME }), null)).toBe(false);
     expect(isOwnSinglePartSong(song({ authorId: null }), undefined)).toBe(false);
   });
@@ -48,7 +55,14 @@ describe("which song the start sheet offers to continue", () => {
   });
 
   it("skips what is not mine or is no longer alone, and is null when nothing is left", () => {
-    const band = song({ id: "c", authorId: ME, trackCount: 3, contributorCount: 2, updatedAt: "2026-11-30T01:00:00.000Z" });
+    const band = song({
+      id: "c",
+      authorId: ME,
+      trackCount: 3,
+      instruments: ["guitar", "bass"],
+      contributorCount: 2,
+      updatedAt: "2026-11-30T01:00:00.000Z",
+    });
     const theirs = song({ id: "d", authorId: OTHER, updatedAt: "2026-11-30T02:00:00.000Z" });
     expect(continuableSong([band, theirs, older], ME)?.id).toBe("a");
     expect(continuableSong([band, theirs], ME)).toBeNull();
