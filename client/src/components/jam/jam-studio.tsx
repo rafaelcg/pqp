@@ -89,6 +89,11 @@ export interface JamStudioProps {
   /** The take is on the song: go and look at it. */
   onPosted: (posted: { songId: string; trackId: string }) => void;
   /**
+   * "Gravar outra parte" on the done screen: land on the song the part went into and open the studio over
+   * it again, in one tap. Only the Jam channel's pane gives it; a studio without it keeps the old screen.
+   */
+  onRecordAnother?: (posted: { songId: string; trackId: string }) => void;
+  /**
    * Opened from a public jam outside any channel: the take carries the
    * person's consent, and a new song is a standalone public jam.
    */
@@ -118,6 +123,7 @@ export function JamStudio({
   leaveTick = 0,
   onStay,
   onPosted,
+  onRecordAnother,
   publicAccess = false,
   autoAcceptOutside = false,
   serverId = null,
@@ -992,6 +998,13 @@ export function JamStudio({
             body={doneBody}
             action={t("jam.post.view")}
             onAction={() => onPosted(studio.posted!)}
+            another={
+              // Another part on THIS song: for the song the part just went into (a new one or the one the studio
+              // was opened on), by somebody who may add to it, never for an outside take waiting for its starter.
+              onRecordAnother && !outsideTake && !publicAccess && (created || (intoThisSong && addable.length > 0))
+                ? { label: t("jam.post.another"), onClick: () => onRecordAnother(studio.posted!) }
+                : undefined
+            }
           >
             {inviteSubject ? (
               <JamInviteCard
@@ -1004,6 +1017,7 @@ export function JamStudio({
                 channelId={channelId}
                 song={chatInviteSong}
                 onDismiss={() => setChatInviteClosed(true)}
+                quiet={Boolean(onRecordAnother) && !outsideTake && !publicAccess}
               />
             ) : null}
           </DoneOverlay>

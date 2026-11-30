@@ -100,6 +100,21 @@ way the watch party waitlist tells its requesters (`services/jam-beta-approval.t
   as THEIR message through the song panel's sender (`lib/jam-share-send.ts`). Nothing is posted
   without that tap. Public songs keep the public-link card (`jam-invite.tsx`); the two share the
   title and the song line.
+- **Another part on the SAME song.** On 2026-11-29 a server owner made four songs in 17 minutes, each with
+  one part of his own and the same title: after sending the first he wanted to add to it, and the "done"
+  screen, the wall and the start sheet all led to a NEW song (the only way back into his song was a plain
+  "Ver a música" under the invite card, then "Gravar minha parte"). Now every door says which it is
+  (`lib/jam-own-song.ts` holds the shared rules: a song the viewer started with one part, by one person):
+  the done screen's one green button is **Gravar outra parte** (it lands on the song and opens the studio over
+  it, on an instrument the song does not have yet; the invite card is the secondary one, "Ver a música" a
+  text button); a wall card of such a song offers **Gravar outra parte** on itself (not in the row layout);
+  the wall's button and tile read **Nova música** once the person has a song there; the start sheet opens as
+  "Começar uma música nova" with one quiet line above the title, "Quer continuar a '{title}'?" and a button to
+  that song's studio (the sheet underneath is untouched, new songs are never blocked); the song view's dock reads
+  "Gravar outra parte" once the viewer has a part on it; and the menu of the starter's (or a moderator's)
+  own latest part has **Regravar**, which opens the studio on that instrument where the review's "Trocar a
+  minha gravação" switch is on by default. Counted by `second_part_started_own_song` and
+  `continue_prompt_clicked` above.
 - **Phones.** No native work. The push uses the same server path as the waitlist's
   (`/app/server/<id>`), so on a phone it opens the app normally; the frame is not in the chat
   frame union (like `jam-public-notice`), so the native frame contract is untouched. The card
@@ -143,6 +158,8 @@ one of a fixed list and `props` holds only the enumerated keys of `jamFunnelProp
 | `part_sent` | server | a part is stored (`part` first or later, `by` starter or other, `instrument`); a retried claim is not a second part |
 | `invite_shown` `invite_sent` | client | "Chama a galera" (`chat_invite`) and the public invite card (`public_invite`) |
 | `song_opened_by_other` | client | somebody other than the starter opens a song |
+| `second_part_started_own_song` | client | the studio opens over a song the person started that has only their own part (`surface`: `done_screen`, `song_view`, `wall_card`, `start_sheet`; a retake is not one) |
+| `continue_prompt_clicked` | client | the start sheet's "Quer continuar a '...'?" line (`start_sheet`) |
 
 - **Client steps** go through ONE authenticated `POST /api/jam/funnel` (`server/src/api/jam-funnel-routes.ts`):
   a batch of at most 20, allowlisted names (the four server-only names are refused from a client),
