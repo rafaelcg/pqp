@@ -11,6 +11,10 @@ import androidx.lifecycle.viewModelScope
 import gg.pqp.app.core.SessionStore
 import gg.pqp.app.jam.JamInstrument
 import gg.pqp.app.jam.JamLimits
+import gg.pqp.app.jam.JamListenHintStore
+import gg.pqp.app.jam.JamListenMix
+import gg.pqp.app.jam.JamScrubSession
+import gg.pqp.app.jam.ScrubTransport
 import gg.pqp.app.jam.JamTrack
 import gg.pqp.app.jam.audio.JamAlignment
 import gg.pqp.app.jam.audio.JamFocusPolicy
@@ -163,7 +167,21 @@ data class JamStudioUi(
     val sentSongId: String? = null,
     val notice: StudioNotice? = null,
     val callLive: Boolean = false,
+    /** What the person silenced or soloed in their own ears. Local: it moves a stem's level, never what is recorded or sent. */
+    val listen: JamListenMix = JamListenMix(),
+    /** A finger is on the lanes or the bar. */
+    val scrubbing: Boolean = false,
+    /** The one-line "only you hear this" note: shown until the studio closes the first time lanes were on screen. */
+    val listenHintVisible: Boolean = false,
 ) {
+    /**
+     * Where the person may move the playhead: before a take (to choose where to listen from) and in the review. Never
+     * while the take is being recorded, which always starts at the beginning of the song, and never over a song with
+     * nobody in it.
+     */
+    val canScrub: Boolean
+        get() = (phase == StudioPhase.Setup || phase == StudioPhase.Review) && durationMs > 0 && lanes.isNotEmpty()
+
     /** A take can be recorded now: nothing in the way, and the route is measured. */
     val canRecord: Boolean
         get() = phase == StudioPhase.Setup && block == null && micGranted && !callLive && calibration != null
@@ -199,6 +217,8 @@ class JamStudioViewModel(
     private val openPcm: (File) -> PcmSource = { MappedPcm(it) },
     /** The signed-in account: a saved take belongs to it and to nobody else on this phone. */
     private val ownerId: String? = null,
+    /** Whether the "only you hear this" note was read. Null (a test) is never. */
+    private val hints: JamListenHintStore = JamListenHintStore(null),
 ) : ViewModel() {
     private val _ui = MutableStateFlow(
         JamStudioUi(
@@ -226,6 +246,27 @@ class JamStudioViewModel(
     private var resumeOnGain = false
     private var closed = false
     private var upload: Upload? = null
+    private var mixChecked = false
+
+    /** One drag or tap on the lanes or the bar: the song goes quiet under the finger and goes on where it lets go. */
+    private val scrub = JamScrubSession(object : ScrubTransport {
+        override val isPlaying: Boolean get() = _ui.value.playing
+        override val durationMs: Double get() = _ui.value.durationMs
+        override val positionMs: Double get() = player?.positionMs() ?: 0.0
+        override fun holdForScrub() {
+            player?.pause()
+        }
+
+        override fun seekTo(ms: Double) {
+            player?.seekTo(ms)
+        }
+
+        override fun resume() {
+            player?.play()
+        }
+
+        override fun stopAtEnd() = pauseReview()
+    })
 
     /** The file of this take that is already (or about to be) in the bucket, and the ticket it went under. */
     private class Upload(val songId: String, val ticket: JamUploadTicket, var stored: Boolean = false) {
@@ -248,11 +289,25 @@ class JamStudioViewModel(
         val routeKey: String,
         val fromMs: Double,
         val instrument: JamInstrument,
+        /** The mixer the band is heard through while this take is made: mute and solo move its levels (headphones only). */
+        val mixer: JamMixer,
     )
 
     init {
         takes.sweepOrphans()
-        _ui.update { it.copy(lanes = backingLanes(), originMs = band.originMs, durationMs = JamAlignment.durationMs(band.placed.map { p -> p.first })) }
+        _ui.update {
+            it.copy(
+                lanes = backingLanes(),
+                originMs = band.originMs,
+                durationMs = JamAlignment.durationMs(band.placed.map { p -> p.first }),
+                listenHintVisible = target.backing.isNotEmpty() && !hints.seen,
+            )
+        }
+        // The band can be heard (and scrubbed) before a take: the same player the review uses, loaded with the band alone.
+        if (band.placed.isNotEmpty()) {
+            ensurePlayer().load(band.placed)
+            applyListen()
+        }
         refreshRoute()
         stopWatchingRoutes = routes.watch { refreshRoute() }
         viewModelScope.launch {
@@ -331,6 +386,7 @@ class JamStudioViewModel(
     fun measure(method: MeasureMethod) {
         val u = _ui.value
         if (u.phase != StudioPhase.Setup || u.block != null || !u.micGranted || measureJob?.isActive == true) return
+        stopReview()
         measureJob = viewModelScope.launch {
             _ui.update { it.copy(phase = StudioPhase.Measuring, measuring = method, measureFailed = false, measureFailedMethod = null, notice = null) }
             val result = try {
@@ -459,6 +515,7 @@ class JamStudioViewModel(
         val mixer = JamMixer().also { it.setStems(band.placed); it.snapLevels() }
         target.backing.forEach { mixer.setLevel(it.track.id, it.track.gain.toFloat()) }
         mixer.snapLevels()
+        _ui.update { it.copy(listen = it.listen.forget(TAKE_ID)) }
         val renderer = JamTakeRenderer(mixer, plan.p0, plan.clicks)
         val events = object : DuplexEvents {
             override fun onTrouble(routeChanged: Boolean, silenced: Boolean) {
@@ -475,7 +532,11 @@ class JamStudioViewModel(
             return
         }
         duplex = d
-        recording = Recording(id, capture, plan.p0, Math.round(60.0 / u.bpm * MIX_RATE), JamTakeRenderer.PRE_ROLL_MS * MIX_RATE / 1000L, plan.beats, route.key, band.originMs, u.instrument)
+        recording = Recording(id, capture, plan.p0, Math.round(60.0 / u.bpm * MIX_RATE), JamTakeRenderer.PRE_ROLL_MS * MIX_RATE / 1000L, plan.beats, route.key, band.originMs, u.instrument, mixer)
+        mixChecked = false
+        // The band is heard as the person set it, unless the phone's speaker would carry the change into the take.
+        applyListenToRecording(route.bleeds)
+        mixer.snapLevels()
         _ui.update { it.copy(phase = StudioPhase.Countdown, beat = 0, beats = plan.beats, elapsedMs = 0, notice = null, cut = null, take = null) }
         transportMs = -1.0
         peaksTick = 0
@@ -496,6 +557,11 @@ class JamStudioViewModel(
         val d = duplex ?: return
         val r = recording ?: return
         val frame = d.presentedOutputFrame() ?: return
+        if (!mixChecked) {
+            // The route as the streams really run on it may not be the one that was previewed: a speaker never mutes.
+            mixChecked = true
+            applyListenToRecording()
+        }
         val sinceBand = frame - r.p0
         if (sinceBand < 0) {
             val beat = if (frame < r.preRoll) 0 else ((frame - r.preRoll) / r.beatFrames + 1).toInt().coerceAtMost(r.beats)
@@ -647,6 +713,7 @@ class JamStudioViewModel(
                 notice = if (restored) StudioNotice.Restored else null,
                 postFailure = null,
                 postFatal = false,
+                listen = it.listen.forget(TAKE_ID),
             )
         }
         reloadReview()
@@ -665,13 +732,9 @@ class JamStudioViewModel(
     private fun reloadReview() {
         val take = _ui.value.take ?: return
         val laid = buildBand(takeSpec(take), take.frames)
-        val p = player ?: newPlayer().also { fresh ->
-            player = fresh
-            viewModelScope.launch { fresh.ended.collect { _ui.update { it.copy(playing = false) } } }
-            viewModelScope.launch { fresh.failures.collect { _ui.update { it.copy(playing = false, notice = StudioNotice.PlaybackFailed) } } }
-        }
+        val p = ensurePlayer()
         p.load(laid.placed)
-        target.backing.forEach { p.setLevel(it.track.id, it.track.gain.toFloat()) }
+        applyListen()
         val mine = StudioLane(
             JamTrack(
                 id = TAKE_ID, songId = take.songId.orEmpty(), instrument = JamInstrument.fromWire(take.instrument),
@@ -688,8 +751,15 @@ class JamStudioViewModel(
         if (_ui.value.playing) pauseReview() else playReview(fromStart = false)
     }
 
+    private fun ensurePlayer(): JamPlayer = player ?: newPlayer().also { fresh ->
+        player = fresh
+        viewModelScope.launch { fresh.ended.collect { _ui.update { it.copy(playing = false) } } }
+        viewModelScope.launch { fresh.failures.collect { _ui.update { it.copy(playing = false, notice = StudioNotice.PlaybackFailed) } } }
+    }
+
     private fun playReview(fromStart: Boolean) {
-        if (_ui.value.phase != StudioPhase.Review) return
+        val phase = _ui.value.phase
+        if (phase != StudioPhase.Review && phase != StudioPhase.Setup) return
         val p = player ?: return
         if (callActive.value) return
         if (!focus.acquire()) {
@@ -697,7 +767,8 @@ class JamStudioViewModel(
             return
         }
         resumeOnGain = false
-        if (fromStart) p.seekTo(0.0)
+        // A song parked on its last moment (a scrub let go at the end) would finish at once and say nothing: from the top.
+        if (fromStart || p.positionMs() >= _ui.value.durationMs - 1) p.seekTo(0.0)
         p.play()
         _ui.update { it.copy(playing = true) }
     }
@@ -716,6 +787,54 @@ class JamStudioViewModel(
 
     fun seekReview(ms: Double) {
         player?.seekTo(ms.coerceIn(0.0, _ui.value.durationMs))
+    }
+
+    // --- scrub, mute and solo: this phone's ears only ---
+
+    fun beginScrub() {
+        if (!_ui.value.canScrub || scrub.active) return
+        scrub.begin()
+        _ui.update { it.copy(scrubbing = true) }
+    }
+
+    fun scrubTo(ms: Double) = scrub.moveTo(ms)
+
+    fun endScrub() {
+        scrub.end()
+        _ui.update { if (it.scrubbing) it.copy(scrubbing = false) else it }
+    }
+
+    /** Whether silencing a band lane also silences it while a take is recorded: not over the phone's speaker, which the microphone hears. */
+    fun bandMixAppliesWhileRecording(): Boolean = _ui.value.route?.bleeds != true
+
+    fun toggleMute(id: String) = setListen(_ui.value.listen.toggleMute(id))
+
+    fun toggleSolo(id: String) = setListen(_ui.value.listen.toggleSolo(id))
+
+    private fun setListen(next: JamListenMix) {
+        _ui.update { it.copy(listen = next) }
+        applyListen()
+    }
+
+    /** Hands the mix to every engine that is playing: the player's (setup and review) and, during a take, the recorder's band. */
+    private fun applyListen() {
+        val mix = _ui.value.listen
+        player?.let { p ->
+            target.backing.forEach { p.setLevel(it.track.id, if (mix.isAudible(it.track.id)) it.track.gain.toFloat() else 0f) }
+            p.setLevel(TAKE_ID, if (mix.isAudible(TAKE_ID)) 1f else 0f)
+        }
+        applyListenToRecording()
+    }
+
+    /**
+     * Over the phone's speaker the microphone hears the band, so a quieter band would change the recording itself: mute
+     * is listening only, and there the band always plays in full while a take is made (the same rule as iOS).
+     */
+    private fun applyListenToRecording(bleeds: Boolean? = null) {
+        val mixer = recording?.mixer ?: return
+        val honour = !(bleeds ?: duplex?.currentRoute()?.bleeds ?: _ui.value.route?.bleeds ?: true)
+        val mix = _ui.value.listen
+        target.backing.forEach { mixer.setLevel(it.track.id, if (!honour || mix.isAudible(it.track.id)) it.track.gain.toFloat() else 0f) }
     }
 
     /** The heard position, ms from the transport's zero. Read in a draw lambda. */
@@ -770,9 +889,17 @@ class JamStudioViewModel(
                 viewModelScope.launch { runCatching { post.deleteSongIfEmpty(created) } }
             }
         }
-        player?.pause()
+        player?.let { p ->
+            p.pause()
+            // Back to the band alone, from the top.
+            if (band.placed.isNotEmpty()) {
+                p.load(band.placed)
+                p.seekTo(0.0)
+            }
+        }
         _ui.update {
             it.copy(
+                listen = it.listen.forget(TAKE_ID),
                 take = null,
                 silent = false,
                 lanes = backingLanes(),
@@ -781,6 +908,7 @@ class JamStudioViewModel(
                 phase = if (it.phase == StudioPhase.Done) it.phase else StudioPhase.Setup,
             )
         }
+        applyListen()
     }
 
     // --- sending ---
@@ -891,7 +1019,7 @@ class JamStudioViewModel(
         val phase = _ui.value.phase
         when (phase) {
             StudioPhase.Countdown, StudioPhase.Recording -> if (change != JamFocusPolicy.Change.Gain && change != JamFocusPolicy.Change.LossTransientCanDuck) cutShort(CutReason.Focus)
-            StudioPhase.Review -> {
+            StudioPhase.Setup, StudioPhase.Review -> {
                 val decision = JamFocusPolicy.onChange(change, _ui.value.playing, resumeOnGain, callActive.value)
                 resumeOnGain = decision.resumeOnGain
                 when (decision.action) {
@@ -912,7 +1040,7 @@ class JamStudioViewModel(
     private fun onBecomingNoisy() {
         when (_ui.value.phase) {
             StudioPhase.Countdown, StudioPhase.Recording -> cutShort(CutReason.Unplugged)
-            StudioPhase.Review -> if (_ui.value.playing) pauseReview()
+            StudioPhase.Setup, StudioPhase.Review -> if (_ui.value.playing) pauseReview()
             StudioPhase.Measuring -> cancelMeasure()
             else -> Unit
         }
@@ -922,7 +1050,7 @@ class JamStudioViewModel(
         when (_ui.value.phase) {
             StudioPhase.Countdown, StudioPhase.Recording -> cutShort(CutReason.Call)
             StudioPhase.Measuring -> cancelMeasure()
-            StudioPhase.Review -> if (_ui.value.playing) pauseReview()
+            StudioPhase.Setup, StudioPhase.Review -> if (_ui.value.playing) pauseReview()
             else -> Unit
         }
     }
@@ -932,7 +1060,7 @@ class JamStudioViewModel(
         when (_ui.value.phase) {
             StudioPhase.Countdown, StudioPhase.Recording -> cutShort(CutReason.Background)
             StudioPhase.Measuring -> cancelMeasure()
-            StudioPhase.Review -> if (_ui.value.playing) pauseReview()
+            StudioPhase.Setup, StudioPhase.Review -> if (_ui.value.playing) pauseReview()
             else -> Unit
         }
     }
@@ -966,6 +1094,8 @@ class JamStudioViewModel(
     private fun releaseAll() {
         if (closed) return
         closed = true
+        // The note had its time on screen: the next studio does not say it again.
+        if (_ui.value.listenHintVisible) hints.markSeen()
         ticker?.cancel()
         measureJob?.cancel()
         reviewPlayJob?.cancel()
@@ -1039,6 +1169,7 @@ class JamStudioViewModel(
                     newDuplex = { events -> JamDuplex(app, events) },
                     focusFactory = { change, noisy -> AndroidStudioFocus(app, change, noisy) },
                     callActive = callActive,
+                    hints = JamListenHintStore(PrefsKeyValue(app)),
                 ) as T
             }
         }
