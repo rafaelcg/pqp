@@ -2581,12 +2581,18 @@ export async function unpublishJamSongsOfClosedChannels(channelId?: string): Pro
     closed += 1;
     counters.unpublished += 1;
     if (song.author_id) {
-      notifyJamPublic(song.author_id, {
-        kind: "unpublished",
-        songId: song.id,
-        title: song.title,
-        reason: CHANNEL_CLOSED_REASON,
-      });
+      // A notice is a nudge, never the record (`jam-public-notice`): the durable state is the publication itself,
+      // `unpublished` with its reason, which the starter's song view reads. One that fails must not strand the rest.
+      try {
+        notifyJamPublic(song.author_id, {
+          kind: "unpublished",
+          songId: song.id,
+          title: song.title,
+          reason: CHANNEL_CLOSED_REASON,
+        });
+      } catch (error) {
+        console.error("[jam-public] unpublished notice failed:", error);
+      }
     }
   }
   return closed;
