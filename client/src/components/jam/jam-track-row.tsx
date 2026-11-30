@@ -8,6 +8,8 @@ import type { ContextMenuItemDef } from "@/components/ui/context-menu";
 import type { JamClock, JamLaneMix } from "@/hooks/use-jam-playback";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
 import { volumeDelta } from "@/lib/jam-clip";
+import { JamMuteButton, JamSoloButton } from "@/lib/jam-listen-controls";
+import { JamSeekSurface } from "@/lib/jam-seek-surface";
 import { JAM_INSTRUMENT_LOOK } from "@/lib/jam-instruments";
 import { cn } from "@/lib/utils";
 import { isolate } from "@/lib/bidi";
@@ -78,6 +80,10 @@ export interface JamTrackRowProps {
   /** This is the viewer's own outside take, waiting for the song's starter (not an alternate version). */
   waitingForStarter?: boolean;
   onSeek: (fraction: number) => void;
+  /** Hold the sound while the lane is dragged (`useJamPlayback().hold`). */
+  hold?: () => () => void;
+  /** The first seek of a gesture: the usage counter. */
+  onScrubbed?: () => void;
 }
 
 /** 32 px with a pointer, 44 px under a finger. */
@@ -115,6 +121,8 @@ export function JamTrackRow({
   onReport,
   waitingForStarter = false,
   onSeek,
+  hold,
+  onScrubbed,
 }: JamTrackRowProps) {
   const { t } = useTranslation();
   const look = JAM_INSTRUMENT_LOOK[track.instrument];
@@ -129,6 +137,8 @@ export function JamTrackRow({
   const heard = track.inMix || auditioning;
   // Somebody else is soloed: this lane sits back so the soloed one stands out.
   const soloDimmed = othersSoloed && !lane.solo;
+  // dim what is not heard: pushed back by somebody else's solo, or muted and not soloed itself (solo wins over its mute)
+  const quiet = soloDimmed || (lane.muted && !lane.solo);
   const who = `${mine ? person : isolate(person)}${track.label ? ` · ${isolate(track.label)}` : ""}`;
 
   const menu: ContextMenuItemDef[] = [
@@ -228,35 +238,20 @@ export function JamTrackRow({
               <Headphones className="h-3.5 w-3.5" aria-hidden />
             </span>
           </Tooltip>
-          <Tooltip label={lane.muted ? t("jam.lane.unmute", { name }) : t("jam.lane.mute", { name })}>
-            <button
-              type="button"
-              aria-pressed={lane.muted}
-              aria-label={lane.muted ? t("jam.lane.unmute", { name }) : t("jam.lane.mute", { name })}
-              onClick={() => onLane({ muted: !lane.muted })}
-              data-jam-mute=""
-              className={cn(
-                LANE_BUTTON,
-                "w-7 pointer-coarse:w-11",
-                lane.muted && "bg-warning-soft text-on-warning-soft hover:bg-warning-soft hover:text-on-warning-soft",
-              )}
-            >
-              {/* the letter every mixer uses; the words are the tooltip and the name for a screen reader */}
-              <span aria-hidden="true" className="text-[13px] font-extrabold leading-none">M</span>
-            </button>
-          </Tooltip>
-          <Tooltip label={lane.solo ? t("jam.lane.unsolo", { name }) : t("jam.lane.solo", { name })}>
-            <button
-              type="button"
-              aria-pressed={lane.solo}
-              aria-label={lane.solo ? t("jam.lane.unsolo", { name }) : t("jam.lane.solo", { name })}
-              onClick={() => onLane({ solo: !lane.solo })}
-              data-jam-solo=""
-              className={cn(LANE_BUTTON, "w-7 pointer-coarse:w-11", lane.solo && "bg-accent text-on-accent hover:bg-accent hover:text-on-accent")}
-            >
-              <span aria-hidden="true" className="text-[13px] font-extrabold leading-none">S</span>
-            </button>
-          </Tooltip>
+          <JamMuteButton
+            pressed={lane.muted}
+            label={lane.muted ? t("jam.lane.unmute", { name }) : t("jam.lane.mute", { name })}
+            onPress={() => onLane({ muted: !lane.muted })}
+            data-jam-mute=""
+            className="w-7 pointer-coarse:w-11"
+          />
+          <JamSoloButton
+            pressed={lane.solo}
+            label={lane.solo ? t("jam.lane.unsolo", { name }) : t("jam.lane.solo", { name })}
+            onPress={() => onLane({ solo: !lane.solo })}
+            data-jam-solo=""
+            className="w-7 pointer-coarse:w-11"
+          />
           <Slider
             variant="volume"
             min={0}
@@ -303,7 +298,7 @@ export function JamTrackRow({
             title={instrumentName}
             sub={who}
             subTitle={who}
-            dimmed={soloDimmed}
+            dimmed={quiet}
             muted={outOfMix && !auditioning}
           />
         }
@@ -311,16 +306,7 @@ export function JamTrackRow({
         wave={
           // the recording on the song's timeline
           <div className={cn("relative min-w-0", outOfMix && !auditioning && "rounded-[var(--radius-control)] opacity-60 grayscale outline-2 outline-dashed outline-offset-2 outline-border-strong")}>
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-hidden="true"
-              className="block w-full cursor-pointer"
-              onClick={(event) => {
-                const box = event.currentTarget.getBoundingClientRect();
-                onSeek((event.clientX - box.left) / Math.max(1, box.width));
-              }}
-            >
+            <JamSeekSurface aria-hidden="true" onSeek={onSeek} hold={hold} onScrubbed={onScrubbed} className="block w-full" data-jam-lane-seek="">
               <JamLaneWave
                 instrument={track.instrument}
                 peaks={track.peaks}
@@ -328,11 +314,11 @@ export function JamTrackRow({
                 timeline={timeline}
                 clock={heard ? clock : undefined}
                 seed={track.id}
-                dimmed={lane.muted || soloDimmed}
+                dimmed={quiet}
                 playhead
                 gain={track.gain}
               />
-            </button>
+            </JamSeekSurface>
             {outOfMix && (
               <span
                 data-jam-out-pill=""

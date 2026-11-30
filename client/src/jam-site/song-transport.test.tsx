@@ -12,7 +12,7 @@ beforeAll(async () => {
   await loadJamLocale("pt-BR");
 });
 
-const STATE: PlayerState = { phase: "ready", playing: false, durationMs: 28000, solo: null, stemsReady: true, bytes: null };
+const STATE: PlayerState = { phase: "ready", playing: false, durationMs: 28000, solo: null, muted: [], stemsReady: true, bytes: null };
 
 function fakePlayer(): PublicPlayer {
   return {
@@ -23,6 +23,8 @@ function fakePlayer(): PublicPlayer {
     toggle: vi.fn(),
     seek: vi.fn(),
     setSolo: vi.fn(),
+    toggleMute: vi.fn(),
+    hold: () => () => undefined,
     attachVideo: () => () => undefined,
     dispose: vi.fn(),
   };

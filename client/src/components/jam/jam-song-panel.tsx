@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { ContextMenuItemDef } from "@/components/ui/context-menu";
 import { Menu } from "@/components/ui/menu";
-import { useJamPlayback } from "@/hooks/use-jam-playback";
+import { useJamPlayback, type JamLaneMix } from "@/hooks/use-jam-playback";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
 import {
   deleteJamSong,
@@ -18,6 +18,10 @@ import {
 } from "@/lib/jam-api";
 import type { BandLane } from "@/lib/jam-clip";
 import { bandFitsBelowStage, readBandOpen, writeBandOpen } from "@/lib/jam-band-pref";
+import { trackJamFunnel } from "@/lib/jam-funnel";
+import { JamListenHint, useListenHint } from "@/lib/jam-listen-controls";
+import { laneOf, onlyThis } from "@/lib/jam-listen-mix";
+import { JamSeekSurface } from "@/lib/jam-seek-surface";
 import { holdJamSong } from "@/lib/jam-hint-context";
 import { JAM_INSTRUMENT_LOOK } from "@/lib/jam-instruments";
 import { cannotRecordReason, pickInstrument } from "@/lib/jam-record";
@@ -48,6 +52,7 @@ import { useJamPublicPanel } from "./jam-public-panel";
 import { JamAnswerNotice, type JamAnswer } from "./jam-answer-notice";
 import { JamPublicRequests } from "./jam-public-parts";
 import { JamLaneFrame, JamLaneIdentity, JAM_BAND_BOX } from "./jam-lane-frame";
+import { JamPositionBar } from "./jam-position-bar";
 import { JamStage } from "./jam-stage";
 import { TrackAdjust } from "./jam-track-adjust";
 import { JamTrackRow } from "./jam-track-row";
@@ -144,6 +149,18 @@ export function JamSongPanel({
     onPersonPlay: markPersonStarted,
     viewerId,
   });
+  // Mute and solo are the listener's own; the first press says so, once per device.
+  const listenHint = useListenHint();
+  const setLane = (trackId: string, patch: Partial<JamLaneMix>) => {
+    playback.setLane(trackId, patch);
+    if (patch.muted !== undefined || patch.solo !== undefined) {
+      listenHint.note();
+      if (patch.muted === true || patch.solo === true) {
+        trackJamFunnel("track_muted");
+      }
+    }
+  };
+  const scrubbed = () => trackJamFunnel("scrubbed");
   const [error, setError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<JamTrack | null>(null);
   const [confirmSong, setConfirmSong] = useState(false);
@@ -317,13 +334,12 @@ export function JamSongPanel({
   };
   // A tile is "only this": it solos its track, and pressing the one that is the only one soloed clears it.
   const soloFromStage = (trackId: string) => {
-    const onlyThis = playback.lanes[trackId]?.solo === true && !tracks.some((other) => other.id !== trackId && playback.lanes[other.id]?.solo === true);
-    for (const other of tracks) {
-      const soloed = playback.lanes[other.id]?.solo === true;
-      if (other.id === trackId) {
-        playback.setLane(other.id, { solo: !onlyThis });
-      } else if (soloed) {
-        playback.setLane(other.id, { solo: false });
+    const ids = tracks.map((track) => track.id);
+    const next = onlyThis(playback.lanes, ids, trackId);
+    for (const id of ids) {
+      const solo = laneOf(next, id).solo;
+      if (laneOf(playback.lanes, id).solo !== solo) {
+        setLane(id, { solo });
       }
     }
   };
@@ -546,6 +562,14 @@ export function JamSongPanel({
         </button>
       </header>
 
+      {/* the song's position: a slim bar under the header for a thumb, a pointer and a keyboard (arrows seek five seconds) */}
+      {!isEmpty && (
+        <div className="border-b border-border">
+          <JamPositionBar clock={playback.clock} durationMs={durationMs} onSeek={playback.seek} hold={playback.hold} disabled={!detail || playback.status === "error"} />
+          <JamListenHint visible={listenHint.visible} reserve={listenHint.reserve} text={t("jam.lane.hint")} className="px-3 pb-2 sm:px-5" />
+        </div>
+      )}
+
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-5 sm:px-5">
         {noticeSlot && <div className="-mx-3 sm:-mx-5" data-jam-notice-slot="">{noticeSlot}</div>}
         {pub.strip && <div className="-mx-3 sm:-mx-5">{pub.strip}</div>}
@@ -682,7 +706,7 @@ export function JamSongPanel({
             <div className="relative" data-jam-band="" id={`band-body-${song.id}`}>
               {/* "only you hear mute, volume and only-this" is the headphones icon's tooltip in each lane, not a line of its own */}
               <div className={cn("relative", laneRoom, JAM_BAND_BOX)}>
-                <Ruler timeline={timeline} onSeek={seekFraction} />
+                <Ruler timeline={timeline} onSeek={seekFraction} hold={playback.hold} onScrubbed={scrubbed} />
                 <ul className="flex flex-col gap-1" aria-label={t("jam.song.tracks")}>
                   {tracks.filter((track) => !pub.pendingTakeIds.has(track.id)).map((track, index) => {
                     const lane = playback.lanes[track.id] ?? { muted: false, solo: false, volume: 1 };
@@ -739,7 +763,9 @@ export function JamSongPanel({
                           ) : undefined
                         }
                         onSeek={seekFraction}
-                        onLane={(patch) => playback.setLane(track.id, patch)}
+                        onLane={(patch) => setLane(track.id, patch)}
+                        hold={playback.hold}
+                        onScrubbed={scrubbed}
                         onVote={() =>
                           void guard(async () => {
                             const answer = await voteJamTrack(track.id, !votedIds.has(track.id));
@@ -1056,9 +1082,16 @@ function SongCover({
 export function Ruler({
   timeline,
   onSeek,
+  hold,
+  onScrubbed,
+  disabled = false,
 }: {
   timeline: { startMs: number; endMs: number };
   onSeek: (fraction: number) => void;
+  hold?: () => () => void;
+  onScrubbed?: () => void;
+  /** No seeking (the studio while a take is being made): a press must not even hold the sound. */
+  disabled?: boolean;
 }) {
   const length = timeline.endMs - timeline.startMs;
   // About one label per 56 px, on a round number of seconds.
@@ -1072,23 +1105,17 @@ export function Ruler({
       className="grid grid-cols-1 px-1.5 pb-1 @min-[40rem]/band:grid-cols-[var(--lane-id)_minmax(0,1fr)_var(--lane-ctl)] @min-[40rem]/band:gap-x-3"
       aria-hidden="true"
     >
-      <div ref={ref} className="relative h-5 @min-[40rem]/band:col-start-2">
-        <button
-          type="button"
-          tabIndex={-1}
-          className="absolute inset-0 cursor-pointer"
-          onClick={(event) => {
-            const box = event.currentTarget.getBoundingClientRect();
-            onSeek((event.clientX - box.left) / Math.max(1, box.width));
-          }}
-        />
-        {marks.map((at) => (
-          <span key={at} className="pointer-events-none absolute bottom-0 flex flex-col items-start" style={{ left: `${(at / length) * 100}%` }}>
-            <span className="text-xs font-semibold tabular-nums text-text-secondary">{formatClock(at)}</span>
-            <span className="h-1.5 w-px bg-border-strong" />
-          </span>
-        ))}
-      </div>
+      {/* the keyboard's way is the position bar above; the ruler and the lanes take a tap or a drag */}
+      <JamSeekSurface onSeek={onSeek} hold={hold} onScrubbed={onScrubbed} disabled={disabled} data-jam-ruler="" className="relative h-5 @min-[40rem]/band:col-start-2 pointer-coarse:h-8">
+        <div ref={ref} className="absolute inset-0">
+          {marks.map((at) => (
+            <span key={at} className="pointer-events-none absolute bottom-0 flex flex-col items-start" style={{ left: `${(at / length) * 100}%` }}>
+              <span className="text-xs font-semibold tabular-nums text-text-secondary">{formatClock(at)}</span>
+              <span className="h-1.5 w-px bg-border-strong" />
+            </span>
+          ))}
+        </div>
+      </JamSeekSurface>
     </div>
   );
 }

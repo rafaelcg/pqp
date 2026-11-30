@@ -1,6 +1,6 @@
 import type { JamInstrument, JamSongSummary, JamTrack } from "@pqp/shared";
-import { ArrowLeft, Camera, Check, ChevronDown, Loader2, MicOff, RotateCcw, Send, SlidersHorizontal, Square, Timer } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ArrowLeft, Check, ChevronDown, Loader2, MicOff, RotateCcw, Send, SlidersHorizontal, Square, Timer, Volume2, VolumeX } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogBody } from "@/components/ui/dialog";
@@ -30,6 +30,11 @@ import { newJamNonce } from "@/lib/jam-nonce";
 import { coverGradient } from "./jam-art";
 import { JamClipEditor } from "./jam-clip-editor";
 import { JamLaneWave } from "./jam-lane-wave";
+import { JamPositionBar } from "./jam-position-bar";
+import { JamListenHint, JamMuteButton, JamSoloButton, useListenHint } from "@/lib/jam-listen-controls";
+import { enginePatch, isDimmed, laneOf, NO_LANES, toggleMute, toggleSolo, withMute, type ListenLane } from "@/lib/jam-listen-mix";
+import { holdForScrub } from "@/lib/jam-seek";
+import { JamSeekSurface } from "@/lib/jam-seek-surface";
 import { JamInviteCard, type JamInviteSubject } from "./jam-invite";
 import { JamChatInviteCard } from "./jam-chat-invite";
 import { trackJamFunnel } from "@/lib/jam-funnel";
@@ -47,6 +52,7 @@ import {
   LevelMeter,
   LevelRing,
   LiveLane,
+  RecordModeChoice,
   StudioTip,
   useLatencyWords,
 } from "./jam-studio-parts";
@@ -182,18 +188,50 @@ export function JamStudio({
   const leaveConfirmed = useRef(false);
   const [editing, setEditing] = useState(false);
   const [soundOpen, setSoundOpen] = useState(false);
-  /** Lanes of the band the person muted in their ear (never sent anywhere). */
-  const [mutedLanes, setMutedLanes] = useState<ReadonlySet<string>>(new Set());
-  function toggleLaneMute(trackId: string) {
-    setMutedLanes((before) => {
-      const next = new Set(before);
-      const muted = !next.has(trackId);
-      if (muted) next.add(trackId);
-      else next.delete(trackId);
-      studio.engine?.player.updateStem(trackId, { muted });
-      return next;
+  /**
+   * The person's own mix of the band AND of their take: muted and soloed lanes, in their ear only (never sent
+   * anywhere, never in the recording), through the one model every Jam surface uses (`lib/jam-listen-mix.ts`).
+   */
+  const [lanes, setLanes] = useState<Readonly<Record<string, ListenLane>>>(NO_LANES);
+  const lanesIds = useMemo(() => [TAKE_STEM_ID, ...backing.map((track) => track.id)], [backing]);
+  const listenHint = useListenHint();
+  const applyLanes = (next: Readonly<Record<string, ListenLane>>) => {
+    setLanes(next);
+    for (const id of lanesIds) {
+      studio.engine?.player.updateStem(id, enginePatch(next, id));
+    }
+    listenHint.note();
+  };
+  const muteLane = (id: string) => {
+    if (!laneOf(lanes, id).muted) {
+      trackJamFunnel("track_muted", { serverId });
+    }
+    applyLanes(toggleMute(lanes, id));
+  };
+  const soloLane = (id: string) => {
+    if (!laneOf(lanes, id).solo) {
+      trackJamFunnel("track_muted", { serverId });
+    }
+    applyLanes(toggleSolo(lanes, id));
+  };
+  /** "A banda": every backing lane muted, or all of them heard again. */
+  const bandMuted = backing.length > 0 && backing.every((track) => laneOf(lanes, track.id).muted);
+  const muteBand = () => {
+    if (!bandMuted) {
+      trackJamFunnel("track_muted", { serverId });
+    }
+    applyLanes(backing.reduce((mix, track) => withMute(mix, track.id, !bandMuted), lanes));
+  };
+  // A new take is a new stem, heard from the start: its mute and solo are not the last take's.
+  useEffect(() => {
+    setLanes((before) => {
+      if (!before[TAKE_STEM_ID]) {
+        return before;
+      }
+      const { [TAKE_STEM_ID]: _gone, ...rest } = before;
+      return rest;
     });
-  }
+  }, [studio.take]);
   const recordRef = useRef<HTMLButtonElement | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
   // Opening the studio puts the keyboard in it (the wall behind is inert, so focus
@@ -277,6 +315,16 @@ export function JamStudio({
         : Math.max(liveTimelineEndMs(backingEnd, 0), takeEnd),
   };
   const takePeaks = useMemo(() => (studio.take ? computePeaks([studio.take.samples]) : []), [studio.take]);
+  // Seeking: a tap or a drag on the ruler, a lane or the bar. Never while a take is being made (the clock is the take's).
+  const player = studio.engine?.player;
+  const seekMs = (ms: number) => {
+    if (!recording) {
+      player?.seek(ms);
+    }
+  };
+  const seekFraction = (fraction: number) => seekMs(timeline.startMs + fraction * (timeline.endMs - timeline.startMs));
+  const holdPlayback = useCallback(() => (player ? holdForScrub(player) : () => undefined), [player]);
+  const scrubbed = () => trackJamFunnel("scrubbed", { serverId });
   const band = useMemo(() => bandOf(backing, null), [backing]);
   const need = song ? songNeed(song) : null;
   const wanted = need?.kind === "missing" ? need.instruments : (draft?.joinMode === "wanted" ? draft.wantedInstruments : []);
@@ -721,26 +769,8 @@ export function JamStudio({
               {/* with the camera on, the picture sits beside the band on a wide screen, so the lanes stay above the fold */}
               <div className={cn("flex min-w-0 flex-col gap-5 [@media(max-height:32rem)]:gap-3", videoOn && "lg:grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start")}>
               <div className="flex min-w-0 flex-col gap-5 empty:hidden">
-              {/* the camera, on the setup step itself: it used to live behind "Teu som" and went unseen */}
-              {phase === "setup" && (
-                <div
-                  data-jam-video=""
-                  className="flex flex-col gap-1 rounded-[var(--radius-card)] bg-surface-1 px-3 py-1 ring-1 ring-inset ring-border"
-                >
-                  <Switch
-                    checked={studio.wantsVideo}
-                    onCheckedChange={studio.setWantsVideo}
-                    label={t("jam.studio.video")}
-                    description={t("jam.studio.videoHint")}
-                  />
-                  {studio.cameraError && (
-                    <p role="status" className="flex items-center gap-1.5 px-2 pb-2 text-xs text-text-secondary">
-                      <Camera className="h-3.5 w-3.5" aria-hidden />
-                      {t("jam.studio.videoDenied")}
-                    </p>
-                  )}
-                </div>
-              )}
+              {/* audio or audio with video: one explicit choice on the setup step, beside the instrument (the camera is asked for only when video is picked) */}
+              {phase === "setup" && <RecordModeChoice studio={studio} onChoseVideo={() => trackJamFunnel("video_chosen", { serverId })} />}
 
               {studio.camera && (phase === "setup" || recording) && (
                 <div className="relative mx-auto aspect-video w-full max-w-[min(42rem,80vh)] overflow-hidden rounded-[var(--radius-card)] bg-surface-1 lg:max-w-none">
@@ -774,13 +804,31 @@ export function JamStudio({
                     scrubber={false}
                   />
                 )}
+                {(phase === "setup" || reviewing) && (backing.length > 0 || reviewing) && (
+                  <div className="-mx-3 sm:-mx-4">
+                    <JamPositionBar clock={clock} durationMs={durationMs || timeline.endMs} onSeek={seekMs} hold={holdPlayback} serverId={serverId} disabled={!studio.engine} />
+                  </div>
+                )}
+                {(phase === "setup" || reviewing) && (backing.length > 0 || (reviewing && studio.take)) && (
+                  <ListenChips
+                    showMine={phase === "review" && Boolean(studio.take)}
+                    mineMuted={laneOf(lanes, TAKE_STEM_ID).muted}
+                    onMine={() => muteLane(TAKE_STEM_ID)}
+                    showBand={backing.length > 0}
+                    bandMuted={bandMuted}
+                    onBand={muteBand}
+                    instrument={t(JAM_INSTRUMENT_LOOK[studio.instrument].nameKey as MessageKey)}
+                    hint={listenHint.visible}
+                    reserveHint={listenHint.reserve}
+                  />
+                )}
                 {studio.playError && (
                   <p role="alert" className="rounded-[var(--radius-control)] bg-danger-soft px-3 py-2 text-sm text-on-danger-soft">
                     {t("jam.studio.playError")}
                   </p>
                 )}
-                <div className={cn("relative [--lane-ctl:2.5rem]", JAM_BAND_BOX)}>
-                <Ruler timeline={timeline} onSeek={(fraction) => !recording && studio.engine?.player.seek(fraction * (timeline.endMs - timeline.startMs))} />
+                <div className={cn("relative [--lane-ctl:8.75rem]", JAM_BAND_BOX)}>
+                <Ruler timeline={timeline} onSeek={seekFraction} hold={holdPlayback} onScrubbed={scrubbed} disabled={recording} />
                 <ul className="flex flex-col gap-1" aria-label={t("jam.song.tracks")}>
                   <li data-jam-your-lane="" className="rounded-[var(--radius-card)] p-1.5">
                     <JamLaneFrame
@@ -807,6 +855,13 @@ export function JamStudio({
                       }
                       controls={
                         phase === "review" && studio.take ? (
+                          <>
+                          <StudioLaneMix
+                            name={`${t(JAM_INSTRUMENT_LOOK[studio.instrument].nameKey as MessageKey)}, ${t("jam.lane.you")}`}
+                            lane={laneOf(lanes, TAKE_STEM_ID)}
+                            onMute={() => muteLane(TAKE_STEM_ID)}
+                            onSolo={() => soloLane(TAKE_STEM_ID)}
+                          />
                           <Tooltip label={t("jam.take.adjust")}>
                             <button
                               type="button"
@@ -819,6 +874,7 @@ export function JamStudio({
                               <SlidersHorizontal className="h-4 w-4" aria-hidden />
                             </button>
                           </Tooltip>
+                          </>
                         ) : null
                       }
                       wave={
@@ -844,9 +900,10 @@ export function JamStudio({
                         />
                       )}
                       {studio.take && studio.edits && (reviewing || phase === "done") && (
-                        <div className="jam-drop-in">
+                        <JamSeekSurface aria-hidden="true" onSeek={seekFraction} hold={holdPlayback} onScrubbed={scrubbed} disabled={recording} className="jam-drop-in">
                           <JamLaneWave
                             instrument={studio.instrument}
+                            dimmed={isDimmed(TAKE_STEM_ID, lanesIds, lanes)}
                             peaks={takePeaks}
                             timing={{
                               offsetMs: placed(studio.take, studio.edits).offsetMs,
@@ -859,7 +916,7 @@ export function JamStudio({
                             seed="take"
                             playhead
                           />
-                        </div>
+                        </JamSeekSurface>
                       )}
                     </div>
                       }
@@ -872,26 +929,32 @@ export function JamStudio({
                       className="jam-lane-in rounded-[var(--radius-card)] p-1.5"
                     >
                       <JamLaneFrame
-                        identity={<StudioLaneIdentity track={track} mine={viewerId !== null && track.authorId === viewerId} />}
+                        identity={<StudioLaneIdentity track={track} mine={viewerId !== null && track.authorId === viewerId} dimmed={isDimmed(track.id, lanesIds, lanes)} />}
                         controls={
-                          <StudioLaneMute
-                            track={track}
-                            mine={viewerId !== null && track.authorId === viewerId}
-                            muted={mutedLanes.has(track.id)}
-                            onMute={() => toggleLaneMute(track.id)}
-                          />
+                          <>
+                            <StudioLaneMix
+                              name={studioLaneName(track, viewerId !== null && track.authorId === viewerId, t)}
+                              lane={laneOf(lanes, track.id)}
+                              onMute={() => muteLane(track.id)}
+                              onSolo={() => soloLane(track.id)}
+                            />
+                            {/* the slot of the take's "Ajustar", so every lane's mute and solo end at the same place */}
+                            {phase === "review" && <span aria-hidden="true" className="h-8 w-8 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11" />}
+                          </>
                         }
                         wave={
-                          <JamLaneWave
-                            instrument={track.instrument}
-                            peaks={track.peaks}
-                            timing={track}
-                            timeline={timeline}
-                            clock={playingNow || reviewing || recording ? clock : undefined}
-                            seed={track.id}
-                            dimmed={mutedLanes.has(track.id)}
-                            playhead
-                          />
+                          <JamSeekSurface aria-hidden="true" onSeek={seekFraction} hold={holdPlayback} onScrubbed={scrubbed} disabled={recording}>
+                            <JamLaneWave
+                              instrument={track.instrument}
+                              peaks={track.peaks}
+                              timing={track}
+                              timeline={timeline}
+                              clock={playingNow || reviewing || recording ? clock : undefined}
+                              seed={track.id}
+                              dimmed={isDimmed(track.id, lanesIds, lanes)}
+                              playhead
+                            />
+                          </JamSeekSurface>
                         }
                       />
                     </li>
@@ -1252,43 +1315,91 @@ const LANE_ICON_BUTTON =
   "grid h-8 w-8 shrink-0 place-items-center rounded-full text-text-secondary outline-none transition-colors duration-[var(--duration-fast)] hover:bg-surface-3 hover:text-text focus-visible:ring-2 focus-visible:ring-focus-ring pointer-coarse:h-11 pointer-coarse:w-11";
 
 /** Who plays a backing lane: the instrument's badge, its name, and the person under it. */
-function StudioLaneIdentity({ track, mine }: { track: JamTrack; mine: boolean }) {
+function StudioLaneIdentity({ track, mine, dimmed }: { track: JamTrack; mine: boolean; dimmed: boolean }) {
   const { t } = useTranslation();
   const person = mine ? t("jam.lane.you") : isolate(track.authorName ?? t("jam.tile.anonymous"));
-  return <JamLaneIdentity instrument={track.instrument} sub={person} subTitle={person} />;
+  return <JamLaneIdentity instrument={track.instrument} sub={person} subTitle={person} dimmed={dimmed} />;
 }
 
-function StudioLaneMute({
-  track,
-  mine,
-  muted,
-  onMute,
+/** "Baixo, tu": the name a lane's buttons carry for a screen reader and a tooltip. */
+function studioLaneName(track: JamTrack, mine: boolean, t: (key: MessageKey) => string): string {
+  const person = mine ? t("jam.lane.you") : (track.authorName ?? t("jam.tile.anonymous"));
+  return `${t(JAM_INSTRUMENT_LOOK[track.instrument].nameKey as MessageKey)}, ${person}`;
+}
+
+/** Mute and "only this" for one lane, in the listener's ear only: the same pair the open song's lanes have. */
+function StudioLaneMix({ name, lane, onMute, onSolo }: { name: string; lane: ListenLane; onMute: () => void; onSolo: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div role="group" aria-label={t("jam.lane.mineOnly")} data-jam-studio-mix="" className="flex items-center gap-0.5 rounded-full bg-surface-2 px-0.5">
+      <JamMuteButton
+        pressed={lane.muted}
+        label={lane.muted ? t("jam.lane.unmute", { name }) : t("jam.lane.mute", { name })}
+        onPress={onMute}
+        data-jam-studio-mute=""
+      />
+      <JamSoloButton
+        pressed={lane.solo}
+        label={lane.solo ? t("jam.lane.unsolo", { name }) : t("jam.lane.solo", { name })}
+        onPress={onSolo}
+        data-jam-studio-solo=""
+      />
+    </div>
+  );
+}
+
+/**
+ * Review: "Tua gravação" and "A banda", each one tap to silence in your ear (the other keeps playing), so a
+ * person can hear their own take bare, or the band without it. Under them, the first time, the line that says
+ * nothing here changes the song.
+ */
+function ListenChips({
+  showMine,
+  mineMuted,
+  onMine,
+  showBand,
+  bandMuted,
+  onBand,
+  instrument,
+  hint,
+  reserveHint,
 }: {
-  track: JamTrack;
-  mine: boolean;
-  muted: boolean;
-  onMute: () => void;
+  showMine: boolean;
+  mineMuted: boolean;
+  onMine: () => void;
+  showBand: boolean;
+  bandMuted: boolean;
+  onBand: () => void;
+  instrument: string;
+  hint: boolean;
+  reserveHint: boolean;
 }) {
   const { t } = useTranslation();
-  const look = JAM_INSTRUMENT_LOOK[track.instrument];
-  const person = mine ? t("jam.lane.you") : (track.authorName ?? t("jam.tile.anonymous"));
-  const name = `${t(look.nameKey as MessageKey)}, ${person}`;
-  const label = muted ? t("jam.lane.unmute", { name }) : t("jam.lane.mute", { name });
+  const chip = (muted: boolean, label: string, name: string, onPress: () => void, mark: string) => (
+    <button
+      key={mark}
+      type="button"
+      aria-pressed={muted}
+      aria-label={muted ? t("jam.lane.unmute", { name }) : t("jam.lane.mute", { name })}
+      onClick={onPress}
+      data-jam-listen-chip={mark}
+      className={cn(
+        "inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-extrabold outline-none ring-1 ring-inset transition-colors duration-[var(--duration-fast)] focus-visible:ring-2 focus-visible:ring-focus-ring pointer-coarse:h-11",
+        muted ? "bg-warning-soft text-on-warning-soft ring-transparent" : "bg-surface-2 text-text ring-border hover:bg-surface-3",
+      )}
+    >
+      {muted ? <VolumeX className="h-4 w-4" aria-hidden /> : <Volume2 className="h-4 w-4" aria-hidden />}
+      {label}
+    </button>
+  );
   return (
-    <span className="rounded-full bg-surface-2 px-0.5">
-    <Tooltip label={label}>
-      <button
-        type="button"
-        aria-pressed={muted}
-        aria-label={label}
-        onClick={onMute}
-        data-jam-studio-mute=""
-        className={cn(LANE_ICON_BUTTON, muted && "bg-warning-soft text-on-warning-soft hover:bg-warning-soft hover:text-on-warning-soft")}
-      >
-        <span aria-hidden="true" className="text-[13px] font-extrabold leading-none">M</span>
-      </button>
-    </Tooltip>
-    </span>
+    <div className="flex flex-col gap-1.5">
+      <div role="group" aria-label={t("jam.lane.mineOnly")} data-jam-listen-chips="" className="flex flex-wrap items-center gap-2">
+        {showMine && chip(mineMuted, t("jam.review.listen.mine"), `${instrument}, ${t("jam.lane.you")}`, onMine, "mine")}
+        {showBand && chip(bandMuted, t("jam.review.listen.band"), t("jam.review.listen.band"), onBand, "band")}
+      </div>
+      <JamListenHint visible={hint} reserve={reserveHint} text={t("jam.lane.hint")} />
+    </div>
   );
 }
 

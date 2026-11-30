@@ -829,8 +829,11 @@ test("the camera is on the setup step, one tap from recording with video, and th
   await skipTheLatencyCheck(guest);
 
   // visible as the studio opens: not behind "Your sound", not in a closed section
-  const video = guest.locator("[data-jam-video]").getByRole("switch", { name: "Record video too" });
+  // an explicit choice between two options, audio only by default (no camera asked until video is picked)
+  const audioOnly = guest.locator("[data-jam-video]").getByRole("radio", { name: "Audio only" });
+  const video = guest.locator("[data-jam-video]").getByRole("radio", { name: "Audio and video" });
   await expect(video).toBeVisible();
+  await expect(audioOnly).toHaveAttribute("aria-checked", "true");
   await expect(guest.locator("[data-jam-sound-panel]")).toHaveCount(0);
   await expect(video).toHaveAttribute("aria-checked", "false");
   await expect(guest.locator("[data-jam-studio] video")).toHaveCount(0);

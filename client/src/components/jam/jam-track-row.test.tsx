@@ -115,12 +115,12 @@ describe("a lane's head", () => {
     expect(cluster.querySelectorAll('[role="slider"]')).toHaveLength(1);
     // the sentence that used to sit above the ruler is the headphones' own words now
     const note = cluster.querySelector<HTMLElement>("[data-jam-mine-note]")!;
-    expect(note.getAttribute("aria-label")).toBe("Mute (M), solo (S) and volume here change only what you hear.");
+    expect(note.getAttribute("aria-label")).toBe("Mute, solo and volume here change only what you hear.");
     expect(note.tabIndex).toBe(0);
-    // mute and solo are the letters a mixer uses, each named in full for a screen reader and by its tooltip
+    // mute is a speaker (crossed out while muted) and solo the mixer's "S", each named in full for a screen reader and by its tooltip
     expect(row.querySelector("[data-jam-solo]")!.getAttribute("aria-label")).toBe("Hear only Guitar, Bia");
     expect(row.querySelector("[data-jam-mute]")!.getAttribute("aria-label")).toBe("Mute Guitar, Bia");
-    expect(row.querySelector("[data-jam-mute]")!.textContent).toBe("M");
+    expect(row.querySelector("[data-jam-mute] svg")).not.toBeNull();
     expect(row.querySelector("[data-jam-solo]")!.textContent).toBe("S");
   });
 

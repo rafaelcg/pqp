@@ -38,6 +38,14 @@ export const JAM_FUNNEL_CLIENT_EVENTS = [
   "second_part_started_own_song",
   // The start sheet's "Quer continuar a '...'?" line was pressed.
   "continue_prompt_clicked",
+  // The studio's own controls, so the cost of the old ones is measured by what people do with the new
+  // ones: dragging or tapping to seek in a song, the studio, the review or the public page (`scrubbed`),
+  // muting or soloing one part in their own ear (`track_muted`), and picking "audio and video" before
+  // recording (`video_chosen`). Once per person per day each, with no `surface`, so a person who does it
+  // in three places is one row: these count people, not gestures.
+  "scrubbed",
+  "track_muted",
+  "video_chosen",
 ] as const;
 
 export const JAM_FUNNEL_SERVER_EVENTS = [
@@ -66,6 +74,10 @@ export const JAM_FUNNEL_ONCE_PER_DAY: readonly JamFunnelEvent[] = [
   "invite_shown",
   // Also once per SONG: the event names the song it is about (`songId`, below) only to build the key.
   "song_opened_by_other",
+  // Usage of the studio's controls: a person, not a gesture, per day (no `surface`, see the list above).
+  "scrubbed",
+  "track_muted",
+  "video_chosen",
 ];
 
 /** Where a step happened, for the events that can happen in more than one place. */

@@ -1,5 +1,6 @@
 import type { JamInstrument } from "@pqp/shared";
 import {
+  Camera,
   Check,
   ChevronRight,
   Headphones,
@@ -12,6 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { RadioGroup } from "@/components/ui/radio-group";
 import { Tooltip } from "@/components/ui/tooltip";
 import { featureHintEligible, rememberFeatureHint } from "@/lib/feature-hints";
 import type { JamStudio } from "@/hooks/use-jam-studio";
@@ -92,6 +94,49 @@ export function InstrumentPicker({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/* ----------------------------------------------------------- audio or video */
+
+/**
+ * The choice that decides what the browser will ask for and what the take is:
+ * "Só áudio" (the default, no camera) or "Áudio e vídeo". Two options in one
+ * segmented control, always on screen with the instrument picker, never a
+ * switch whose off state says nothing. The camera is opened (and its permission
+ * asked) only when "Áudio e vídeo" is picked, and the line under the control
+ * says so in either state. A camera that cannot open puts the choice back on
+ * audio and says why.
+ */
+export function RecordModeChoice({ studio, onChoseVideo }: { studio: JamStudio; onChoseVideo?: () => void }) {
+  const { t } = useTranslation();
+  const value = studio.wantsVideo ? "video" : "audio";
+  return (
+    <div data-jam-video="" data-jam-record-mode={value} className="flex flex-col gap-2">
+      <RadioGroup
+        value={value}
+        label={t("jam.studio.mode.label")}
+        options={[
+          { value: "audio", label: t("jam.studio.mode.audio") },
+          { value: "video", label: t("jam.studio.mode.video") },
+        ]}
+        onValueChange={(next) => {
+          studio.setWantsVideo(next === "video");
+          if (next === "video") {
+            onChoseVideo?.();
+          }
+        }}
+      />
+      <p className="flex items-start gap-1.5 px-1 text-[13px] font-medium leading-snug text-text-secondary [text-wrap:pretty]">
+        <Camera className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+        <span>{studio.wantsVideo ? t("jam.studio.mode.videoHint") : t("jam.studio.mode.audioHint")}</span>
+      </p>
+      {studio.cameraError && (
+        <p role="status" className="px-1 text-xs font-semibold text-text-secondary">
+          {t("jam.studio.videoDenied")}
+        </p>
+      )}
     </div>
   );
 }

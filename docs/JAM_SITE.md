@@ -169,6 +169,17 @@ the generic `noindex` card.
   in its lane's small "more" menu, reachable by keyboard: Enter or the down arrow
   opens it, Escape closes it and gives the focus back; no flag on every row),
   where it was born, report.
+- **Scrubbing and listening, the same as the app.** The seek bar is `JamSeekBar` (`lib/jam-seek-surface.tsx`, the
+  component the app's song and studio use too: a `role="slider"`, arrows seek 5 s, Home and End, drag or tap with a
+  44 px tall hit area), and every lane's waveform is a `JamSeekSurface`: tap or drag to seek, the playhead and the
+  clock follow, the sound is held while a finger or pointer is down and plays on from the new spot when it was
+  playing (`PublicPlayer.hold`). A touch that starts a vertical scroll over a lane seeks nothing (`touch-action:
+  pan-y`, a touch seeks on lift or after a sideways move). Each lane has a mute button (a speaker, crossed out while
+  muted) and an "S" (the same as pressing the tile: the spotlight), 44 px, in the listener's ear only: the first press
+  of the device says "Só pra ti ouvir. Não muda a música." once (`lib/jam-listen-controls.tsx`). Muted and pushed-back
+  lanes are dimmed through the one rule in `lib/jam-listen-mix.ts`. State is the page's: another song, a fresh player.
+  This site sends no funnel steps (`scrubbed`, `track_muted`): the funnel is an authenticated call and a visitor has no
+  token here.
 - **A song that takes no part.** The public song carries `joinMode` (`open`,
   `wanted`, `closed`: the song's own value, `packages/shared/src/jam-public.ts`,
   filled by `mapPublicSong`), because `needs` is empty for `open` and `closed`

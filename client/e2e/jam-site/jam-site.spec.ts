@@ -1433,6 +1433,19 @@ test.describe("on a phone", () => {
     expect(small).toEqual([]);
   });
 
+  test("the first mute press shows its line without moving the lane buttons under the finger", async ({ page }) => {
+    await mockApi(page);
+    await page.goto(`/jam/m/${SONG_A}`);
+    const mute = page.locator("[data-jam-lane-mute]").first();
+    await mute.scrollIntoViewIfNeeded();
+    const before = await mute.boundingBox();
+    await mute.click();
+    await expect(page.locator("[data-jam-listen-hint]")).toContainText("Só pra ti ouvir");
+    const after = await mute.boundingBox();
+    expect(Math.round(after!.y)).toBe(Math.round(before!.y));
+    expect(Math.round(after!.height)).toBe(Math.round(before!.height));
+  });
+
   test("the like button's name carries the count", async ({ page }) => {
     await mockApi(page);
     await page.goto(`/jam/m/${SONG_A}`);
@@ -1445,9 +1458,9 @@ test.describe("on a phone", () => {
     const seek = page.locator("[data-jam-seek]");
     await seek.focus();
     await seek.press("End");
-    await expect(seek).toHaveAttribute("aria-valuetext", "0:06 / 0:06");
+    await expect(seek).toHaveAttribute("aria-valuetext", "0:06 de 0:06");
     await seek.press("Home");
-    await expect(seek).toHaveAttribute("aria-valuetext", "0:00 / 0:06");
+    await expect(seek).toHaveAttribute("aria-valuetext", "0:00 de 0:06");
   });
 });
 

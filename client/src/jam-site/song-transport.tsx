@@ -1,7 +1,8 @@
 import { HeartIcon as Heart, LoaderIcon as Loader2, MicIcon as Mic, PauseIcon as Pause, PlayIcon as Play, Share2Icon as Share2 } from "./icons";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { jt } from "@/lib/i18n/jam-site";
 import { megabytes, songFraction } from "@/lib/jam/fetch-progress";
+import { JamSeekBar } from "@/lib/jam-seek-surface";
 import type { Instrument } from "./instruments";
 import type { PlayerState, PublicPlayer } from "./player";
 import { useClockDraw, usePlayerState } from "./use-player";
@@ -28,38 +29,34 @@ function loadingLabel(bytes: PlayerState["bytes"]): string {
 
 function Seek({ player }: { player: PublicPlayer }) {
   const state = usePlayerState(player);
-  const input = useRef<HTMLInputElement | null>(null);
   const label = useRef<HTMLSpanElement | null>(null);
-  const [drag, setDrag] = useState<number | null>(null);
-  const dragging = useRef(false);
   const duration = Math.max(1, state.durationMs);
   const loading = state.phase === "loading";
 
+  // The clock text, drawn with the player: every frame while it plays, once per seek, pause or solo.
   const draw = useCallback(() => {
-    const position = Math.min(duration, player.position());
-    if (input.current && !dragging.current) {
-      input.current.value = String(position);
-      input.current.style.setProperty("--p", `${(position / duration) * 100}%`);
+    if (label.current) {
+      label.current.textContent = clock(Math.min(duration, player.position()));
     }
-    if (label.current && !dragging.current) {
-      label.current.textContent = clock(position);
-    }
-    // The spoken value follows the value: written with it, and only when the second
-    // changes, so a screen reader is not handed a new string sixty times a second.
-    if (input.current && !dragging.current) {
-      const spoken = `${clock(position)} / ${clock(state.durationMs)}`;
-      if (spoken !== input.current.getAttribute("aria-valuetext")) {
-        input.current.setAttribute("aria-valuetext", spoken);
-      }
-    }
-  }, [player, duration, state.durationMs]);
+  }, [player, duration]);
   useClockDraw(player, draw);
 
-  const commit = (value: number) => {
-    player.seek(value);
-    dragging.current = false;
-    setDrag(null);
-  };
+  // The bar follows the same clock (`JamSeekBar` is the one seek component the app's song and studio use too).
+  const subscribe = useCallback(
+    (listener: (positionMs: number) => void) => {
+      const tell = () => listener(Math.min(duration, player.position()));
+      tell();
+      const stopState = player.subscribe(tell);
+      const stopFrames = player.onFrame(tell);
+      return () => {
+        stopState();
+        stopFrames();
+      };
+    },
+    [player, duration],
+  );
+  const valueText = useCallback((position: number, length: number) => jt("seek.value", { position: clock(position * 1000), length: clock(length * 1000) }), []);
+  const hold = useCallback(() => player.hold(), [player]);
 
   return (
     <>
@@ -74,40 +71,15 @@ function Seek({ player }: { player: PublicPlayer }) {
           {loadingLabel(state.bytes)}
         </span>
       )}
-      <input
-        ref={input}
-        type="range"
-        min={0}
-        max={duration}
-        step={50}
-        defaultValue={0}
-        aria-label={jt("seek.label")}
-        aria-valuetext={`${clock(drag ?? player.position())} / ${clock(state.durationMs)}`}
-        data-jam-seek=""
-        className="jam-seek order-5 h-11 min-w-0 basis-full md:order-none md:basis-auto md:flex-1"
-        onKeyDown={(event) => {
-          // Five seconds an arrow, a seventh of the song a page key; Home and End are the range's own.
-          const step = event.key === "ArrowRight" || event.key === "ArrowUp" ? 5000 : event.key === "ArrowLeft" || event.key === "ArrowDown" ? -5000 : event.key === "PageUp" ? duration / 7 : event.key === "PageDown" ? -duration / 7 : 0;
-          if (step === 0) return;
-          event.preventDefault();
-          player.seek(Math.max(0, Math.min(duration, player.position() + step)));
-        }}
-        onPointerDown={() => {
-          dragging.current = true;
-        }}
-        onPointerUp={(event) => commit(Number(event.currentTarget.value))}
-        onPointerCancel={(event) => commit(Number(event.currentTarget.value))}
-        onChange={(event) => {
-          const value = Number(event.currentTarget.value);
-          if (dragging.current) {
-            event.currentTarget.style.setProperty("--p", `${(value / duration) * 100}%`);
-            if (label.current) label.current.textContent = clock(value);
-            setDrag(value);
-          } else {
-            // A key press: no drag, commit at once.
-            player.seek(value);
-          }
-        }}
+      <JamSeekBar
+        durationMs={duration}
+        subscribe={subscribe}
+        onSeek={(ms) => player.seek(ms)}
+        hold={hold}
+        label={jt("seek.label")}
+        valueText={valueText}
+        disabled={state.durationMs === 0}
+        className="order-5 basis-full md:order-none md:basis-auto md:flex-1"
       />
     </>
   );
