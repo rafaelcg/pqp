@@ -186,6 +186,36 @@ function sourceIsListed(sources, id) {
 }
 
 /**
+ * Is it safe to ask `desktopCapturer.getSources` AGAIN to see whether the
+ * picked window is still there?
+ *
+ * Not where the listing is the system's own picker. On Wayland (and in the
+ * Flatpak, which is a Wayland app), Electron 44 answers `getSources` with ONE
+ * generic PipeWire capturer for screens and windows alike and shows the
+ * xdg-desktop-portal dialog every time it is asked (`auto_show_delegated_source_list`
+ * in `electron_api_desktop_capturer.cc`). The re-check was a second portal
+ * dialog ("select a window"), a new PipeWire session, and ids that never match
+ * the first one, so every share ended in `source-gone`: "the window you picked
+ * closed before the share started" (feedback #134, CachyOS, AppImage and
+ * Flatpak, desktop 0.2.11 and 0.2.12; the check shipped in 0.2.11, #1634).
+ *
+ * A surface that was auto-picked was chosen a moment ago, from this very
+ * request, so there is nothing stale to catch either.
+ */
+function shouldRecheckWindow({ platform, autoPicked = false, env = {} } = {}) {
+  if (autoPicked) {
+    return false;
+  }
+  if (platform === "linux") {
+    const session = String(env.XDG_SESSION_TYPE ?? "").toLowerCase();
+    if (session === "wayland" || (env.WAYLAND_DISPLAY ?? "") !== "") {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
  * A `NativeImage`, a data URL, or nothing.
  *
  * Images cannot cross IPC, so every thumbnail has to become a string before the
@@ -419,6 +449,7 @@ module.exports = {
   pickerAudioState,
   kindOf,
   sourceIsListed,
+  shouldRecheckWindow,
   toDataUrl,
   normalizeSources,
   labelSources,
