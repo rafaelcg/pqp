@@ -247,14 +247,14 @@ describe("the site's read-only token", () => {
     }
   });
 
-  it("is scoped like the hint: .pqp.gg and Secure on the hosted instance, host-only on localhost, and never past thirty days", () => {
+  it("is scoped like the hint: .pqp.gg and Secure on the hosted instance, host-only on localhost, and never past seven days", () => {
     const now = 1_000_000;
     const hosted = tokenCookie(TOKEN, now + 90 * 24 * 60 * 60 * 1000, now, "jam.pqp.gg", true);
     expect(hosted).toContain(`${JAM_SITE_TOKEN_COOKIE}=${TOKEN}`);
     expect(hosted).toContain("Domain=.pqp.gg");
     expect(hosted).toContain("Secure");
     expect(hosted).toContain("SameSite=Lax");
-    expect(hosted).toContain(`Max-Age=${Math.floor(JAM_SIGNED_IN_TTL_MS / 1000)}`);
+    expect(hosted).toContain(`Max-Age=${7 * 24 * 60 * 60}`);
     const local = tokenCookie(TOKEN, now + 60_000, now, "localhost", false);
     expect(local).not.toContain("Domain=");
     expect(local).not.toContain("Secure");

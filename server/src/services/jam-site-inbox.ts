@@ -48,14 +48,20 @@ function sorted(list: readonly string[]): JamInstrument[] {
 }
 
 async function waitingOn(userId: string): Promise<JamSiteWaiting[]> {
+  // Counted and grouped IN the statement, per song, and only then limited: a person with many parts waiting
+  // must never see a count that stops at some row limit, or songs that drop out of the list.
   const result = await getPool().query<{
     song_id: string;
     title: string;
-    instrument: string;
-    created_at: Date;
+    count: number;
+    instruments: string[];
+    at: Date;
     sender: string | null;
   }>(
-    `SELECT s.id AS song_id, s.title, t.instrument, t.created_at, u.display_name AS sender
+    `SELECT s.id AS song_id, s.title, COUNT(*)::int AS count,
+            array_agg(DISTINCT t.instrument) AS instruments,
+            MAX(t.created_at) AS at,
+            (array_agg(u.display_name ORDER BY t.created_at DESC))[1] AS sender
        FROM jam_tracks t
        JOIN jam_public_tracks pt ON pt.track_id = t.id
        JOIN jam_songs s ON s.id = t.song_id
@@ -63,34 +69,19 @@ async function waitingOn(userId: string): Promise<JamSiteWaiting[]> {
        LEFT JOIN users u ON u.id = t.author_id
       WHERE s.author_id = $1 AND pt.outside AND pt.removed_at IS NULL AND NOT t.in_mix
         AND t.deleted_at IS NULL AND s.deleted_at IS NULL AND p.removed_at IS NULL
-      ORDER BY t.created_at DESC
-      LIMIT 200`,
+      GROUP BY s.id, s.title
+      ORDER BY MAX(t.created_at) DESC
+      LIMIT ${LIMIT}`,
     [userId],
   );
-  const bySong = new Map<string, JamSiteWaiting>();
-  const kinds = new Map<string, string[]>();
-  for (const row of result.rows) {
-    // Newest first, so the first row of a song is the one that names the sender.
-    kinds.set(row.song_id, [...(kinds.get(row.song_id) ?? []), row.instrument]);
-    const held = bySong.get(row.song_id);
-    if (held) {
-      held.count += 1;
-      continue;
-    }
-    bySong.set(row.song_id, {
-      songId: row.song_id,
-      title: row.title,
-      count: 1,
-      instruments: [],
-      from: firstNameOf(row.sender),
-      at: row.created_at.toISOString(),
-    });
-  }
-  const groups = [...bySong.values()].slice(0, LIMIT);
-  for (const group of groups) {
-    group.instruments = sorted(kinds.get(group.songId) ?? []);
-  }
-  return groups;
+  return result.rows.map((row) => ({
+    songId: row.song_id,
+    title: row.title,
+    count: row.count,
+    instruments: sorted(row.instruments),
+    from: firstNameOf(row.sender),
+    at: row.at.toISOString(),
+  }));
 }
 
 async function startedSongs(userId: string): Promise<JamSiteSong[]> {

@@ -1,6 +1,6 @@
 import type { JamSiteSessionResponse } from "@pqp/shared";
 import { apiFetch } from "@/lib/api";
-import { readJamSiteToken, rememberJamSiteToken } from "@/lib/jam-signed-in";
+import { jamSiteTokenEpoch, readJamSiteToken, rememberJamSiteToken } from "@/lib/jam-signed-in";
 
 /**
  * The app hands the Jam site its read-only inbox token (`jam_site_inbox`, `docs/JAM_SITE.md`).
@@ -20,8 +20,14 @@ export function ensureJamSiteToken(accountId: string): void {
     return;
   }
   askedFor = accountId;
+  // A sign-out or a different account while this is on its way must not get its answer written: the
+  // epoch moves when the token is taken away, `askedFor` when another account asks.
+  const epoch = jamSiteTokenEpoch();
   const run = apiFetch<JamSiteSessionResponse>("/api/jam-site/session", { method: "POST" })
     .then((answer) => {
+      if (jamSiteTokenEpoch() !== epoch || askedFor !== accountId) {
+        return;
+      }
       const expires = Date.parse(answer.expiresAt);
       rememberJamSiteToken(answer.token, Number.isFinite(expires) ? expires : Date.now() + 24 * 60 * 60 * 1000);
     })

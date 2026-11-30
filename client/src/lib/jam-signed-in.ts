@@ -271,8 +271,8 @@ function session(): Storage | null {
 export const JAM_SITE_TOKEN_COOKIE = "pqp_jam_tok";
 export const JAM_SITE_TOKEN_KEY = "pqp:jam-site-token";
 
-/** Never longer than the server's own thirty days, whatever a response said. */
-const JAM_SITE_TOKEN_MAX_MS = JAM_SIGNED_IN_TTL_MS;
+/** Never longer than the server's own seven days, whatever a response said (renewed on every boot). */
+const JAM_SITE_TOKEN_MAX_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** What a token looks like: the server's `jst1.<payload>.<signature>`, URL-safe, so it needs no cookie escaping. */
 const TOKEN_SHAPE = /^jst1\.[A-Za-z0-9_-]{1,512}\.[A-Za-z0-9_-]{1,128}$/;
@@ -339,8 +339,17 @@ export function rememberJamSiteToken(token: string, expiresAtMs: number, now: nu
   }
 }
 
+/**
+ * Moves every time the token is taken away. A request for a token that was already on its way when that
+ * happened (a sign-out, a different account) compares this on arrival and is dropped, so a late answer can
+ * never write one person's token back after they left (`lib/jam-site-session.ts`).
+ */
+let tokenEpoch = 0;
+export const jamSiteTokenEpoch = (): number => tokenEpoch;
+
 /** Take the token away everywhere it was written (sign-out, or Clerk found nobody). */
 export function forgetJamSiteToken(): void {
+  tokenEpoch += 1;
   if (typeof window === "undefined") {
     return;
   }

@@ -1298,7 +1298,7 @@ export const FEATURE_FLAGS = {
   },
   jam_site_inbox: {
     description:
-      "Caixa da Jam no site (jam.pqp.gg): quem está logado vê no próprio site um selo com o número de partes esperando resposta (e de partes suas aceitas ou recusadas), uma linha no topo da home (\"Fulana mandou uma parte de voz pra 'Fim de tarde'. Ouvir\") e a página Tuas músicas, no visual do site. Quem chegou pelo site e criou a conta lá nunca vê o app de chat: um link da Jam abre só a Jam, com o cartão de aceitar, e volta pro site. O app passa a entregar ao site um token só de leitura (30 dias) que abre uma única leitura, a lista de títulos, primeiros nomes e estados. Só aparece com o jam_public ligado. Desligado, o site e o app ficam exatamente como antes (o chip do site abre Tuas músicas no app).",
+      "Caixa da Jam no site (jam.pqp.gg): quem está logado vê no próprio site um selo com o número de partes esperando resposta (e de partes suas aceitas ou recusadas), uma linha no topo da home (\"Fulana mandou uma parte de voz pra 'Fim de tarde'. Ouvir\") e a página Tuas músicas, no visual do site. Quem chegou pelo site e criou a conta lá nunca vê o app de chat: um link da Jam abre só a Jam, com o cartão de aceitar, e volta pro site. O app passa a entregar ao site um token só de leitura (7 dias) que abre uma única leitura, a lista de títulos, primeiros nomes e estados. Só aparece com o jam_public ligado. Desligado, o site e o app ficam exatamente como antes (o chip do site abre Tuas músicas no app).",
     env: "JAM_SITE_INBOX",
     parseEnv: exactTrue,
     // Off: a new door between two origins, and a token nobody has asked for

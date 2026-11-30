@@ -14,12 +14,12 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  * the other capability tokens (`CLERK_SECRET_KEY`, purpose-bound `pqp-jam-site-inbox`, so the
  * playlist tokens and this one can never verify as each other) and no table to keep. The price
  * of that is no revocation: a copied token reads a person's inbox titles until it expires, so
- * it is thirty days at most, the app renews it on every boot, and a deleted account stops
+ * it is seven days at most, the app renews it on every boot, and a deleted account stops
  * answering at once (the route asks the database). Writes, media and every other route are
  * out of its reach, which is the point of not putting the Clerk session on the site.
  */
 
-export const JAM_SITE_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const JAM_SITE_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const PREFIX = "jst1";
 

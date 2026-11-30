@@ -802,7 +802,7 @@ export type JamPublicMyPartsResponse = z.infer<typeof jamPublicMyPartsResponseSc
  *   GET  /api/jam-site/inbox     (that token as Bearer)  -> jamSiteInboxResponseSchema
  *
  * The token names an account and nothing else, opens exactly the one read below (a list of
- * song titles, first names and states: no media, no write, no other route), and is thirty days
+ * song titles, first names and states: no media, no write, no other route), and is seven days
  * at most. The read is handled BEFORE the Bearer resolution, like the public routes, so a Clerk
  * token never reaches it and this one never reaches anything else.
  */

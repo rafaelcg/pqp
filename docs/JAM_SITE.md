@@ -419,7 +419,7 @@ behind the global runtime flag `jam_site_inbox` (default off, needs `jam_public`
 **Why the site can know (the security shape).** The site loads no auth and the account
 lives on the app's origin. So the app, which is signed in, hands the site a **scoped,
 read-only token**: `POST /api/jam-site/session` (the account, Bearer, 404 while off)
-mints `jst1.<payload>.<hmac>`, thirty days at most, renewed on every boot, written
+mints `jst1.<payload>.<hmac>`, seven days at most, renewed on every boot, written
 next to the signed-in hint (`pqp_jam_tok` on `.pqp.gg`, `localStorage` on a same-origin
 mount, removed on sign-out with the hint, `lib/jam-signed-in.ts`). The site sends it as
 the Bearer of exactly one route, `GET /api/jam-site/inbox`, which is answered **before

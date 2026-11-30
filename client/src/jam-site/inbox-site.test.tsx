@@ -183,6 +183,12 @@ describe("the site as it was", () => {
     expect(host!.querySelector("[data-jam-account]")?.getAttribute("href")).toBe("/app?jam=mine");
   });
 
+  it("a 200 that is not the shape is an error to retry, never an empty inbox", async () => {
+    await mount(reply(200, {}), true, <MinePage />);
+    expect(host!.querySelector("[data-jam-mine='error']")).not.toBeNull();
+    expect(host!.querySelector("[data-jam-mine-empty]")).toBeNull();
+  });
+
   it("a dead token (401) is nothing, not an error: no badge, no line, the app's chip", async () => {
     await mount(reply(401, { error: "Unauthorized" }));
     expect(host!.querySelector("[data-jam-badge]")).toBeNull();

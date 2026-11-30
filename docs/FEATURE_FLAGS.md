@@ -1119,7 +1119,7 @@ door that is shut.
   `siteOrigin` is `users.jam_site_origin_at`, set once from the first-touch
   acquisition's `site: "jam"`, and is only read with the flag on.
 - **What it adds on the server**: `POST /api/jam-site/session` (the account, 404
-  while off) mints a **read-only token** (thirty days, HMAC, no table), and
+  while off) mints a **read-only token** (seven days, HMAC, no table), and
   `GET /api/jam-site/inbox` (that token as the Bearer, answered before the Bearer
   resolution, not matched while off) lists what is waiting, the songs, the parts
   sent and where each stands, and the open answers. Nothing else accepts the token.

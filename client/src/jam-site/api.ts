@@ -130,7 +130,9 @@ const count = (value: unknown): number => (typeof value === "number" && Number.i
  */
 export async function fetchJamInbox(token: string, signal?: AbortSignal): Promise<JamSiteInboxResponse> {
   const body = await read<unknown>("/api/jam-site/inbox", signal, { headers: { authorization: `Bearer ${token}` } });
-  if (!isObject(body)) {
+  // A 200 that is not the shape (a deployment mismatch answering `{}`) is an error, never "an empty inbox":
+  // the provider keeps what it had and says it could not read, instead of drawing nothing.
+  if (!isObject(body) || !["waiting", "songs", "sent", "answers"].every((key) => Array.isArray(body[key]))) {
     throw new JamApiError(502, "bad inbox");
   }
   const id = (value: unknown): value is string => typeof value === "string" && value !== "";

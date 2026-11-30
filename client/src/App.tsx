@@ -8860,15 +8860,21 @@ function MainAppContent({
   }, [bootstrapReady, jamSiteAccountId, jamPublicMe.siteInbox]);
   const jamModeRoute = parsePublicJamPath(location.pathname);
   const jamModeWaiting = bootstrapReady && !jamPublicMe.loaded && (jamArrival !== null || jamModeRoute !== null);
-  const [jamModeGaveUp, setJamModeGaveUp] = useState(false);
+  // What the wait is for: a different Jam link is a different wait, with its own six seconds.
+  const jamModeTarget = jamModeRoute
+    ? jamModeRoute.kind === "song"
+      ? jamModeRoute.songId
+      : jamModeRoute.kind
+    : (jamArrival?.target ?? null);
+  const [jamModeGaveUpFor, setJamModeGaveUpFor] = useState<string | null>(null);
   useEffect(() => {
-    if (!jamModeWaiting) {
+    if (!jamModeWaiting || jamModeTarget === null) {
       return;
     }
     // The answer never came (a network failure): the app is shown as it was rather than held for good.
-    const timer = window.setTimeout(() => setJamModeGaveUp(true), 6000);
+    const timer = window.setTimeout(() => setJamModeGaveUpFor(jamModeTarget), 6000);
     return () => window.clearTimeout(timer);
-  }, [jamModeWaiting]);
+  }, [jamModeWaiting, jamModeTarget]);
   const jamMode = jamModeState({
     configLoaded: jamPublicMe.loaded,
     siteInbox: jamPublicMe.siteInbox,
@@ -8876,7 +8882,7 @@ function MainAppContent({
     bornHere: jamBornHere(jamSiteAccountId),
     handover: jamArrival,
     route: jamModeRoute,
-    gaveUp: jamModeGaveUp,
+    gaveUp: jamModeTarget !== null && jamModeGaveUpFor === jamModeTarget,
   });
   // The Jam beta list (`jam_teaser`, `lib/jam-beta.ts`, `docs/JAM_BETA.md`): this
   // account's row, asked once while the flag is on. A different account empties
