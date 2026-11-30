@@ -58,20 +58,34 @@ async function waitingOn(userId: string): Promise<JamSiteWaiting[]> {
     at: Date;
     sender: string | null;
   }>(
-    `SELECT s.id AS song_id, s.title, COUNT(*)::int AS count,
-            array_agg(DISTINCT t.instrument) AS instruments,
-            MAX(t.created_at) AS at,
-            (array_agg(u.display_name ORDER BY t.created_at DESC))[1] AS sender
-       FROM jam_tracks t
-       JOIN jam_public_tracks pt ON pt.track_id = t.id
-       JOIN jam_songs s ON s.id = t.song_id
-       JOIN jam_public_songs p ON p.song_id = s.id
-       LEFT JOIN users u ON u.id = t.author_id
-      WHERE s.author_id = $1 AND pt.outside AND pt.removed_at IS NULL AND NOT t.in_mix
-        AND t.deleted_at IS NULL AND s.deleted_at IS NULL AND p.removed_at IS NULL
-      GROUP BY s.id, s.title
-      ORDER BY MAX(t.created_at) DESC
-      LIMIT ${LIMIT}`,
+    `WITH waiting AS (
+       SELECT s.id AS song_id, s.title, COUNT(*)::int AS count,
+              array_agg(DISTINCT t.instrument) AS instruments,
+              MAX(t.created_at) AS at
+         FROM jam_tracks t
+         JOIN jam_public_tracks pt ON pt.track_id = t.id
+         JOIN jam_songs s ON s.id = t.song_id
+         JOIN jam_public_songs p ON p.song_id = s.id
+        WHERE s.author_id = $1 AND pt.outside AND pt.removed_at IS NULL AND NOT t.in_mix
+          AND t.deleted_at IS NULL AND s.deleted_at IS NULL AND p.removed_at IS NULL
+        GROUP BY s.id, s.title
+        ORDER BY MAX(t.created_at) DESC
+        LIMIT ${LIMIT}
+     )
+     SELECT w.song_id, w.title, w.count, w.instruments, w.at, newest.sender
+       FROM waiting w
+       LEFT JOIN LATERAL (
+         -- The newest sender only: one row, never a sort of every waiting part of the song.
+         SELECT u.display_name AS sender
+           FROM jam_tracks t
+           JOIN jam_public_tracks pt ON pt.track_id = t.id
+           LEFT JOIN users u ON u.id = t.author_id
+          WHERE t.song_id = w.song_id AND pt.outside AND pt.removed_at IS NULL AND NOT t.in_mix
+            AND t.deleted_at IS NULL
+          ORDER BY t.created_at DESC
+          LIMIT 1
+       ) newest ON TRUE
+      ORDER BY w.at DESC`,
     [userId],
   );
   return result.rows.map((row) => ({
