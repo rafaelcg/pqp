@@ -59,6 +59,8 @@ export const JAM_FUNNEL_ONCE_PER_DAY: readonly JamFunnelEvent[] = [
   "empty_state_shown",
   "mic_prompt_shown",
   "invite_shown",
+  // Also once per SONG: the event names the song it is about (`songId`, below) only to build the key.
+  "song_opened_by_other",
 ];
 
 /** Where a step happened, for the events that can happen in more than one place. */
@@ -100,6 +102,12 @@ export const jamFunnelClientEventSchema = z.object({
   /** The server the step happened in, when there is one. Ignored unless the sender is a member. */
   serverId: z.string().guid().nullable().optional(),
   props: jamFunnelPropsSchema.optional(),
+  /**
+   * The song a step is about, for the once-a-day rule per song (`song_opened_by_other`). It is
+   * never stored: the server hashes it into the `dedupe` key and keeps neither the id nor
+   * anything that can be read back to a song.
+   */
+  songId: z.string().guid().optional(),
 });
 export type JamFunnelClientEventInput = z.infer<typeof jamFunnelClientEventSchema>;
 

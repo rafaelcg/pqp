@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   JAM_FUNNEL_EVENTS,
   JAM_FUNNEL_ONCE_PER_DAY,
@@ -51,8 +52,19 @@ export function funnelDay(at: Date = new Date()): string {
 }
 
 /** The unique key of a once-a-day event, or null for one that may repeat. */
-export function funnelDedupeKey(name: JamFunnelEvent, props: JamFunnelProps | undefined, at: Date = new Date()): string | null {
-  return JAM_FUNNEL_ONCE_PER_DAY.includes(name) ? `${name}|${props?.surface ?? ""}|${funnelDay(at)}` : null;
+export function funnelDedupeKey(
+  name: JamFunnelEvent,
+  props: JamFunnelProps | undefined,
+  at: Date = new Date(),
+  songId?: string | null,
+): string | null {
+  if (!JAM_FUNNEL_ONCE_PER_DAY.includes(name)) {
+    return null;
+  }
+  // A step about a song is once per song: the key carries a short hash of the id, never the id, so
+  // the table cannot be read back to a song.
+  const song = songId ? `|${createHash("sha256").update(songId.toLowerCase()).digest("hex").slice(0, 16)}` : "";
+  return `${name}|${props?.surface ?? ""}${song}|${funnelDay(at)}`;
 }
 
 export interface JamFunnelRow {
@@ -60,6 +72,8 @@ export interface JamFunnelRow {
   serverId: string | null;
   name: JamFunnelEvent;
   props?: JamFunnelProps;
+  /** Only to build the once-a-day key; never stored. */
+  songId?: string | null;
 }
 
 /** Test seam: how many rows a flush tried to write, whatever the database kept. Never read in a running server. */
@@ -81,7 +95,7 @@ async function insertRows(rows: readonly JamFunnelRow[]): Promise<void> {
       rows.map((row) => row.serverId),
       rows.map((row) => row.name),
       rows.map((row) => JSON.stringify(row.props ?? {})),
-      rows.map((row) => funnelDedupeKey(row.name, row.props, at)),
+      rows.map((row) => funnelDedupeKey(row.name, row.props, at, row.songId)),
     ],
   );
 }
@@ -145,6 +159,7 @@ export async function recordClientJamFunnel(userId: string, events: readonly Jam
         serverId: event.serverId && mine.has(event.serverId) ? event.serverId : null,
         name: event.name,
         props: event.props,
+        songId: event.songId,
       })),
     );
     return true;

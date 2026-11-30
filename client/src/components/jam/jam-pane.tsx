@@ -7,7 +7,7 @@ import { FeatureHint, useFeatureHintEnabled } from "@/components/layout/feature-
 import { Button } from "@/components/ui/button";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { Tooltip } from "@/components/ui/tooltip";
-import { useJamConfig } from "@/hooks/use-jam-config";
+import { useJamConfig, useJamConfigRecovery } from "@/hooks/use-jam-config";
 import type { NewSongDraft } from "@/hooks/use-jam-studio";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
 import { JAM_INSTRUMENT_LOOK, JAM_INSTRUMENT_ORDER } from "@/lib/jam-instruments";
@@ -124,6 +124,8 @@ export function JamPane({
   const channelId = channel.id;
   const state = useJamChannel(channelId);
   const config = useJamConfig(server.id);
+  // A wall drawn as "paused" looks again by itself until the flag is on (`useJamConfigRecovery`).
+  useJamConfigRecovery(server.id, config);
   const publicMe = useJamPublicMe();
   const [filter, setFilter] = useState<JamWallFilter>("all");
   const [openSongId, setOpenSongIdState] = useState<string | null>(routeSongId);
@@ -602,10 +604,16 @@ export function JamPane({
   }, [empty0, canCreate, server.id]);
 
   // A song somebody else started was opened (the second person's door into the Jam).
+  // `openSong` is looked up in the wall's list, which a chat-link open reloads and refills several
+  // times (the song is read by id, then the list arrives, then the frames), so it flips between
+  // null and the song: the effect would fire for each. One note per song per pane, by id; the funnel
+  // keeps one per person per song per day on top of that (`songId` is only the key, never stored).
   const openedByOther = openSong && viewerId && openSong.authorId !== viewerId ? openSong.id : null;
+  const notedOpen = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (openedByOther) {
-      trackJamFunnel("song_opened_by_other", { serverId: server.id });
+    if (openedByOther && !notedOpen.current.has(openedByOther)) {
+      notedOpen.current.add(openedByOther);
+      trackJamFunnel("song_opened_by_other", { serverId: server.id, songId: openedByOther });
     }
   }, [openedByOther, server.id]);
 
@@ -679,6 +687,11 @@ export function JamPane({
   // What the person said they play when they joined the beta list: the studio's first choice,
   // changeable there. "Só ouvir" and no answer leave the default (`preselectInstrument`).
   const played = useJamBetaInstruments();
+  // The person's own songs on this wall, so the start sheet's pre-filled title is not a copy of one.
+  const ownTitles = useMemo(
+    () => (viewerId ? songs.filter((song) => song.authorId === viewerId).map((song) => song.title) : []),
+    [songs, viewerId],
+  );
 
   function onStart(result: JamStartResult) {
     takeJamStart(channelId);
@@ -1090,6 +1103,7 @@ export function JamPane({
         }}
         onStart={onStart}
         viewerName={viewerName}
+        ownTitles={ownTitles}
       />
       <JamHowToDialog open={howToOpen} onClose={() => setHowToOpen(false)} />
     </div>

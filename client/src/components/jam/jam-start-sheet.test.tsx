@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { translateMessage, type MessageKey, type MessageVars } from "@/lib/i18n";
-import { defaultJamTitle, JamStartSheet, type JamStartResult } from "./jam-start-sheet";
+import { defaultJamTitle, JamStartSheet, uniqueJamTitle, type JamStartResult } from "./jam-start-sheet";
 
 /**
  * Starting a song asks for nothing. The title arrives filled in and selected, the song is
@@ -114,5 +114,45 @@ describe("the default title", () => {
 
   it("keeps a very long name inside the title limit", () => {
     expect(defaultJamTitle("x".repeat(200), t).length).toBeLessThanOrEqual(100);
+  });
+});
+
+describe("a default title that is not a copy of the person's own songs", () => {
+  it("is left alone when nothing of theirs has that title", () => {
+    expect(uniqueJamTitle("Bob's jam", [])).toBe("Bob's jam");
+    expect(uniqueJamTitle("Bob's jam", ["Wonderwall", "Bob's jam 2"])).toBe("Bob's jam");
+  });
+
+  it("gets ' 2', then ' 3', as the same title is taken (three songs in nine minutes were indistinguishable)", () => {
+    expect(uniqueJamTitle("Bob's jam", ["Bob's jam"])).toBe("Bob's jam 2");
+    expect(uniqueJamTitle("Bob's jam", ["Bob's jam", "Bob's jam 2"])).toBe("Bob's jam 3");
+    expect(uniqueJamTitle("Bob's jam", ["Bob's jam 2", "Bob's jam", "Bob's jam 3"])).toBe("Bob's jam 4");
+  });
+
+  it("reads titles the way a person does: case and spacing aside", () => {
+    expect(uniqueJamTitle("Bob's jam", ["  bob's   JAM "])).toBe("Bob's jam 2");
+  });
+
+  it("the sheet opens with the numbered title when the person already has that song here", async () => {
+    await act(async () => {
+      root = createRoot(host);
+      root.render(
+        <JamStartSheet
+          open
+          onClose={() => undefined}
+          onStart={onStart}
+          viewerName="Bob"
+          ownTitles={["Bob's jam", "Bob's jam 2"]}
+        />,
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(title().value).toBe("Bob's jam 3");
+    await act(async () => {
+      go().click();
+    });
+    expect(onStart.mock.calls[0]![0].draft.title).toBe("Bob's jam 3");
   });
 });

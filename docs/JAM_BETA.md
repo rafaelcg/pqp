@@ -79,6 +79,14 @@ way the watch party waitlist tells its requesters (`services/jam-beta-approval.t
   own beta card does the same one-tap, and the two never draw together: while an unseen notice
   exists for a server the corner card waits, and answering the notice (either button) stamps the
   corner card as seen, so one message is one card.
+- **The Jam config is read again at the moments it moved.** A tab that already had the server open holds
+  `jam_channels` as off until a focus or the slow timer, so the channel the one tap made opened as "pausadas"
+  and the start sheet never came. The live "A Jam chegou" frame and the tap itself now re-read it
+  (`refreshJamConfig`, waiting out any read already in flight across the flip), and a wall drawn as paused
+  looks again every 15 s while it is on screen and off (`useJamConfigRecovery`; the server fans a flag change
+  out to its machines, not to browsers). The start sheet's wish is only spent when the person answers the sheet.
+- **A default title is not a copy.** The pre-filled "Jam de {nome}" gets " 2", " 3" when the same person
+  already has a song with that title on the wall (`uniqueJamTitle`); what they type is theirs.
 - **The first part is preselected.** The studio's "O que tu vai tocar?" starts on the first
   instrument the person answered at sign-up ("O que tu toca?", their own `jam_beta_signups` row,
   already on `GET /api/jam-beta` as `entry.instruments`), still changeable, with `listen` or no
@@ -145,6 +153,10 @@ one of a fixed list and `props` holds only the enumerated keys of `jamFunnelProp
   is kept only if the sender is a member of it.
 - **Once a day.** `*_shown` steps are one row per account, name and surface per São Paulo day, kept by a
   unique key in the database (`dedupe`), not by the client; the client also sends each once per load.
+  `song_opened_by_other` is the same, per song: the client names the song (`songId`) only so the server
+  can hash it into the key (16 hex characters of a SHA-256; the id itself is never stored). One open from
+  a chat link used to write seven rows, because the pane looks the open song up in a list that the open
+  reloads several times; the pane now notes each song once by id.
 - **Off is nothing.** The four server writers return before touching the database, and a failure of any
   writer is logged and swallowed: the funnel never fails a channel create or a part upload.
 - **Retention.** The daily `jam-funnel` job (`jobs.ts`, the worker's) deletes rows older than 90 days,

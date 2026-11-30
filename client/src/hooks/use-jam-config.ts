@@ -120,6 +120,48 @@ export async function ensureJamConfig(serverId: string): Promise<JamConfigState>
   return stateFor(serverId);
 }
 
+/**
+ * Ask again NOW, past what is held, and answer with the fresh state. For the moments the page
+ * knows the flag just moved (the operator's "A Jam chegou" notice arrived, the owner tapped it):
+ * the held answer is "off" until a focus or a ten-minute timer, and a pane that reads it would
+ * show "paused" and never offer the start sheet. A read already in flight may have been sent
+ * before the flip, so it is waited out and the read is made once more. A failed ask keeps what was
+ * held (stale beats blank), same as every other refresh here.
+ */
+export async function refreshJamConfig(serverId: string): Promise<JamConfigState> {
+  const running = inflight.get(serverId);
+  if (running) {
+    await running;
+  }
+  await load(serverId);
+  return stateFor(serverId);
+}
+
+/** How often a wall that says "paused" looks again, while it is on screen. */
+export const JAM_CONFIG_RECOVERY_MS = 15_000;
+
+/**
+ * A Jam wall that was drawn while the server's `jam_channels` answered off ("Músicas novas estão
+ * pausadas") looks again every `JAM_CONFIG_RECOVERY_MS`, and stops the moment the answer is on.
+ * The server fans a flag change out to its own machines, not to browsers, so without this the
+ * wall waited for a focus or the slow timer (two to ten minutes) to notice. Only while it is
+ * drawn AND off, one tiny read per server, never in a hidden tab.
+ */
+export function useJamConfigRecovery(serverId: string | null | undefined, config: JamConfigState): void {
+  const waiting = Boolean(serverId) && config.loaded && !config.enabled;
+  useEffect(() => {
+    if (!waiting || !serverId) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        void refreshJamConfig(serverId);
+      }
+    }, JAM_CONFIG_RECOVERY_MS);
+    return () => window.clearInterval(timer);
+  }, [waiting, serverId]);
+}
+
 export function useJamConfig(serverId: string | null | undefined): JamConfigState {
   const [held, setHeld] = useState(() => ({ serverId: serverId ?? null, config: stateFor(serverId) }));
   const config = held.serverId === (serverId ?? null) ? held.config : stateFor(serverId);

@@ -68,6 +68,20 @@ describe("the Jam funnel, client side", () => {
     ]);
   });
 
+  it("a song opened by somebody else is one step per song in a load, however often it is noted", () => {
+    funnel.setJamFunnelEnabled(true);
+    const songA = "0b8f2c1e-4d5a-4e6f-8a7b-1c2d3e4f5a6b";
+    const songB = "1c9a3d2f-5e6b-4f70-9b8c-2d3e4f5a6b7c";
+    for (let i = 0; i < 7; i += 1) {
+      funnel.trackJamFunnel("song_opened_by_other", { serverId: "s1", songId: songA });
+    }
+    funnel.trackJamFunnel("song_opened_by_other", { serverId: "s1", songId: songB });
+    expect(funnel.jamFunnelQueueForTests()).toEqual([
+      { name: "song_opened_by_other", serverId: "s1", songId: songA },
+      { name: "song_opened_by_other", serverId: "s1", songId: songB },
+    ]);
+  });
+
   it("goes out at once at the batch limit, and the rest waits for the next batch", async () => {
     funnel.setJamFunnelEnabled(true);
     for (let i = 0; i < 25; i += 1) {

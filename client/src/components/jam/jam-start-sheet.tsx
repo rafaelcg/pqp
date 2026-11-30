@@ -39,6 +39,27 @@ export function defaultJamTitle(
   return t("jam.start.defaultTitleBare");
 }
 
+/**
+ * The default title, made different from the person's own songs already in this channel. Three songs
+ * started in nine minutes all came out as "Jam de {nome}" and could not be told apart in the list, so
+ * the second is "Jam de {nome} 2", the third "... 3". Compared the way a person reads titles
+ * (case and spaces aside). Only the pre-filled default goes through this: what somebody types is theirs.
+ */
+export function uniqueJamTitle(base: string, taken: readonly string[]): string {
+  const norm = (value: string) => value.replace(/\s+/g, " ").trim().toLocaleLowerCase();
+  const used = new Set(taken.map(norm));
+  if (!used.has(norm(base))) {
+    return base;
+  }
+  for (let n = 2; n < 1000; n += 1) {
+    const candidate = `${base} ${n}`;
+    if (!used.has(norm(candidate))) {
+      return jamTitleCheck(candidate).ok ? candidate : base;
+    }
+  }
+  return base;
+}
+
 export interface JamStartResult {
   draft: NewSongDraft;
   /** What the author records first. */
@@ -51,7 +72,10 @@ export function JamStartSheet({
   onStart,
   standalone = false,
   viewerName = null,
+  ownTitles = [],
 }: {
+  /** Titles of this person's own songs in this channel, so the pre-filled one is not a copy of one of them. */
+  ownTitles?: readonly string[];
   /** A public jam with no server: it says so, and "anybody" is anybody. */
   standalone?: boolean;
   /** Whose name goes on the default title. */
@@ -73,6 +97,8 @@ export function JamStartSheet({
   const fine = useMediaQuery("(any-pointer: fine)", true);
   const nameRef = useRef(viewerName);
   nameRef.current = viewerName;
+  const ownTitlesRef = useRef(ownTitles);
+  ownTitlesRef.current = ownTitles;
   const titleRef = useRef<HTMLInputElement>(null);
   /** The default title was just put in the field: select it, so typing replaces it. */
   const selectNext = useRef(false);
@@ -81,7 +107,7 @@ export function JamStartSheet({
   // sheet for a new song, not the last song's answers.
   useEffect(() => {
     if (open) {
-      setTitle(defaultJamTitle(nameRef.current, t));
+      setTitle(uniqueJamTitle(defaultJamTitle(nameRef.current, t), ownTitlesRef.current));
       setArtist("");
       setJoinMode("open");
       setWanted([]);

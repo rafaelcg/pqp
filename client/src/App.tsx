@@ -147,7 +147,7 @@ import { JamPane } from "@/components/jam/jam-pane";
 import { createJamOnce } from "@/lib/jam-create";
 import { setJamViewer } from "@/lib/jam-store";
 import { useJamHintContext } from "@/lib/jam-hint-context";
-import { jamBetaOnInKnownServers, useJamConfig } from "@/hooks/use-jam-config";
+import { jamBetaOnInKnownServers, refreshJamConfig, useJamConfig } from "@/hooks/use-jam-config";
 import { useJamSidebar } from "@/hooks/use-jam-sidebar";
 import { emitBauPlusUpdate, onBauPayRequest } from "@/lib/bau-plus/updates";
 import { ChannelList } from "@/components/layout/channel-list";
@@ -6215,6 +6215,10 @@ function MainAppContent({
           if (jamBetaFrame) {
             const card = { serverId: jamBetaFrame.serverId, serverName: jamBetaFrame.serverName };
             setJamBetaApprovals((current) => withJamBetaApprovalCard(current, card));
+            // The flag just moved for this server: whatever Jam config this tab holds for it says
+            // "off" until a focus or a slow timer, and a wall that reads it shows "paused" and never
+            // offers the start sheet. Read it again now, before anybody taps.
+            void refreshJamConfig(jamBetaFrame.serverId).catch(() => {});
             return;
           }
 
@@ -14328,7 +14332,14 @@ function MainAppContent({
               // What the server's own card does (`closeJamBeta`): the jam channel when
               // there is one, otherwise "Criar a Jam e gravar" (the channel, made through
               // the never-make-two path, and the start sheet in it).
-              const { channels: list } = await fetchChannels(serverId);
+              // The tap reads the Jam config again BEFORE navigating (the live notice did too, but
+              // the durable card at boot did not, and a read may have been in flight across the
+              // flip): the pane the channel opens in must see Jam on, or it shows "paused" and the
+              // start sheet never opens.
+              const [{ channels: list }] = await Promise.all([
+                fetchChannels(serverId),
+                refreshJamConfig(serverId).catch(() => undefined),
+              ]);
               const go = jamBetaApprovalGo(list);
               if (go.kind === "open") {
                 await applyChannelRoute(serverId, go.channelId);

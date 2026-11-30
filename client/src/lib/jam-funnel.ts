@@ -55,6 +55,8 @@ export function setJamFunnelEnabled(on: boolean): void {
 export interface JamFunnelNote {
   serverId?: string | null;
   props?: JamFunnelProps;
+  /** The song a once-a-day step is about (`song_opened_by_other`): once per song per load here, per day on the server. */
+  songId?: string | null;
 }
 
 export function trackJamFunnel(name: JamFunnelClientEvent, note: JamFunnelNote = {}): void {
@@ -63,7 +65,7 @@ export function trackJamFunnel(name: JamFunnelClientEvent, note: JamFunnelNote =
       return;
     }
     if (JAM_FUNNEL_ONCE_PER_DAY.includes(name)) {
-      const key = `${name}|${note.props?.surface ?? ""}|${note.serverId ?? ""}`;
+      const key = `${name}|${note.props?.surface ?? ""}|${note.serverId ?? ""}|${note.songId ?? ""}`;
       if (shownThisLoad.has(key)) {
         return;
       }
@@ -73,6 +75,7 @@ export function trackJamFunnel(name: JamFunnelClientEvent, note: JamFunnelNote =
       name,
       ...(note.serverId ? { serverId: note.serverId } : {}),
       ...(note.props ? { props: note.props } : {}),
+      ...(note.songId ? { songId: note.songId } : {}),
     });
     listenForHide();
     if (queue.length >= JAM_FUNNEL_BATCH_MAX) {

@@ -311,6 +311,31 @@ describeDb("Jam funnel events", () => {
     );
   });
 
+  it("song_opened_by_other is one per person per song per day (one open from a chat link wrote seven), and the song id is never stored", async () => {
+    await funnelOn();
+    const songA = "0b8f2c1e-4d5a-4e6f-8a7b-1c2d3e4f5a6b";
+    const songB = "1c9a3d2f-5e6b-4f70-9b8c-2d3e4f5a6b7c";
+    // Seven emissions in one request and more in later ones, as the chat-link path produced.
+    await post(
+      bob,
+      Array.from({ length: 7 }, () => ({ name: "song_opened_by_other", serverId, songId: songA })),
+    );
+    await post(bob, [{ name: "song_opened_by_other", serverId, songId: songA }]);
+    expect(await rows("song_opened_by_other")).toHaveLength(1);
+    // Another song is another row, and so is another person on the same song.
+    await post(bob, [{ name: "song_opened_by_other", serverId, songId: songB }]);
+    await post(owner, [{ name: "song_opened_by_other", serverId, songId: songA }]);
+    expect(await rows("song_opened_by_other")).toHaveLength(3);
+    // A malformed id is refused (400), and nothing that names a song is stored anywhere.
+    expect((await post(bob, [{ name: "song_opened_by_other", songId: "not-a-uuid" }])).status).toBe(400);
+    for (const row of await rows("song_opened_by_other")) {
+      expect(row.props).toEqual({});
+      expect(row.dedupe).not.toContain(songA);
+      expect(row.dedupe).not.toContain(songB);
+      expect(row.dedupe).toMatch(/^song_opened_by_other\|\|[0-9a-f]{16}\|\d{4}-\d{2}-\d{2}$/);
+    }
+  });
+
   it("refuses free text, a step only the server may write, and an oversized batch, storing nothing", async () => {
     await funnelOn();
     const refused = [
