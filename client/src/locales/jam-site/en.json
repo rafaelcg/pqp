@@ -141,7 +141,7 @@
   "lanes.more": "More about {name}'s part",
   "seek.value": "{position} of {length}",
   "lanes.mineOnly": "Only you hear this",
-  "lanes.hint": "Only for you to hear. It does not change the song.",
+  "lanes.hint": "Only for you. The song stays the same.",
   "lanes.mute": "Mute {name}",
   "lanes.unmute": "Unmute {name}",
   "lanes.solo": "Hear only {name}",

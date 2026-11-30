@@ -7702,7 +7702,7 @@
   "jam.studio.countIn": "Count in before starting",
   "jam.studio.videoDenied": "Could not open the camera. Recording sound only.",
   "jam.song.positionValue": "{position} of {length}",
-  "jam.lane.hint": "Only for you to hear. It does not change the song.",
+  "jam.lane.hint": "Only for you. The song stays the same.",
   "jam.studio.mode.label": "How do you want to record?",
   "jam.studio.mode.audio": "Audio only",
   "jam.studio.mode.video": "Audio and video",

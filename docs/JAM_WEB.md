@@ -197,10 +197,15 @@ components: `JamSeekSurface` (a box a pointer taps or drags: the ruler and every
 the song; `aria-valuetext` "0:03 de 0:10"; a 44 px tall hit area). A mouse seeks on the press and follows; a touch
 seeks on lift or once it has gone sideways past a few pixels, and `touch-action: pan-y` leaves vertical scrolling to
 the browser. While a pointer is down the engine is paused, so the playheads (which follow its clock) follow the
-pointer, and letting go plays on from the new spot when it was playing. `lib/jam-listen-mix.ts` is the mute and solo
-model (the engine's rule: heard when not muted and, if anybody is soloed and audible, soloed too; one test pins it),
+pointer, and letting go plays on from the new spot when it was playing (a release on the last millisecond leaves it
+paused on the end, like a song that finished, instead of starting over). A seek made while the stems are still loading is
+kept (`pendingSeek` in `useJamPlayback`, the player's `parked` on the site), shown at once through `JamClock.preview` and applied
+when they are in. `lib/jam-listen-mix.ts` is the mute and solo
+model (while anything is soloed only the soloed lanes are heard, and solo wins over that lane's own mute, which comes
+back when the solo ends; the engine's own rule lets a mute win, so `enginePatch` hands it `muted: false` for a soloed lane; one test pins it),
 `lib/jam-listen-controls.tsx` the buttons (a speaker for mute, "S" for solo, 44 px under a finger) and the line "Só
-pra ti ouvir. Não muda a música." that shows the first time a device mutes or solos anything. Muted and pushed-back
+pra ti ouvir. Não muda a música." that shows the first time a device mutes or solos anything (its line is kept in the layout
+from the start of a visit that will show it, so the first press does not move the buttons). Muted and pushed-back
 lanes are dimmed; the state resets with the song (the studio's with the studio). In the studio's review the person's
 own take and the band can each be muted (the "Tua gravação" and "A banda" chips, and per lane). Usage is counted by
 the funnel as `scrubbed`, `track_muted` and `video_chosen`, once per person per day each (`docs/JAM_BETA.md`).

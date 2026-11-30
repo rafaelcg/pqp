@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anySolo, changedCount, isDimmed, isHeard, laneOf, NO_LANES, onlyThis, toggleMute, toggleSolo, withMute, withSolo } from "./jam-listen-mix";
+import { anySolo, changedCount, enginePatch, isDimmed, isHeard, laneOf, NO_LANES, onlyThis, toggleMute, toggleSolo, withMute, withSolo } from "./jam-listen-mix";
 
 const IDS = ["drums", "guitar", "vocals"];
 
@@ -39,14 +39,31 @@ describe("the listener's mix", () => {
     expect(IDS.filter((id) => isHeard(id, IDS, mix))).toEqual(["drums", "vocals"]);
   });
 
-  it("a lane that is muted and soloed is silent and is not a solo, so the others come back", () => {
-    const mix = withMute(withSolo(NO_LANES, "vocals", true), "vocals", true);
-    expect(anySolo(IDS, mix)).toBe(false);
-    expect(isHeard("vocals", IDS, mix)).toBe(false);
-    expect(isHeard("drums", IDS, mix)).toBe(true);
+  it("solo wins over that lane's own mute: a muted lane that is soloed is heard, and the others are pushed back", () => {
+    const mix = withSolo(withMute(NO_LANES, "vocals", true), "vocals", true);
+    expect(anySolo(IDS, mix)).toBe(true);
+    expect(isHeard("vocals", IDS, mix)).toBe(true);
+    expect(isDimmed("vocals", IDS, mix)).toBe(false);
+    expect(isHeard("drums", IDS, mix)).toBe(false);
   });
 
-  it("is the engine's rule: muted lanes are never heard, soloed or not", () => {
+  it("the mute comes back when the solo ends", () => {
+    const soloed = withSolo(withMute(NO_LANES, "vocals", true), "vocals", true);
+    const after = toggleSolo(soloed, "vocals");
+    expect(laneOf(after, "vocals").muted).toBe(true);
+    expect(isHeard("vocals", IDS, after)).toBe(false);
+    expect(isHeard("drums", IDS, after)).toBe(true);
+  });
+
+  it("tells the engine a soloed lane is not muted, and keeps the mute for when the solo ends", () => {
+    const soloed = withSolo(withMute(NO_LANES, "vocals", true), "vocals", true);
+    expect(enginePatch(soloed, "vocals")).toEqual({ muted: false, solo: true });
+    expect(enginePatch(soloed, "drums")).toEqual({ muted: false, solo: false });
+    const ended = toggleSolo(soloed, "vocals");
+    expect(enginePatch(ended, "vocals")).toEqual({ muted: true, solo: false });
+  });
+
+  it("with a solo on, only the soloed lanes are heard, muted or not", () => {
     const mix = withSolo(withMute(NO_LANES, "drums", true), "guitar", true);
     expect(IDS.map((id) => isHeard(id, IDS, mix))).toEqual([false, true, false]);
   });

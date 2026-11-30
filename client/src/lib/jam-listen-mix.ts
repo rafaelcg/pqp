@@ -9,12 +9,13 @@
  * forgotten when the person leaves the song (each surface starts from
  * `NO_LANES`), and it is the only thing "mute" and "solo" mean in this app.
  *
- * THE RULE is the engine's (`effectiveGains` in `lib/jam/timeline.ts`): a lane is
- * heard when it is not muted and, if anybody is soloed, when it is soloed too. A
- * lane that is both muted and soloed is silent and does not count as a solo, so
- * muting the only soloed lane hands the song back to everybody else instead of
- * leaving the room silent. `isHeard` repeats that rule so the screens can dim
- * what the engine will not play without asking the engine.
+ * THE RULE: while anything is soloed, only the soloed lanes are heard, and SOLO WINS
+ * OVER THAT LANE'S OWN MUTE ("Ouvir só" on a lane that is muted is asking to hear it).
+ * With nothing soloed a lane is heard unless it is muted. The mute is not forgotten:
+ * it comes back when the solo ends. The engine's own rule (`effectiveGains` in
+ * `lib/jam/timeline.ts`) lets a mute beat a solo, so what is written to it is
+ * `enginePatch`, which hands it `muted: false` for a soloed lane. `isHeard` repeats
+ * the rule so the screens can dim what will not play without asking the engine.
  */
 
 export interface ListenLane {
@@ -34,18 +35,24 @@ export function laneOf(lanes: Lanes, id: string): ListenLane {
   return lane ? { muted: lane.muted === true, solo: lane.solo === true } : IDLE_LANE;
 }
 
-/** Somebody is soloed (and audible): the others sit back. */
+/** Somebody is soloed: the others sit back. */
 export function anySolo(ids: readonly string[], lanes: Lanes): boolean {
-  return ids.some((id) => {
-    const lane = laneOf(lanes, id);
-    return lane.solo && !lane.muted;
-  });
+  return ids.some((id) => laneOf(lanes, id).solo);
 }
 
-/** Whether the engine will play this lane. */
+/** Whether this lane is heard: soloed, or (with no solo anywhere) not muted. */
 export function isHeard(id: string, ids: readonly string[], lanes: Lanes): boolean {
   const lane = laneOf(lanes, id);
-  return !lane.muted && (!anySolo(ids, lanes) || lane.solo);
+  return lane.solo || (!lane.muted && !anySolo(ids, lanes));
+}
+
+/**
+ * What to write onto the engine's stem for this lane. A soloed lane is never muted there (solo wins);
+ * the lane's own mute stays in the model and goes back to the engine when the solo ends.
+ */
+export function enginePatch(lanes: Lanes, id: string): { muted: boolean; solo: boolean } {
+  const lane = laneOf(lanes, id);
+  return { muted: lane.muted && !lane.solo, solo: lane.solo };
 }
 
 /** Muted by the person, or pushed back by somebody else's solo: drawn dimmer. */

@@ -13,6 +13,13 @@ import type { JamEngine, TransportState } from "@/lib/jam";
 
 export interface JamClock {
   subscribe(listener: (positionMs: number, durationMs: number) => void): () => void;
+  /**
+   * Show this place now, whatever the engine says, until `settle`: a seek asked for while the stems are still
+   * loading has nowhere to go in the engine (no length yet), but the bar and the time owe the person an answer.
+   */
+  preview?(positionMs: number): void;
+  /** The engine is where it should be again: its own ticks are shown. */
+  settle?(): void;
 }
 
 export function useEngineClock(engine: JamEngine | null): {
@@ -24,6 +31,8 @@ export function useEngineClock(engine: JamEngine | null): {
   const [durationMs, setDurationMs] = useState(0);
   const listeners = useRef(new Set<(positionMs: number, durationMs: number) => void>());
   const last = useRef({ positionMs: 0, durationMs: 0 });
+  // A place shown in the engine's stead (`preview`): the engine's ticks keep their length but not their position.
+  const shown = useRef<number | null>(null);
 
   useEffect(() => {
     if (!engine) {
@@ -33,9 +42,10 @@ export function useEngineClock(engine: JamEngine | null): {
     // (the studio over a playing song) must not say "paused" while it plays.
     setTransport(engine.player.state);
     return engine.player.subscribe((tick) => {
-      last.current = { positionMs: tick.positionMs, durationMs: tick.durationMs };
+      const positionMs = shown.current ?? tick.positionMs;
+      last.current = { positionMs, durationMs: tick.durationMs };
       for (const listener of listeners.current) {
-        listener(tick.positionMs, tick.durationMs);
+        listener(positionMs, tick.durationMs);
       }
       setTransport((before) => (before === tick.state ? before : tick.state));
       setDurationMs((before) => (before === tick.durationMs ? before : tick.durationMs));
@@ -50,6 +60,16 @@ export function useEngineClock(engine: JamEngine | null): {
         return () => {
           listeners.current.delete(listener);
         };
+      },
+      preview(positionMs) {
+        shown.current = positionMs;
+        last.current = { ...last.current, positionMs };
+        for (const listener of listeners.current) {
+          listener(positionMs, last.current.durationMs);
+        }
+      },
+      settle() {
+        shown.current = null;
       },
     }),
     [],

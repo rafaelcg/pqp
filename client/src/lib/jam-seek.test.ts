@@ -62,9 +62,53 @@ describe("what a key does on the position slider", () => {
   });
 });
 
+/** A player that behaves like the real one: `play()` with no position restarts from 0 when it is parked at the end. */
+function realistic(position: number, duration = 10_000) {
+  const player = {
+    state: "playing",
+    durationMs: duration,
+    positionMs: () => position,
+    pause: vi.fn(() => {
+      player.state = "paused";
+    }),
+    play: vi.fn(() => Promise.resolve()),
+  };
+  return player;
+}
+
+describe("letting go of a drag at the end of the song", () => {
+  it("stays at the end, paused, instead of playing the song again from 0:00", () => {
+    const player = realistic(10_000);
+    const release = holdForScrub(player);
+    release();
+    expect(player.play).not.toHaveBeenCalled();
+    expect(player.state).toBe("paused");
+  });
+
+  it("is the same a millisecond short of the end, where the player would start over", () => {
+    const player = realistic(9_999);
+    holdForScrub(player)();
+    expect(player.play).not.toHaveBeenCalled();
+  });
+
+  it("still plays on from anywhere before the end (a tap at 98 percent is fine)", () => {
+    const player = realistic(9_800);
+    holdForScrub(player)();
+    expect(player.play).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing different for a song that was paused", () => {
+    const player = realistic(10_000);
+    player.state = "paused";
+    holdForScrub(player)();
+    expect(player.play).not.toHaveBeenCalled();
+    expect(player.pause).not.toHaveBeenCalled();
+  });
+});
+
 describe("holding the sound while somebody drags", () => {
   it("pauses a song that is playing and plays it on when let go", () => {
-    const player = { state: "playing", pause: vi.fn(), play: vi.fn(() => Promise.resolve()) };
+    const player = { state: "playing", durationMs: 10_000, positionMs: () => 3000, pause: vi.fn(), play: vi.fn(() => Promise.resolve()) };
     const release = holdForScrub(player);
     expect(player.pause).toHaveBeenCalledTimes(1);
     expect(player.play).not.toHaveBeenCalled();
@@ -73,7 +117,7 @@ describe("holding the sound while somebody drags", () => {
   });
 
   it("leaves a song that was paused paused", () => {
-    const player = { state: "paused", pause: vi.fn(), play: vi.fn(() => Promise.resolve()) };
+    const player = { state: "paused", durationMs: 10_000, positionMs: () => 3000, pause: vi.fn(), play: vi.fn(() => Promise.resolve()) };
     const release = holdForScrub(player);
     release();
     expect(player.pause).not.toHaveBeenCalled();
@@ -81,7 +125,7 @@ describe("holding the sound while somebody drags", () => {
   });
 
   it("lets go once, however many times it is asked", () => {
-    const player = { state: "playing", pause: vi.fn(), play: vi.fn(() => Promise.resolve()) };
+    const player = { state: "playing", durationMs: 10_000, positionMs: () => 3000, pause: vi.fn(), play: vi.fn(() => Promise.resolve()) };
     const release = holdForScrub(player);
     release();
     release();
@@ -89,7 +133,7 @@ describe("holding the sound while somebody drags", () => {
   });
 
   it("does not throw when playing again is refused", async () => {
-    const player = { state: "playing", pause: vi.fn(), play: vi.fn(() => Promise.reject(new Error("no"))) };
+    const player = { state: "playing", durationMs: 10_000, positionMs: () => 3000, pause: vi.fn(), play: vi.fn(() => Promise.reject(new Error("no"))) };
     expect(() => holdForScrub(player)()).not.toThrow();
     await Promise.resolve();
   });

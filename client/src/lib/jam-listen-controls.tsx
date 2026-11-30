@@ -35,8 +35,12 @@ export const LISTEN_HINT_MS = 7000;
  * the choice is theirs alone ("Só pra ti ouvir. Não muda a música."). `note`
  * is called from every press; only the first ever shows the line.
  */
-export function useListenHint(): { visible: boolean; note: () => void } {
+export function useListenHint(): { visible: boolean; note: () => void; reserve: boolean } {
   const [visible, setVisible] = useState(false);
+  // A device that has not seen the line yet is the one it will appear for: its place is kept from the start
+  // of the visit, so the first press does not push the buttons down under the finger. A device that has seen
+  // it never gets the line, so it takes no room.
+  const [reserve] = useState(() => !seen());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
@@ -54,11 +58,11 @@ export function useListenHint(): { visible: boolean; note: () => void } {
     setVisible(true);
     timer.current = setTimeout(() => setVisible(false), LISTEN_HINT_MS);
   }, []);
-  return { visible, note };
+  return { visible, note, reserve };
 }
 
 /** The line itself. Always in the document (so a screen reader hears it arrive), empty until it is shown. */
-export function JamListenHint({ visible, text, className }: { visible: boolean; text: string; className?: string }) {
+export function JamListenHint({ visible, text, reserve = false, className }: { visible: boolean; text: string; reserve?: boolean; className?: string }) {
   return (
     <p
       role="status"
@@ -66,7 +70,9 @@ export function JamListenHint({ visible, text, className }: { visible: boolean; 
       data-visible={visible ? "true" : "false"}
       className={cn(
         "text-[13px] font-semibold leading-snug text-text-secondary [text-wrap:pretty] motion-safe:transition-opacity motion-safe:duration-[var(--duration-base)]",
-        visible ? "opacity-100" : "h-0 overflow-hidden opacity-0",
+        // `reserve`: the box is one line tall from the start (18 px, a 13 px line at 1.375), words or not
+        visible ? "opacity-100" : reserve ? "opacity-0" : "h-0 overflow-hidden opacity-0",
+        reserve && "min-h-[1.125rem]",
         className,
       )}
     >

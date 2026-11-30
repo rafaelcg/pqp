@@ -194,7 +194,9 @@ export function createPublicPlayer(options: PlayerOptions): PublicPlayer {
   function applyMix() {
     if (!engine || !state.stemsReady) return;
     for (const track of tracks) {
-      engine.player.updateStem(track.id, { solo: state.solo === track.id, muted: state.muted.includes(track.id) });
+      const solo = state.solo === track.id;
+      // solo wins over that lane's own mute while it is on; the mute comes back when it ends (lib/jam-listen-mix.ts)
+      engine.player.updateStem(track.id, { solo, muted: state.muted.includes(track.id) && !solo });
     }
   }
 
@@ -261,6 +263,12 @@ export function createPublicPlayer(options: PlayerOptions): PublicPlayer {
       return null;
     }
     follow(next);
+    // A place chosen while they loaded goes to the engine before anything shows "ready": the bar would
+    // otherwise read the engine's 0 for the moment between the load and the first play.
+    if (parked > 0) {
+      next.player.seek(parked);
+      parked = 0;
+    }
     set({ phase: "ready", stemsReady: true, bytes: null, durationMs: next.player.durationMs || state.durationMs });
     // A part chosen or muted before the stems were here is heard that way from the first note.
     applyMix();
@@ -286,6 +294,7 @@ export function createPublicPlayer(options: PlayerOptions): PublicPlayer {
       // A seek made before the stems were loaded is where the first play starts.
       const from = parked > 0 && active.player.state === "stopped" ? parked : undefined;
       parked = 0;
+      // (a place chosen while the stems loaded was applied by `load`; this is for one chosen after, before the press)
       await active.player.play(from);
       if (!firstPlayed) {
         firstPlayed = true;

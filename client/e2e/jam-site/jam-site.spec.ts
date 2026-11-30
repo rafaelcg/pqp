@@ -1433,6 +1433,19 @@ test.describe("on a phone", () => {
     expect(small).toEqual([]);
   });
 
+  test("the first mute press shows its line without moving the lane buttons under the finger", async ({ page }) => {
+    await mockApi(page);
+    await page.goto(`/jam/m/${SONG_A}`);
+    const mute = page.locator("[data-jam-lane-mute]").first();
+    await mute.scrollIntoViewIfNeeded();
+    const before = await mute.boundingBox();
+    await mute.click();
+    await expect(page.locator("[data-jam-listen-hint]")).toContainText("Só pra ti ouvir");
+    const after = await mute.boundingBox();
+    expect(Math.round(after!.y)).toBe(Math.round(before!.y));
+    expect(Math.round(after!.height)).toBe(Math.round(before!.height));
+  });
+
   test("the like button's name carries the count", async ({ page }) => {
     await mockApi(page);
     await page.goto(`/jam/m/${SONG_A}`);

@@ -137,6 +137,8 @@ export function JamTrackRow({
   const heard = track.inMix || auditioning;
   // Somebody else is soloed: this lane sits back so the soloed one stands out.
   const soloDimmed = othersSoloed && !lane.solo;
+  // dim what is not heard: pushed back by somebody else's solo, or muted and not soloed itself (solo wins over its mute)
+  const quiet = soloDimmed || (lane.muted && !lane.solo);
   const who = `${mine ? person : isolate(person)}${track.label ? ` · ${isolate(track.label)}` : ""}`;
 
   const menu: ContextMenuItemDef[] = [
@@ -296,7 +298,7 @@ export function JamTrackRow({
             title={instrumentName}
             sub={who}
             subTitle={who}
-            dimmed={soloDimmed || lane.muted}
+            dimmed={quiet}
             muted={outOfMix && !auditioning}
           />
         }
@@ -312,7 +314,7 @@ export function JamTrackRow({
                 timeline={timeline}
                 clock={heard ? clock : undefined}
                 seed={track.id}
-                dimmed={lane.muted || soloDimmed}
+                dimmed={quiet}
                 playhead
                 gain={track.gain}
               />

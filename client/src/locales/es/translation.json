@@ -7774,7 +7774,7 @@
   "jam.studio.countIn": "Contar antes de empezar",
   "jam.studio.videoDenied": "No se pudo abrir la cámara. Se graba solo el audio.",
   "jam.song.positionValue": "{position} de {length}",
-  "jam.lane.hint": "Solo para que tú escuches. No cambia la canción.",
+  "jam.lane.hint": "Solo para ti. La canción no cambia.",
   "jam.studio.mode.label": "¿Cómo quieres grabar?",
   "jam.studio.mode.audio": "Solo audio",
   "jam.studio.mode.video": "Audio y video",

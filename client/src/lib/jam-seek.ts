@@ -68,6 +68,8 @@ export function seekKeyTarget(key: string, currentMs: number, durationMs: number
 /** The part of a transport the hold needs: the engine's player has all of it. */
 export interface HoldablePlayer {
   readonly state: string;
+  readonly durationMs: number;
+  positionMs(): number;
   pause(): void;
   play(fromMs?: number): Promise<void>;
 }
@@ -78,6 +80,12 @@ export interface HoldablePlayer {
  * and the returned function lets it go: it plays on from wherever the drag
  * ended, when it was playing, and does nothing when it was not. Letting go twice
  * is harmless.
+ *
+ * AT THE END IT STAYS THERE. A drag let go on the last millisecond is the song
+ * finished, not a request to hear it again: `play()` with no place starts over from
+ * 0:00 when it is parked at the end, so a release at or past the end (within the
+ * same millisecond the player itself calls "the end") does not play. It is left
+ * paused on the end, which is where a song that finishes by itself rests.
  */
 export function holdForScrub(player: HoldablePlayer): () => void {
   const wasPlaying = player.state === "playing";
@@ -90,7 +98,7 @@ export function holdForScrub(player: HoldablePlayer): () => void {
       return;
     }
     released = true;
-    if (wasPlaying) {
+    if (wasPlaying && player.positionMs() < player.durationMs - 1) {
       void player.play().catch(() => undefined);
     }
   };

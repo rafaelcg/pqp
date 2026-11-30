@@ -32,7 +32,7 @@ import { JamClipEditor } from "./jam-clip-editor";
 import { JamLaneWave } from "./jam-lane-wave";
 import { JamPositionBar } from "./jam-position-bar";
 import { JamListenHint, JamMuteButton, JamSoloButton, useListenHint } from "@/lib/jam-listen-controls";
-import { isDimmed, laneOf, NO_LANES, toggleMute, toggleSolo, withMute, type ListenLane } from "@/lib/jam-listen-mix";
+import { enginePatch, isDimmed, laneOf, NO_LANES, toggleMute, toggleSolo, withMute, type ListenLane } from "@/lib/jam-listen-mix";
 import { holdForScrub } from "@/lib/jam-seek";
 import { JamSeekSurface } from "@/lib/jam-seek-surface";
 import { JamInviteCard, type JamInviteSubject } from "./jam-invite";
@@ -198,8 +198,7 @@ export function JamStudio({
   const applyLanes = (next: Readonly<Record<string, ListenLane>>) => {
     setLanes(next);
     for (const id of lanesIds) {
-      const lane = laneOf(next, id);
-      studio.engine?.player.updateStem(id, { muted: lane.muted, solo: lane.solo });
+      studio.engine?.player.updateStem(id, enginePatch(next, id));
     }
     listenHint.note();
   };
@@ -820,6 +819,7 @@ export function JamStudio({
                     onBand={muteBand}
                     instrument={t(JAM_INSTRUMENT_LOOK[studio.instrument].nameKey as MessageKey)}
                     hint={listenHint.visible}
+                    reserveHint={listenHint.reserve}
                   />
                 )}
                 {studio.playError && (
@@ -1362,6 +1362,7 @@ function ListenChips({
   onBand,
   instrument,
   hint,
+  reserveHint,
 }: {
   showMine: boolean;
   mineMuted: boolean;
@@ -1371,6 +1372,7 @@ function ListenChips({
   onBand: () => void;
   instrument: string;
   hint: boolean;
+  reserveHint: boolean;
 }) {
   const { t } = useTranslation();
   const chip = (muted: boolean, label: string, name: string, onPress: () => void, mark: string) => (
@@ -1396,7 +1398,7 @@ function ListenChips({
         {showMine && chip(mineMuted, t("jam.review.listen.mine"), `${instrument}, ${t("jam.lane.you")}`, onMine, "mine")}
         {showBand && chip(bandMuted, t("jam.review.listen.band"), t("jam.review.listen.band"), onBand, "band")}
       </div>
-      <JamListenHint visible={hint} text={t("jam.lane.hint")} />
+      <JamListenHint visible={hint} reserve={reserveHint} text={t("jam.lane.hint")} />
     </div>
   );
 }

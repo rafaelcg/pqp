@@ -98,6 +98,9 @@ export function useJamPlayback(
   const tracksRef = useRef(heard);
   tracksRef.current = heard;
   const wantAutoplay = useRef(options.autoplay === true);
+  // The last place asked for while the stems were still loading: the engine has no length yet and would
+  // clamp it to 0, so it waits here and goes to the engine when they are in.
+  const pendingSeek = useRef<number | null>(null);
   const playErrorRef = useRef(options.onPlayError);
   playErrorRef.current = options.onPlayError;
   const personPlayRef = useRef(options.onPersonPlay);
@@ -129,6 +132,8 @@ export function useJamPlayback(
   }, [songId]);
 
   const { clock, transport, durationMs } = useEngineClock(engine);
+  const clockRef = useRef(clock);
+  clockRef.current = clock;
 
   // A different song starts from nothing: not ready, nothing heard yet, the
   // listener's mix of the last song forgotten, autoplay owed again.
@@ -141,6 +146,8 @@ export function useJamPlayback(
       wantAutoplay.current = false;
     }
     setStatus("loading");
+    pendingSeek.current = null;
+    clockRef.current.settle?.();
     setStemStatus({});
     setLanes({});
     setAudition(null);
@@ -182,6 +189,13 @@ export function useJamPlayback(
         return;
       }
       setStatus("ready");
+      // A seek made while they loaded goes to the engine now that it has a length, and the clock is the engine's again.
+      const sought = pendingSeek.current;
+      pendingSeek.current = null;
+      clockRef.current.settle?.();
+      if (sought !== null) {
+        engine.player.seek(sought);
+      }
       // The request waits for something to play. A song opened from a card whose details were
       // never read (a song with no video has no reason to be) first syncs an EMPTY mix, and the
       // request used to be spent there: the song opened silent. It is spent on the first sync
@@ -195,7 +209,7 @@ export function useJamPlayback(
         // Not under the studio: "Gravar por cima" pressed before the stems were in
         // must not have the song start by itself behind the recording screen.
         if (autoplayNow && engine.context.state === "running" && !isJamStudioOpen()) {
-          void engine.player.play(0);
+          void engine.player.play(sought ?? 0);
         }
       }
     });
@@ -236,7 +250,7 @@ export function useJamPlayback(
       const steppedAside =
         auditioned !== undefined && track.id !== auditioned.id && track.instrument === auditioned.instrument;
       engine.player.updateStem(track.id, {
-        muted: lane.muted || steppedAside,
+        muted: (lane.muted && !lane.solo) || steppedAside,
         solo: lane.solo,
         gain: (previewsRef.current[track.id] ?? track.gain) * lane.volume,
       });
@@ -280,7 +294,17 @@ export function useJamPlayback(
 
   const seek = useCallback(
     (ms: number) => {
-      engine?.player.seek(ms);
+      if (!engine) {
+        return;
+      }
+      // No length yet (the stems are still on their way): the engine would clamp this to 0. Keep it, show it, apply it later.
+      if (engine.player.durationMs <= 0) {
+        pendingSeek.current = Math.max(0, ms);
+        clockRef.current.preview?.(pendingSeek.current);
+        return;
+      }
+      pendingSeek.current = null;
+      engine.player.seek(ms);
     },
     [engine],
   );

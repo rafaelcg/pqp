@@ -566,7 +566,7 @@ export function JamSongPanel({
       {!isEmpty && (
         <div className="border-b border-border">
           <JamPositionBar clock={playback.clock} durationMs={durationMs} onSeek={playback.seek} hold={playback.hold} disabled={!detail || playback.status === "error"} />
-          <JamListenHint visible={listenHint.visible} text={t("jam.lane.hint")} className="px-3 pb-2 sm:px-5" />
+          <JamListenHint visible={listenHint.visible} reserve={listenHint.reserve} text={t("jam.lane.hint")} className="px-3 pb-2 sm:px-5" />
         </div>
       )}
 

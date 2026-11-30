@@ -232,7 +232,7 @@ export function SongLanes({
       <h2 id="jam-lanes-title" className="text-xl font-extrabold">
         {jt("lanes.title")}
       </h2>
-      <JamListenHint visible={listenHint.visible} text={jt("lanes.hint")} className="mt-2" />
+      <JamListenHint visible={listenHint.visible} reserve={listenHint.reserve} text={jt("lanes.hint")} className="mt-2" />
       <div ref={root} className="mt-3 divide-y divide-border border-y border-border">
         {tracks.map((track, index) => {
           const instrument = asInstrument(track.instrument);
