@@ -8141,6 +8141,8 @@
   "jam.public.error.network": "No connection. Check your internet and try again.",
   "jam.public.error.gone": "This song no longer exists.",
   "jam.public.error.other": "That did not work. Try again.",
+  "jam.public.closed.line": "It left jam.pqp.gg because the channel stopped being open to everyone.",
+  "jam.public.closed.dismiss": "Got it",
   "jam.public.studio.choiceTitle": "Show my part on jam.pqp.gg",
   "jam.public.studio.choiceHint": "You can change this later, in the song.",
   "jam.public.studio.justPublic": "This song just went public. Check the note below and send again.",

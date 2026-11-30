@@ -8213,6 +8213,8 @@
   "jam.public.error.network": "Sin conexión. Revisa tu internet e inténtalo de nuevo.",
   "jam.public.error.gone": "Esta canción ya no existe.",
   "jam.public.error.other": "No funcionó. Inténtalo de nuevo.",
+  "jam.public.closed.line": "Salió de jam.pqp.gg porque el canal dejó de estar abierto a todos.",
+  "jam.public.closed.dismiss": "Entendido",
   "jam.public.studio.choiceTitle": "Mostrar mi parte en jam.pqp.gg",
   "jam.public.studio.choiceHint": "Puedes cambiarlo después, en la canción.",
   "jam.public.studio.justPublic": "Esta canción acaba de hacerse pública. Revisa el aviso de abajo y manda de nuevo.",
