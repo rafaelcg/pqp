@@ -13,7 +13,6 @@ import {
 import { phaseHoldsUnsentWork, useLeaveGuard } from "@/hooks/use-leave-guard";
 import { createJamSong, deleteJamSong, jamErrorKind, updateJamTrack, type JamErrorKind } from "@/lib/jam-api";
 import {
-  answerJamConsent,
   createPublicJam,
   jamPublicErrorKind,
   publishJamSong,
@@ -132,10 +131,11 @@ export interface UseJamStudioArgs {
   standalone?: boolean;
   /**
    * Asked right before a take is posted on a channel song that did not look public: did it become public
-   * since this studio read it? Answers true after it has made the studio read it again, so the person is asked
-   * the question (their own answer for their part) before the part goes; a failed read answers false.
+   * since this studio read it? `public` after it has made the studio read it again, so the person is asked the
+   * question (their own answer for their part) before the part goes; `unknown` when the read failed, which
+   * holds the part (a retry is offered) rather than sending it without the question.
    */
-  recheckPublic?: () => Promise<boolean>;
+  recheckPublic?: () => Promise<"public" | "private" | "unknown">;
 }
 
 /**
@@ -721,12 +721,13 @@ export function useJamStudio(args: UseJamStudioArgs) {
       };
       next({ state: "busy" });
       try {
-        const answer = await publishJamSong(newSongId, true, { fromStart: true });
-        let status = answer.publication?.status;
-        if (audioOnly) {
-          const kept = await answerJamConsent(newSongId, "audio_only");
-          status = kept.publication?.status ?? status;
-        }
+        // The picture choice rides on the publish itself: one transaction makes the song public with the
+        // starter's answer already in it, so there is no instant when a private picture could be read.
+        const answer = await publishJamSong(newSongId, true, {
+          fromStart: true,
+          consent: audioOnly ? "audio_only" : "yes",
+        });
+        const status = answer.publication?.status;
         void loadJamPublicWaiting();
         next({ state: status === "review" ? "review" : "live" });
       } catch (failure) {
@@ -763,15 +764,21 @@ export function useJamStudio(args: UseJamStudioArgs) {
     // answer. Ask the server again and, if so, stay on the review with the question drawn.
     if (songId && !standalone && !publicTake && !detached && recheckRef.current) {
       posting.current = true;
-      let nowPublic = false;
+      let verdict: "public" | "private" | "unknown" = "unknown";
       try {
-        nowPublic = await recheckRef.current();
+        verdict = await recheckRef.current();
       } catch {
-        nowPublic = false;
+        verdict = "unknown";
       }
       posting.current = false;
-      if (nowPublic) {
+      if (verdict === "public") {
         setPublicJustOn(true);
+        return;
+      }
+      if (verdict === "unknown") {
+        // Fail closed: a part sent while this cannot be verified could leave without the contributor's answer.
+        setPhase("posting");
+        setPostError("network");
         return;
       }
     }
@@ -852,7 +859,7 @@ export function useJamStudio(args: UseJamStudioArgs) {
       // ordinary publish (the server keeps every rule of it: the starter, the flag, a blocked account, a
       // cover, a channel @everyone cannot view, the daily limit, a new account's review).
       if (draft?.publishPublic === true && !detached && !standalone && createdSongId.current === targetSong) {
-        await publishAfterFirstPart(targetSong, job.current.take.video !== null && !shareVideo);
+        await publishAfterFirstPart(targetSong, job.current.take.video != null && !shareVideo);
       }
       // A new take of an instrument the poster already has in the mix replaces it
       // when they said so (the default): the new one in, then the old one out. The

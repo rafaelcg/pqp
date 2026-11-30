@@ -390,6 +390,32 @@ describeDb("the start sheet's switch for a channel song", () => {
       expect(published.body.publication?.status).toBe("live");
     });
 
+    it("carries the starter's picture choice in the same transaction, so there is no instant with it public", async () => {
+      await publicOn(true);
+      const song = await channelSong(alice, jamId);
+      const published = await publish(alice, song, { fromStart: true, consent: "audio_only" });
+      expect(published.status, JSON.stringify(published.body)).toBe(200);
+      const read = await call<{ publication: { parts: Array<{ consent: string }> } }>(
+        alice,
+        "GET",
+        `/api/jam-songs/${song}/public`,
+      );
+      expect(read.body.publication.parts.map((part) => part.consent)).toEqual(["audio_only"]);
+      const stored = await getPool().query<{ choice: string }>(
+        `SELECT choice FROM jam_public_consents WHERE song_id = $1 AND user_id = $2`,
+        [song, alice.id],
+      );
+      expect(stored.rows.map((row) => row.choice)).toEqual(["audio_only"]);
+      // Left out, the answer is the yes it always was.
+      const other = await channelSong(alice, jamId);
+      expect((await publish(alice, other, { fromStart: true })).status).toBe(200);
+      const yes = await getPool().query<{ choice: string }>(
+        `SELECT choice FROM jam_public_consents WHERE song_id = $1 AND user_id = $2`,
+        [other, alice.id],
+      );
+      expect(yes.rows.map((row) => row.choice)).toEqual(["yes"]);
+    });
+
     it("keeps every rule of the existing path: not the starter, the flag, a blocked account", async () => {
       const song = await channelSong(alice, jamId);
       expect((await publish(alice, song, { fromStart: true })).body.error).toBe("jam_public_off");

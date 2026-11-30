@@ -470,7 +470,7 @@ starter only, the flag, a blocked account, the daily song limit, a new account's
 review (the done screen then says it waits instead of giving a link), each contributor's consent, the
 scans. `fromStart` adds one refusal on the server, 403 `jam_public_channel_private`, for a channel
 @everyone cannot view, so a client that is wrong or old still cannot publish out of a private channel
-through the switch. With "Mostrar meu vídeo" off the starter's answer is "só o áudio" at once. A
+through the switch. With "Mostrar meu vídeo" off the starter's answer is "só o áudio", stored in the same transaction that makes the song public (`consent` on the publish body), so there is no instant with the picture readable. A
 refusal leaves the song on the server and the done screen says why, with a retry where one can work.
 
 **Covers.** The public site takes music that is the starter's own or in the public domain (the

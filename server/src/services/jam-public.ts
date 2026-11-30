@@ -443,6 +443,8 @@ async function publishInternal(input: {
   checkLimit: boolean;
   /** The start sheet's switch asked for this: also never a channel @everyone cannot view. */
   fromStart?: boolean;
+  /** The starter's answer for their own parts, stored with the publication (default `yes`). */
+  starterConsent?: "yes" | "audio_only";
 }): Promise<void> {
   const { song, userId } = input;
   const standing = await standingOf(userId, song.server_id);
@@ -503,9 +505,9 @@ async function publishInternal(input: {
       throw new HttpError(409, JAM_PUBLIC_ERRORS.removed);
     }
     await client.query(
-      `INSERT INTO jam_public_consents (song_id, user_id, choice) VALUES ($1, $2, 'yes')
+      `INSERT INTO jam_public_consents (song_id, user_id, choice) VALUES ($1, $2, $3)
        ON CONFLICT (song_id, user_id) DO NOTHING`,
-      [song.id, userId],
+      [song.id, userId, input.starterConsent ?? "yes"],
     );
     await client.query(
       `INSERT INTO jam_public_tracks
@@ -557,6 +559,7 @@ export async function publishJamSong(input: {
   userId: string;
   showOrigin?: boolean;
   fromStart?: boolean;
+  starterConsent?: "yes" | "audio_only";
 }): Promise<JamPublication> {
   await publishInternal({ ...input, checkLimit: true });
   return requirePublication(input.song.id);

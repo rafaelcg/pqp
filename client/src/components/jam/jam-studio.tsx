@@ -18,7 +18,7 @@ import { latencyIsMeasured } from "@/lib/jam-latency-trust";
 import { JAM_INSTRUMENT_LOOK, JAM_INSTRUMENT_ORDER } from "@/lib/jam-instruments";
 import { liveTimelineEndMs } from "@/lib/jam-live";
 import { TAKE_STEM_ID } from "@/lib/jam-session";
-import { fetchJamPublication, fetchPublicSongForViewer } from "@/lib/jam-public-api";
+import { fetchPublicSongForViewer } from "@/lib/jam-public-api";
 import { jamShareOffered } from "@/lib/jam-share-link";
 import { readJamChannel, useJamStoreVersion } from "@/lib/jam-store";
 import { songNeed, songTimeline } from "@/lib/jam-wall";
@@ -163,13 +163,16 @@ export function JamStudio({
   // Right before a part is sent on a channel song that did not look public: did its starter publish it since this
   // studio read it? The read also refreshes what the review draws, so the person is asked for their answer.
   const songId = song?.id ?? null;
-  const recheckPublic = useCallback(async (): Promise<boolean> => {
+  const recheckPublic = useCallback(async (): Promise<"public" | "private" | "unknown"> => {
     if (!publicMe.enabled || songId === null) {
-      return false;
+      return "private";
     }
-    const answer = await fetchJamPublication(songId);
-    await refreshPublication();
-    return ["live", "review", "hidden"].includes(answer.publication?.status ?? "");
+    // One read, which also updates what the review draws. A read that fails says nothing about the song.
+    const read = await refreshPublication();
+    if (!read.ok) {
+      return "unknown";
+    }
+    return ["live", "review", "hidden"].includes(read.publication?.status ?? "") ? "public" : "private";
   }, [publicMe.enabled, songId, refreshPublication]);
   const studio = useJamStudio({
     // A NEW channel song whose start sheet had the switch on is public once its first part is sent: its first part

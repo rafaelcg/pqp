@@ -675,6 +675,12 @@ export const publishJamSongSchema = z.object({
    * own later "Publicar" from the song's sheet (this field absent) has always been free to do.
    */
   fromStart: z.boolean().optional(),
+  /**
+   * The starter's own answer for their parts, written in the SAME transaction that makes the song public
+   * (`yes`, the default, or `audio_only`): a starter who keeps their picture private must never have it
+   * public for the instant between a publish and a second request.
+   */
+  consent: z.enum(["yes", "audio_only"]).optional(),
 });
 export type PublishJamSongRequest = z.infer<typeof publishJamSongSchema>;
 

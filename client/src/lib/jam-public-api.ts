@@ -98,13 +98,19 @@ export const ackJamTakeNotice = (id: string) =>
 export const fetchJamPublication = (songId: string) =>
   apiFetch<JamPublicationResponse>(`/api/jam-songs/${songId}/public`);
 
-export const publishJamSong = (songId: string, showOrigin?: boolean, options: { fromStart?: boolean } = {}) =>
+export const publishJamSong = (
+  songId: string,
+  showOrigin?: boolean,
+  options: { fromStart?: boolean; consent?: "yes" | "audio_only" } = {},
+) =>
   apiFetch<JamPublicationResponse>(
     `/api/jam-songs/${songId}/public`,
     json("PUT", {
       ...(showOrigin === undefined ? {} : { showOrigin }),
       // The start sheet's switch: the server also refuses a channel @everyone cannot view.
       ...(options.fromStart ? { fromStart: true } : {}),
+      // The starter's picture choice, stored in the same transaction as the publication.
+      ...(options.consent ? { consent: options.consent } : {}),
     }),
   );
 

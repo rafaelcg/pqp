@@ -588,6 +588,7 @@ export function registerJamPublicRoutes(router: Router): void {
       userId: user.id,
       showOrigin: body.showOrigin,
       fromStart: body.fromStart,
+      starterConsent: body.consent,
     });
     return { publication } satisfies JamPublicationResponse;
   });

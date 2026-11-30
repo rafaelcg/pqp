@@ -4,24 +4,33 @@ import { fetchJamPublicChannelOffer } from "@/lib/jam-public-api";
 
 /**
  * What the start sheet of a channel song should say about "Aparecer no jam.pqp.gg" in this channel
- * (`GET /api/jam-public/channel-offer`): the server's rule, read when the pane opens and again each
- * time `refreshKey` changes (the pane passes whether the sheet is open), so a flag the operator
- * flipped or a channel whose permissions changed is answered by the next sheet and not the next
- * page load.
+ * (`GET /api/jam-public/channel-offer`): the server's rule, read again EVERY time the sheet opens.
  *
- * `null` until it answers and whenever it cannot (a failure, the flag off): the sheet then draws no
- * switch at all, which is the safe side of every doubt.
+ * The answer of an earlier opening is never handed to a later one: between the open and the new answer
+ * the hook says `null` and the sheet draws no switch, so a default the operator just flipped (or a channel
+ * whose permissions just changed) can never be submitted from a stale answer. The wait is one request.
+ * `null` as well whenever the read fails or the flag is off: no switch, the safe side of every doubt.
  */
-export function useJamPublicOffer(channelId: string, enabled: boolean, refreshKey: unknown): JamPublicChannelOffer | null {
-  const [offer, setOffer] = useState<{ channelId: string; answer: JamPublicChannelOffer } | null>(null);
+export function useJamPublicOffer(channelId: string, enabled: boolean, open: boolean): JamPublicChannelOffer | null {
+  // One number per opening, moved DURING the render in which `open` turns true (derived state), so no render
+  // ever pairs the new opening with the old answer.
+  const [opening, setOpening] = useState(0);
+  const [wasOpen, setWasOpen] = useState(false);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setOpening(opening + 1);
+    }
+  }
+  const [offer, setOffer] = useState<{ channelId: string; opening: number; answer: JamPublicChannelOffer } | null>(null);
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || opening === 0) {
       return;
     }
     let cancelled = false;
     void fetchJamPublicChannelOffer(channelId).then(
       (answer) => {
-        if (!cancelled) setOffer({ channelId, answer });
+        if (!cancelled) setOffer({ channelId, opening, answer });
       },
       () => {
         if (!cancelled) setOffer(null);
@@ -30,6 +39,6 @@ export function useJamPublicOffer(channelId: string, enabled: boolean, refreshKe
     return () => {
       cancelled = true;
     };
-  }, [channelId, enabled, refreshKey]);
-  return enabled && offer?.channelId === channelId ? offer.answer : null;
+  }, [channelId, enabled, opening]);
+  return enabled && offer?.channelId === channelId && offer.opening === opening ? offer.answer : null;
 }
