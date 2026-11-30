@@ -99,6 +99,14 @@ final class JamRecordModel {
     private(set) var isPlaying = false
     private(set) var seekRevision = 0
     var confirmingSilent = false
+    /// What the person silenced or soloed in their own ears. Local: it moves a
+    /// player's volume and never touches what is recorded or sent.
+    private(set) var listen = JamListenMix()
+    /// A finger is on the lanes or the bar.
+    private(set) var isScrubbing = false
+    /// The one-line "only you hear this" note: shown until the studio closes
+    /// the first time lanes were on screen.
+    private(set) var listenHintVisible: Bool
 
     // Sending
     private(set) var progress: Double = 0
@@ -110,6 +118,10 @@ final class JamRecordModel {
     @ObservationIgnored private let audioSession = JamRecordingSession()
     @ObservationIgnored private let store: JamLatencyStore
     @ObservationIgnored private let review = JamEngine()
+    @ObservationIgnored private let hintStore: JamListenHintStore
+    /// The transport was playing when a scrub began: it goes on from where the
+    /// finger lets go.
+    @ObservationIgnored private var resumeAfterScrub = false
     @ObservationIgnored private var recorder: JamRecorder?
     @ObservationIgnored private var calibrator: JamCalibrator?
     @ObservationIgnored private var ticker: Task<Void, Never>?
@@ -132,7 +144,8 @@ final class JamRecordModel {
 
     init(
         channel: Channel, server: Server, destination: Destination, band: [JamTrack],
-        addable: [JamInstrument], instrument: JamInstrument, store: JamLatencyStore = JamLatencyStore()
+        addable: [JamInstrument], instrument: JamInstrument, store: JamLatencyStore = JamLatencyStore(),
+        hintStore: JamListenHintStore = JamListenHintStore()
     ) {
         self.channel = channel
         self.server = server
@@ -141,6 +154,8 @@ final class JamRecordModel {
         self.addable = addable
         self.instrument = instrument
         self.store = store
+        self.hintStore = hintStore
+        listenHintVisible = !hintStore.seen
         latency = JamLatencyRules.estimate(outputLatency: 0, inputLatency: 0)
         review.onInterruption = { [weak self] in self?.reviewStopped() }
     }
@@ -322,6 +337,7 @@ final class JamRecordModel {
         if let take { stems.append(takeStem(take)) }
         let failures = review.load(stems)
         if !failures.isEmpty { notice = .unplayable(failures.count) }
+        applyListenMix()
     }
 
     private func takeStem(_ take: JamTake) -> JamEngine.Stem {
@@ -435,6 +451,7 @@ final class JamRecordModel {
         let recorder = JamRecorder()
         let failures = recorder.loadBand(bandStems())
         if !failures.isEmpty { notice = .unplayable(failures.count) }
+        for track in band { recorder.setBandAudible(listen.isAudible(track.id), for: track.id) }
         recorder.onEvent = { [weak self] event in self?.recorderEvent(event) }
         let raw = Self.takesDirectory().appendingPathComponent("\(UUID().uuidString)-raw.caf")
         let countIn: JamCountIn? = countInOn ? .standard : nil
@@ -598,6 +615,7 @@ final class JamRecordModel {
     }
 
     private func backToSetup(notice: Notice?) {
+        listen.forget(Self.takeId)
         take = nil
         edits = JamTakeEdits()
         levels = []
@@ -607,6 +625,7 @@ final class JamRecordModel {
         self.notice = notice
         phase = .setup
         loadReview()
+        try? review.seek(to: 0)
     }
 
     // MARK: - Review
@@ -639,8 +658,78 @@ final class JamRecordModel {
     }
 
     func seek(to positionMs: Double) {
+        guard canScrub else { return }
         if isPlaying { playReview(from: positionMs) } else { try? review.seek(to: positionMs) }
         seekRevision += 1
+    }
+
+    /// Where the person may move the playhead: in the studio before a take
+    /// (to choose where to listen from) and in the review. Never while the
+    /// take is being recorded, which always starts at the beginning of the song.
+    var canScrub: Bool {
+        (phase == .setup || phase == .review) && refusal == nil && review.durationMs > 0
+    }
+
+    /// The play button shows "pause" for a song that goes on after a scrub too.
+    var isPlayingOrResuming: Bool { isPlaying || resumeAfterScrub }
+
+    /// A finger came down on the lanes or the bar. A playing song goes quiet
+    /// while the finger moves (restarting every player sixty times a second
+    /// would be a stutter, not a scrub) and goes on where it lets go.
+    func beginScrub() {
+        guard canScrub, !isScrubbing else { return }
+        isScrubbing = true
+        resumeAfterScrub = isPlaying
+        if isPlaying {
+            review.pause()
+            isPlaying = false
+            playTicker?.cancel()
+        }
+        seekRevision += 1
+    }
+
+    func scrub(to positionMs: Double) {
+        guard isScrubbing else { return }
+        try? review.seek(to: positionMs)
+        seekRevision += 1
+    }
+
+    func endScrub() {
+        guard isScrubbing else { return }
+        isScrubbing = false
+        if resumeAfterScrub {
+            resumeAfterScrub = false
+            playReview(from: review.positionMs)
+        }
+        seekRevision += 1
+    }
+
+    // MARK: Mute and solo (this phone's ears only)
+
+    func toggleMute(_ id: String) {
+        listen.toggleMute(id)
+        listenChanged()
+    }
+
+    func toggleSolo(_ id: String) {
+        listen.toggleSolo(id)
+        listenChanged()
+    }
+
+    private func listenChanged() {
+        applyListenMix()
+        // Told once it has been used, so it is not shown again next time.
+        if listenHintVisible { hintStore.markSeen() }
+        seekRevision += 1
+    }
+
+    /// Hand the mix to every engine that is playing: the review's and, while a
+    /// take is being recorded, the recorder's band.
+    private func applyListenMix() {
+        for id in review.stemIds { review.setAudible(listen.isAudible(id), for: id) }
+        if let recorder {
+            for track in band { recorder.setBandAudible(listen.isAudible(track.id), for: track.id) }
+        }
     }
 
     private func reviewStopped() {
@@ -824,6 +913,7 @@ final class JamRecordModel {
         recorder?.cancel()
         recorder = nil
         review.tearDown()
+        if listenHintVisible, !band.isEmpty || take != nil { hintStore.markSeen() }
         if let routeObserver { NotificationCenter.default.removeObserver(routeObserver) }
         if let take { discardFile(take) }
         take = nil

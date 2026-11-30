@@ -7,6 +7,11 @@ import SwiftUI
 ///
 /// The flow and the wording follow the web's studio (`jam-studio.tsx`), with
 /// one deliberate difference: there is no camera in this build.
+///
+/// LISTENING. Before a take and in the review the lanes can be scrubbed (tap or
+/// drag, or the bar by the clock) and every lane has a speaker button that
+/// silences it for the person's own ears. None of it reaches the server or the
+/// file that is sent (`JamListenRules.swift`).
 struct JamStudioView: View {
     @Environment(SessionStore.self) private var session
     @Environment(VoiceModel.self) private var voice
@@ -252,11 +257,66 @@ struct JamStudioView: View {
             }
             .padding(.horizontal, Metrics.hPadding)
             let tl = model.bandTimeline
+            let _ = model.seekRevision
             JamStudioLanes(
                 tracks: model.band, originMs: tl.originMs, spanMs: max(1, tl.durationMs),
-                moving: model.isPlaying, position: { model.positionMs }, laneHeight: 38
+                moving: model.isPlaying || model.isScrubbing, position: { model.positionMs }, laneHeight: 44,
+                scrub: scrubActions, listening: listening
             )
+            if model.canScrub {
+                scrubReadout(duration: model.reviewDurationMs)
+                    .padding(.horizontal, Metrics.hPadding)
+                if model.positionMs >= 1000 {
+                    Text("Recording always starts from the beginning of the song.")
+                        .font(JamFont.text(12)).foregroundStyle(Palette.paperMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, Metrics.hPadding)
+                        .accessibilityIdentifier("jam.studio.startsAtZero")
+                }
+            }
+            if model.listenHintVisible { JamListenHint() }
         }
+    }
+
+    // MARK: Listening (scrub, mute, solo)
+
+    private var scrubActions: JamStudioLanes.Scrub? {
+        guard model.canScrub else { return nil }
+        return .init(
+            begin: { model.beginScrub() }, move: { model.scrub(to: $0) }, end: { model.endScrub() }
+        )
+    }
+
+    private var listening: JamStudioLanes.Listening {
+        .init(mix: model.listen, mute: { model.toggleMute($0) }, solo: { model.toggleSolo($0) })
+    }
+
+    /// The clock and the slim bar beside it.
+    private func scrubReadout(duration: Double) -> some View {
+        HStack(spacing: 12) {
+            clockLabel(duration: duration)
+            scrubBar(duration: duration)
+        }
+    }
+
+    private func clockLabel(duration: Double) -> some View {
+        TimelineView(.animation(minimumInterval: 0.2, paused: !model.isPlaying)) { _ in
+            let _ = model.seekRevision
+            Text(verbatim: "\(JamTime.clock(model.positionMs)) / \(JamTime.clock(duration))")
+                .font(JamFont.text(15, .medium).monospacedDigit())
+                .foregroundStyle(Palette.paperMuted)
+                .fixedSize()
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func scrubBar(duration: Double) -> some View {
+        JamScrubBar(
+            durationMs: duration, position: { model.positionMs },
+            moving: model.isPlaying || model.isScrubbing,
+            begin: { model.beginScrub() }, move: { model.scrub(to: $0) }, end: { model.endScrub() },
+            revision: model.seekRevision
+        )
     }
 
     private var countInRow: some View {
@@ -432,7 +492,8 @@ struct JamStudioView: View {
             JamStudioLanes(
                 tracks: model.band, originMs: bandTl.originMs, spanMs: span,
                 live: .init(instrument: model.instrument, levels: model.levels, elapsedMs: max(0, model.elapsedMs)),
-                moving: model.phase == .recording, position: { max(0, model.elapsedMs) }
+                moving: model.phase == .recording, position: { max(0, model.elapsedMs) },
+                listening: listening
             )
             .padding(.vertical, 4)
         }
@@ -461,11 +522,14 @@ struct JamStudioView: View {
                     banner("The microphone did not pick anything up. Send it anyway?", tone: Palette.warning, id: "jam.studio.silent")
                 }
                 let tl = model.timeline
+                let _ = model.seekRevision
                 JamStudioLanes(
                     tracks: model.lanes, originMs: tl.originMs, spanMs: max(1, tl.durationMs),
-                    highlightId: JamRecordModel.takeId, moving: model.isPlaying,
-                    position: { model.positionMs }, laneHeight: 48
+                    highlightId: JamRecordModel.takeId, moving: model.isPlaying || model.isScrubbing,
+                    position: { model.positionMs }, laneHeight: 48,
+                    scrub: scrubActions, listening: listening
                 )
+                if model.listenHintVisible { JamListenHint() }
                 transport(duration: tl.durationMs)
                 nudgeCard
                 latencyNote
@@ -477,25 +541,28 @@ struct JamStudioView: View {
     }
 
     private func transport(duration: Double) -> some View {
-        HStack(spacing: 14) {
-            Button { model.togglePlay() } label: {
-                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                    .font(JamFont.text(22, .bold))
-                    .foregroundStyle(Palette.inkDeep)
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 56, height: 56)
-                    .background(Circle().fill(Palette.signal))
+        let play = Button { model.togglePlay() } label: {
+            Image(systemName: model.isPlayingOrResuming ? "pause.fill" : "play.fill")
+                .font(JamFont.text(22, .bold))
+                .foregroundStyle(Palette.inkDeep)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 56, height: 56)
+                .background(Circle().fill(Palette.signal))
+        }
+        .buttonStyle(JamTilePressStyle(reduceMotion: reduceMotion))
+        .accessibilityLabel(Text(model.isPlayingOrResuming ? "Pause" : "Play"))
+        .accessibilityIdentifier("jam.studio.play")
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) {
+                play
+                clockLabel(duration: duration)
+                scrubBar(duration: duration)
             }
-            .buttonStyle(JamTilePressStyle(reduceMotion: reduceMotion))
-            .accessibilityLabel(Text(model.isPlaying ? "Pause" : "Play"))
-            .accessibilityIdentifier("jam.studio.play")
-            TimelineView(.animation(minimumInterval: 0.2, paused: !model.isPlaying)) { _ in
-                let _ = model.seekRevision
-                Text(verbatim: "\(JamTime.clock(model.positionMs)) / \(JamTime.clock(duration))")
-                    .font(JamFont.text(15, .medium).monospacedDigit())
-                    .foregroundStyle(Palette.paperMuted)
+            // Large type: the bar goes under the clock instead of being squeezed.
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 14) { play; clockLabel(duration: duration) }
+                scrubBar(duration: duration)
             }
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, Metrics.hPadding)
     }
