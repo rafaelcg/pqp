@@ -499,7 +499,11 @@ row by the system, and the starter told with that reason through `jam-public-not
 moment of a privacy flip or an overwrite change (hooks in `PATCH /api/channels/:id` and the overwrite
 routes), and within a minute for every change with no hook (a role edit, a category change) by
 `sweepJamPublic`. It can come back only by the starter's own publish, refused for as long as the channel
-stays closed.
+stays closed. A starter who was offline gets the reason durably, not only the live toast: the song view
+reads the publication anyway (`unpublished`, `removedReason` = that reason) and shows "Saiu do jam.pqp.gg
+porque o canal deixou de ser aberto a todos." until they dismiss it (remembered per account and song,
+`lib/jam-public-closed.ts`; the string is the server's `CHANNEL_CLOSED_REASON`, pinned by a test that reads
+the server). Client only: no new field or route.
 
 **A later contributor to a public song** is ASKED, in the review step above "Mandar", "Mostrar minha
 parte no jam.pqp.gg", with the three existing answers (show everything, only the sound, hide mine; "yes"

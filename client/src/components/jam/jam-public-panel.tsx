@@ -16,10 +16,12 @@ import {
   useJamPublicMe,
   useJamPublicWaiting,
 } from "@/lib/jam-public-store";
+import { wasClosedWithItsChannel } from "@/lib/jam-public-closed";
 import { cn } from "@/lib/utils";
 import { isolate } from "@/lib/bidi";
 import { useJamInviteButton, type JamInviteSubject } from "./jam-invite";
 import { JamConsentChoices, useConsentAnswer } from "./jam-public-parts";
+import { JamClosedNote, JamPublishBlock } from "./jam-public-notes";
 import { JamPublicSheet } from "./jam-public-sheet";
 
 /**
@@ -215,26 +217,11 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
     !state.loading &&
     !state.lookupFailed;
   if (offersPublish && canPublish) {
-    lines.push(
-      <div
-        key="publish"
-        data-jam-public-line="publish"
-        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-[var(--radius-card)] bg-surface-2 px-3.5 py-2.5"
-      >
-        <p className="min-w-0 flex-1 basis-48 text-[13px] leading-snug text-text-secondary [text-wrap:pretty]">
-          {t("jam.public.switch.hint")}
-        </p>
-        <button
-          type="button"
-          onClick={() => setSheetOpen(true)}
-          data-jam-public-publish=""
-          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-full bg-accent px-4 text-sm font-extrabold text-on-accent outline-none transition-[transform,background-color] duration-[var(--duration-fast)] hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 pointer-coarse:h-11 motion-safe:active:scale-[0.98]"
-        >
-          <Globe className="h-4 w-4" aria-hidden />
-          {t("jam.public.cta.publish")}
-        </button>
-      </div>,
-    );
+    lines.push(<JamPublishBlock key="publish" onPublish={() => setSheetOpen(true)} />);
+  }
+  // A starter who was away when the channel closed finds out here, durably, until they dismiss it.
+  if (me.enabled && isStarter && !publicView && wasClosedWithItsChannel(publication)) {
+    lines.push(<JamClosedNote key="closed" viewerId={viewerId} songId={song.id} />);
   }
   if (me.enabled && isStarter && on && publication) {
     // One fact and the way in. Who answered is in the sheet; the outside requests are listed below the stage.
