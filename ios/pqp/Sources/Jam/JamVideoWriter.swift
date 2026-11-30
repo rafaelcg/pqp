@@ -53,6 +53,13 @@ final class JamVideoWriter: @unchecked Sendable {
     /// test feeds frames faster than a camera and asks to wait instead.
     private let realTime: Bool
     private let queue = DispatchQueue(label: "gg.pqp.jam.videowriter", qos: .userInitiated)
+    /// Frames handed in and not yet handled. The handoff is bounded: past
+    /// `maxQueued` a new frame is dropped at the door instead of retaining one
+    /// more 720x1280 buffer behind a slow encoder.
+    private let gate = NSLock()
+    private var queued = 0
+    private var shed = 0
+    static let maxQueued = 6
 
     // Touched only on `queue`.
     private var writer: AVAssetWriter?
@@ -76,7 +83,18 @@ final class JamVideoWriter: @unchecked Sendable {
 
     /// A frame from the camera, in order. Any thread.
     func offer(_ sample: CMSampleBuffer) {
+        gate.lock()
+        guard !realTime || queued < Self.maxQueued else {
+            shed += 1
+            gate.unlock()
+            return
+        }
+        queued += 1
+        gate.unlock()
         queue.async { [self] in
+            gate.lock()
+            queued -= 1
+            gate.unlock()
             guard !closed else { return }
             if started {
                 append(sample)
@@ -125,8 +143,11 @@ final class JamVideoWriter: @unchecked Sendable {
                             return
                         }
                         let bytes = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+                        gate.lock()
+                        let shedAtTheDoor = shed
+                        gate.unlock()
                         continuation.resume(returning: Result(
-                            url: url, bytes: bytes, frames: frames, droppedFrames: dropped,
+                            url: url, bytes: bytes, frames: frames, droppedFrames: dropped + shedAtTheDoor,
                             firstFrameErrorSeconds: firstError,
                             durationSeconds: max(0, end - (zero ?? end)), width: width, height: height
                         ))

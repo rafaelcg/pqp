@@ -174,6 +174,9 @@ final class JamRecordModel {
     /// A capture whose FLAC could not be written (the disk was full): kept so a
     /// retry can build it again instead of losing the take.
     @ObservationIgnored private var failedBuild: (raw: JamRecorder.Raw, latency: JamLatencyResult)?
+    /// The picture of a take whose audio could not be built (the disk was full):
+    /// kept beside `failedBuild`, so the retry does not lose it.
+    @ObservationIgnored private var failedVideo: JamVideoWriter.Result?
     @ObservationIgnored private var countIn: JamCountIn?
     @ObservationIgnored private var postState = JamPostState()
     @ObservationIgnored private var createdSongId: String?
@@ -285,7 +288,12 @@ final class JamRecordModel {
         refreshRoute()
         observeRoute()
         phase = .setup
-        await loadVideoConfig(session: session)
+        // A song's public answer is PENDING from now until it is read: a send in
+        // that window waits for it (`JamPublicConsent.mustWait`).
+        publicEnabled = session.jamPublic.enabled
+        if publicEnabled, case .song = destination { publicState = .unknown }
+        // The two reads run beside the band's download, not before it.
+        Task { [weak self] in await self?.loadVideoConfig(session: session) }
         await loadBand()
         guard mine == lifecycle, !torn else { return }
     }
@@ -613,8 +621,10 @@ final class JamRecordModel {
             }
             if built == nil, let url = raw.capture.url, FileManager.default.fileExists(atPath: url.path) {
                 // The take is on disk and could not be turned into a FLAC (the
-                // disk is full): kept, so freeing space and trying again works.
+                // disk is full): kept, so freeing space and trying again works,
+                // and its picture with it.
                 self.failedBuild = (raw, latency)
+                self.failedVideo = videoResult
             }
             self.finishBuilding(built, cause: cause, failure: failure, video: videoResult)
         }
@@ -628,14 +638,19 @@ final class JamRecordModel {
         failedBuild = nil
         notice = nil
         phase = .building
-        build(raw: pending.raw, latency: pending.latency, cause: nil, failure: nil)
+        let kept = failedVideo
+        failedVideo = nil
+        build(
+            raw: pending.raw, latency: pending.latency, cause: nil, failure: nil,
+            video: kept.map { result in Task { result } }
+        )
     }
 
     private func finishBuilding(
         _ built: JamTake?, cause: Notice.Cause?, failure: Notice?, video: JamVideoWriter.Result? = nil
     ) {
         guard let built else {
-            if let video { try? FileManager.default.removeItem(at: video.url) }
+            if let video, failedBuild == nil { try? FileManager.default.removeItem(at: video.url) }
             backToSetup(notice: failedBuild != nil ? .buildFailed : (failure ?? (cause.map { .stopped($0, kept: false) } ?? .tooShort)))
             return
         }
@@ -908,8 +923,8 @@ final class JamRecordModel {
     /// SEND, never the recording (`JamPublicConsent.mustWait`).
     private func loadVideoConfig(session: SessionStore) async {
         let config = await session.api.jamConfig(serverId: server.id)
+        guard !torn else { return }
         phoneVideoOffered = JamVideoGate.isOffered(config: config)
-        publicEnabled = session.jamPublic.enabled
         await loadPublicState()
     }
 
@@ -1070,7 +1085,15 @@ final class JamRecordModel {
     func setVideoSkipped(_ skipped: Bool) {
         guard takeVideo != nil, phase == .review || phase == .sending else { return }
         videoSkipped = skipped
-        if skipped { video.pause() }
+        if skipped {
+            video.pause()
+        } else if isPlaying {
+            // The picture comes back in time with the sound: both restart at the
+            // song's present moment.
+            playReview(from: review.positionMs)
+        } else {
+            video.park(atSongMs: review.originMs + review.positionMs)
+        }
         seekRevision += 1
     }
 
@@ -1302,6 +1325,8 @@ final class JamRecordModel {
         removeRaw()
         if let url = failedBuild?.raw.capture.url { try? FileManager.default.removeItem(at: url) }
         failedBuild = nil
+        if let failedVideo { try? FileManager.default.removeItem(at: failedVideo.url) }
+        failedVideo = nil
         if sessionHeld {
             audioSession.deactivate()
             sessionHeld = false
