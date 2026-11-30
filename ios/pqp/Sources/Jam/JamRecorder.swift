@@ -77,6 +77,12 @@ final class JamRecorder {
         band.load(stems)
     }
 
+    /// Whether a band stem is heard in the person's ears while they record. Local
+    /// listening only: the microphone is what is captured.
+    func setBandAudible(_ audible: Bool, for id: String) {
+        band.setAudible(audible, for: id)
+    }
+
     /// Where the band starts on the song: its earliest heard sample. The take is
     /// recorded from here (the web's is song time 0; this one starts at the
     /// first sound, so a part never waits through a silent head), and the

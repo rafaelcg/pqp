@@ -1518,6 +1518,24 @@ wired headphones before and after "Calibrar" and check the take against the
 band on the web; repeat with the speaker and with AirPods (expect the warning
 and a take that needs a nudge); take a call mid-take; pull the headphones mid-take.
 
+**Scrub, mute and solo in the studio** (`JamListenRules.swift`, `JamStudioLanes`).
+Before a take and in the review the lanes can be scrubbed (a tap, a sideways
+drag, or the slim bar by the clock) and every lane has a 44 pt speaker button:
+tap mutes it, long-press hears only that lane (VoiceOver: the default action and
+a named one). The take is a lane too, so the band can be muted to hear the take
+and the take to hear the band. All of it is local listening (a player node's
+volume, `JamEngine.setAudible`, and the recorder's band while recording) and
+never changes the recorded file or what is sent; the one-line "Só pra ti ouvir"
+note shows until the studio has been closed once with lanes on screen. A scrub
+while playing pauses the engine while the finger moves and goes on from where it
+lets go; recording always starts from the beginning of the song. A drag that
+starts up or down is refused at the recogniser (`JamHorizontalTouchSurface`), so
+the setup screen still scrolls from the lanes. Differences from the web studio
+(`jam-studio.tsx`): the web mutes only the band, has no solo in the studio and
+scrubs only on its ruler (its transport slider is off), and its speaker is an
+"M". The wording is the web's (`jam.lane.*`). iOS has no `es` localisation, so
+Spanish speakers get the English source.
+
 **A song link opens in the app.** `JamLinks.song` builds the web's own route,
 `/app/server/<server>/channel/<jam channel>/song/<song>` (shaped like the forum's
 `/post/` link), and `DeepLink` parses the same string into

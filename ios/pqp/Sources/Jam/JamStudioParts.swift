@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // THE STUDIO'S PIECES: the big round button, the lanes with a playhead, the
 // instrument picker, the nudge buttons, the headphones card and the sheets. The
@@ -83,11 +84,28 @@ struct JamRecordButton: View {
 /// lane in colour, the band quieter).
 struct JamStudioLanes: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     struct Live: Equatable {
         var instrument: JamInstrument
         var levels: [Float]
         var elapsedMs: Double
+    }
+
+    /// What a finger on the lanes does to the playhead. A tap is a begin, a move
+    /// and an end in a row.
+    struct Scrub {
+        let begin: () -> Void
+        let move: (Double) -> Void
+        let end: () -> Void
+    }
+
+    /// What a person can do to a lane in their own ears: the speaker button
+    /// mutes it, a long press hears only that one.
+    struct Listening {
+        var mix: JamListenMix
+        let mute: (String) -> Void
+        let solo: (String) -> Void
     }
 
     let tracks: [JamTrack]
@@ -100,10 +118,23 @@ struct JamStudioLanes: View {
     /// the view is not invalidated sixty times a second.
     let position: () -> Double
     var laneHeight: CGFloat = 44
+    var scrub: Scrub?
+    var listening: Listening?
 
-    static let gutter: CGFloat = 84
     private let spacing: CGFloat = 8
     @State private var areaWidth: CGFloat = 0
+    @State private var lastDragMs: Double = 0
+
+    /// The label column: a 44 pt speaker button and the instrument's name. At
+    /// the accessibility sizes the name is dropped (the button says it aloud)
+    /// so the waveforms keep their width.
+    static func gutterWidth(for size: DynamicTypeSize) -> CGFloat {
+        if size.isAccessibilitySize { return 52 }
+        return size >= .xxxLarge ? 112 : 100
+    }
+
+    private var gutterWidth: CGFloat { Self.gutterWidth(for: typeSize) }
+    private var showsNames: Bool { !typeSize.isAccessibilitySize }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -111,50 +142,76 @@ struct JamStudioLanes: View {
             if let live { liveLane(live) }
         }
         .padding(.horizontal, Metrics.hPadding)
+        .overlay(alignment: .trailing) { scrubSurface }
         .overlay { playhead }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-            areaWidth = max(0, width - Metrics.hPadding * 2 - Self.gutter - spacing)
+            areaWidth = max(0, width - Metrics.hPadding * 2 - gutterWidth - spacing)
         }
     }
 
-    private func gutter(for instrument: JamInstrument, name: String?, strong: Bool) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: instrument.symbol)
-                .font(JamFont.text(12, .bold))
-                .foregroundStyle(instrument.color)
-                .frame(width: 16)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: instrument.title)
+    // MARK: The label column
+
+    private func gutter(
+        for instrument: JamInstrument, name: String?, strong: Bool, control: (id: String, spoken: String)?
+    ) -> some View {
+        HStack(spacing: 2) {
+            if let control, let listening {
+                JamLaneMuteButton(
+                    instrument: instrument, spokenName: control.spoken,
+                    audible: listening.mix.isAudible(control.id), soloed: listening.mix.isSoloed(control.id),
+                    mute: { listening.mute(control.id) }, solo: { listening.solo(control.id) }
+                )
+                .accessibilityIdentifier("jam.lane.mute.\(control.id)")
+            } else {
+                Image(systemName: instrument.symbol)
                     .font(JamFont.text(12, .bold))
-                    .foregroundStyle(strong ? Palette.paper : Palette.paperSubtle)
-                if let name, !name.isEmpty {
-                    Text(verbatim: JamBidi.clean(name))
-                        .font(JamFont.text(10))
-                        .foregroundStyle(Palette.paperMuted)
-                }
+                    .foregroundStyle(instrument.color)
+                    .frame(width: 44, height: 44)
+                    .accessibilityHidden(true)
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
+            if showsNames {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: instrument.title)
+                        .font(JamFont.text(12, .bold))
+                        .foregroundStyle(strong ? Palette.paper : Palette.paperSubtle)
+                    if let name, !name.isEmpty {
+                        Text(verbatim: JamBidi.clean(name))
+                            .font(JamFont.text(10))
+                            .foregroundStyle(Palette.paperMuted)
+                    }
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityHidden(true)
+            }
         }
-        .frame(width: Self.gutter, alignment: .leading)
+        .frame(width: gutterWidth, alignment: .leading)
     }
 
     private func lane(_ track: JamTrack) -> some View {
         let isTake = track.id == highlightId
+        let heard = listening?.mix.isAudible(track.id) ?? true
         let span = JamMixRules.fractions(of: track, originMs: originMs, durationMs: spanMs)
+        let spoken = isTake ? "\(track.instrument.title), \(String(localized: "You"))" : JamTrackNaming.spoken(track)
         return HStack(spacing: spacing) {
-            gutter(for: track.instrument, name: isTake ? String(localized: "You") : track.authorName, strong: isTake)
+            gutter(
+                for: track.instrument, name: isTake ? String(localized: "You") : track.authorName, strong: isTake,
+                control: (track.id, spoken)
+            )
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isTake ? track.instrument.color.opacity(0.14) : Palette.surface)
+                    .fill(isTake ? track.instrument.color.opacity(heard ? 0.14 : 0.05) : Palette.surface)
                 TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !moving)) { _ in
                     let global = spanMs > 0 ? position() / spanMs : 0
                     let local = span.end > span.start ? (global - span.start) / (span.end - span.start) : 0
+                    // A lane the person silenced is drawn quiet: the picture says
+                    // what the ears are doing.
+                    let dim = heard ? 1.0 : 0.3
                     JamWaveform(
                         values: JamPeaks.trackBars(track, bars: 120),
-                        color: track.instrument.color.opacity(isTake ? 0.95 : 0.4),
-                        playedColor: isTake ? track.instrument.color : track.instrument.color.opacity(0.85),
-                        played: moving ? min(1, max(0, local)) : 0
+                        color: track.instrument.color.opacity((isTake ? 0.95 : 0.4) * dim),
+                        playedColor: (isTake ? track.instrument.color : track.instrument.color.opacity(0.85)).opacity(dim),
+                        played: min(1, max(0, local))
                     )
                     .frame(width: max(0, (span.end - span.start) * areaWidth), height: laneHeight - 12)
                     .offset(x: span.start * areaWidth)
@@ -162,15 +219,16 @@ struct JamStudioLanes: View {
             }
             .frame(height: laneHeight)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .accessibilityHidden(true)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: isTake ? "\(String(localized: "You")), \(track.instrument.title)" : JamTrackNaming.spoken(track)))
+        .frame(minHeight: max(laneHeight, 44))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: heard)
     }
 
     private func liveLane(_ live: Live) -> some View {
         let fraction = spanMs > 0 ? min(1, max(0, live.elapsedMs / spanMs)) : 0
         return HStack(spacing: spacing) {
-            gutter(for: live.instrument, name: String(localized: "You"), strong: true)
+            gutter(for: live.instrument, name: String(localized: "You"), strong: true, control: nil)
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(live.instrument.color.opacity(0.14))
@@ -182,15 +240,18 @@ struct JamStudioLanes: View {
             .frame(height: laneHeight)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
+        .frame(minHeight: max(laneHeight, 44))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Recording"))
     }
+
+    // MARK: The playhead
 
     private var playhead: some View {
         GeometryReader { proxy in
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moving)) { _ in
                 let fraction = spanMs > 0 ? min(1, max(0, position() / spanMs)) : 0
-                let x = Metrics.hPadding + Self.gutter + spacing + fraction * areaWidth
+                let x = Metrics.hPadding + gutterWidth + spacing + fraction * areaWidth
                 Rectangle()
                     .fill(Palette.paper)
                     .frame(width: 2, height: proxy.size.height)
@@ -201,6 +262,240 @@ struct JamStudioLanes: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
+
+    // MARK: Scrubbing
+
+    /// A transparent layer over the waveforms (not the label column, whose
+    /// buttons must stay tappable): a tap seeks, a sideways drag scrubs. It is
+    /// UIKit underneath because SwiftUI's own drag gesture, even a simultaneous
+    /// one, took every touch that started on a lane away from the screen's
+    /// scroll view: a thumb moving up or down must keep scrolling it.
+    @ViewBuilder
+    private var scrubSurface: some View {
+        if let scrub {
+            JamHorizontalTouchSurface(
+                onTap: { x in
+                    scrub.begin()
+                    scrub.move(at(x))
+                    JamHaptics.tick()
+                    scrub.end()
+                },
+                onPanBegan: { x in
+                    scrub.begin()
+                    JamHaptics.tick()
+                    lastDragMs = at(x)
+                    scrub.move(lastDragMs)
+                },
+                onPanMoved: { x in
+                    let ms = at(x)
+                    if JamScrub.reachedEdge(from: lastDragMs, to: ms, durationMs: spanMs) { JamHaptics.edge() }
+                    lastDragMs = ms
+                    scrub.move(ms)
+                },
+                onPanEnded: { scrub.end() }
+            )
+            .frame(width: max(0, areaWidth))
+            .padding(.trailing, Metrics.hPadding)
+        }
+    }
+
+    private func at(_ x: CGFloat) -> Double {
+        JamScrub.position(forX: Double(x), width: Double(areaWidth), durationMs: spanMs)
+    }
+}
+
+// MARK: - The touch layer
+
+/// Taps and SIDEWAYS pans, and nothing else: a pan whose first movement is up or
+/// down is refused at the recogniser (`JamScrub.intent`), so the scroll view
+/// behind it takes the touch as if this were not here.
+struct JamHorizontalTouchSurface: UIViewRepresentable {
+    let onTap: (CGFloat) -> Void
+    let onPanBegan: (CGFloat) -> Void
+    let onPanMoved: (CGFloat) -> Void
+    let onPanEnded: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan(_:)))
+        pan.delegate = context.coordinator
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap(_:)))
+        view.addGestureRecognizer(pan)
+        view.addGestureRecognizer(tap)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.parent = self
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var parent: JamHorizontalTouchSurface?
+
+        @objc func tap(_ recognizer: UITapGestureRecognizer) {
+            guard recognizer.state == .ended, let view = recognizer.view else { return }
+            parent?.onTap(recognizer.location(in: view).x)
+        }
+
+        @objc func pan(_ recognizer: UIPanGestureRecognizer) {
+            guard let view = recognizer.view else { return }
+            let x = recognizer.location(in: view).x
+            switch recognizer.state {
+            case .began: parent?.onPanBegan(x)
+            case .changed: parent?.onPanMoved(x)
+            case .ended, .cancelled, .failed: parent?.onPanEnded()
+            default: break
+            }
+        }
+
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer, let view = pan.view else { return true }
+            let v = pan.velocity(in: view)
+            return JamScrub.intent(translation: CGSize(width: v.x, height: v.y)) == .horizontal
+        }
+    }
+}
+
+// MARK: - Mute and solo
+
+/// A lane's speaker: a 44 pt target. Tap mutes (or brings back) the lane for the
+/// person's own ears; a long press hears only this lane. VoiceOver gets the same
+/// two as the default action and a named one.
+struct JamLaneMuteButton: View {
+    let instrument: JamInstrument
+    /// "Guitar, by Raf": what VoiceOver says.
+    let spokenName: String
+    let audible: Bool
+    let soloed: Bool
+    let mute: () -> Void
+    let solo: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let tone = soloed ? Palette.signal : (audible ? instrument.color : Palette.warning)
+        ZStack {
+            Circle().fill(soloed ? Palette.signal : tone.opacity(audible ? 0.16 : 0.2))
+            Image(systemName: soloed ? "headphones" : (audible ? "speaker.wave.2.fill" : "speaker.slash.fill"))
+                .font(JamFont.text(13, .bold))
+                .foregroundStyle(soloed ? Palette.inkDeep : tone)
+                .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+        }
+        .frame(width: 32, height: 32)
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            JamHaptics.tick()
+            mute()
+        }
+        .onLongPressGesture(minimumDuration: 0.4) {
+            JamHaptics.edge()
+            solo()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(Text(verbatim: audible ? String(localized: "Mute \(spokenName)") : String(localized: "Unmute \(spokenName)")))
+        .accessibilityValue(soloed ? Text("Only this one") : Text(verbatim: ""))
+        .accessibilityAction { mute() }
+        .accessibilityAction(named: Text(verbatim: soloed ? String(localized: "Hear everyone again") : String(localized: "Hear only \(spokenName)"))) { solo() }
+    }
+}
+
+/// The one line that says what mute and solo do, and what they do not.
+struct JamListenHint: View {
+    var body: some View {
+        Label {
+            Text("Only you hear this. It does not change the song. Press and hold the speaker to hear one track alone.")
+                .font(JamFont.text(12)).foregroundStyle(Palette.paperMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "ear").font(JamFont.text(12)).foregroundStyle(Palette.paperMuted)
+        }
+        .padding(.horizontal, Metrics.hPadding)
+        .accessibilityIdentifier("jam.studio.listenHint")
+    }
+}
+
+// MARK: - The bar by the clock
+
+/// A slim bar for moving through the song with a thumb: tap or drag anywhere on
+/// it. The target is 44 pt tall and the line 4. An adjustable element for
+/// VoiceOver: swipe up or down moves five seconds.
+struct JamScrubBar: View {
+    let durationMs: Double
+    let position: () -> Double
+    var moving: Bool
+    let begin: () -> Void
+    let move: (Double) -> Void
+    let end: () -> Void
+    /// Bumped when the playhead moved without the clock ticking (a seek while
+    /// paused), so a paused bar redraws.
+    var revision = 0
+
+    @State private var dragging = false
+    @State private var lastMs: Double = 0
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = Double(proxy.size.width)
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moving && !dragging)) { _ in
+                let _ = revision
+                let x = JamPlayhead.x(forPositionMs: position(), width: width, durationMs: durationMs)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Palette.border).frame(height: 4)
+                    Capsule().fill(Palette.signal).frame(width: x, height: 4)
+                    Circle().fill(Palette.paper)
+                        .frame(width: dragging ? 16 : 12, height: dragging ? 16 : 12)
+                        .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                        .offset(x: max(0, min(width - 12, x - 6)))
+                }
+                .frame(maxHeight: .infinity)
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let ms = JamScrub.position(forX: Double(value.location.x), width: width, durationMs: durationMs)
+                        if !dragging {
+                            dragging = true
+                            lastMs = position()
+                            begin()
+                            JamHaptics.tick()
+                        }
+                        if JamScrub.reachedEdge(from: lastMs, to: ms, durationMs: durationMs) { JamHaptics.edge() }
+                        lastMs = ms
+                        move(ms)
+                    }
+                    .onEnded { _ in
+                        dragging = false
+                        end()
+                    }
+            )
+        }
+        .frame(height: 44)
+        .frame(minWidth: 96)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Position"))
+        .accessibilityValue(Text(verbatim: JamScrub.spoken(positionMs: position(), durationMs: durationMs)))
+        .accessibilityAdjustableAction { direction in
+            let next = JamScrub.stepped(positionMs: position(), forward: direction == .increment, durationMs: durationMs)
+            begin()
+            move(next)
+            end()
+        }
+        .accessibilityIdentifier("jam.studio.scrubBar")
+    }
+}
+
+/// The scrub's own feedback, apart from the app's `Haptics` (which is the
+/// chat's): a light tick when a finger lands and a firmer one at either end.
+enum JamHaptics {
+    @MainActor static func tick() { UISelectionFeedbackGenerator().selectionChanged() }
+    @MainActor static func edge() { UIImpactFeedbackGenerator(style: .rigid).impactOccurred() }
 }
 
 // MARK: - Level

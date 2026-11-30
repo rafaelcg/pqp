@@ -77,6 +77,9 @@ final class JamEngine {
     private var voices: [String: Voice] = [:]
     private var order: [String] = []
 
+    /// The ids of the stems this engine holds, in mix order.
+    var stemIds: [String] { order }
+
     /// The earliest heard sample of any loaded stem, in song ms.
     private(set) var originMs: Double = 0
     /// The mix length in ms.
