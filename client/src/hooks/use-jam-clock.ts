@@ -33,6 +33,8 @@ export function useEngineClock(engine: JamEngine | null): {
   const last = useRef({ positionMs: 0, durationMs: 0 });
   // A place shown in the engine's stead (`preview`): the engine's ticks keep their length but not their position.
   const shown = useRef<number | null>(null);
+  const engineRef = useRef(engine);
+  engineRef.current = engine;
 
   useEffect(() => {
     if (!engine) {
@@ -70,6 +72,13 @@ export function useEngineClock(engine: JamEngine | null): {
       },
       settle() {
         shown.current = null;
+        // Say where the engine really is, so a bar that was showing the preview does not keep it (a song
+        // opened before the stems arrived leaves the engine stopped at 0).
+        const positionMs = engineRef.current?.player.positionMs() ?? 0;
+        last.current = { ...last.current, positionMs };
+        for (const listener of listeners.current) {
+          listener(positionMs, last.current.durationMs);
+        }
       },
     }),
     [],
