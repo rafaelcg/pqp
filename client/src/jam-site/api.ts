@@ -184,6 +184,8 @@ export async function fetchJamInbox(token: string, signal?: AbortSignal): Promis
               instruments: instruments(raw.instruments),
               by: textOrNull(raw.by),
               at: text(raw.at),
+              // An API that predates the field says nothing: read as on the air, which is what it was.
+              live: raw.live !== false,
             },
           ]
         : [],
@@ -276,5 +278,18 @@ export function noteJamPlay(songId: string): void {
     }).catch(() => undefined);
   } catch {
     // Nothing to do.
+  }
+}
+
+/** "Sair": end every token of the account with the one in hand. Fire and forget; it must outlive the page that sent it. */
+export function endJamSiteToken(token: string): void {
+  try {
+    void fetch(`${base()}/api/jam-site/signout`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      keepalive: true,
+    }).catch(() => undefined);
+  } catch {
+    // The token also ends by itself, and by the app's own sign-out.
   }
 }

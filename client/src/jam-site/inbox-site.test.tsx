@@ -2,7 +2,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { JAM_SIGNED_IN_KEY, JAM_SITE_TOKEN_KEY } from "@/lib/jam-signed-in";
+import { setJamSiteMarker } from "@/lib/jam-intent";
+import { JAM_SIGNED_IN_KEY, JAM_SITE_TOKEN_COOKIE, JAM_SITE_TOKEN_KEY } from "@/lib/jam-signed-in";
 import { loadJamLocale } from "@/lib/i18n/jam-site";
 import { AskProvider } from "./auth-sheet";
 import { InboxProvider } from "./inbox-context";
@@ -54,6 +55,7 @@ beforeEach(() => {
   localStorage.setItem(JAM_SITE_TOKEN_KEY, JSON.stringify({ token: TOKEN, until: Date.now() + 60_000 }));
 });
 afterEach(() => {
+  setJamSiteMarker(false);
   act(() => root?.unmount());
   host?.remove();
   root = null;
@@ -80,6 +82,7 @@ async function mount(stub: ReturnType<typeof reply>, enabled = true, children?: 
 }
 
 const text = (selector: string) => host!.querySelector(selector)?.textContent ?? null;
+const openMenu = () => act(() => host!.querySelector<HTMLButtonElement>("[data-jam-account-menu]")!.click());
 
 describe("with a part waiting on a song of the signed-in person", () => {
   const waiting = inbox({
@@ -96,8 +99,9 @@ describe("with a part waiting on a song of the signed-in person", () => {
     const cta = host!.querySelector<HTMLAnchorElement>("[data-jam-inbox-cta]")!;
     expect(cta.textContent).toBe("Ouvir");
     expect(cta.getAttribute("href")).toBe(`/app?jam=${SONG}`);
-    // The chip is the site's own page, not the app's.
-    expect(host!.querySelector("[data-jam-account]")?.getAttribute("href")).toBe("/jam?mine=1");
+    // The chip is an account menu, and its "Tuas músicas" is the site's own page, not the app's.
+    openMenu();
+    expect(host!.querySelector("[data-jam-menu-mine]")?.getAttribute("href")).toBe("/jam?mine=1");
   });
 
   it("closing the line keeps it closed, and the badge still counts what waits", async () => {
@@ -176,11 +180,12 @@ describe("the site as it was", () => {
     expect(host!.querySelector("[data-jam-account]")?.getAttribute("href")).toBe("/app?jam=mine");
   });
 
-  it("asks nothing without a token, and the chip stays the app's", async () => {
+  it("asks nothing without a token, and Tuas músicas stays the app's", async () => {
     localStorage.removeItem(JAM_SITE_TOKEN_KEY);
     await mount(reply(200, inbox()));
     expect(fetched).toEqual([]);
-    expect(host!.querySelector("[data-jam-account]")?.getAttribute("href")).toBe("/app?jam=mine");
+    openMenu();
+    expect(host!.querySelector("[data-jam-menu-mine]")?.getAttribute("href")).toBe("/app?jam=mine");
   });
 
   it("a 200 that is not the shape is an error to retry, never an empty inbox", async () => {
@@ -193,11 +198,13 @@ describe("the site as it was", () => {
     await mount(reply(401, { error: "Unauthorized" }));
     expect(host!.querySelector("[data-jam-badge]")).toBeNull();
     expect(host!.querySelector("[data-jam-inbox-line]")).toBeNull();
-    expect(host!.querySelector("[data-jam-account]")?.getAttribute("href")).toBe("/app?jam=mine");
+    openMenu();
+    expect(host!.querySelector("[data-jam-menu-mine]")?.getAttribute("href")).toBe("/app?jam=mine");
   });
 
   it("a signed-out visitor is never asked, and Entrar is a Jam link when the inbox is on", async () => {
     localStorage.removeItem(JAM_SIGNED_IN_KEY);
+    setJamSiteMarker(true);
     await mount(reply(200, inbox()));
     expect(fetched).toEqual([]);
     const entrar = host!.querySelector<HTMLAnchorElement>("[data-jam-signin]")!;
@@ -246,8 +253,66 @@ describe("Tuas músicas on the site", () => {
 
   it("without a token it offers to sign in, with Tuas músicas as where to come back to", async () => {
     localStorage.removeItem(JAM_SITE_TOKEN_KEY);
+    setJamSiteMarker(true);
     await mount(reply(200, inbox()), true, <MinePage />);
     const entrar = host!.querySelector<HTMLAnchorElement>("[data-jam-mine='off'] [data-jam-signin]")!;
     expect(entrar.getAttribute("href")).toMatch(/^\/app\?jam=mine&ref=jam&site=jam/);
+  });
+});
+
+describe("Sair, from the site", () => {
+  it("is in the account menu, and leaving ends the token, takes every local copy and goes to the app to sign out there", async () => {
+    document.cookie = `${JAM_SITE_TOKEN_COOKIE}=${TOKEN}; Path=/`;
+    const assigned: string[] = [];
+    const location = { ...window.location, assign: (href: string) => void assigned.push(href) };
+    vi.stubGlobal("location", location);
+    const stub = reply(200, inbox());
+    await mount(stub);
+    expect(host!.querySelector("[data-jam-menu]")).toBeNull();
+    openMenu();
+    const out = host!.querySelector<HTMLButtonElement>("[data-jam-signout]")!;
+    expect(out.textContent).toBe("Sair");
+    act(() => out.click());
+    // The token that proves who is leaving ends every token, in a request that outlives the page.
+    const signout = fetched.find((one) => one.url.includes("/api/jam-site/signout"));
+    expect(signout).toMatchObject({ authorization: `Bearer ${TOKEN}` });
+    expect(stub.mock.calls.find(([url]) => String(url).includes("/signout"))?.[1]).toMatchObject({ method: "POST", keepalive: true });
+    // Nothing of the session is left on the site: hint, token, storage.
+    expect(localStorage.getItem(JAM_SIGNED_IN_KEY)).toBeNull();
+    expect(localStorage.getItem(JAM_SITE_TOKEN_KEY)).toBeNull();
+    expect(document.cookie).not.toContain(JAM_SITE_TOKEN_COOKIE);
+    // And the app's origin signs the account out and sends the person back.
+    expect(assigned).toEqual(["/app?jamout=1"]);
+  });
+
+  it("is not there with the flag off: the chip is the link it always was", async () => {
+    await mount(reply(200, inbox()), false);
+    expect(host!.querySelector("[data-jam-account-menu]")).toBeNull();
+    expect(host!.querySelector("[data-jam-signout]")).toBeNull();
+  });
+
+  it("the menu closes on Escape", async () => {
+    await mount(reply(200, inbox()));
+    openMenu();
+    expect(host!.querySelector("[data-jam-menu]")).not.toBeNull();
+    act(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+    expect(host!.querySelector("[data-jam-menu]")).toBeNull();
+  });
+});
+
+describe("a song that went off the air", () => {
+  it("is said plainly, with no link to a page that is not there, and the line can still be closed", async () => {
+    await mount(
+      reply(
+        200,
+        inbox({
+          answers: [{ id: "33333333-3333-4333-8333-333333333333", kind: "accepted", songId: SONG, title: "Fim de tarde", instruments: ["bass"], by: "Rafael", at: "2026-11-29T11:00:00.000Z", live: false }],
+        }),
+      ),
+    );
+    expect(text("[data-jam-inbox-text]")).toBe('"Fim de tarde" saiu do ar.');
+    expect(host!.querySelector("[data-jam-inbox-cta]")).toBeNull();
+    act(() => host!.querySelector<HTMLButtonElement>("[data-jam-inbox-close]")!.click());
+    expect(host!.querySelector("[data-jam-inbox-line]")).toBeNull();
   });
 });

@@ -850,6 +850,8 @@ export const jamSiteAnswerSchema = z.object({
   /** First name of the starter; null when the account is gone. */
   by: z.string().nullable(),
   at: z.string(),
+  /** False when the song went off the air: the site says so instead of linking to a page that is not there. */
+  live: z.boolean(),
 });
 export type JamSiteAnswer = z.infer<typeof jamSiteAnswerSchema>;
 

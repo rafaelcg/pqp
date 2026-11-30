@@ -82,6 +82,8 @@ const { resetFeatureFlagsForTests, setGlobalFlag, startFeatureFlags } = await im
 const { resetJamPublicCountersForTests } = await import("../services/jam-public.js");
 const { takeJamPublicNoticesForTests, takeJamTakeDecisionsForTests } = await import("../services/jam-public-notify.js");
 const { recordAcquisition } = await import("../services/acquisition.js");
+const { adminBlockJamPublisher } = await import("../services/jam-public.js");
+const { deleteAccount } = await import("../services/account.js");
 const { mintJamSiteToken, verifyJamSiteToken, JAM_SITE_TOKEN_TTL_MS } = await import("../services/jam-site-token.js");
 const { resetJamSiteRateLimits } = await import("./jam-public-routes.js");
 
@@ -363,7 +365,7 @@ describeDb("the Jam site's inbox", () => {
       ["vocals", "refused"],
     ]);
     const accepted = hers.answers.find((one) => one.kind === "accepted")!;
-    expect(accepted).toMatchObject({ songId: song, title: "Fim de tarde", by: "Rafael", instruments: ["bass"] });
+    expect(accepted).toMatchObject({ songId: song, title: "Fim de tarde", by: "Rafael", instruments: ["bass"], live: true });
 
     const mineNow = await inboxOf(starter);
     expect(mineNow.waiting).toEqual([]);
@@ -375,7 +377,7 @@ describeDb("the Jam site's inbox", () => {
 
   it("the token opens that one route and nothing else, and a forged, expired or foreign one is a plain 401", async () => {
     const token = await mint(starter);
-    expect(verifyJamSiteToken(token)).toBe(starter.id);
+    expect(verifyJamSiteToken(token)).toMatchObject({ userId: starter.id });
 
     // The same Bearer against a route that resolves a session is nobody: 401, not an answer.
     const asClerk = await call(null, "GET", "/api/jam-public/inbox", undefined, { Authorization: `Bearer ${token}` });
@@ -388,10 +390,10 @@ describeDb("the Jam site's inbox", () => {
     expect((await inboxWith("garbage")).status).toBe(401);
     expect((await inboxWith(`${token}x`)).status).toBe(401);
     const [prefix, payload, signature] = token.split(".") as [string, string, string];
-    const swapped = Buffer.from(JSON.stringify({ u: other.id, e: Date.now() + 60_000 })).toString("base64url");
+    const swapped = Buffer.from(JSON.stringify({ u: other.id, e: Date.now() + 60_000, g: 0 })).toString("base64url");
     expect((await inboxWith(`${prefix}.${swapped}.${signature}`)).status).toBe(401);
     expect(payload).not.toBe(swapped);
-    const minted = mintJamSiteToken(starter.id, Date.now() - JAM_SITE_TOKEN_TTL_MS - 1000)!;
+    const minted = mintJamSiteToken(starter.id, 0, Date.now() - JAM_SITE_TOKEN_TTL_MS - 1000)!;
     expect(verifyJamSiteToken(minted.token)).toBeNull();
     expect((await inboxWith(minted.token)).status).toBe(401);
     // A Clerk-shaped JWT and a playlist-style token are not this token.
@@ -400,7 +402,7 @@ describeDb("the Jam site's inbox", () => {
     process.env.CLERK_SECRET_KEY = "sk_test_another_key";
     expect(verifyJamSiteToken(token)).toBeNull();
     process.env.CLERK_SECRET_KEY = previous;
-    expect(verifyJamSiteToken(token)).toBe(starter.id);
+    expect(verifyJamSiteToken(token)).toMatchObject({ userId: starter.id });
   });
 
   it("an account being deleted stops answering at once, and the answer is per person and never cached", async () => {
@@ -434,6 +436,116 @@ describeDb("the Jam site's inbox", () => {
       expect((await call(starter, "POST", "/api/jam-site/session")).status).toBe(200);
     }
     expect((await call(starter, "POST", "/api/jam-site/session")).status).toBe(429);
+  });
+
+  it("a sign-out ends every token of the account: from the site with its own token, and from the app with the session", async () => {
+    const first = await mint(starter);
+    const second = await mint(starter);
+    expect((await inboxWith(first)).status).toBe(200);
+    // "Sair" on the site: the token that proves who is leaving ends them all, itself included.
+    const out = await call(null, "POST", "/api/jam-site/signout", undefined, { Authorization: `Bearer ${first}` });
+    expect(out.status, JSON.stringify(out.body)).toBe(200);
+    expect((await inboxWith(first)).status).toBe(401);
+    expect((await inboxWith(second)).status).toBe(401);
+    // Signing out again with a dead token is a plain 401, and another account is untouched.
+    expect((await call(null, "POST", "/api/jam-site/signout", undefined, { Authorization: `Bearer ${first}` })).status).toBe(401);
+    expect((await inboxWith(await mint(other))).status).toBe(200);
+    // Coming back through the app mints a new one that works.
+    const again = await mint(starter);
+    expect((await inboxWith(again)).status).toBe(200);
+    // The app's own sign-out (the session, not the token) does the same.
+    expect((await call(starter, "POST", "/api/jam-site/revoke")).status).toBe(200);
+    expect((await inboxWith(again)).status).toBe(401);
+    // GET is not a sign-out, and a Clerk-shaped caller cannot reach the token's door.
+    expect((await call(null, "GET", "/api/jam-site/signout", undefined, { Authorization: `Bearer ${await mint(starter)}` })).status).toBe(405);
+  });
+
+  it("a block of the publisher and the start of a deletion end the token too, by the generation and by the read", async () => {
+    const token = await mint(taker);
+    expect((await inboxWith(token)).status).toBe(200);
+    await adminBlockJamPublisher({ userId: taker.id, blocked: true, reason: "test" }, { kind: "dashboard" });
+    const epoch = async (id: string) =>
+      (await getPool().query<{ e: number }>(`SELECT jam_site_token_epoch AS e FROM users WHERE id = $1`, [id])).rows[0]!.e;
+    expect(await epoch(taker.id)).toBe(1);
+    expect((await inboxWith(token)).status).toBe(401);
+    // Even a token minted at the NEW generation is refused while the account is blocked: the read checks, not only the bump.
+    await getPool().query(`DELETE FROM jam_public_blocks WHERE user_id = $1`, [taker.id]);
+    const fresh = await mint(taker);
+    await getPool().query(`INSERT INTO jam_public_blocks (user_id) VALUES ($1)`, [taker.id]);
+    expect((await inboxWith(fresh)).status).toBe(401);
+    await getPool().query(`DELETE FROM jam_public_blocks WHERE user_id = $1`, [taker.id]);
+    expect((await inboxWith(fresh)).status).toBe(200);
+    // Deleting an account ends its tokens as the deletion starts (the Clerk delete is stubbed, so the row may be
+    // gone by the time this asks: either way the token answers nothing).
+    const doomed = await mint(other);
+    expect((await inboxWith(doomed)).status).toBe(200);
+    await deleteAccount(other.id, other.clerk_id).catch(() => undefined);
+    expect((await inboxWith(doomed)).status).toBe(401);
+  });
+
+  it("an unpublished song leaves every part of the inbox: no waiting part, no line to open it, no page to link to", async () => {
+    const song = await startSong();
+    const bass = await addTrack(taker, song, "bass");
+    const vocals = await addTrack(taker, song, "vocals");
+    expect((await call(starter, "PATCH", `/api/jam-tracks/${bass.body.track.id}`, { inMix: true })).status).toBe(200);
+    await vi.waitFor(async () => expect((await inboxOf(taker)).answers).toHaveLength(1));
+    expect((await inboxOf(starter)).waiting).toHaveLength(1);
+    expect((await inboxOf(taker)).sent).toHaveLength(2);
+
+    await getPool().query(`UPDATE jam_public_songs SET unpublished_at = NOW() WHERE song_id = $1`, [song]);
+    const mineNow = await inboxOf(starter);
+    // The badge no longer counts a part on a song nobody can open, and "Ouvir" has nothing to open.
+    expect(mineNow.waiting).toEqual([]);
+    expect(mineNow.songs).toEqual([]);
+    const hers = await inboxOf(taker);
+    expect(hers.sent).toEqual([]);
+    // The sender's "accepted" line is still there, and says the song is gone instead of linking to it.
+    expect(hers.answers).toHaveLength(1);
+    expect(hers.answers[0]).toMatchObject({ songId: song, live: false });
+    expect(vocals.status).toBe(201);
+
+    // A deleted song has nothing to tell at all.
+    await getPool().query(`UPDATE jam_songs SET deleted_at = NOW() WHERE id = $1`, [song]);
+    expect((await inboxOf(taker)).answers).toEqual([]);
+  });
+
+  it("a block in either direction takes a person out of the inbox: no name, no count, no answer", async () => {
+    const song = await startSong();
+    const bass = await addTrack(taker, song, "bass");
+    const drums = await addTrack(other, song, "vocals");
+    expect((await inboxOf(starter)).waiting[0]).toMatchObject({ count: 2 });
+    const block = (who: Actor, whom: Actor) =>
+      getPool().query(`INSERT INTO user_blocks (user_id, blocked_user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [who.id, whom.id]);
+
+    // The starter blocked the taker: her part is not counted and her name is not the one on the line.
+    await block(starter, taker);
+    let waiting = (await inboxOf(starter)).waiting;
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0]).toMatchObject({ count: 1, from: "Other", instruments: ["vocals"] });
+    await getPool().query(`DELETE FROM user_blocks`);
+
+    // The taker blocked the starter: the same, from the other side.
+    await block(taker, starter);
+    waiting = (await inboxOf(starter)).waiting;
+    expect(waiting[0]).toMatchObject({ count: 1, from: "Other" });
+    // And the taker sees neither the starter's answer nor her own part on the starter's song.
+    expect((await call(starter, "PATCH", `/api/jam-tracks/${bass.body.track.id}`, { inMix: true })).status).toBe(200);
+    expect((await inboxOf(taker)).sent).toEqual([]);
+    expect((await inboxOf(taker)).answers).toEqual([]);
+    await getPool().query(`DELETE FROM user_blocks`);
+    expect((await inboxOf(taker)).sent).toHaveLength(1);
+    expect(drums.status).toBe(201);
+  });
+
+  it("with the flag off nothing is written about where an account came from", async () => {
+    await flag("jam_site_inbox", false);
+    await getPool().query(`UPDATE users SET created_at = NOW() WHERE id = $1`, [other.id]);
+    expect(await recordAcquisition(other.id, { ref: "jam", site: "jam", landing: "/app" })).toBe(true);
+    const row = await getPool().query<{ at: Date | null; ref: string }>(
+      `SELECT jam_site_origin_at AS at, acquisition_ref AS ref FROM users WHERE id = $1`,
+      [other.id],
+    );
+    expect(row.rows[0]).toMatchObject({ at: null, ref: "jam" });
   });
 
   it("siteOrigin is the first touch's `site: jam` and nothing else, once", async () => {

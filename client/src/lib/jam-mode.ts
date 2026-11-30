@@ -22,6 +22,8 @@ import type { PublicJamRoute } from "@/lib/jam-public-links";
  *  - a Jam link brought them here: the visit's handover from the site is alive, or the address is
  *    already a Jam view (`/app/jam/...`).
  *
+ * With the flag off nothing here ever draws: no jam mode, no holding screen, no marker on a link.
+ *
  * Anybody else (a member of a server who opens a public jam, an operator, an account made through
  * pqp.gg) is on the app exactly as before, and so is a jam-born account that opens `/app` on its
  * own with no Jam link: this is what a Jam link does, not what an account is.
@@ -48,8 +50,10 @@ export function jamModeState(input: JamModeInput): JamModeState {
     return "off";
   }
   if (!input.configLoaded) {
-    // The answer decides whether the chat app may be drawn at all: hold, briefly, rather than flash it.
-    return input.gaveUp ? "off" : "wait";
+    // The answer decides whether the chat app may be drawn at all, so somebody this browser KNOWS is jam-born
+    // is held, briefly, rather than shown a flash of it. Anybody else is not held: with the flag off (which the
+    // app only learns from this very answer) a Jam link is exactly what it is on main, no holding screen for anyone.
+    return input.bornHere && !input.gaveUp ? "wait" : "off";
   }
   if (!input.siteInbox) {
     return "off";

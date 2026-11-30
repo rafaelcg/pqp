@@ -7922,6 +7922,8 @@
   "jam.howto.you": "Tu parte va aquí",
   "jam.howto.instruments": "Sirve cualquier instrumento: {list}, y lo que sea que toques.",
   "jam.song.more": "Más opciones de la canción",
+  "jam.mode.openPqp": "Abrir pqp",
+  "jam.mode.signOut": "Salir",
   "jam.share.title": "Mandar al chat",
   "jam.share.search": "Buscar un canal",
   "jam.share.loading": "Cargando los canales",

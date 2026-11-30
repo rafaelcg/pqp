@@ -3199,6 +3199,13 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition_signup_s INTEGER;
 -- where it keeps the chat app's first-run surfaces off a person who came to jam. A timestamp
 -- and no default, so adding it rewrites nothing.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS jam_site_origin_at TIMESTAMPTZ;
+-- The generation of the Jam site's read-only inbox token (`jam_site_inbox`,
+-- services/jam-site-token.ts). A token carries the generation it was minted at and the inbox
+-- read answers only while it still equals this column, so bumping it revokes every token of
+-- the account at once: sign-out (from the app or from the site), an operator's block of the
+-- publisher, and the start of an account deletion all do. Read together with
+-- `deletion_started_at` and `jam_public_blocks`, so a missed bump is still a refusal.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS jam_site_token_epoch INTEGER NOT NULL DEFAULT 0;
 
 -- --------------------------------------------------------------- connections
 --

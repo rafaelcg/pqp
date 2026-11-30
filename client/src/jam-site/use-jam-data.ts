@@ -1,5 +1,6 @@
 import type { PublicJamSong, PublicJamSongDetail } from "@pqp/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { setJamSiteMarker } from "@/lib/jam-intent";
 import { fetchJam, fetchJamConfig, fetchJamList, JamApiError } from "./api";
 import { FEATURED_WINDOW, pickFeatured, type FeaturedOptions } from "./featured";
 import type { Instrument } from "./instruments";
@@ -51,6 +52,7 @@ export function useJamConfig(): { state: ConfigState; teaser: boolean; inbox: bo
       (config) => {
         setTeaser(config.teaser === true);
         setInbox(config.enabled && config.inbox === true);
+        setJamSiteMarker(config.enabled && config.inbox === true);
         setState(config.enabled ? "on" : "off");
       },
       (error: unknown) => {

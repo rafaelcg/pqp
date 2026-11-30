@@ -253,8 +253,12 @@ describe("the site's read-only token", () => {
     expect(hosted).toContain(`${JAM_SITE_TOKEN_COOKIE}=${TOKEN}`);
     expect(hosted).toContain("Domain=.pqp.gg");
     expect(hosted).toContain("Secure");
-    expect(hosted).toContain("SameSite=Lax");
+    // The token is read from script and never has to be sent on a cross-site navigation: Strict (the hint beside it is Lax).
+    expect(hosted).toContain("SameSite=Strict");
+    expect(hosted).not.toContain("SameSite=Lax");
+    expect(hosted).toContain("Path=/;");
     expect(hosted).toContain(`Max-Age=${7 * 24 * 60 * 60}`);
+    expect(hintCookie("Ana", "jam.pqp.gg", true)).toContain("SameSite=Lax");
     const local = tokenCookie(TOKEN, now + 60_000, now, "localhost", false);
     expect(local).not.toContain("Domain=");
     expect(local).not.toContain("Secure");

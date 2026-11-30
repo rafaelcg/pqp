@@ -33,6 +33,7 @@ const answer = (patch: Partial<JamSiteAnswer> = {}): JamSiteAnswer => ({
   instruments: ["bass"],
   by: "Rafael",
   at: "2026-11-29T11:00:00.000Z",
+  live: true,
   ...patch,
 });
 

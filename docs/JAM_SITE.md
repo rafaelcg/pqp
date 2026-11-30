@@ -428,10 +428,30 @@ reaches it, and this token never reaches a route that resolves a session). It li
 song titles, first names, states and cover addresses: no media, no ids of people, no
 write, nothing else accepts the token. The key is derived from `CLERK_SECRET_KEY`
 (`pqp-jam-site-inbox`) so the playlist tokens and this one cannot verify as each other.
-The honest cost of a stateless token is no revocation: a copied one reads an inbox list
-until it expires (and a deleted account stops answering at once, the route asks the
-database). It is a bearer secret in a cookie a script on any `*.pqp.gg` host can read;
-what it can read is what the page itself draws. 401 on the site is "nothing", never an
+A token is revocable: it carries the account's generation (`users.jam_site_token_epoch`) and the
+read answers only while it is current. **Sign-out** (from the site or from the app), an operator's
+**block** of the publisher and the start of an **account deletion** bump it, and the read also refuses
+a deleting or blocked account whatever the generation says, so a bump missed on some path is still a
+refusal. It lives seven days rather than one on purpose: the person it is for comes back DAYS later to
+a friend's part, and a shorter life would take the badge from exactly them; the app renews it on every
+boot. It is a bearer secret in a cookie a script on any `*.pqp.gg` host can read, and the cookie is
+script-readable **because the site's script must send it as a Bearer to `api.pqp.gg`**; an `HttpOnly`
+cookie would need the API to read it from a credentialed cross-origin request, a wider door than the
+one read it buys. So it is scoped as tightly as that allows: `Domain=.pqp.gg` (the one thing the two
+origins share), `Secure`, `SameSite=Strict`, seven days at most; what it can read is what the page
+itself draws.
+
+**"Sair".** The account chip is an account menu while the flag is on ("Tuas músicas", "Sair"), and
+jam mode has the same two exits in the song's own "more" menu, with "Abrir o pqp" (the only door
+from jam mode into the app, in no strip and no card). From the site, "Sair" ends the account's tokens
+with the one in hand (`POST /api/jam-site/signout`, a request that outlives the page), clears
+`pqp_jam_tok`, the hint cookie and every stored copy, and goes to the app's origin
+(`/app?jamout=1`), which ends the tokens again with the session (`POST /api/jam-site/revoke`), signs
+the account out of Clerk and lands on the site signed out. A person already signed out when it
+arrives goes straight to the site.
+
+**A jam-born person who types `pqp.gg/app` themselves gets the normal app.** That is intended: they
+chose to go there, and jam mode is what a Jam link does, not what an account is. 401 on the site is "nothing", never an
 error: no badge, no line, the chip goes back to the app's own "Tuas músicas".
 
 **The choice (A): the site draws the list, the app draws the accept.** Two ways were on
@@ -455,15 +475,17 @@ no corner cards, no "Baixa o app", no import. Closing a song, the back arrow and
 "Tuas músicas" all leave for the site (`JamPublicHost`'s `siteOnly`; the way out waits a
 moment for the token, `leaveForSite`, because a navigation aborts a request on its way).
 While the Jam config is on its way the app holds with the Jam holding screen rather than
-drawing the chat app. Anybody else is on the app as before: a member of a server who opens
+drawing the chat app, but only for somebody this browser already knows is jam-born (`pqp:jam-born`,
+scoped to one account id): with the flag off, or for anybody else, nothing is ever held. Anybody else is on the app as before: a member of a server who opens
 a public jam, and a jam-born account that opens `/app` with no Jam link. The age gate and
 the jam path of the first run (`lib/onboarding.ts`, age only) are untouched.
 
 **How an account is known to be jam-born.** There was no durable marker: `acquisition_ref`
 is a free label (a clip's `ref=clip-ana` is a jam door too). Every link the site hands
-to the app now ends with `site=jam` (`jamAttributionQuery`); `acquisitionFromLocation`
+to the app now ends with `site=jam` **while the flag is on** (`jamAttributionQuery`, switched on by
+the site's config; with the flag off the links are exactly what they were); `acquisitionFromLocation`
 reads it (that one value only) into the first-touch acquisition, which the app already
-sends once after sign-up; `recordAcquisition` writes `users.jam_site_origin_at` in the same
+sends once after sign-up; `recordAcquisition` writes `users.jam_site_origin_at` (only with the flag on) in the same
 guarded first-touch UPDATE (a timestamp, no default, a day-old account at most). It reaches
 the client as `siteOrigin` on `GET /api/jam-public/config` (flag on only). For the seconds
 before that read can say so, the browser keeps a marker scoped to ONE account id

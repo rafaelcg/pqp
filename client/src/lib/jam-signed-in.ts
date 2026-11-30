@@ -90,9 +90,9 @@ export function hintCookieDomain(hostname: string): string | null {
   return host === "pqp.gg" || host.endsWith(".pqp.gg") ? ".pqp.gg" : null;
 }
 
-function cookieAttributes(hostname: string, secure: boolean, maxAgeSeconds: number): string {
+function cookieAttributes(hostname: string, secure: boolean, maxAgeSeconds: number, sameSite: "Lax" | "Strict" = "Lax"): string {
   const domain = hintCookieDomain(hostname);
-  return `Path=/; Max-Age=${maxAgeSeconds}; SameSite=Lax${domain ? `; Domain=${domain}` : ""}${secure ? "; Secure" : ""}`;
+  return `Path=/; Max-Age=${maxAgeSeconds}; SameSite=${sameSite}${domain ? `; Domain=${domain}` : ""}${secure ? "; Secure" : ""}`;
 }
 
 /** The `document.cookie` assignment that records the hint. */
@@ -281,13 +281,23 @@ export function isJamSiteToken(value: unknown): value is string {
   return typeof value === "string" && TOKEN_SHAPE.test(value);
 }
 
+/**
+ * WHY THIS COOKIE IS NOT `HttpOnly`, AND HOW TIGHT IT IS. The site (`jam.pqp.gg`) must send the token as a Bearer to
+ * `api.pqp.gg`, so its script has to read it; an `HttpOnly` cookie would need the API to read it from a credentialed
+ * cross-origin request (CORS with credentials on `api.pqp.gg`, and a CSRF-safe answer for every route that would then
+ * see a cookie), a wider door than the one read it buys. So it is a script-readable cookie scoped as narrowly as the
+ * design allows: `Domain=.pqp.gg` (the one thing the app's origin and the site share, there is no narrower), `Secure`,
+ * `SameSite=Strict` (the browser never has to send it on a cross-site navigation, and the site never needs it sent: it
+ * reads it from script), seven days at most, and it opens one read-only list that sign-out, a block and a deletion end
+ * (`users.jam_site_token_epoch`). The hint cookie beside it stays `Lax`: it grants nothing.
+ */
 export function tokenCookie(token: string, expiresAtMs: number, now: number, hostname: string, secure: boolean): string {
   const seconds = Math.max(0, Math.min(Math.floor((expiresAtMs - now) / 1000), Math.floor(JAM_SITE_TOKEN_MAX_MS / 1000)));
-  return `${JAM_SITE_TOKEN_COOKIE}=${token}; ${cookieAttributes(hostname, secure, seconds)}`;
+  return `${JAM_SITE_TOKEN_COOKIE}=${token}; ${cookieAttributes(hostname, secure, seconds, "Strict")}`;
 }
 
 export function clearedTokenCookie(hostname: string, secure: boolean): string {
-  return `${JAM_SITE_TOKEN_COOKIE}=; ${cookieAttributes(hostname, secure, 0)}`;
+  return `${JAM_SITE_TOKEN_COOKIE}=; ${cookieAttributes(hostname, secure, 0, "Strict")}`;
 }
 
 export function tokenFromCookieHeader(header: string | null | undefined): string | null {

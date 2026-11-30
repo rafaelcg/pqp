@@ -45,6 +45,9 @@ export function lineText(line: InboxLine): string {
       : jt("inbox.line.partAnon", { instrument, title: group.title });
   }
   const { answer } = line;
+  if (!answer.live) {
+    return jt("inbox.line.gone", { title: answer.title });
+  }
   const instrument = listOf(answer.instruments.map(instrumentName), locale) || instrumentName("other");
   if (answer.kind === "refused") {
     return jt("inbox.line.refused", { instrument, title: answer.title });
@@ -71,7 +74,7 @@ export function InboxLineCard() {
       <Link href={minePath(mount)} className={button("primary", "md")} data-jam-inbox-cta="">
         {jt("inbox.line.see")}
       </Link>
-    ) : (
+    ) : !line.answer.live ? null : (
       <Link
         href={jamPath(mount, { kind: "song", songId: line.answer.songId })}
         onClick={() => dismissLine(line)}

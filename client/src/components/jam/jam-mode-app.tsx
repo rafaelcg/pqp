@@ -1,9 +1,12 @@
+import { ExternalLink, LogOut } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { useLocation } from "react-router-dom";
 import { JamHoldingScreen } from "@/components/onboarding/jam-holding-screen";
+import type { ContextMenuItemDef } from "@/components/ui/context-menu";
 import { useTranslation } from "@/lib/i18n";
-import type { JamHandover } from "@/lib/jam-handover";
-import { leaveForSite } from "@/lib/jam-site-session";
+import { clearJamHandover, type JamHandover } from "@/lib/jam-handover";
+import { JamModeMenuContext } from "@/lib/jam-mode-menu";
+import { leaveForSite, signOutOfJam } from "@/lib/jam-site-session";
 import { jamSiteHomeUrl, parsePublicJamPath } from "@/lib/jam-public-links";
 import { usePublicJamRequest } from "@/lib/jam-public-nav";
 import { JamPublicHost } from "./jam-public-host";
@@ -35,7 +38,7 @@ export function JamModeApp({
   handover: JamHandover | null;
   onClosed: () => void;
 }) {
-  const { locale } = useTranslation();
+  const { t, locale } = useTranslation();
   const location = useLocation();
   const route = parsePublicJamPath(location.pathname);
   const request = usePublicJamRequest();
@@ -63,10 +66,31 @@ export function JamModeApp({
     [handover, route],
   );
 
+  // The only door out of jam mode into the app, and the only way to leave the account: two entries in the song's own
+  // "more" menu. A person who types pqp.gg/app themselves gets the app and never sees these (`docs/JAM_SITE.md`).
+  const accountItems = useMemo<ContextMenuItemDef[]>(
+    () => [
+      {
+        id: "jam-mode-open-pqp",
+        label: t("jam.mode.openPqp"),
+        icon: ExternalLink,
+        onSelect: () => {
+          // The hand-over is spent: with it alive, `/app` would be read as a Jam link and sent straight back.
+          clearJamHandover();
+          window.location.assign("/app");
+        },
+      },
+      { id: "jam-mode-sign-out", label: t("jam.mode.signOut"), icon: LogOut, onSelect: () => void signOutOfJam(locale) },
+    ],
+    [t, locale],
+  );
+
   return (
-    <div data-jam-mode="" className="relative h-full min-h-dvh bg-surface-0 text-text">
-      {nothingOpen ? <JamHoldingScreen handover={holding} /> : null}
-      <JamPublicHost viewerId={viewerId} ready onClosed={onClosed} siteOnly />
-    </div>
+    <JamModeMenuContext.Provider value={accountItems}>
+      <div data-jam-mode="" className="relative h-full min-h-dvh bg-surface-0 text-text">
+        {nothingOpen ? <JamHoldingScreen handover={holding} /> : null}
+        <JamPublicHost viewerId={viewerId} ready onClosed={onClosed} siteOnly />
+      </div>
+    </JamModeMenuContext.Provider>
   );
 }

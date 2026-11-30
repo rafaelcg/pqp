@@ -1,5 +1,5 @@
 import { MoonIcon as Moon, Music2Icon, SunIcon as Sun, UserIcon, XIcon } from "./icons";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { jamLanguage, jt } from "@/lib/i18n/jam-site";
 import { useAsk } from "./auth-sheet";
 import { jamAttribution, mainHref } from "./attribution";
@@ -9,7 +9,7 @@ import { jamIntentHref } from "@/lib/jam-intent";
 import { chooseLanguage, JAM_LANGUAGES, withLanguage } from "./language";
 import { Link, mainOrigin, useJamRoute } from "./router";
 import { jamPath } from "./route";
-import { appHref, useSignedIn } from "./session";
+import { appHref, signOutFromSite, useSignedIn } from "./session";
 import { setBrightness, useBrightness } from "./theme";
 import { buttonClass } from "./ui";
 import { cn } from "./util";
@@ -49,6 +49,76 @@ export function ThemeToggle() {
  * "Entrar". Both are drawn at every width: at 390 px "Entrar" used to be hidden
  * altogether (finding m10), which left a signed-out phone with no way to sign in.
  */
+const MENU_ITEM =
+  "flex min-h-11 w-full items-center rounded-[var(--radius-control)] px-3 text-left text-[15px] font-semibold text-text outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus-ring";
+
+/**
+ * The account chip as a menu (only while `jam_site_inbox` is on). Two entries: "Tuas músicas" and "Sair". "Sair" ends
+ * the site's token, takes every local copy away and goes to the app's origin to sign out of the account there
+ * (`signOutFromSite`), and comes back to this site signed out. Closes on an outside press and on Escape.
+ */
+function AccountMenu({
+  chip,
+  label,
+  title,
+  className,
+  mine,
+}: {
+  chip: ReactNode;
+  label: string;
+  title: string;
+  className: string;
+  mine: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const press = (event: PointerEvent) => {
+      if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", press);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("pointerdown", press);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  return (
+    <div ref={box} className="relative" onClick={(event) => (event.target as HTMLElement).closest("[role=menuitem]") && setOpen(false)}>
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        title={title}
+        data-jam-account=""
+        data-jam-account-menu=""
+        onClick={() => setOpen((before) => !before)}
+        className={className}
+      >
+        {chip}
+      </button>
+      {open && (
+        <div
+          role="menu"
+          aria-label={jt("account.menu")}
+          data-jam-menu=""
+          className="absolute right-0 top-full z-40 mt-2 w-56 rounded-[var(--radius-panel)] border border-border bg-surface-1 p-1 shadow-lg"
+        >
+          {mine}
+          <button type="button" role="menuitem" data-jam-signout="" onClick={signOutFromSite} className={MENU_ITEM}>
+            {jt("account.signOut")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AccountLink() {
   const signedIn = useSignedIn();
   const inbox = useInbox();
@@ -91,6 +161,28 @@ function AccountLink() {
     );
     const title = signedIn.name ? `${signedIn.name} · ${jt("nav.account")}` : jt("nav.account");
     const className = cn(buttonClass.base, buttonClass.ghost, "h-11 gap-1.5 px-1 text-sm min-[390px]:gap-2 sm:pl-1.5 sm:pr-4");
+    if (inbox.enabled) {
+      // The inbox is on: the chip is an account menu ("Tuas músicas", "Sair"), so a person who came to jam can leave.
+      return (
+        <AccountMenu
+          chip={chip}
+          label={label}
+          title={title}
+          className={className}
+          mine={
+            onSite ? (
+              <Link role="menuitem" href={minePath(mount)} className={MENU_ITEM} data-jam-menu-mine="">
+                {jt("nav.account")}
+              </Link>
+            ) : (
+              <a role="menuitem" href={appHref("/app?jam=mine")} className={MENU_ITEM} data-jam-menu-mine="">
+                {jt("nav.account")}
+              </a>
+            )
+          }
+        />
+      );
+    }
     return onSite ? (
       <Link href={minePath(mount)} aria-label={label} title={title} data-jam-account="" className={className}>
         {chip}

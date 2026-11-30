@@ -218,5 +218,8 @@
   "song.sent.waiting": "Tua parte de {instrument} tá esperando {name}.",
   "song.sent.waitingAnon": "Tua parte de {instrument} tá esperando quem começou a jam.",
   "song.sent.in": "Tua parte de {instrument} entrou nessa música.",
-  "song.sent.refused": "Tua parte de {instrument} não entrou desta vez."
+  "song.sent.refused": "Tua parte de {instrument} não entrou desta vez.",
+  "account.menu": "Menu da conta",
+  "account.signOut": "Sair",
+  "inbox.line.gone": "\"{title}\" saiu do ar."
 }

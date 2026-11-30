@@ -1,6 +1,7 @@
 import type { AcquisitionInput } from "@pqp/shared";
 import { getPool } from "../db.js";
 import { clampLimit } from "../lib/http.js";
+import { jamSiteInboxEnabled } from "../lib/jam-public-config.js";
 import { logEvent } from "../lib/log.js";
 
 /**
@@ -120,7 +121,7 @@ export async function recordAcquisition(
      WHERE id = $1
        AND acquisition_at IS NULL
        AND created_at > now() - interval '1 day'`,
-    [userId, ...values, signupSeconds, input.site === "jam"],
+    [userId, ...values, signupSeconds, input.site === "jam" && jamSiteInboxEnabled()],
   );
   if ((result.rowCount ?? 0) > 0) {
     logAcquired(userId, input);

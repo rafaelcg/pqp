@@ -71,6 +71,16 @@ export function jamSiteHomeUrl(where: Where = window.location, lang: string | nu
 }
 
 /**
+ * The site's home for somebody who just signed out: no `signed=1` (they are not), the app's language on the hosted
+ * instance so the site does not flip to the browser's.
+ */
+export function jamSiteSignedOutUrl(where: Where = window.location, lang: string | null = null): string {
+  const hosted = hostedOnPqp(where.hostname);
+  const base = jamSiteBase(where);
+  return hosted && lang ? `${base}?lang=${encodeURIComponent(lang)}` : base;
+}
+
+/**
  * The site's own "Tuas músicas" (`/?mine=1` on the host, `/jam?mine=1` on a path mount): the songs a
  * person started and the parts they sent, drawn by the site (`jam_site_inbox`). Like the home, it says
  * the visitor is signed in and carries the app's language on the hosted instance.

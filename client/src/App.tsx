@@ -491,8 +491,8 @@ import {
 } from "@/lib/jam-intent";
 import { noteJamHandover, useJamArrival } from "@/lib/jam-handover";
 import { jamBornHere, jamModeState, rememberJamBorn } from "@/lib/jam-mode";
-import { ensureJamSiteToken } from "@/lib/jam-site-session";
-import { parsePublicJamPath } from "@/lib/jam-public-links";
+import { ensureJamSiteToken, signOutOfJam } from "@/lib/jam-site-session";
+import { jamSiteSignedOutUrl, parsePublicJamPath } from "@/lib/jam-public-links";
 import { forgetSignedIn, rememberSignedIn } from "@/lib/jam-signed-in";
 import {
   listenToPublicJam,
@@ -1039,7 +1039,7 @@ function useSignedOutInvitePreview(
 }
 
 function ClerkAppGate() {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const { isLoaded, isSignedIn } = useAuth();
   const { signIn, setActive } = useSignIn();
   const location = useLocation();
@@ -1252,7 +1252,12 @@ function ClerkAppGate() {
   useEffect(() => {
     if (clerkSaysSignedOut) {
       forgetSignedIn();
+      // Already signed out when "Sair" arrived from the Jam site: nothing to end, the site is where they go.
+      if (new URLSearchParams(location.search).get("jamout") === "1") {
+        window.location.replace(jamSiteSignedOutUrl(window.location, locale));
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clerkSaysSignedOut]);
 
   if (!isLoaded) {
@@ -3883,6 +3888,15 @@ function MainAppContent({
   useEffect(() => {
     setAuthTokenProvider(resolveToken);
   }, [resolveToken]);
+
+  // "Sair" from the Jam site (`?jamout=1`, `lib/jam-site-session.ts`): declared AFTER the token provider above, so the
+  // request that ends the site's tokens leaves with the session's Authorization.
+  const jamSignOutRequested = new URLSearchParams(location.search).get("jamout") === "1";
+  useEffect(() => {
+    if (jamSignOutRequested) {
+      void signOutOfJam(locale);
+    }
+  }, [jamSignOutRequested, locale]);
 
   // `null` until the config probe answers; unknown is not the same as off.
   // DECLARED AFTER the token provider effect above on purpose: effects run in
@@ -8858,6 +8872,13 @@ function MainAppContent({
       ensureJamSiteToken(jamSiteAccountId);
     }
   }, [bootstrapReady, jamSiteAccountId, jamPublicMe.siteInbox]);
+  // The server says this account came from the Jam site: this browser remembers it (for ONE account id), so the next
+  // visit through a Jam link is held for the config instead of showing a flash of the app (`lib/jam-mode.ts`).
+  useEffect(() => {
+    if (jamPublicMe.siteOrigin && jamSiteAccountId) {
+      rememberJamBorn(jamSiteAccountId);
+    }
+  }, [jamPublicMe.siteOrigin, jamSiteAccountId]);
   const jamModeRoute = parsePublicJamPath(location.pathname);
   const jamModeWaiting = bootstrapReady && !jamPublicMe.loaded && (jamArrival !== null || jamModeRoute !== null);
   // What the wait is for: a different Jam link is a different wait, with its own six seconds.
@@ -11286,6 +11307,11 @@ function MainAppContent({
         });
       }
     : null;
+
+  if (jamSignOutRequested) {
+    // Leaving: nothing of the app is drawn on the way out.
+    return <div data-jam-signing-out="" aria-busy="true" className="h-full min-h-dvh bg-surface-0" />;
+  }
 
   if (bootstrapError) {
     return (

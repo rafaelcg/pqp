@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { acquisitionFromLocation, peekAcquisition, rememberAcquisitionFromLocation } from "./acquisition";
 import {
   JAM_ATTRIBUTION_TTL_MS,
@@ -6,7 +6,9 @@ import {
   currentJamAttribution,
   jamAttributionFromSearch,
   jamAttributionQuery,
+  setJamSiteMarker,
   jamIntentFromSearch,
+  jamBetaIntentHref,
   jamMainHref,
   rememberJamAttribution,
   jamIntentHref,
@@ -57,7 +59,7 @@ describe("the URL", () => {
   it("\"my songs\" is an intent of its own, the one the site's account chip hands over (round 3, N-3)", () => {
     expect(jamIntentFromSearch("?jam=mine")).toEqual({ kind: "mine" });
     expect(jamIntentFromSearch("?jam=MINE&ref=jam")).toEqual({ kind: "mine" });
-    expect(jamIntentHref({ kind: "mine" })).toBe("/app?jam=mine&ref=jam&site=jam");
+    expect(jamIntentHref({ kind: "mine" })).toBe("/app?jam=mine&ref=jam");
     expect(jamReturnPath({ kind: "mine" })).toBe("/jam");
     const storage = new Map<string, string>();
     const store = {
@@ -99,9 +101,9 @@ describe("the URL", () => {
     const intent = { kind: "song", songId: ID, record: true, instrument: "keys", act: null, trackId: null } as const;
     const href = jamIntentHref(intent, "https://pqp.gg");
     // No `ref` on the site's own address: the hand-over says `ref=jam`.
-    expect(href).toBe(`https://pqp.gg/app?jam=${ID}&record=1&instrument=keys&ref=jam&site=jam`);
+    expect(href).toBe(`https://pqp.gg/app?jam=${ID}&record=1&instrument=keys&ref=jam`);
     expect(jamIntentFromSearch(new URL(href).search)).toEqual(intent);
-    expect(jamIntentHref({ kind: "new" })).toBe("/app?jam=new&ref=jam&site=jam");
+    expect(jamIntentHref({ kind: "new" })).toBe("/app?jam=new&ref=jam");
   });
 
   it("names where the app sends somebody back to", () => {
@@ -190,8 +192,8 @@ describe("attribution through the hand-over", () => {
   const intent = { kind: "song", songId: ID, record: true, instrument: null, act: null, trackId: null } as const;
 
   it("says ref=jam when the site was opened with no ref", () => {
-    expect(jamAttributionQuery(null)).toBe("ref=jam&site=jam");
-    expect(jamAttributionQuery({ utm_source: "newsletter" })).toBe("ref=jam&utm_source=newsletter&site=jam");
+    expect(jamAttributionQuery(null)).toBe("ref=jam");
+    expect(jamAttributionQuery({ utm_source: "newsletter" })).toBe("ref=jam&utm_source=newsletter");
     expect(jamIntentHref(intent, "https://pqp.gg", null)).toContain("&ref=jam");
   });
 
@@ -276,8 +278,27 @@ describe("attribution through the hand-over", () => {
   });
 
   it("keeps the attribution on a plain link to the main site", () => {
+    expect(jamMainHref("/app", "https://pqp.gg", null)).toBe("https://pqp.gg/app?ref=jam");
+    expect(jamMainHref("/c/ensaio", "https://pqp.gg", { ref: "clip-ana" })).toBe("https://pqp.gg/c/ensaio?ref=clip-ana");
+    expect(jamMainHref("/", "", null)).toBe("/?ref=jam");
+  });
+});
+
+describe("the Jam site marker (`site=jam`)", () => {
+  afterEach(() => setJamSiteMarker(false));
+
+  it("is not on any link while jam_site_inbox is off: every link is exactly what it was", () => {
+    expect(jamAttributionQuery(null)).toBe("ref=jam");
+    expect(jamIntentHref({ kind: "mine" }, "https://pqp.gg")).toBe("https://pqp.gg/app?jam=mine&ref=jam");
+    expect(jamMainHref("/app", "https://pqp.gg", null)).toBe("https://pqp.gg/app?ref=jam");
+    expect(jamBetaIntentHref("https://pqp.gg", null)).not.toContain("site=");
+  });
+
+  it("is on every link, last, once the site's config says the flag is on", () => {
+    setJamSiteMarker(true);
+    expect(jamAttributionQuery(null)).toBe("ref=jam&site=jam");
+    expect(jamAttributionQuery({ ref: "clip-ana", utm_source: "x" })).toBe("ref=clip-ana&utm_source=x&site=jam");
+    expect(jamIntentHref({ kind: "mine" }, "https://pqp.gg")).toBe("https://pqp.gg/app?jam=mine&ref=jam&site=jam");
     expect(jamMainHref("/app", "https://pqp.gg", null)).toBe("https://pqp.gg/app?ref=jam&site=jam");
-    expect(jamMainHref("/c/ensaio", "https://pqp.gg", { ref: "clip-ana" })).toBe("https://pqp.gg/c/ensaio?ref=clip-ana&site=jam");
-    expect(jamMainHref("/", "", null)).toBe("/?ref=jam&site=jam");
   });
 });

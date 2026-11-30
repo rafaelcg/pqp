@@ -218,5 +218,8 @@
   "song.sent.waiting": "Your {instrument} is waiting for {name}.",
   "song.sent.waitingAnon": "Your {instrument} is waiting for whoever started this jam.",
   "song.sent.in": "Your {instrument} is in this song.",
-  "song.sent.refused": "Your {instrument} did not make it this time."
+  "song.sent.refused": "Your {instrument} did not make it this time.",
+  "account.menu": "Account menu",
+  "account.signOut": "Sign out",
+  "inbox.line.gone": "\"{title}\" is no longer on the air."
 }

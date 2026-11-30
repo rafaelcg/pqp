@@ -13,10 +13,14 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  * Stateless: an HMAC over the account and an expiry, with a key derived from the same root as
  * the other capability tokens (`CLERK_SECRET_KEY`, purpose-bound `pqp-jam-site-inbox`, so the
  * playlist tokens and this one can never verify as each other) and no table to keep. The price
- * of that is no revocation: a copied token reads a person's inbox titles until it expires, so
- * it is seven days at most, the app renews it on every boot, and a deleted account stops
- * answering at once (the route asks the database). Writes, media and every other route are
- * out of its reach, which is the point of not putting the Clerk session on the site.
+ * of statelessness would be no revocation, so a token carries the account's generation
+ * (`users.jam_site_token_epoch`) and the read answers only while it is still current: sign-out
+ * (from the app or from the site), an operator's block of the publisher and the start of an
+ * account deletion bump it, and the read also refuses a deleting or blocked account whatever the
+ * generation says. It lives seven days, not one: the person it is for comes back DAYS later to a
+ * friend's part, and a shorter life would take the badge from exactly them; the app renews it on
+ * every boot. Writes, media and every other route are out of its reach, which is the point of not
+ * putting the Clerk session on the site.
  */
 
 export const JAM_SITE_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -26,6 +30,8 @@ const PREFIX = "jst1";
 interface Claims {
   u: string;
   e: number;
+  /** The account's `jam_site_token_epoch` when this was minted: a bump (sign-out, block, deletion) ends it. */
+  g: number;
 }
 
 function secret(): string | null {
@@ -44,6 +50,7 @@ function sign(payload: string, key: string): string {
 /** A token for this account, or null when the server has no key (so the feature cannot run). */
 export function mintJamSiteToken(
   userId: string,
+  epoch: number,
   now: number = Date.now(),
 ): { token: string; expiresAt: string } | null {
   const key = secret();
@@ -51,12 +58,15 @@ export function mintJamSiteToken(
     return null;
   }
   const expires = now + JAM_SITE_TOKEN_TTL_MS;
-  const payload = Buffer.from(JSON.stringify({ u: userId, e: expires } satisfies Claims)).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ u: userId, e: expires, g: epoch } satisfies Claims)).toString("base64url");
   return { token: `${PREFIX}.${payload}.${sign(payload, key)}`, expiresAt: new Date(expires).toISOString() };
 }
 
-/** The account a token names, or null for anything malformed, forged or expired. */
-export function verifyJamSiteToken(token: string | undefined, now: number = Date.now()): string | null {
+/** The account and generation a token names, or null for anything malformed, forged or expired. */
+export function verifyJamSiteToken(
+  token: string | undefined,
+  now: number = Date.now(),
+): { userId: string; epoch: number } | null {
   const key = secret();
   if (!key || !token) {
     return null;
@@ -73,10 +83,16 @@ export function verifyJamSiteToken(token: string | undefined, now: number = Date
   }
   try {
     const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as Partial<Claims>;
-    if (typeof claims.u !== "string" || typeof claims.e !== "number" || claims.e <= now) {
+    if (
+      typeof claims.u !== "string" ||
+      typeof claims.e !== "number" ||
+      claims.e <= now ||
+      typeof claims.g !== "number" ||
+      !Number.isInteger(claims.g)
+    ) {
       return null;
     }
-    return claims.u;
+    return { userId: claims.u, epoch: claims.g };
   } catch {
     return null;
   }

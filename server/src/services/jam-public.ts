@@ -2391,6 +2391,8 @@ export async function adminBlockJamPublisher(
          ON CONFLICT (user_id) DO UPDATE SET reason = EXCLUDED.reason, blocked_at = NOW()`,
         [body.userId, body.reason ?? null, "userId" in actor ? actor.userId : null],
       );
+      // A blocked publisher's Jam site token ends with the block (`users.jam_site_token_epoch`).
+      await client.query(`UPDATE users SET jam_site_token_epoch = jam_site_token_epoch + 1 WHERE id = $1`, [body.userId]);
     } else {
       await client.query(`DELETE FROM jam_public_blocks WHERE user_id = $1`, [body.userId]);
     }

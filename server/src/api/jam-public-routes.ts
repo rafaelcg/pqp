@@ -62,7 +62,12 @@ import {
   type JamPublicActor,
 } from "../services/jam-public.js";
 import { jamPlays, jamPlayViewer } from "../services/jam-public-plays.js";
-import { jamSiteAccountActive, jamSiteInboxFor } from "../services/jam-site-inbox.js";
+import {
+  jamSiteAccountActive,
+  jamSiteInboxFor,
+  jamSiteTokenEpochOf,
+  revokeJamSiteTokens,
+} from "../services/jam-site-inbox.js";
 import { bearerOf, mintJamSiteToken, verifyJamSiteToken } from "../services/jam-site-token.js";
 import { ackJamTakeNotice, listJamTakeNotices } from "../services/jam-take-notices.js";
 import { computeMemberPermissions } from "../services/permissions.js";
@@ -308,6 +313,7 @@ export async function handleJamPublicPublicRoute(
 // ------------------------------------------------------ the site's inbox door
 
 const INBOX_PATH = "/api/jam-site/inbox";
+const SIGNOUT_PATH = "/api/jam-site/signout";
 /** A page load of the site, and the tab coming back into view: a few a minute at most. */
 const inboxLimiter = createRateLimiter({ capacity: 30, refillPerSecond: 0.5 });
 const inboxAddressLimiter = createRateLimiter({ capacity: 120, refillPerSecond: 2 });
@@ -344,12 +350,13 @@ export async function handleJamSiteInboxRoute(
   res: ServerResponse,
   pathname: string,
 ): Promise<boolean> {
-  if (pathname !== INBOX_PATH || !jamSiteInboxEnabled()) {
+  if ((pathname !== INBOX_PATH && pathname !== SIGNOUT_PATH) || !jamSiteInboxEnabled()) {
     return false;
   }
+  const signout = pathname === SIGNOUT_PATH;
   try {
-    if (req.method !== "GET") {
-      res.setHeader("Allow", "GET, OPTIONS");
+    if (req.method !== (signout ? "POST" : "GET")) {
+      res.setHeader("Allow", `${signout ? "POST" : "GET"}, OPTIONS`);
       sendError(res, 405, "Method not allowed", req);
       return true;
     }
@@ -359,19 +366,26 @@ export async function handleJamSiteInboxRoute(
       sendError(res, 429, "Too many requests", req);
       return true;
     }
-    const userId = verifyJamSiteToken(bearerOf(req.headers.authorization));
-    if (!userId) {
+    const claims = verifyJamSiteToken(bearerOf(req.headers.authorization));
+    if (!claims) {
       // One answer for missing, malformed, forged and expired: the site clears its copy and shows nothing.
       sendError(res, 401, "Unauthorized", req);
       return true;
     }
+    const userId = claims.userId;
     if (!inboxLimiter.take(userId)) {
       res.setHeader("Retry-After", String(inboxLimiter.retryAfter(userId)));
       sendError(res, 429, "Too many requests", req);
       return true;
     }
-    if (!(await jamSiteAccountActive(userId))) {
+    if (!(await jamSiteAccountActive(userId, claims.epoch))) {
       sendError(res, 401, "Unauthorized", req);
+      return true;
+    }
+    if (signout) {
+      // "Sair" on the site: the token that proves who is leaving ends every token of the account.
+      await revokeJamSiteTokens(userId);
+      sendPrivate(req, res, 200, { ok: true });
       return true;
     }
     sendPrivate(req, res, 200, await jamSiteInboxFor(userId));
@@ -457,11 +471,19 @@ export function registerJamPublicRoutes(router: Router): void {
     if (!sessionLimiter.take(user.id)) {
       throw new HttpError(429, "Too many requests");
     }
-    const minted = mintJamSiteToken(user.id);
+    const epoch = await jamSiteTokenEpochOf(user.id);
+    const minted = epoch === null ? null : mintJamSiteToken(user.id, epoch);
     if (!minted) {
       throw new HttpError(404, JAM_NOT_FOUND);
     }
     return minted;
+  });
+
+  // The app's own sign-out ends the site's tokens too (`users.jam_site_token_epoch`). Not behind the flag:
+  // it is the person's own, and ending a token that exists is never wrong.
+  router.post("/api/jam-site/revoke", async ({ user }) => {
+    await revokeJamSiteTokens(user.id);
+    return { ok: true as const };
   });
 
   // A standalone public jam. 201, or 200 for a nonce retry.

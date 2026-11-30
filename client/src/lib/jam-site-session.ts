@@ -1,6 +1,8 @@
 import type { JamSiteSessionResponse } from "@pqp/shared";
 import { apiFetch } from "@/lib/api";
-import { jamSiteTokenEpoch, readJamSiteToken, rememberJamSiteToken } from "@/lib/jam-signed-in";
+import { isDevAuthBypassEnabled } from "@/lib/dev-auth";
+import { jamSiteSignedOutUrl } from "@/lib/jam-public-links";
+import { forgetSignedIn, jamSiteTokenEpoch, readJamSiteToken, rememberJamSiteToken } from "@/lib/jam-signed-in";
 
 /**
  * The app hands the Jam site its read-only inbox token (`jam_site_inbox`, `docs/JAM_SITE.md`).
@@ -68,6 +70,31 @@ export async function leaveForSite(url: string, options: { replace?: boolean } =
   } else {
     window.location.assign(url);
   }
+}
+
+/**
+ * "Sair", on the app's origin (the site sends the person here with `?jamout=1`, and jam mode's menu calls it
+ * directly): end the site's tokens on the server while the session can still say who is leaving, take every local
+ * copy away, sign out of Clerk, and land on the site signed out. Best effort at each step: a server that does not
+ * answer in three seconds never keeps somebody from leaving.
+ */
+export async function signOutOfJam(locale: string | null): Promise<void> {
+  try {
+    await Promise.race([
+      apiFetch("/api/jam-site/revoke", { method: "POST" }),
+      new Promise((resolve) => window.setTimeout(resolve, 3000)),
+    ]);
+  } catch {
+    // Signed out anyway: the token also ends by itself and by the next sign-out.
+  }
+  forgetSignedIn();
+  const home = jamSiteSignedOutUrl(window.location, locale);
+  const clerk = (window as unknown as { Clerk?: { signOut?: (options?: { redirectUrl?: string }) => Promise<void> } }).Clerk;
+  if (!isDevAuthBypassEnabled() && clerk?.signOut) {
+    await clerk.signOut({ redirectUrl: home }).catch(() => window.location.replace(home));
+    return;
+  }
+  window.location.replace(home);
 }
 
 /** Test seam: forget that this page load already asked. */

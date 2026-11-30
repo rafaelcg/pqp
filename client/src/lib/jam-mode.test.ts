@@ -40,11 +40,28 @@ describe("jam mode", () => {
     expect(jamModeState({ ...base, siteOrigin: false, bornHere: true })).toBe("on");
   });
 
-  it("holds while the config is on its way rather than draw the chat app, and gives up so a dead network does not hold for good", () => {
-    expect(jamModeState({ ...base, configLoaded: false })).toBe("wait");
-    expect(jamModeState({ ...base, configLoaded: false, gaveUp: true })).toBe("off");
+  it("holds somebody this browser knows is jam-born while the config is on its way, and gives up so a dead network does not hold for good", () => {
+    expect(jamModeState({ ...base, configLoaded: false, bornHere: true })).toBe("wait");
+    expect(jamModeState({ ...base, configLoaded: false, bornHere: true, gaveUp: true })).toBe("off");
     // Nothing to decide, nothing to hold: the app opens as it always did.
     expect(jamModeState({ ...base, configLoaded: false, handover: null, route: null })).toBe("off");
+  });
+});
+
+describe("with the flag off nothing is held and nothing changes", () => {
+  it("never answers wait to anybody the browser has no sign for: a Jam link is what it is on main", () => {
+    for (const handoverOrRoute of [{ handover }, { handover: null, route: { kind: "mine" as const } }, { handover, route: { kind: "new" as const } }]) {
+      expect(jamModeState({ ...base, configLoaded: false, siteInbox: false, siteOrigin: false, ...handoverOrRoute })).toBe("off");
+      expect(jamModeState({ ...base, configLoaded: false, siteOrigin: false, ...handoverOrRoute })).toBe("off");
+    }
+  });
+
+  it("is off whatever the account is, once the config says the flag is off", () => {
+    for (const siteOrigin of [true, false]) {
+      for (const bornHere of [true, false]) {
+        expect(jamModeState({ ...base, siteInbox: false, siteOrigin, bornHere })).toBe("off");
+      }
+    }
   });
 });
 
