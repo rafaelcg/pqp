@@ -946,7 +946,7 @@ export const addJamTrackSchema = z
      * out of the public version until they answer. Ignored on a song that is
      * not public. Additive: an older client never sends it.
      */
-    publicConsent: z.enum(["yes", "audio_only"]).optional(),
+    publicConsent: z.enum(["yes", "audio_only", "no"]).optional(),
   })
   .refine((track) => track.trimStartMs + track.trimEndMs < track.durationMs, {
     message: JAM_ERRORS.trimInvalid,

@@ -454,22 +454,27 @@ and the client draws nothing while that read has not answered.
 |---|---|---|
 | `jam_public` off | not drawn | - |
 | Account blocked from publishing | not drawn | - |
-| Private channel (`channels.is_private`) or one @everyone cannot VIEW (the @everyone role's bits and the channel's @everyone overwrite, the same `everyoneCanView` the signed-out live preview uses), in any server | **not drawn, never published** | - |
+| A channel @everyone cannot VIEW (`everyoneSeesChannelSql`: `is_private`, or the @everyone role's bits plus the channel's own @everyone overwrite, or a category above it that is private or whose @everyone overwrite denies VIEW), in any server | **not drawn, no button on the song, never published by any route** | - |
 | A channel everybody can view in a **public community** (`is_community` with a `community_slug`, not suspended, `COMMUNITIES_ENABLED`) | drawn | **on** with `jam_public_default_in_communities` on, else off |
 | A channel everybody can view in any other server (a friend group) | drawn | off |
 
-The person's last choice **per server** wins over the default (`localStorage`,
-`pqp:jam-public-switch:<serverId>`, written only when they flip it), so turning it off in the QG
-stays off and a friend group where somebody turned it on finds it on. The rights line ("Só posta o que
-tu fez ou tem direito de usar" and the Terms) rides under the switch while it is on.
+The person's last choice **per account and server** wins over the default (`localStorage`,
+`pqp:jam-public-switch:<accountId>:<serverId>`, written only when they flip it), so turning it off in the
+QG stays off, a friend group where somebody turned it on finds it on, and two accounts in one browser
+never share it. The rights line ("Só posta o que tu fez ou tem direito de usar" and the Terms) rides
+under the switch while it is on, and sits in the publish sheet.
 
 **Publishing is the existing path, nothing weaker.** After the first part is stored the client calls
 `PUT /api/jam-songs/:songId/public` with `fromStart: true`; the same `publishInternal` runs: the
 starter only, the flag, a blocked account, the daily song limit, a new account's first jam waiting for
 review (the done screen then says it waits instead of giving a link), each contributor's consent, the
-scans. `fromStart` adds one refusal on the server, 403 `jam_public_channel_private`, for a channel
-@everyone cannot view, so a client that is wrong or old still cannot publish out of a private channel
-through the switch. With "Mostrar meu vídeo" off the starter's answer is "só o áudio", stored in the same transaction that makes the song public (`consent` on the publish body), so there is no instant with the picture readable. A
+scans. **Every** publish (the start sheet's, the song's own button and menu, a republish, a bare
+`PUT` from any client) is refused with 403 `jam_public_channel_private` when the channel is not one
+@everyone can view, so a song in a private channel can never reach the open web by any route; the
+song's "Publicar" button is not offered there either (`channel-offer`). What a publish prints of the
+server is the server's call too: `showOrigin` defaults to **false** for a friend group (a private server's
+name is not put on the open web unless the starter turns it on) and **true** only for a public community
+(`showOriginDefault` on the offer, which the sheet's switch starts at). With "Mostrar meu vídeo" off the starter's answer is "só o áudio", stored in the same transaction that makes the song public (`consent` on the publish body), so there is no instant with the picture readable. A
 refusal leaves the song on the server and the done screen says why, with a retry where one can work.
 
 **Covers are allowed.** A song with an artist (a cover) is offered the switch, the publish button and
@@ -487,10 +492,23 @@ public, shows the same one-line explanation and a "Publicar no jam.pqp.gg" butto
 existing sheet (what becomes public, consent, rights): no menu to open, with the Terms' rights line
 beside it.
 
-**A later contributor to a public song** answers for their part in the studio (`publicConsent`: "yes",
-or "audio_only" with the video switch off), as documented. The web flow could skip it in one case, a
-song published while the contributor's studio was open; the studio now asks the server again right
-before the part is sent and, if the song became public, stays on the review with the question drawn.
+**A song already public whose channel later closes.** The public reads stop serving it **at once**:
+`everyoneSeesChannelSql` is part of `PUBLIC_SONG_SQL`, the one rule every public read uses. It is also
+**unpublished automatically** (`unpublished_at`, reason "o canal deixou de ser aberto a todos", an audit
+row by the system, and the starter told with that reason through `jam-public-notice` `unpublished`): at the
+moment of a privacy flip or an overwrite change (hooks in `PATCH /api/channels/:id` and the overwrite
+routes), and within a minute for every change with no hook (a role edit, a category change) by
+`sweepJamPublic`. It can come back only by the starter's own publish, refused for as long as the channel
+stays closed.
+
+**A later contributor to a public song** is ASKED, in the review step above "Mandar", "Mostrar minha
+parte no jam.pqp.gg", with the three existing answers (show everything, only the sound, hide mine; "yes"
+selected, or their earlier answer on this song), one line saying it can be changed later, and the part is
+sent with that as `publicConsent` (`yes`, `audio_only` or `no`). `no` keeps the part in the song for the
+server and off the open web; a visitor (public access) cannot say it (400 `jam_public_consent_required`)
+and keeps the video switch. If the song became public while the studio was open, it asks the server
+again right before the part is sent, and holds the part when it cannot tell. The review's notice and
+choice sit above the button, outside the scrolling band, so they are never below the fold.
 
 Funnel: `public_switch_shown` (once a day, `initial` on or off), `public_switch_on` (Start pressed with
 it on), `published_from_channel` (`docs/JAM_BETA.md`). Phones: see the PR; this change touches neither

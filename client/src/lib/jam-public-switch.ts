@@ -8,17 +8,20 @@ import type { JamPublicChannelOffer } from "@pqp/shared";
  * /api/jam-public/channel-offer`, `jamPublicChannelOffer`): a public community's channel everybody
  * can view starts on while the runtime flag `jam_public_default_in_communities` is on, every other
  * channel everybody can view starts off, and a channel @everyone cannot view is never offered. This
- * file owns only what the client decides: the person's last choice for a server. A song with an artist
+ * file owns only what the client decides: the person's last choice for a server, kept per account. A song with an artist
  * (a cover) is treated exactly like an original: covers are allowed on the public site, and the one
  * rule shown beside the switch is the Terms' own ("Só posta o que tu fez ou tem direito de usar").
  */
 
 const KEY = "pqp:jam-public-switch:";
 
+/** One answer per account AND server: two accounts on one browser never share it. */
+const keyOf = (accountId: string, serverId: string) => `${KEY}${accountId}:${serverId}`;
+
 /** The person's last explicit choice in this server, or null when they never made one. */
-export function readJamSwitchChoice(serverId: string): boolean | null {
+export function readJamSwitchChoice(accountId: string, serverId: string): boolean | null {
   try {
-    const raw = window.localStorage.getItem(KEY + serverId);
+    const raw = window.localStorage.getItem(keyOf(accountId, serverId));
     return raw === "1" ? true : raw === "0" ? false : null;
   } catch {
     return null;
@@ -26,9 +29,9 @@ export function readJamSwitchChoice(serverId: string): boolean | null {
 }
 
 /** Remember the choice for this server (only ever called when the person flipped the switch). */
-export function writeJamSwitchChoice(serverId: string, on: boolean): void {
+export function writeJamSwitchChoice(accountId: string, serverId: string, on: boolean): void {
   try {
-    window.localStorage.setItem(KEY + serverId, on ? "1" : "0");
+    window.localStorage.setItem(keyOf(accountId, serverId), on ? "1" : "0");
   } catch {
     // Private mode, full storage: the choice is not remembered, and nothing else changes.
   }

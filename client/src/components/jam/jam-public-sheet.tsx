@@ -37,6 +37,8 @@ export interface JamPublicSheetProps {
   state: JamPublicationState;
   /** Where the song lives on the open web, for the "Abrir" link. */
   publicUrl: string;
+  /** What the server says a publish shows of the server by default: a friend group's name is not printed on the open web unless the starter turns it on. */
+  showOriginDefault?: boolean;
 }
 
 /** Anything the starter can republish: never published, or taken down by them. An operator's removal is final here. */
@@ -44,16 +46,16 @@ function isOn(publication: JamPublication | null): boolean {
   return publication !== null && (publication.status === "live" || publication.status === "review" || publication.status === "hidden");
 }
 
-export function JamPublicSheet({ open, onClose, songId, viewerId, songTitle, originName, state, publicUrl }: JamPublicSheetProps) {
+export function JamPublicSheet({ open, onClose, songId, viewerId, songTitle, originName, state, publicUrl, showOriginDefault = false }: JamPublicSheetProps) {
   const { t } = useTranslation();
   const { publication, busy, error } = state;
   const on = isOn(publication);
   const removed = publication?.status === "removed";
   // The choice made before publishing; once published it is the stored one.
-  const [showOriginDraft, setShowOriginDraft] = useState(true);
+  const [showOriginDraft, setShowOriginDraft] = useState(showOriginDefault);
   useEffect(() => {
     if (open) {
-      setShowOriginDraft(publication?.showOrigin ?? true);
+      setShowOriginDraft(publication?.showOrigin ?? showOriginDefault);
     }
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- a fresh draft each time it opens
 
@@ -278,7 +280,10 @@ export function JamPublicSheet({ open, onClose, songId, viewerId, songTitle, ori
       onClose={() => setConfirmOff(false)}
       onConfirm={() => {
         setConfirmOff(false);
-        void state.unpublish();
+        // Done is done: the sheet closes instead of turning into the publish sheet under the person's hands.
+        void state.unpublish().then((done) => {
+          if (done) onClose();
+        });
       }}
     />
     </>

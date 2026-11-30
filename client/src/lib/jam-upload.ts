@@ -185,7 +185,7 @@ export interface PostTakeArgs {
   signal?: AbortSignal;
   deps?: JamPostDeps;
   /** The song is public: the person's answer for this take (`docs/JAM_PUBLIC.md`, "Consent"). */
-  publicConsent?: "yes" | "audio_only";
+  publicConsent?: "yes" | "audio_only" | "no";
 }
 
 /**

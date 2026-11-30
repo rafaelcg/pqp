@@ -1182,6 +1182,7 @@ export function JamPane({
         onStart={onStart}
         publicOffer={publicOffer}
         serverId={server.id}
+        viewerId={viewerId}
         viewerName={viewerName}
         ownTitles={ownTitles}
         continueSong={continueTarget ? { id: continueTarget.id, title: continueTarget.title } : null}

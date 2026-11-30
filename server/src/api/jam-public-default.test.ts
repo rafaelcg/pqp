@@ -76,7 +76,7 @@ const { createServer: createPqpServer } = await import("../services/servers.js")
 const { resetSharedRateLimit } = await import("../lib/cluster-rate-limit.js");
 const { resetFeatureFlagsForTests, setGlobalFlag, setServerFlagOverride, startFeatureFlags } =
   await import("../lib/flags.js");
-const { resetJamPublicCountersForTests } = await import("../services/jam-public.js");
+const { resetJamPublicCountersForTests, sweepJamPublic } = await import("../services/jam-public.js");
 const { takeJamPublicNoticesForTests } = await import("../services/jam-public-notify.js");
 
 // ------------------------------------------------------------ fake storage
@@ -303,35 +303,35 @@ describeDb("the start sheet's switch for a channel song", () => {
       await makeCommunity();
       const answer = await offer(alice, jamId);
       expect(answer.status).toBe(200);
-      expect(jamPublicChannelOfferSchema.parse(answer.body)).toEqual({ offered: false, defaultOn: false });
+      expect(jamPublicChannelOfferSchema.parse(answer.body)).toEqual({ offered: false, defaultOn: false, showOriginDefault: false });
     });
 
     it("a private friend server is offered the switch and it starts off, with the new flag on or off", async () => {
       await publicOn(true);
-      expect((await offer(bob, jamId)).body).toEqual({ offered: true, defaultOn: false });
+      expect((await offer(bob, jamId)).body).toEqual({ offered: true, defaultOn: false, showOriginDefault: false });
       await defaultOn(true);
-      expect((await offer(bob, jamId)).body).toEqual({ offered: true, defaultOn: false });
+      expect((await offer(bob, jamId)).body).toEqual({ offered: true, defaultOn: false, showOriginDefault: false });
     });
 
     it("a public community starts it on only with jam_public_default_in_communities on", async () => {
       await publicOn(true);
       await makeCommunity();
-      expect((await offer(bob, jamId)).body).toEqual({ offered: true, defaultOn: false });
+      expect((await offer(bob, jamId)).body).toEqual({ offered: true, defaultOn: false, showOriginDefault: true });
       await defaultOn(true);
-      expect((await offer(bob, jamId)).body).toEqual({ offered: true, defaultOn: true });
-      expect((await offer(alice, jamId)).body).toEqual({ offered: true, defaultOn: true });
+      expect((await offer(bob, jamId)).body).toEqual({ offered: true, defaultOn: true, showOriginDefault: true });
+      expect((await offer(alice, jamId)).body).toEqual({ offered: true, defaultOn: true, showOriginDefault: true });
     });
 
     it("a community with no address, a suspended one, or communities turned off is not a public community", async () => {
       await publicOn(true);
       await defaultOn(true);
       await makeCommunity({ slug: null });
-      expect((await offer(bob, jamId)).body).toEqual({ offered: true, defaultOn: false });
+      expect((await offer(bob, jamId)).body).toEqual({ offered: true, defaultOn: false, showOriginDefault: false });
       await makeCommunity({ suspended: true });
-      expect((await offer(bob, jamId)).body).toEqual({ offered: true, defaultOn: false });
+      expect((await offer(bob, jamId)).body).toEqual({ offered: true, defaultOn: false, showOriginDefault: false });
       await makeCommunity();
       process.env.COMMUNITIES_ENABLED = "false";
-      expect((await offer(bob, jamId)).body).toEqual({ offered: true, defaultOn: false });
+      expect((await offer(bob, jamId)).body).toEqual({ offered: true, defaultOn: false, showOriginDefault: false });
     });
 
     it("a private channel never offers it, even inside a public community", async () => {
@@ -339,7 +339,7 @@ describeDb("the start sheet's switch for a channel song", () => {
       await defaultOn(true);
       await makeCommunity();
       const privateId = await makeChannel("so-staff", { isPrivate: true });
-      expect((await offer(alice, privateId)).body).toEqual({ offered: false, defaultOn: false });
+      expect((await offer(alice, privateId)).body).toEqual({ offered: false, defaultOn: false, showOriginDefault: false });
     });
 
     it("a channel @everyone cannot VIEW through an overwrite never offers it", async () => {
@@ -357,7 +357,7 @@ describeDb("the start sheet's switch for a channel song", () => {
         [hidden, everyone.rows[0]!.id, Permission.VIEW_CHANNEL.toString()],
       );
       // The owner can still open it, and is told there is nothing to offer.
-      expect((await offer(alice, hidden)).body).toEqual({ offered: false, defaultOn: false });
+      expect((await offer(alice, hidden)).body).toEqual({ offered: false, defaultOn: false, showOriginDefault: false });
     });
 
     it("answers 404 for a channel the caller cannot open, and for a malformed id", async () => {
@@ -368,7 +368,7 @@ describeDb("the start sheet's switch for a channel song", () => {
   });
 
   describe("publishing from the start sheet", () => {
-    it("is refused for a channel @everyone cannot view, and the manual publish keeps its old rule", async () => {
+    it("is refused for a channel @everyone cannot view", async () => {
       await publicOn(true);
       const privateId = await makeChannel("so-staff", { isPrivate: true });
       const song = await channelSong(alice, privateId);
@@ -377,8 +377,6 @@ describeDb("the start sheet's switch for a channel song", () => {
       expect(refused.body.error).toBe("jam_public_channel_private");
       const none = await call<{ publication: unknown }>(alice, "GET", `/api/jam-songs/${song}/public`);
       expect(none.body.publication).toBeNull();
-      // The song's starter choosing it from the song's own sheet is the existing path, unchanged.
-      expect((await publish(alice, song)).status).toBe(200);
     });
 
     it("goes through for an original in a channel everybody can view", async () => {
@@ -451,6 +449,149 @@ describeDb("the start sheet's switch for a channel song", () => {
     });
   });
 
+  describe("a channel @everyone cannot view is never published, by any path", () => {
+    async function denyEveryoneView(channelId: string) {
+      const everyone = await getPool().query<{ id: string }>(
+        `SELECT id FROM roles WHERE server_id = $1 AND is_everyone`,
+        [serverId],
+      );
+      await getPool().query(
+        `INSERT INTO channel_overwrites (channel_id, target_type, target_id, allow, deny)
+         VALUES ($1, 'role', $2, 0, $3)`,
+        [channelId, everyone.rows[0]!.id, Permission.VIEW_CHANNEL.toString()],
+      );
+    }
+
+    it("the song's own publish (no fromStart) is refused in a private channel, and nothing is written", async () => {
+      await publicOn(true);
+      const privateId = await makeChannel("so-staff", { isPrivate: true });
+      const song = await channelSong(alice, privateId);
+      for (const body of [{}, { showOrigin: true }, { fromStart: true }]) {
+        const refused = await publish(alice, song, body);
+        expect(refused.status, JSON.stringify(body)).toBe(403);
+        expect(refused.body.error).toBe("jam_public_channel_private");
+      }
+      const none = await call<{ publication: unknown }>(alice, "GET", `/api/jam-songs/${song}/public`);
+      expect(none.body.publication).toBeNull();
+      const rows = await getPool().query(`SELECT 1 FROM jam_public_songs WHERE song_id = $1`, [song]);
+      expect(rows.rowCount).toBe(0);
+    });
+
+    it("a channel @everyone cannot VIEW through its own overwrite is refused", async () => {
+      await publicOn(true);
+      const hidden = await makeChannel("fechado");
+      await denyEveryoneView(hidden);
+      const song = await channelSong(alice, hidden);
+      expect((await publish(alice, song)).body.error).toBe("jam_public_channel_private");
+    });
+
+    it("a channel under a category @everyone cannot VIEW is refused", async () => {
+      await publicOn(true);
+      const category = await call<{ channel: { id: string } }>(alice, "POST", `/api/servers/${serverId}/channels`, {
+        name: "Staff",
+        type: "category",
+      });
+      expect(category.status).toBe(201);
+      await denyEveryoneView(category.body.channel.id);
+      const inside = await makeChannel("dentro", { parentId: category.body.channel.id });
+      const song = await channelSong(alice, inside);
+      expect((await publish(alice, song)).body.error).toBe("jam_public_channel_private");
+    });
+
+    it("a server where @everyone lacks VIEW_CHANNEL is not reachable: refused", async () => {
+      await publicOn(true);
+      await getPool().query(`UPDATE roles SET permissions = permissions & ~$2::bigint WHERE server_id = $1 AND is_everyone`, [
+        serverId,
+        Permission.VIEW_CHANNEL.toString(),
+      ]);
+      const song = await channelSong(alice, jamId);
+      expect((await publish(alice, song)).body.error).toBe("jam_public_channel_private");
+    });
+
+    it("a song already public stops being served the moment its channel becomes private, and is unpublished with the starter told why", async () => {
+      await publicOn(true);
+      await makeCommunity();
+      const song = await channelSong(alice, jamId);
+      expect((await publish(alice, song)).status).toBe(200);
+      const listed = async () => {
+        const reply = await call<{ songs: Array<{ id: string }> }>(null, "GET", "/api/public/jams");
+        return reply.body.songs.map((one) => one.id);
+      };
+      expect(await listed()).toContain(song);
+      takeJamPublicNoticesForTests();
+      const flipped = await call(alice, "PATCH", `/api/channels/${jamId}`, { isPrivate: true });
+      expect(flipped.status, JSON.stringify(flipped.body)).toBe(200);
+      // Out of the very next read, and the detail answers 404 like any song that is not public.
+      expect(await listed()).not.toContain(song);
+      expect((await call(null, "GET", `/api/public/jams/${song}`)).status).toBe(404);
+      // The publication is closed and the starter was told, with the reason.
+      const publication = await call<{ publication: { status: string } | null }>(alice, "GET", `/api/jam-songs/${song}/public`);
+      expect(publication.body.publication?.status).toBe("unpublished");
+      const told = takeJamPublicNoticesForTests().filter((one) => one.userId === alice.id && one.notice.kind === "unpublished");
+      expect(told).toHaveLength(1);
+      expect(told[0]!.notice.reason).toMatch(/canal/i);
+      // And it cannot come back while the channel stays private.
+      expect((await publish(alice, song)).body.error).toBe("jam_public_channel_private");
+    });
+
+    it("an overwrite that hides the channel later has the same effect, and the minute sweep is the backstop for everything else", async () => {
+      await publicOn(true);
+      const song = await channelSong(alice, jamId);
+      expect((await publish(alice, song)).status).toBe(200);
+      // A change no hook sees (a raw role edit): the read stops serving it at once, the sweep closes it.
+      await getPool().query(`UPDATE roles SET permissions = permissions & ~$2::bigint WHERE server_id = $1 AND is_everyone`, [
+        serverId,
+        Permission.VIEW_CHANNEL.toString(),
+      ]);
+      expect((await call(null, "GET", `/api/public/jams/${song}`)).status).toBe(404);
+      await sweepJamPublic();
+      const publication = await call<{ publication: { status: string } | null }>(alice, "GET", `/api/jam-songs/${song}/public`);
+      expect(publication.body.publication?.status).toBe("unpublished");
+    });
+  });
+
+  describe("what a publish shows of the server it came from", () => {
+    const originOf = async (song: string) => {
+      const reply = await call<{ songs: Array<{ id: string; origin: { name: string; slug: string | null } | null }> }>(
+        null,
+        "GET",
+        "/api/public/jams",
+      );
+      return reply.body.songs.find((one) => one.id === song)?.origin ?? null;
+    };
+
+    it("a private friend server's name is not printed on the open web unless the starter turns it on", async () => {
+      await publicOn(true);
+      const song = await channelSong(alice, jamId);
+      const published = await publish(alice, song);
+      expect(published.status).toBe(200);
+      expect(await originOf(song)).toBeNull();
+      const stored = await call<{ publication: { showOrigin: boolean } }>(alice, "GET", `/api/jam-songs/${song}/public`);
+      expect(stored.body.publication.showOrigin).toBe(false);
+      // The starter's own switch still works, both ways.
+      const on = await call(alice, "PATCH", `/api/jam-songs/${song}/public`, { showOrigin: true });
+      expect(on.status).toBe(200);
+      expect((await originOf(song))?.name).toBe("Banda");
+      const explicit = await channelSong(alice, jamId);
+      expect((await publish(alice, explicit, { showOrigin: true })).status).toBe(200);
+      expect((await originOf(explicit))?.name).toBe("Banda");
+    });
+
+    it("a public community stays on by default", async () => {
+      await publicOn(true);
+      await makeCommunity();
+      const song = await channelSong(alice, jamId);
+      expect((await publish(alice, song)).status).toBe(200);
+      expect((await originOf(song))?.name).toBe("Banda");
+      expect((await offer(alice, jamId)).body).toEqual({ offered: true, defaultOn: false, showOriginDefault: true });
+    });
+
+    it("the offer says what a hand-made publish will show", async () => {
+      await publicOn(true);
+      expect((await offer(alice, jamId)).body).toEqual({ offered: true, defaultOn: false, showOriginDefault: false });
+    });
+  });
+
   describe("covers are allowed", () => {
     it("publishes a channel song with an artist exactly like an original, from the start sheet or the song's own sheet", async () => {
       await publicOn(true);
@@ -508,6 +649,35 @@ describeDb("the start sheet's switch for a channel song", () => {
       );
       // His answer covers all his parts in the song: asked once, applies to the drums too.
       expect(still.body.publication.parts.filter((part) => part.authorName === "Bob")).toHaveLength(2);
+    });
+
+    it("\"no, only on the server\" keeps a member's part off the public read, and a visitor cannot say it", async () => {
+      await publicOn(true);
+      const song = await channelSong(alice, jamId);
+      expect((await publish(alice, song)).status).toBe(200);
+      const kept = await addTrack(bob, song, "bass", { publicConsent: "no" });
+      expect(kept.status, JSON.stringify(kept.body)).toBe(201);
+      const stored = await getPool().query<{ choice: string }>(
+        `SELECT choice FROM jam_public_consents WHERE song_id = $1 AND user_id = $2`,
+        [song, bob.id],
+      );
+      expect(stored.rows.map((row) => row.choice)).toEqual(["no"]);
+      const detail = await call<{ tracks: Array<{ instrument: string }> }>(null, "GET", `/api/public/jams/${song}`);
+      expect(detail.body.tracks.map((track) => track.instrument)).toEqual(["guitar"]);
+      // Bob still has the part in his server, in the song.
+      const inServer = await call<{ tracks: Array<{ instrument: string }> }>(bob, "GET", `/api/jam-songs/${song}`);
+      expect(inServer.body.tracks.map((track) => track.instrument).sort()).toEqual(["bass", "guitar"]);
+      // A visitor's part exists to be public: "no" is not an answer it can take.
+      const audioUploadId = await upload(eve, song);
+      const refused = await call<{ error?: string }>(eve, "POST", `/api/jam-songs/${song}/tracks`, {
+        instrument: "drums",
+        audioUploadId,
+        durationMs: 30_000,
+        peaks: [0.1, 0.5, 0.9],
+        publicConsent: "no",
+      });
+      expect(refused.status).toBe(400);
+      expect(refused.body.error).toBe("jam_public_consent_required");
     });
   });
 });

@@ -19,6 +19,7 @@ import {
   type JamPublicErrorKind,
 } from "@/lib/jam-public-api";
 import { loadJamPublicWaiting } from "@/lib/jam-public-store";
+import { takePublicConsent, type PublicTakeChoice } from "@/lib/jam-take-consent";
 import { blockPeaks, isSilentTake, silentIn } from "@/lib/jam-take-silence";
 import { forgetCheckSkipped, isCheckSkipped, rememberCheckSkipped } from "@/lib/jam-latency-skip";
 import { postedOutcome, replaceInMix, takeToReplace, type PostedOutcome } from "@/lib/jam-mix";
@@ -177,8 +178,23 @@ export function useJamStudio(args: UseJamStudioArgs) {
   const publicTake = args.publicTake === true || standalone;
   /** On a public jam: the recorded picture goes public too (`yes`), or only the sound (`audio_only`). */
   const [shareVideo, setShareVideo] = useState(true);
+  /** A channel member's answer for their part on a public song (`takePublicConsent`): "yes" until they say otherwise, or their earlier answer. */
+  const [publicChoice, setPublicChoiceState] = useState<PublicTakeChoice>("yes");
+  const publicChoiceTouched = useRef(false);
+  const setPublicChoice = useCallback((choice: PublicTakeChoice) => {
+    publicChoiceTouched.current = true;
+    setPublicChoiceState(choice);
+  }, []);
+  /** The answer the person already gave on this song, offered as the starting point; never over a choice they made now. */
+  const seedPublicChoice = useCallback((choice: PublicTakeChoice) => {
+    if (!publicChoiceTouched.current) {
+      setPublicChoiceState(choice);
+    }
+  }, []);
   const shareVideoRef = useRef(true);
   shareVideoRef.current = shareVideo;
+  const publicChoiceRef = useRef<PublicTakeChoice>("yes");
+  publicChoiceRef.current = publicChoice;
   const [phase, setPhase] = useState<StudioPhase>("boot");
   const [engine, setEngine] = useState<JamEngine | null>(null);
   const [mic, setMic] = useState<MicState>("opening");
@@ -723,7 +739,7 @@ export function useJamStudio(args: UseJamStudioArgs) {
       try {
         // The picture choice rides on the publish itself: one transaction makes the song public with the
         // starter's answer already in it, so there is no instant when a private picture could be read.
-        const answer = await publishJamSong(newSongId, true, {
+        const answer = await publishJamSong(newSongId, undefined, {
           fromStart: true,
           consent: audioOnly ? "audio_only" : "yes",
         });
@@ -849,7 +865,15 @@ export function useJamStudio(args: UseJamStudioArgs) {
         state: job.current.state,
         onProgress: setProgress,
         signal: postAbort.current.signal,
-        ...(publicTake ? { publicConsent: job.current.take.video && !shareVideo ? ("audio_only" as const) : ("yes" as const) } : {}),
+        ...(publicTake
+          ? {
+              publicConsent: takePublicConsent({
+                choice: publicChoiceRef.current,
+                hasVideo: job.current.take.video != null,
+                shareVideo,
+              }),
+            }
+          : {}),
       });
       // The take is on the song from here on, whatever the optional steps below do or
       // however soon the studio closes: its song is never cleaned up as empty.
@@ -1173,6 +1197,9 @@ export function useJamStudio(args: UseJamStudioArgs) {
     publicTake,
     shareVideo,
     setShareVideo,
+    publicChoice,
+    setPublicChoice,
+    seedPublicChoice,
     setWantsReplace,
     swapFailed,
     outcome,

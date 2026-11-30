@@ -266,7 +266,7 @@ export const JAM_PUBLIC_ERRORS = {
   removed: "jam_public_removed",
   /** 429: a daily or per-minute limit (songs, takes, likes, reports). */
   rateLimited: "jam_public_rate_limited",
-  /** 403: a publish that asked for the start sheet's rule (`fromStart`) on a channel @everyone cannot view. */
+  /** 403: a publish of a song from a channel @everyone cannot view (private, hidden by an overwrite, in a server @everyone cannot reach), by any route. */
   privateChannel: "jam_public_channel_private",
 } as const;
 export type JamPublicErrorCode = (typeof JAM_PUBLIC_ERRORS)[keyof typeof JAM_PUBLIC_ERRORS];
@@ -633,10 +633,20 @@ export type JamPublicMeConfig = z.infer<typeof jamPublicMeConfigSchema>;
  *   defaultOn  the switch starts ON: `offered`, `jam_public_default_in_communities` on, and the channel's
  *              server is a public community (`is_community` with an address, not suspended, communities
  *              on). Otherwise it starts off.
+ *   showOriginDefault
+ *              what a publish that does not say shows of the server (`showOrigin`): true only for a
+ *              public community, false for a friend group, whose name is not printed on the open web
+ *              unless the starter turns it on. The sheet's switch starts there.
+ *
+ * "A channel @everyone can view" is one definition for all of it (`everyoneSeesChannelSql`): the
+ * channel is not private, @everyone holds VIEW_CHANNEL in the server and after the channel's own
+ * overwrite, and the category it sits under hides nothing from @everyone. The same rule gates every
+ * publish (403 `jam_public_channel_private`) and every public read.
  */
 export const jamPublicChannelOfferSchema = z.object({
   offered: z.boolean(),
   defaultOn: z.boolean(),
+  showOriginDefault: z.boolean(),
 });
 export type JamPublicChannelOffer = z.infer<typeof jamPublicChannelOfferSchema>;
 

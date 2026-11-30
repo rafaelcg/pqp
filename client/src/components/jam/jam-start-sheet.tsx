@@ -86,7 +86,10 @@ export function JamStartSheet({
   onContinue,
   publicOffer = null,
   serverId = null,
+  viewerId = null,
 }: {
+  /** Whose choice for the switch is remembered (per account and server, so two accounts in one browser never share it). */
+  viewerId?: string | null;
   /**
    * The server's answer for this CHANNEL (`GET /api/jam-public/channel-offer`): whether "Aparecer no
    * jam.pqp.gg" is drawn at all and whether it starts on. Null draws no switch (the safe side of
@@ -168,7 +171,7 @@ export function JamStartSheet({
   const showTitleError = titleMissing && (touched || (!titleCheck.ok && titleCheck.problem === "invisible"));
   const wantedMissing = joinMode === "wanted" && wanted.length === 0;
   const offered = !standalone && publicOffer?.offered === true;
-  const remembered = offered && serverId ? readJamSwitchChoice(serverId) : null;
+  const remembered = offered && serverId && viewerId ? readJamSwitchChoice(viewerId, serverId) : null;
   const switchOn = switchTouched ?? jamSwitchInitial(publicOffer, remembered);
   const publishNow = jamPublishOnStart({ offer: offered ? publicOffer : null, on: switchOn });
   const invalid = titleMissing || artistInvalid || wantedMissing;
@@ -309,19 +312,21 @@ export function JamStartSheet({
               checked={switchOn}
               onCheckedChange={(next) => {
                 setSwitchTouched(next);
-                if (serverId) {
-                  writeJamSwitchChoice(serverId, next);
+                if (serverId && viewerId) {
+                  writeJamSwitchChoice(viewerId, serverId, next);
                 }
               }}
               label={t("jam.public.switch.label")}
               description={t("jam.public.switch.hint")}
             />
-            <p className="px-2 pb-2 text-[13px] leading-snug text-text-secondary" data-jam-public-rights="">
-              {t("jam.public.sheet.rights")}{" "}
-              <a href="/terms" target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-2">
-                {t("jam.public.sheet.rightsLink")}
-              </a>
-            </p>
+            {switchOn && (
+              <p className="px-2 pb-2 text-[13px] leading-snug text-text-secondary" data-jam-public-rights="">
+                {t("jam.public.sheet.rights")}{" "}
+                <a href="/terms" target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-2">
+                  {t("jam.public.sheet.rightsLink")}
+                </a>
+              </p>
+            )}
           </div>
         )}
 

@@ -25,6 +25,7 @@ import { latencyChipTitleKey, latencyIsMeasured } from "@/lib/jam-latency-trust"
 import { createLiveBars } from "@/lib/jam-live";
 import { cn } from "@/lib/utils";
 import { JamBars, useBarCount } from "./jam-bars";
+import { JamConsentChoices } from "./jam-public-parts";
 
 /** The small pieces of the studio: the pickers, the meter, the latency screens, the editor. */
 
@@ -462,6 +463,28 @@ function spendStudioTip(): void {
  * the page it explains, once, through the same store as every other hint
  * (`lib/feature-hints.ts`, id `jamStudio`).
  */
+/**
+ * The review step's question for a channel member whose part goes to a song that is already public:
+ * "Mostrar minha parte no jam.pqp.gg", with the three answers, "everything" selected, and one line saying
+ * it can be changed later. Nothing is sent to the open web without it having been in front of the person.
+ */
+export function JamPublicTakeChoice({
+  choice,
+  onChoose,
+}: {
+  choice: "yes" | "audio_only" | "no";
+  onChoose: (choice: "yes" | "audio_only" | "no") => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div data-jam-public-choice={choice} className="flex flex-col gap-2">
+      <p className="text-[13px] font-extrabold leading-snug text-text">{t("jam.public.studio.choiceTitle")}</p>
+      <JamConsentChoices current={choice} onChoose={onChoose} />
+      <p className="text-[13px] leading-snug text-text-secondary">{t("jam.public.studio.choiceHint")}</p>
+    </div>
+  );
+}
+
 export function StudioTip() {
   const { t } = useTranslation();
   const [shown, setShown] = useState(() => !tipSpentThisVisit && featureHintEligible("jamStudio"));

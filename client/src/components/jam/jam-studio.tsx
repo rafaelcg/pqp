@@ -38,6 +38,7 @@ import { JamSeekSurface } from "@/lib/jam-seek-surface";
 import { JamInviteCard, type JamInviteSubject } from "./jam-invite";
 import { JamChatInviteCard } from "./jam-chat-invite";
 import { JamPublicDone } from "./jam-public-done";
+import { asksPublicChoice } from "@/lib/jam-take-consent";
 import { trackJamFunnel } from "@/lib/jam-funnel";
 import { formatList } from "./jam-need";
 import { JamLaneFrame, JamLaneIdentity, JAM_BAND_BOX } from "./jam-lane-frame";
@@ -52,6 +53,7 @@ import {
   LatencyCheck,
   LevelMeter,
   LevelRing,
+  JamPublicTakeChoice,
   LiveLane,
   RecordModeChoice,
   StudioTip,
@@ -163,6 +165,8 @@ export function JamStudio({
   // Right before a part is sent on a channel song that did not look public: did its starter publish it since this
   // studio read it? The read also refreshes what the review draws, so the person is asked for their answer.
   const songId = song?.id ?? null;
+  // A channel member's part on a song that is public: the review asks them what shows of it before it is sent.
+  const asksChoice = asksPublicChoice({ songIsPublic, publicAccess });
   const recheckPublic = useCallback(async (): Promise<"public" | "private" | "unknown"> => {
     if (!publicMe.enabled || songId === null) {
       return "private";
@@ -190,6 +194,14 @@ export function JamStudio({
     canSwitchMix,
     songDeleted,
   });
+  // What the person already answered on this song is where their choice starts; a choice made now is never overwritten.
+  const myAnswer = publication.publication?.parts.find((part) => part.authorId === viewerId && part.consent !== "pending")?.consent;
+  const seedPublicChoice = studio.seedPublicChoice;
+  useEffect(() => {
+    if (asksChoice && myAnswer && myAnswer !== "pending") {
+      seedPublicChoice(myAnswer);
+    }
+  }, [asksChoice, myAnswer, seedPublicChoice]);
   const words = useLatencyWords();
   /** A recorded take thrown away (record again, or leave without sending): a funnel step, then the hook's own discard. */
   const discardTake = () => {
@@ -592,7 +604,7 @@ export function JamStudio({
       aria-label={title}
       data-jam-studio=""
       data-phase={phase}
-      className="jam-panel-in @container absolute inset-0 z-30 flex flex-col bg-surface-0 outline-none max-sm:fixed max-sm:z-50"
+      className="jam-panel-in @container absolute inset-0 z-30 flex flex-col bg-surface-0 outline-none max-sm:fixed max-sm:z-50 max-sm:h-dvh"
     >
       <header className="flex items-center gap-2.5 border-b border-border bg-surface-1 px-2 py-2 sm:px-4 [@media(max-height:32rem)]:py-1">
         <button
@@ -1017,30 +1029,6 @@ export function JamStudio({
                       />
                     </div>
                   )}
-                  {studio.publicJustOn && (
-                    <p role="alert" data-jam-public-just-on="" className="text-[13px] font-semibold leading-snug text-text">
-                      {t("jam.public.studio.justPublic")}
-                    </p>
-                  )}
-                  {studio.publicTake && (
-                    <div data-jam-public-take="" className="flex flex-col gap-1 rounded-[var(--radius-card)] bg-surface-1 px-4 py-2.5 ring-1 ring-inset ring-border">
-                      <p className="text-[13px] font-semibold leading-snug text-text-secondary">
-                        {outsideTake
-                          ? autoAcceptOutside
-                            ? t("jam.public.studio.outsideAuto")
-                            : t("jam.public.studio.outside")
-                          : t("jam.public.studio.public")}
-                      </p>
-                      {studio.take?.video && (
-                        <Switch
-                          checked={studio.shareVideo}
-                          onCheckedChange={studio.setShareVideo}
-                          label={t("jam.public.studio.shareVideo")}
-                          description={studio.shareVideo ? t("jam.public.studio.shareVideoOn") : t("jam.public.studio.shareVideoOff")}
-                        />
-                      )}
-                    </div>
-                  )}
                   {studio.take && studio.edits && (
                     <div data-jam-edit="" data-open={editing ? "true" : "false"} className="flex flex-col gap-3">
                       {editing ? (
@@ -1189,13 +1177,44 @@ export function JamStudio({
         )}
 
         {phase === "review" && (
-          <div className="mx-auto flex max-w-2xl flex-col gap-2 sm:flex-row-reverse sm:items-center">
+          <div className="mx-auto flex max-w-2xl flex-col gap-2">
+            {/* What the part will show on the open web sits HERE, above the button and outside the scrolling
+                review, so it is never below the fold of a long band and never under the footer: the person reads
+                it, and answers it, on the same screen as "Mandar". */}
+            <div data-jam-review-public="" className="flex flex-col gap-2 [@media(max-height:32rem)]:max-h-28 [@media(max-height:32rem)]:overflow-y-auto">
+    {studio.publicJustOn && (
+      <p role="alert" data-jam-public-just-on="" className="text-[13px] font-semibold leading-snug text-text">
+        {t("jam.public.studio.justPublic")}
+      </p>
+    )}
+    {studio.publicTake && (
+      <div data-jam-public-take="" className="flex flex-col gap-2 rounded-[var(--radius-card)] bg-surface-1 px-3.5 py-2.5 ring-1 ring-inset ring-border">
+        <p className="text-[13px] font-semibold leading-snug text-text-secondary">
+          {outsideTake
+            ? autoAcceptOutside
+              ? t("jam.public.studio.outsideAuto")
+              : t("jam.public.studio.outside")
+            : t("jam.public.studio.public")}
+        </p>
+        {asksChoice && <JamPublicTakeChoice choice={studio.publicChoice} onChoose={studio.setPublicChoice} />}
+        {!asksChoice && studio.take?.video && (
+          <Switch
+            checked={studio.shareVideo}
+            onCheckedChange={studio.setShareVideo}
+            label={t("jam.public.studio.shareVideo")}
+            description={studio.shareVideo ? t("jam.public.studio.shareVideoOn") : t("jam.public.studio.shareVideoOff")}
+          />
+        )}
+      </div>
+    )}
+            </div>
+          <div className="flex flex-col gap-2 sm:flex-row-reverse sm:items-center">
             <button
               type="button"
               autoFocus
               onClick={() => (studio.silent ? setConfirmSilent(true) : void studio.post())}
               data-jam-post=""
-              className="group flex h-16 items-center justify-center gap-3 rounded-full bg-accent text-lg font-extrabold text-on-accent shadow-[var(--shadow-2)] outline-none transition-[transform,box-shadow] duration-[var(--duration-fast)] hover:shadow-[var(--shadow-3)] focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 motion-safe:hover:scale-[1.01] active:scale-[0.98] sm:flex-1"
+              className="group flex h-16 touch-manipulation items-center justify-center gap-3 rounded-full bg-accent text-lg font-extrabold text-on-accent shadow-[var(--shadow-2)] outline-none transition-[transform,box-shadow] duration-[var(--duration-fast)] hover:shadow-[var(--shadow-3)] focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 motion-safe:hover:scale-[1.01] active:scale-[0.98] sm:flex-1"
             >
               <Send className="h-5 w-5 transition-transform duration-[var(--duration-base)] ease-[var(--ease-emphasized)] motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5" aria-hidden />
               {backing.length === 0 ? t("jam.review.postAlone") : t("jam.review.post")}
@@ -1204,6 +1223,7 @@ export function JamStudio({
               <RotateCcw className="h-4 w-4" aria-hidden />
               {t("jam.review.again")}
             </Button>
+          </div>
           </div>
         )}
 

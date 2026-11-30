@@ -408,6 +408,7 @@ import {
   registerJamPublicRoutes,
   resetJamPublicRateLimits,
 } from "./jam-public-routes.js";
+import { unpublishJamSongsOfClosedChannels } from "../services/jam-public.js";
 import { JAM_CHANNELS_OFF, jamChannelsEnabled } from "../lib/jam-config.js";
 import {
   handleBauPaymentsWebhook,
@@ -8419,6 +8420,12 @@ router.patch("/api/channels/:channelId", async ({ req, user }, { channelId }) =>
   if (!updated) {
     throw new NotFound("Channel not found");
   }
+  if (privacyChanged) {
+    // A song public from this channel stops being public at the moment the channel closes.
+    await unpublishJamSongsOfClosedChannels(channelId!).catch((error) => {
+      console.error("[api] closing public jams of a closed channel failed:", error);
+    });
+  }
 
   // `channel` (read for the authorization check above) already carries the
   // pre-update row, so the diff costs nothing extra to compute here.
@@ -11998,6 +12005,11 @@ router.delete(
  * resweep at all. Finishing the delete first makes that ordering impossible.
  */
 async function evictViewersOutsideAudience(channelId: string): Promise<void> {
+  // The audience just changed: a public jam of this channel that @everyone can no longer see is closed now
+  // (best effort, the public reads already stopped serving it and the minute sweep is the backstop).
+  void unpublishJamSongsOfClosedChannels(channelId).catch((error) => {
+    console.error("[api] closing public jams of a closed channel failed:", error);
+  });
   await cancelPrivateVoiceResweep(channelId);
   const audience = await getChannelAudience(channelId);
   if (!audience) {

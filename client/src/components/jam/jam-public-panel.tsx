@@ -5,6 +5,7 @@ import type { ReportTarget } from "@/components/chat/report-dialog";
 import { ReportDialog } from "@/components/deferred-panels";
 import type { ContextMenuItemDef } from "@/components/ui/context-menu";
 import { useJamPublication } from "@/hooks/use-jam-publication";
+import { useJamPublicOffer } from "@/hooks/use-jam-public-offer";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
 import { fetchPublicSongForViewer, likePublicJam } from "@/lib/jam-public-api";
 import { jamShareable } from "@/lib/jam-share-link";
@@ -79,6 +80,9 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
   const state = useJamPublication(song.id, me.enabled && involved);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [report, setReport] = useState<ReportTarget | null>(null);
+  // Whether this song's channel is one @everyone can see (the server's rule, `channel-offer`): a song in a private
+  // channel is never offered "Publicar no jam.pqp.gg", and what a publish shows of the server starts as it says.
+  const offer = useJamPublicOffer(song.channelId ?? "", me.enabled && isStarter && !publicView && song.channelId !== null, true);
 
   // What a visitor sees of a public jam: its counts, where it came from, whether they liked it.
   const [meta, setMeta] = useState<JamPublicSongForViewer | null>(null);
@@ -159,7 +163,8 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
   const publicShare =
     me.enabled && (publicView || (publication !== null && jamShareable(publication.status) && song.channelId !== null));
   const invite = useJamInviteButton(publicShare ? inviteSubject : null);
-  const canPublish = me.enabled && isStarter && me.publishing !== "blocked" && song.channelId !== null;
+  const canPublish =
+    me.enabled && isStarter && me.publishing !== "blocked" && song.channelId !== null && offer?.offered === true;
   const showSheet = me.enabled && isStarter && (canPublish || on);
   const pendingConsent = waiting.consents.some((one) => one.songId === song.id);
   const consent = useConsentAnswer(answerConsent);
@@ -216,15 +221,9 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
         data-jam-public-line="publish"
         className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-[var(--radius-card)] bg-surface-2 px-3.5 py-2.5"
       >
-        <div className="flex min-w-0 flex-1 basis-48 flex-col gap-1 text-[13px] leading-snug text-text-secondary [text-wrap:pretty]">
-          <p>{t("jam.public.switch.hint")}</p>
-          <p data-jam-public-rights="">
-            {t("jam.public.sheet.rights")}{" "}
-            <a href="/terms" target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-2">
-              {t("jam.public.sheet.rightsLink")}
-            </a>
-          </p>
-        </div>
+        <p className="min-w-0 flex-1 basis-48 text-[13px] leading-snug text-text-secondary [text-wrap:pretty]">
+          {t("jam.public.switch.hint")}
+        </p>
         <button
           type="button"
           onClick={() => setSheetOpen(true)}
@@ -396,6 +395,7 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
           originName={originName}
           state={state}
           publicUrl={publicJamViewUrl(song.id)}
+          showOriginDefault={offer?.showOriginDefault === true}
         />
       )}
       {report && <ReportDialog target={report} onClose={() => setReport(null)} />}

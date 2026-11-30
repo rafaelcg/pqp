@@ -8141,6 +8141,8 @@
   "jam.public.error.network": "Sem conexão. Confere a internet e tenta de novo.",
   "jam.public.error.gone": "Essa música não existe mais.",
   "jam.public.error.other": "Não deu certo. Tenta de novo.",
+  "jam.public.studio.choiceTitle": "Mostrar minha parte no jam.pqp.gg",
+  "jam.public.studio.choiceHint": "Tu pode mudar isso depois, na música.",
   "jam.public.studio.justPublic": "Essa música acabou de ficar pública. Confere o aviso abaixo e manda de novo.",
   "jam.public.switch.label": "Aparecer no jam.pqp.gg",
   "jam.public.switch.hint": "Qualquer pessoa pode ouvir e mandar uma parte. Tu escolhe o que entra.",

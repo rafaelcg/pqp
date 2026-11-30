@@ -29,8 +29,8 @@ function Probe({ open }: { open: boolean }) {
   return null;
 }
 
-const ON: JamPublicChannelOffer = { offered: true, defaultOn: true };
-const OFF: JamPublicChannelOffer = { offered: true, defaultOn: false };
+const ON: JamPublicChannelOffer = { offered: true, defaultOn: true, showOriginDefault: false };
+const OFF: JamPublicChannelOffer = { offered: true, defaultOn: false, showOriginDefault: false };
 
 const flush = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 

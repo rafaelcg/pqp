@@ -28,11 +28,11 @@ let root: Root | null = null;
 let host: HTMLElement;
 const onStart = vi.fn<(result: StartResult) => void>();
 
-const OFFERED_ON: JamPublicChannelOffer = { offered: true, defaultOn: true };
-const OFFERED_OFF: JamPublicChannelOffer = { offered: true, defaultOn: false };
-const NOT_OFFERED: JamPublicChannelOffer = { offered: false, defaultOn: false };
+const OFFERED_ON: JamPublicChannelOffer = { offered: true, defaultOn: true, showOriginDefault: false };
+const OFFERED_OFF: JamPublicChannelOffer = { offered: true, defaultOn: false, showOriginDefault: false };
+const NOT_OFFERED: JamPublicChannelOffer = { offered: false, defaultOn: false, showOriginDefault: false };
 
-async function open(props: { offer?: JamPublicChannelOffer | null; serverId?: string; standalone?: boolean } = {}) {
+async function open(props: { offer?: JamPublicChannelOffer | null; serverId?: string; viewerId?: string; standalone?: boolean } = {}) {
   await act(async () => {
     root = createRoot(host);
     root.render(
@@ -43,6 +43,7 @@ async function open(props: { offer?: JamPublicChannelOffer | null; serverId?: st
         viewerName="Bob"
         publicOffer={props.offer ?? null}
         serverId={props.serverId ?? "server-1"}
+        viewerId={props.viewerId ?? "me"}
         standalone={props.standalone}
       />,
     );
@@ -105,7 +106,7 @@ describe("the switch in the start sheet of a channel song", () => {
     expect(sw()?.getAttribute("data-jam-public-switch")).toBe("on");
     expect(sw()?.textContent).toContain("Show up on jam.pqp.gg");
     expect(sw()?.textContent).toContain("Anyone can listen and send a part. You choose what goes in.");
-    // The Terms' own rights line the manual path always showed rides with the switch, on or off.
+    // The Terms' own rights line rides with the switch while it is on.
     expect(document.querySelector("[data-jam-public-rights]")?.textContent).toContain("Only post what you made");
     expect(toggle().getAttribute("aria-checked")).toBe("true");
     await act(async () => go().click());
@@ -118,7 +119,7 @@ describe("the switch in the start sheet of a channel song", () => {
     await open({ offer: OFFERED_OFF });
     expect(sw()?.getAttribute("data-jam-public-switch")).toBe("off");
     expect(toggle().getAttribute("aria-checked")).toBe("false");
-    expect(document.querySelector("[data-jam-public-rights]")).not.toBeNull();
+    expect(document.querySelector("[data-jam-public-rights]")).toBeNull();
     await act(async () => go().click());
     expect(onStart.mock.calls[0]![0].draft.publishPublic).toBeUndefined();
     expect(funnel.calls.map((call) => call.name)).toEqual(["public_switch_shown"]);
@@ -166,13 +167,28 @@ describe("the switch in the start sheet of a channel song", () => {
     expect(funnel.calls.map((call) => call.name)).toContain("public_switch_on");
   });
 
-  it("the Terms' own rule sits under the switch, on or off, with its link", async () => {
+  it("the Terms' own rule shows only while the switch is on, with its link", async () => {
     await open({ offer: OFFERED_OFF });
+    expect(document.querySelector("[data-jam-public-rights]")).toBeNull();
+    await act(async () => toggle().click());
     const rights = document.querySelector("[data-jam-public-rights]");
     expect(rights?.textContent).toContain("Only post what you made or have the right to share.");
     expect(rights?.querySelector("a")?.getAttribute("href")).toBe("/terms");
     await act(async () => toggle().click());
-    expect(document.querySelector("[data-jam-public-rights]")).not.toBeNull();
+    expect(document.querySelector("[data-jam-public-rights]")).toBeNull();
+  });
+
+  it("the remembered choice belongs to the account: another account on the same browser starts from the default", async () => {
+    await open({ offer: OFFERED_ON, viewerId: "ana" });
+    await act(async () => toggle().click());
+    await act(async () => root?.unmount());
+    root = null;
+    await open({ offer: OFFERED_ON, viewerId: "ana" });
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    await act(async () => root?.unmount());
+    root = null;
+    await open({ offer: OFFERED_ON, viewerId: "bia" });
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
   });
 
   it("a public jam started from nowhere has no switch, and a song with an artist starts like any other", async () => {
