@@ -137,7 +137,6 @@ export type JamPublicErrorKind =
   | "removed"
   | "rateLimited"
   | "notStarter"
-  | "cover"
   | "privateChannel"
   | "network"
   | "gone"
@@ -156,8 +155,6 @@ export function jamPublicErrorKind(error: unknown): JamPublicErrorKind {
         return "rateLimited";
       case JAM_PUBLIC_ERRORS.notStarter:
         return "notStarter";
-      case JAM_PUBLIC_ERRORS.cover:
-        return "cover";
       case JAM_PUBLIC_ERRORS.privateChannel:
         return "privateChannel";
       default:

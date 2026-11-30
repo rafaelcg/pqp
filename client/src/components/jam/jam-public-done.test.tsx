@@ -62,9 +62,9 @@ describe("the public line on the done screen", () => {
     expect(host.textContent).toContain("once the team has looked at it");
   });
 
-  it("a cover is told why and offered no retry", async () => {
-    await show({ state: "failed", kind: "cover" });
-    expect(host.textContent).toContain("Covers stay on the server");
+  it("a refusal no retry will change is told why and offered no retry", async () => {
+    await show({ state: "failed", kind: "privateChannel" });
+    expect(host.textContent).toContain("not open to everybody");
     expect(host.querySelector("[data-jam-public-retry]")).toBeNull();
   });
 

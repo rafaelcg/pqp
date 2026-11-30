@@ -266,11 +266,6 @@ export const JAM_PUBLIC_ERRORS = {
   removed: "jam_public_removed",
   /** 429: a daily or per-minute limit (songs, takes, likes, reports). */
   rateLimited: "jam_public_rate_limited",
-  /**
-   * 403: a song with an artist (a cover) is not published. The public site takes music that is the
-   * starter's own or in the public domain; a song is marked original by having no artist.
-   */
-  cover: "jam_public_cover",
   /** 403: a publish that asked for the start sheet's rule (`fromStart`) on a channel @everyone cannot view. */
   privateChannel: "jam_public_channel_private",
 } as const;

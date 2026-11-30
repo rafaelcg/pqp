@@ -8,8 +8,9 @@ import type { JamPublicChannelOffer } from "@pqp/shared";
  * /api/jam-public/channel-offer`, `jamPublicChannelOffer`): a public community's channel everybody
  * can view starts on while the runtime flag `jam_public_default_in_communities` is on, every other
  * channel everybody can view starts off, and a channel @everyone cannot view is never offered. This
- * file owns only the two things the client decides: the person's last choice for a server, and
- * what a song with an artist does (a cover is never offered, whatever else is true).
+ * file owns only what the client decides: the person's last choice for a server. A song with an artist
+ * (a cover) is treated exactly like an original: covers are allowed on the public site, and the one
+ * rule shown beside the switch is the Terms' own ("Só posta o que tu fez ou tem direito de usar").
  */
 
 const KEY = "pqp:jam-public-switch:";
@@ -44,19 +45,10 @@ export function jamSwitchInitial(offer: JamPublicChannelOffer | null, remembered
   return remembered ?? offer.defaultOn;
 }
 
-/** A song with an artist is a cover: the public site takes music that is the person's own or in the public domain. */
-export function jamIsCover(artist: string | null | undefined): boolean {
-  return typeof artist === "string" && artist.replace(/\s+/g, " ").trim() !== "";
-}
-
 /**
- * Does the song go to the public site once its first part is sent? The switch has to be offered
- * AND on AND the song an original. The one function the sheet and its tests both ask.
+ * Does the song go to the public site once its first part is sent? The switch has to be offered AND on.
+ * The one function the sheet and its tests both ask.
  */
-export function jamPublishOnStart(input: {
-  offer: JamPublicChannelOffer | null;
-  on: boolean;
-  artist: string | null | undefined;
-}): boolean {
-  return input.offer?.offered === true && input.on && !jamIsCover(input.artist);
+export function jamPublishOnStart(input: { offer: JamPublicChannelOffer | null; on: boolean }): boolean {
+  return input.offer?.offered === true && input.on;
 }

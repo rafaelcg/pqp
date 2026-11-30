@@ -16,7 +16,7 @@ import { jamPublicSongLink } from "@/lib/jam-share-link";
  */
 
 /** A refusal no retry will change: the rule says no, so there is no button. */
-const FINAL: ReadonlySet<string> = new Set(["cover", "privateChannel", "removed", "blocked", "off", "notStarter", "gone"]);
+const FINAL: ReadonlySet<string> = new Set(["privateChannel", "removed", "blocked", "off", "notStarter", "gone"]);
 
 export function JamPublicDone({
   songId,
@@ -54,7 +54,7 @@ export function JamPublicDone({
     );
   }
   if (publish.state === "failed") {
-    const known = publish.kind === "cover" || publish.kind === "privateChannel" || publish.kind === "removed" || publish.kind === "blocked";
+    const known = publish.kind === "privateChannel" || publish.kind === "removed" || publish.kind === "blocked";
     return (
       <div data-jam-public-done="failed" className="flex flex-col items-center gap-2">
         <p role="alert" className="text-[13px] leading-snug text-text-secondary [text-wrap:pretty]">

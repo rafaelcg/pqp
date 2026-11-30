@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  jamIsCover,
   jamPublishOnStart,
   jamSwitchInitial,
   readJamSwitchChoice,
@@ -11,7 +10,7 @@ import {
 /**
  * The default rule of the start sheet's switch (`docs/JAM_PUBLIC.md`, "The start sheet's switch"): the
  * server says where it is offered and where it starts on; the person's last choice per server wins over
- * the default; a cover is never published, whatever else is true.
+ * the default; a song with an artist is treated exactly like an original (covers are allowed).
  */
 
 const offered = (defaultOn: boolean) => ({ offered: true, defaultOn });
@@ -58,20 +57,11 @@ describe("what is remembered", () => {
   });
 });
 
-describe("covers", () => {
-  it("a song with an artist is a cover, blanks are not", () => {
-    expect(jamIsCover("The Strokes")).toBe(true);
-    expect(jamIsCover("  ")).toBe(false);
-    expect(jamIsCover("")).toBe(false);
-    expect(jamIsCover(null)).toBe(false);
-    expect(jamIsCover(undefined)).toBe(false);
-  });
-
-  it("the song is published on start only when it is offered, on, and an original", () => {
-    expect(jamPublishOnStart({ offer: offered(true), on: true, artist: null })).toBe(true);
-    expect(jamPublishOnStart({ offer: offered(true), on: false, artist: null })).toBe(false);
-    expect(jamPublishOnStart({ offer: offered(true), on: true, artist: "The Strokes" })).toBe(false);
-    expect(jamPublishOnStart({ offer: { offered: false, defaultOn: false }, on: true, artist: null })).toBe(false);
-    expect(jamPublishOnStart({ offer: null, on: true, artist: null })).toBe(false);
+describe("whether the song is published on start", () => {
+  it("only when the switch is offered and on, whatever the song is called or by whom", () => {
+    expect(jamPublishOnStart({ offer: offered(true), on: true })).toBe(true);
+    expect(jamPublishOnStart({ offer: offered(true), on: false })).toBe(false);
+    expect(jamPublishOnStart({ offer: { offered: false, defaultOn: false }, on: true })).toBe(false);
+    expect(jamPublishOnStart({ offer: null, on: true })).toBe(false);
   });
 });

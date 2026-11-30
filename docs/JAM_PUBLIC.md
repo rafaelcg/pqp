@@ -457,7 +457,6 @@ and the client draws nothing while that read has not answered.
 | Private channel (`channels.is_private`) or one @everyone cannot VIEW (the @everyone role's bits and the channel's @everyone overwrite, the same `everyoneCanView` the signed-out live preview uses), in any server | **not drawn, never published** | - |
 | A channel everybody can view in a **public community** (`is_community` with a `community_slug`, not suspended, `COMMUNITIES_ENABLED`) | drawn | **on** with `jam_public_default_in_communities` on, else off |
 | A channel everybody can view in any other server (a friend group) | drawn | off |
-| The song has an artist (a cover), anywhere | gives way to one line: "Cover fica só no servidor. No jam.pqp.gg só entra música tua ou de domínio público." | - |
 
 The person's last choice **per server** wins over the default (`localStorage`,
 `pqp:jam-public-switch:<serverId>`, written only when they flip it), so turning it off in the QG
@@ -473,21 +472,20 @@ scans. `fromStart` adds one refusal on the server, 403 `jam_public_channel_priva
 through the switch. With "Mostrar meu vídeo" off the starter's answer is "só o áudio", stored in the same transaction that makes the song public (`consent` on the publish body), so there is no instant with the picture readable. A
 refusal leaves the song on the server and the done screen says why, with a retry where one can work.
 
-**Covers.** The public site takes music that is the starter's own or in the public domain (the
-campaign's words, and the Terms' "ter o direito de publicar", `terms.pt-BR.tsx` "O seu conteúdo";
-`docs/JAM_PUBLIC.md` "Copyright reports" handles a cover after the fact). A song is marked original by
-having no artist. Until this change nothing on the server enforced it: a channel song with an artist
-was published without objection. Now `publishInternal` and `createPublicJam` refuse a song with an
-artist, 403 `jam_public_cover`. A song already on the site is left exactly where it is (nothing is
-unpublished, a repeat publish of a live song is still a no-op); only a republish of one taken down is
-refused. Not covered: an artist added to a song after it was published (the song's edit sheet) does not
-unpublish it.
+**Covers are allowed.** A song with an artist (a cover) is offered the switch, the publish button and
+the default exactly like an original, and the server publishes it exactly as it always did: the owner
+published a cover of his own to the site and wants it there. The rule people see is the Terms' own,
+one quiet line beside the switch and beside "Publicar no jam.pqp.gg" ("Só posta o que tu fez ou tem
+direito de usar", `jam.public.sheet.rights`, linking to `/terms`, whose "O seu conteúdo" and copyright
+clauses are what it points at). A rights holder who objects goes through the existing path, "Copyright
+reports" above: a report, or `contato@pqp.gg`, and the takedown steps. Nothing about covers differs
+from main on the server.
 
 **The done screen** of a song that went public says "Tá no jam.pqp.gg: {link}" with a copy button;
 "Chama a galera" is unchanged beside it. **The song's view** for its starter, when the song is not
 public, shows the same one-line explanation and a "Publicar no jam.pqp.gg" button that opens the
-existing sheet (what becomes public, consent, rights): no menu to open. A cover shows the cover line
-instead.
+existing sheet (what becomes public, consent, rights): no menu to open, with the Terms' rights line
+beside it.
 
 **A later contributor to a public song** answers for their part in the studio (`publicConsent`: "yes",
 or "audio_only" with the video switch off), as documented. The web flow could skip it in one case, a

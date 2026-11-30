@@ -1239,7 +1239,7 @@ community's channel (`docs/JAM_PUBLIC.md`, "The start sheet's switch"). Behind
   `GET /api/jam-public/channel-offer`; the client draws what it is told.
 - **Off is the switch drawn and starting off** wherever `jam_public` is on and the channel is one
   @everyone can view: nobody who just presses Start publishes anything. A private channel never offers
-  it, flag or not, and neither does a song with an artist.
+  it, flag or not. A song with an artist (a cover) is treated exactly like an original.
 - **On** changes only the starting position, and only in a public community (an address, not
   suspended, `COMMUNITIES_ENABLED`). The person's own last choice per server still wins, and the
   publish keeps every rule of the ordinary path (consent, scans, new-account review, limits).

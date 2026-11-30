@@ -18,7 +18,8 @@ type StartResult = Parameters<NonNullable<Parameters<typeof JamStartSheet>[0]["o
 /**
  * The start sheet's "Aparecer no jam.pqp.gg" switch for a channel song (`docs/JAM_PUBLIC.md`, "The start
  * sheet's switch"): drawn only where the server's offer says so, on or off as the server's default and the
- * person's last choice for this server say, never for a cover, and what the draft carries is exactly that.
+ * person's last choice for this server say, the same for a song with an artist as for an original, and what the draft
+ * carries is exactly that.
  */
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -104,7 +105,7 @@ describe("the switch in the start sheet of a channel song", () => {
     expect(sw()?.getAttribute("data-jam-public-switch")).toBe("on");
     expect(sw()?.textContent).toContain("Show up on jam.pqp.gg");
     expect(sw()?.textContent).toContain("Anyone can listen and send a part. You choose what goes in.");
-    // The rights line the manual path always showed rides with the switch while it is on.
+    // The Terms' own rights line the manual path always showed rides with the switch, on or off.
     expect(document.querySelector("[data-jam-public-rights]")?.textContent).toContain("Only post what you made");
     expect(toggle().getAttribute("aria-checked")).toBe("true");
     await act(async () => go().click());
@@ -117,7 +118,7 @@ describe("the switch in the start sheet of a channel song", () => {
     await open({ offer: OFFERED_OFF });
     expect(sw()?.getAttribute("data-jam-public-switch")).toBe("off");
     expect(toggle().getAttribute("aria-checked")).toBe("false");
-    expect(document.querySelector("[data-jam-public-rights]")).toBeNull();
+    expect(document.querySelector("[data-jam-public-rights]")).not.toBeNull();
     await act(async () => go().click());
     expect(onStart.mock.calls[0]![0].draft.publishPublic).toBeUndefined();
     expect(funnel.calls.map((call) => call.name)).toEqual(["public_switch_shown"]);
@@ -152,37 +153,35 @@ describe("the switch in the start sheet of a channel song", () => {
     expect(toggle().getAttribute("aria-checked")).toBe("true");
   });
 
-  it("a song with an artist is a cover: the switch gives way to one plain line and nothing is published", async () => {
+  it("a song with an artist (a cover) gets the same switch, the same default and the same publish as an original", async () => {
     await open({ offer: OFFERED_ON });
     await typeArtist("The Strokes");
-    expect(sw()?.getAttribute("data-jam-public-switch")).toBe("cover");
-    expect(toggle()).toBeNull();
-    expect(sw()?.textContent).toBe("Covers stay on the server. Only your own music, or music in the public domain, goes on jam.pqp.gg.");
+    expect(sw()?.getAttribute("data-jam-public-switch")).toBe("on");
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
     await act(async () => go().click());
     expect(onStart).toHaveBeenCalledTimes(1);
     const draft = onStart.mock.calls[0]![0].draft;
     expect(draft.artist).toBe("The Strokes");
-    expect(draft.publishPublic).toBeUndefined();
-    expect(funnel.calls.map((call) => call.name)).not.toContain("public_switch_on");
+    expect(draft.publishPublic).toBe(true);
+    expect(funnel.calls.map((call) => call.name)).toContain("public_switch_on");
   });
 
-  it("erasing the artist brings the switch back where the person left it", async () => {
-    await open({ offer: OFFERED_ON });
-    await typeArtist("The Strokes");
-    await typeArtist("");
-    expect(sw()?.getAttribute("data-jam-public-switch")).toBe("on");
+  it("the Terms' own rule sits under the switch, on or off, with its link", async () => {
+    await open({ offer: OFFERED_OFF });
+    const rights = document.querySelector("[data-jam-public-rights]");
+    expect(rights?.textContent).toContain("Only post what you made or have the right to share.");
+    expect(rights?.querySelector("a")?.getAttribute("href")).toBe("/terms");
+    await act(async () => toggle().click());
+    expect(document.querySelector("[data-jam-public-rights]")).not.toBeNull();
   });
 
-  it("a public jam started from nowhere has no switch, and a cover cannot start (the server would refuse it)", async () => {
+  it("a public jam started from nowhere has no switch, and a song with an artist starts like any other", async () => {
     await open({ offer: OFFERED_ON, standalone: true });
     expect(sw()).toBeNull();
     await typeArtist("The Strokes");
-    expect(document.querySelector("[data-jam-start-cover]")?.textContent).toContain("Covers stay on the server");
-    await act(async () => go().click());
-    expect(onStart).not.toHaveBeenCalled();
-    await typeArtist("");
     await act(async () => go().click());
     expect(onStart).toHaveBeenCalledTimes(1);
+    expect(onStart.mock.calls[0]![0].draft.artist).toBe("The Strokes");
     expect(onStart.mock.calls[0]![0].draft.publishPublic).toBeUndefined();
   });
 });

@@ -6,7 +6,6 @@ import { ReportDialog } from "@/components/deferred-panels";
 import type { ContextMenuItemDef } from "@/components/ui/context-menu";
 import { useJamPublication } from "@/hooks/use-jam-publication";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
-import { jamIsCover } from "@/lib/jam-public-switch";
 import { fetchPublicSongForViewer, likePublicJam } from "@/lib/jam-public-api";
 import { jamShareable } from "@/lib/jam-share-link";
 import { jamPendingOf } from "@/lib/jam-share-text";
@@ -160,10 +159,7 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
   const publicShare =
     me.enabled && (publicView || (publication !== null && jamShareable(publication.status) && song.channelId !== null));
   const invite = useJamInviteButton(publicShare ? inviteSubject : null);
-  // A song with an artist is a cover: the public site takes music that is the starter's own or in the public domain
-  // (the server refuses it, `jam_public_cover`), so neither the button nor the menu entry is offered for one.
-  const cover = jamIsCover(song.artist);
-  const canPublish = me.enabled && isStarter && me.publishing !== "blocked" && song.channelId !== null && !cover;
+  const canPublish = me.enabled && isStarter && me.publishing !== "blocked" && song.channelId !== null;
   const showSheet = me.enabled && isStarter && (canPublish || on);
   const pendingConsent = waiting.consents.some((one) => one.songId === song.id);
   const consent = useConsentAnswer(answerConsent);
@@ -213,22 +209,22 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
     publication?.status !== "removed" &&
     !state.loading &&
     !state.lookupFailed;
-  if (offersPublish && cover) {
-    lines.push(
-      <p key="cover" data-jam-public-line="cover" className="text-[13px] font-semibold leading-snug text-text-secondary [text-wrap:pretty]">
-        {t("jam.public.switch.cover")}
-      </p>,
-    );
-  } else if (offersPublish && canPublish) {
+  if (offersPublish && canPublish) {
     lines.push(
       <div
         key="publish"
         data-jam-public-line="publish"
         className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-[var(--radius-card)] bg-surface-2 px-3.5 py-2.5"
       >
-        <p className="min-w-0 flex-1 basis-48 text-[13px] leading-snug text-text-secondary [text-wrap:pretty]">
-          {t("jam.public.switch.hint")}
-        </p>
+        <div className="flex min-w-0 flex-1 basis-48 flex-col gap-1 text-[13px] leading-snug text-text-secondary [text-wrap:pretty]">
+          <p>{t("jam.public.switch.hint")}</p>
+          <p data-jam-public-rights="">
+            {t("jam.public.sheet.rights")}{" "}
+            <a href="/terms" target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-2">
+              {t("jam.public.sheet.rightsLink")}
+            </a>
+          </p>
+        </div>
         <button
           type="button"
           onClick={() => setSheetOpen(true)}

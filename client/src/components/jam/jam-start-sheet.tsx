@@ -13,7 +13,6 @@ import { JAM_INSTRUMENT_LOOK, JAM_INSTRUMENT_ORDER } from "@/lib/jam-instruments
 import { trackJamFunnel } from "@/lib/jam-funnel";
 import { newJamNonce } from "@/lib/jam-nonce";
 import {
-  jamIsCover,
   jamPublishOnStart,
   jamSwitchInitial,
   readJamSwitchChoice,
@@ -168,16 +167,11 @@ export function JamStartSheet({
   // Empty waits for a press of Start; text that draws nothing is said as soon as it is typed.
   const showTitleError = titleMissing && (touched || (!titleCheck.ok && titleCheck.problem === "invisible"));
   const wantedMissing = joinMode === "wanted" && wanted.length === 0;
-  // A song with an artist is a cover, and the public site takes only music that is the person's own or in the
-  // public domain: the switch gives way to one plain line saying so. A public jam from nowhere (`standalone`) has
-  // no switch to give way, so there the same line stops the start: the server would refuse it.
-  const cover = jamIsCover(artist);
   const offered = !standalone && publicOffer?.offered === true;
   const remembered = offered && serverId ? readJamSwitchChoice(serverId) : null;
   const switchOn = switchTouched ?? jamSwitchInitial(publicOffer, remembered);
-  const publishNow = jamPublishOnStart({ offer: offered ? publicOffer : null, on: switchOn, artist });
-  const coverBlocksStart = standalone && cover;
-  const invalid = titleMissing || artistInvalid || wantedMissing || coverBlocksStart;
+  const publishNow = jamPublishOnStart({ offer: offered ? publicOffer : null, on: switchOn });
+  const invalid = titleMissing || artistInvalid || wantedMissing;
 
   // The switch was drawn: one impression a day, with where it started.
   const switchShown = useRef(false);
@@ -308,42 +302,27 @@ export function JamStartSheet({
 
         {offered && (
           <div
-            data-jam-public-switch={cover ? "cover" : switchOn ? "on" : "off"}
+            data-jam-public-switch={switchOn ? "on" : "off"}
             className="flex flex-col gap-1 rounded-[var(--radius-card)] bg-surface-2 px-1.5 py-1"
           >
-            {cover ? (
-              <p className="px-2 py-2 text-[13px] leading-snug text-text-secondary [text-wrap:pretty]" role="status">
-                {t("jam.public.switch.cover")}
-              </p>
-            ) : (
-              <>
-                <Switch
-                  checked={switchOn}
-                  onCheckedChange={(next) => {
-                    setSwitchTouched(next);
-                    if (serverId) {
-                      writeJamSwitchChoice(serverId, next);
-                    }
-                  }}
-                  label={t("jam.public.switch.label")}
-                  description={t("jam.public.switch.hint")}
-                />
-                {switchOn && (
-                  <p className="px-2 pb-2 text-[13px] leading-snug text-text-secondary" data-jam-public-rights="">
-                    {t("jam.public.sheet.rights")}{" "}
-                    <a href="/terms" target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-2">
-                      {t("jam.public.sheet.rightsLink")}
-                    </a>
-                  </p>
-                )}
-              </>
-            )}
+            <Switch
+              checked={switchOn}
+              onCheckedChange={(next) => {
+                setSwitchTouched(next);
+                if (serverId) {
+                  writeJamSwitchChoice(serverId, next);
+                }
+              }}
+              label={t("jam.public.switch.label")}
+              description={t("jam.public.switch.hint")}
+            />
+            <p className="px-2 pb-2 text-[13px] leading-snug text-text-secondary" data-jam-public-rights="">
+              {t("jam.public.sheet.rights")}{" "}
+              <a href="/terms" target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-2">
+                {t("jam.public.sheet.rightsLink")}
+              </a>
+            </p>
           </div>
-        )}
-        {coverBlocksStart && (
-          <p role="alert" data-jam-start-cover="" className="text-[13px] leading-snug text-danger">
-            {t("jam.public.switch.cover")}
-          </p>
         )}
 
         {!moreOpen && (

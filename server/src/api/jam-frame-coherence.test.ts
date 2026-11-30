@@ -420,7 +420,7 @@ describeDb("a jam frame and the same viewer's read, on two API processes", () =>
     // The starter's song, wanting bass and drums, with her own guitar take: in the mix.
     const created = await call<{ song: { id: string } }>(apiA, "POST", `/api/channels/${jamId}/jam-songs`, ALICE, {
       title: "Wonderwall",
-      // No artist: a song with one is a cover and is never published (`jam_public_cover`).
+      artist: "Oasis",
       joinMode: "wanted",
       wantedInstruments: ["bass", "drums"],
     });

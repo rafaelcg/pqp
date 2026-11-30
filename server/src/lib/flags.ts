@@ -1258,7 +1258,7 @@ export const FEATURE_FLAGS = {
   },
   jam_public_default_in_communities: {
     description:
-      "Jam: o interruptor \"Aparecer no jam.pqp.gg\" da folha de começar uma música de canal vem LIGADO num servidor que é comunidade pública (endereço público, não suspensa) e num canal que o @everyone vê, e a música sobe pro jam.pqp.gg logo depois da primeira parte. Só vale pra música original (sem artista) e com o jam_public ligado. Desligado, o interruptor continua aparecendo onde o jam_public está ligado, mas começa desligado em todo servidor: quem não mexe não publica nada. Quem começa a música sempre pode desligar, e a escolha fica lembrada por servidor. A publicação segue todas as regras de sempre (consentimento de cada pessoa, scanner, revisão de conta nova, limite diário).",
+      "Jam: o interruptor \"Aparecer no jam.pqp.gg\" da folha de começar uma música de canal vem LIGADO num servidor que é comunidade pública (endereço público, não suspensa) e num canal que o @everyone vê, e a música sobe pro jam.pqp.gg logo depois da primeira parte. Vale pra qualquer música, com ou sem artista (cover pode), e só com o jam_public ligado. Desligado, o interruptor continua aparecendo onde o jam_public está ligado, mas começa desligado em todo servidor: quem não mexe não publica nada. Quem começa a música sempre pode desligar, e a escolha fica lembrada por servidor. A publicação segue todas as regras de sempre (consentimento de cada pessoa, scanner, revisão de conta nova, limite diário).",
     env: "JAM_PUBLIC_DEFAULT_IN_COMMUNITIES",
     parseEnv: exactTrue,
     // Off: it changes what a person who just presses Start ends up publishing to

@@ -455,12 +455,6 @@ async function publishInternal(input: {
   if (existing?.removed_at) {
     throw new HttpError(409, JAM_PUBLIC_ERRORS.removed);
   }
-  // A song with an artist is a cover, and the public site takes music that is the starter's own or in
-  // the public domain: a song is marked original by having no artist. A song already on the site is
-  // left alone (this never unpublishes), and a republish of one taken down is refused like a new one.
-  if (song.artist !== null && !isOpenPublication(existing)) {
-    throw new HttpError(403, JAM_PUBLIC_ERRORS.cover);
-  }
   if (input.fromStart && song.channel_id && song.server_id) {
     const offer = await jamPublicChannelOffer(song.channel_id, userId);
     if (!offer.offered) {
@@ -583,10 +577,6 @@ export async function createPublicJam(input: {
   const standing = await standingOf(userId, null);
   if (standing.blocked) {
     throw new HttpError(403, JAM_PUBLIC_ERRORS.blocked);
-  }
-  // A cover never becomes a public jam (see `publishInternal`): refused before the song exists.
-  if (request.artist !== null && request.artist !== undefined) {
-    throw new HttpError(403, JAM_PUBLIC_ERRORS.cover);
   }
   // Refused BEFORE the song exists, so a refusal leaves nothing behind. A
   // retry of a create that already made its song is not a new publish.

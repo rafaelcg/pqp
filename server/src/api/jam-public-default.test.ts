@@ -22,8 +22,8 @@ import {
  *     channel's own flag or an @everyone VIEW denial), in a community or anywhere else;
  *   - a publish that says it comes from the start sheet is refused for a channel @everyone cannot
  *     view, on the server and not only in the sheet;
- *   - a song with an artist (a cover) is never published, never created as a public jam, and a song
- *     already on the site is left where it is.
+ *   - a song with an artist (a cover) is treated exactly like an original: covers are allowed on the
+ *     public site, so it publishes (channel song and standalone jam alike), through the same rules.
  */
 
 function localTestDatabase(): string | undefined {
@@ -451,48 +451,38 @@ describeDb("the start sheet's switch for a channel song", () => {
     });
   });
 
-  describe("a cover stays on the server", () => {
-    it("refuses to publish a channel song with an artist, with a clear code", async () => {
+  describe("covers are allowed", () => {
+    it("publishes a channel song with an artist exactly like an original, from the start sheet or the song's own sheet", async () => {
       await publicOn(true);
+      await makeCommunity();
       const song = await channelSong(alice, jamId, { artist: "The Strokes" });
-      const refused = await publish(alice, song);
-      expect(refused.status).toBe(403);
-      expect(refused.body.error).toBe("jam_public_cover");
-      expect((await publish(alice, song, { fromStart: true })).body.error).toBe("jam_public_cover");
-      const none = await call<{ publication: unknown }>(alice, "GET", `/api/jam-songs/${song}/public`);
-      expect(none.body.publication).toBeNull();
+      const fromStart = await publish(alice, song, { fromStart: true });
+      expect(fromStart.status, JSON.stringify(fromStart.body)).toBe(200);
+      expect(fromStart.body.publication?.status).toBe("live");
+      const other = await channelSong(alice, jamId, { artist: "Oasis" });
+      expect((await publish(alice, other)).status).toBe(200);
+      // The private-channel refusal does not care about the artist either.
+      const privateId = await makeChannel("so-staff", { isPrivate: true });
+      const hidden = await channelSong(alice, privateId, { artist: "Oasis" });
+      expect((await publish(alice, hidden, { fromStart: true })).body.error).toBe("jam_public_channel_private");
     });
 
-    it("refuses a standalone public jam with an artist before the song exists", async () => {
+    it("creates a standalone public jam with an artist", async () => {
       await publicOn(true);
-      const refused = await call<{ error?: string }>(alice, "POST", "/api/jam-public/songs", {
+      const created = await call(alice, "POST", "/api/jam-public/songs", {
         title: "Last Nite",
         artist: "The Strokes",
         nonce: "a-cover-nonce-000001",
       });
-      expect(refused.status).toBe(403);
-      expect(refused.body.error).toBe("jam_public_cover");
-      const songs = await getPool().query(`SELECT 1 FROM jam_songs WHERE channel_id IS NULL`);
-      expect(songs.rowCount).toBe(0);
-      const original = await call(alice, "POST", "/api/jam-public/songs", {
-        title: "Minha",
-        nonce: "an-original-nonce-0001",
-      });
-      expect(original.status).toBe(201);
+      expect(created.status, JSON.stringify(created.body)).toBe(201);
     });
 
-    it("leaves a song already on the site where it is, and refuses a taken-down one coming back as a cover", async () => {
+    it("a taken-down song with an artist can come back, like any other", async () => {
       await publicOn(true);
-      const song = await channelSong(alice, jamId);
+      const song = await channelSong(alice, jamId, { artist: "The Strokes" });
       expect((await publish(alice, song)).status).toBe(200);
-      // An artist added afterwards (the song's own edit): nothing is unpublished, a repeat is a no-op.
-      await getPool().query(`UPDATE jam_songs SET artist = 'The Strokes' WHERE id = $1`, [song]);
-      const again = await publish(alice, song);
-      expect(again.status).toBe(200);
-      expect(again.body.publication?.status).toBe("live");
-      // Taken down by the starter, it cannot come back as a cover.
       expect((await call(alice, "DELETE", `/api/jam-songs/${song}/public`)).status).toBe(200);
-      expect((await publish(alice, song)).body.error).toBe("jam_public_cover");
+      expect((await publish(alice, song)).status).toBe(200);
     });
   });
 
