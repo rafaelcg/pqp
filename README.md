@@ -34,7 +34,7 @@ overwrites. Usernames are `name#1234`; a claimed `@handle` is a public page.
 | **Chat** | Markdown, replies, threads, reactions, pins, edits, forwarding, typing, unread and mention badges. Link previews, GIF picker, voice messages with optional transcription. Incoming webhooks (Discord-shaped payloads) and outgoing webhooks after a human message ([docs](./docs/OUTGOING_WEBHOOKS.md)). |
 | **Communities** | A public directory of joinable servers, `pqp.gg/c/<slug>` pages and `pqp.gg/@handle` profiles, plus Baú, a durable media feed for a community. Off unless `COMMUNITIES_ENABLED` is set ([docs/CONTENT_SAFETY.md](./docs/CONTENT_SAFETY.md) says why). |
 | **Extras in calls and channels** | A shared music queue in calls ([docs/MUSIC.md](./docs/MUSIC.md)). A soundboard, forum channels and stories ship behind runtime flags that are off until switched on ([docs/FEATURE_FLAGS.md](./docs/FEATURE_FLAGS.md)). |
-| **Jam** | Songs recorded in parts and mixed on the client, with a public site at [jam.pqp.gg](https://jam.pqp.gg). Still switched on server by server ([docs/JAM.md](./docs/JAM.md)). |
+| **Jam** | Songs recorded in parts and mixed on the client. The public site at [jam.pqp.gg](https://jam.pqp.gg) is open: anyone can start a song, record a part and send a link. Jam channels inside a server are in beta and switched on server by server ([docs/JAM.md](./docs/JAM.md)). |
 | **Search** | Full-text across the server, stemmed for Portuguese *and* English, accent-insensitive. |
 | **DMs and groups** | Direct messages and group DMs up to 10, found by handle. |
 | **Attachments** | Images inline, video/audio as tap-to-play (nothing downloads until pressed). Direct-to-storage uploads; the API never touches the bytes. |
