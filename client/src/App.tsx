@@ -147,7 +147,12 @@ import { JamPane } from "@/components/jam/jam-pane";
 import { createJamOnce } from "@/lib/jam-create";
 import { setJamViewer } from "@/lib/jam-store";
 import { useJamHintContext } from "@/lib/jam-hint-context";
-import { jamBetaOnInKnownServers, refreshJamConfig, useJamConfig } from "@/hooks/use-jam-config";
+import {
+  jamBetaOnInKnownServers,
+  refreshJamConfig,
+  refreshJamConfigWithin,
+  useJamConfig,
+} from "@/hooks/use-jam-config";
 import { useJamSidebar } from "@/hooks/use-jam-sidebar";
 import { emitBauPlusUpdate, onBauPayRequest } from "@/lib/bau-plus/updates";
 import { ChannelList } from "@/components/layout/channel-list";
@@ -14338,7 +14343,7 @@ function MainAppContent({
               // start sheet never opens.
               const [{ channels: list }] = await Promise.all([
                 fetchChannels(serverId),
-                refreshJamConfig(serverId).catch(() => undefined),
+                refreshJamConfigWithin(serverId),
               ]);
               const go = jamBetaApprovalGo(list);
               if (go.kind === "open") {

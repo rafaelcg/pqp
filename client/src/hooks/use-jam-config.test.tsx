@@ -8,9 +8,15 @@ vi.mock("@/lib/jam-api", () => ({
   fetchJamConfig: (...args: unknown[]) => fetchJamConfigMock(...args),
 }));
 
-const { JAM_CONFIG_RECOVERY_MS, ensureJamConfig, refreshJamConfig, useJamConfig, useJamConfigRecovery } = await import(
-  "./use-jam-config"
-);
+const {
+  JAM_CONFIG_RECOVERY_MS,
+  JAM_CONFIG_TAP_WAIT_MS,
+  ensureJamConfig,
+  refreshJamConfig,
+  refreshJamConfigWithin,
+  useJamConfig,
+  useJamConfigRecovery,
+} = await import("./use-jam-config");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -90,6 +96,23 @@ describe("a Jam config held as off, and the operator turns the Jam on", () => {
     expect((await ensureJamConfig("server-keep")).enabled).toBe(true);
     fetchJamConfigMock.mockRejectedValue(Object.assign(new Error("net"), { status: 500 }));
     expect((await refreshJamConfig("server-keep")).enabled).toBe(true);
+  });
+
+  it("a tap never waits longer than a few seconds for a read that stalls, and never rejects", async () => {
+    vi.useFakeTimers();
+    fetchJamConfigMock.mockReturnValue(new Promise(() => {}));
+    let done = false;
+    const tap = refreshJamConfigWithin("server-stall").then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(JAM_CONFIG_TAP_WAIT_MS - 1);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(2);
+    await tap;
+    expect(done).toBe(true);
+
+    fetchJamConfigMock.mockRejectedValue(new Error("net"));
+    await expect(refreshJamConfigWithin("server-fail")).resolves.toBeUndefined();
   });
 
   it("a wall drawn as paused looks again by itself, and stops once the Jam is on", async () => {

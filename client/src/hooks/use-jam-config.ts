@@ -137,6 +137,28 @@ export async function refreshJamConfig(serverId: string): Promise<JamConfigState
   return stateFor(serverId);
 }
 
+/** How long a tap waits for the config read before it goes on without it. */
+export const JAM_CONFIG_TAP_WAIT_MS = 3000;
+
+/**
+ * `refreshJamConfig` for a tap: never rejects and never waits longer than `ms`. A read that stalls
+ * must not hold the person's action; the read keeps going, and the wall's own recovery
+ * (`useJamConfigRecovery`) updates the pane when it lands or on its next look.
+ */
+export async function refreshJamConfigWithin(serverId: string, ms: number = JAM_CONFIG_TAP_WAIT_MS): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    refreshJamConfig(serverId).then(
+      () => undefined,
+      () => undefined,
+    ),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ms);
+    }),
+  ]);
+  clearTimeout(timer);
+}
+
 /** How often a wall that says "paused" looks again, while it is on screen. */
 export const JAM_CONFIG_RECOVERY_MS = 15_000;
 
