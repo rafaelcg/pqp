@@ -1,15 +1,23 @@
-import { JAM_ARTIST_MAX, JAM_TITLE_MAX, type JamInstrument, type JamJoinMode } from "@pqp/shared";
+import { JAM_ARTIST_MAX, JAM_TITLE_MAX, type JamInstrument, type JamJoinMode, type JamPublicChannelOffer } from "@pqp/shared";
 import { Check } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { useMediaQuery } from "@/components/ui/use-media-query";
 import type { NewSongDraft } from "@/hooks/use-jam-studio";
 import { useTranslation, type MessageKey, type MessageVars } from "@/lib/i18n";
 import { JAM_INSTRUMENT_LOOK, JAM_INSTRUMENT_ORDER } from "@/lib/jam-instruments";
+import { trackJamFunnel } from "@/lib/jam-funnel";
 import { newJamNonce } from "@/lib/jam-nonce";
+import {
+  jamPublishOnStart,
+  jamSwitchInitial,
+  readJamSwitchChoice,
+  writeJamSwitchChoice,
+} from "@/lib/jam-public-switch";
 import { isolate } from "@/lib/bidi";
 import { jamArtistCheck, jamTitleCheck } from "@/lib/jam-text";
 import { cn } from "@/lib/utils";
@@ -76,7 +84,20 @@ export function JamStartSheet({
   ownTitles = [],
   continueSong = null,
   onContinue,
+  publicOffer = null,
+  serverId = null,
+  viewerId = null,
 }: {
+  /** Whose choice for the switch is remembered (per account and server, so two accounts in one browser never share it). */
+  viewerId?: string | null;
+  /**
+   * The server's answer for this CHANNEL (`GET /api/jam-public/channel-offer`): whether "Aparecer no
+   * jam.pqp.gg" is drawn at all and whether it starts on. Null draws no switch (the safe side of
+   * every doubt). Never used for a standalone public jam, which is public by being one.
+   */
+  publicOffer?: JamPublicChannelOffer | null;
+  /** The server the channel belongs to: where the person's last choice for the switch is remembered. */
+  serverId?: string | null;
   /** Titles of this person's own songs in this channel, so the pre-filled one is not a copy of one of them. */
   ownTitles?: readonly string[];
   /**
@@ -103,6 +124,8 @@ export function JamStartSheet({
   const [touched, setTouched] = useState(false);
   /** The artist and "who may join" stay folded away until somebody asks. */
   const [moreOpen, setMoreOpen] = useState(false);
+  /** The switch as the person left it this opening; null until they touch it (then the server's default and their last choice speak). */
+  const [switchTouched, setSwitchTouched] = useState<boolean | null>(null);
   // A touch screen's keyboard would cover the sheet before it is read; the Dialog settles focus on the panel instead.
   const fine = useMediaQuery("(any-pointer: fine)", true);
   const nameRef = useRef(viewerName);
@@ -123,6 +146,7 @@ export function JamStartSheet({
       setWanted([]);
       setTouched(false);
       setMoreOpen(false);
+      setSwitchTouched(null);
       selectNext.current = fine;
     }
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- a fresh sheet per opening; the name and language are read at that moment
@@ -146,7 +170,27 @@ export function JamStartSheet({
   // Empty waits for a press of Start; text that draws nothing is said as soon as it is typed.
   const showTitleError = titleMissing && (touched || (!titleCheck.ok && titleCheck.problem === "invisible"));
   const wantedMissing = joinMode === "wanted" && wanted.length === 0;
+  const offered = !standalone && publicOffer?.offered === true;
+  const remembered = offered && serverId && viewerId ? readJamSwitchChoice(viewerId, serverId) : null;
+  const switchOn = switchTouched ?? jamSwitchInitial(publicOffer, remembered);
+  const publishNow = jamPublishOnStart({ offer: offered ? publicOffer : null, on: switchOn });
   const invalid = titleMissing || artistInvalid || wantedMissing;
+
+  // The switch was drawn: one impression a day, with where it started.
+  const switchShown = useRef(false);
+  useEffect(() => {
+    if (!open) {
+      switchShown.current = false;
+      return;
+    }
+    if (offered && !switchShown.current) {
+      switchShown.current = true;
+      trackJamFunnel("public_switch_shown", {
+        serverId,
+        props: { surface: "start_sheet", initial: switchOn ? "on" : "off" },
+      });
+    }
+  }, [open, offered]); // eslint-disable-line react-hooks/exhaustive-deps -- one impression per opening; `switchOn` is read at that moment
 
   function submit() {
     setTouched(true);
@@ -157,6 +201,9 @@ export function JamStartSheet({
     // The author's own instrument: the first one they are not asking others
     // for, so a song looking for a voice starts as the guitar it has.
     const mine = JAM_INSTRUMENT_ORDER.find((one) => !wanted.includes(one)) ?? "guitar";
+    if (publishNow) {
+      trackJamFunnel("public_switch_on", { serverId, props: { surface: "start_sheet" } });
+    }
     onStart({
       draft: {
         title: cleanTitle,
@@ -166,6 +213,8 @@ export function JamStartSheet({
         // One per draft: a retried create of THIS song lands on one song, and a
         // song started later from the same sheet is a different one.
         nonce: newJamNonce(),
+        // Published after its first part is sent, through the ordinary publish: only what the switch said.
+        ...(publishNow ? { publishPublic: true } : {}),
       },
       instrument: joinMode === "wanted" ? mine : "guitar",
     });
@@ -253,6 +302,33 @@ export function JamStartSheet({
             </span>
           )}
         </label>
+
+        {offered && (
+          <div
+            data-jam-public-switch={switchOn ? "on" : "off"}
+            className="flex flex-col gap-1 rounded-[var(--radius-card)] bg-surface-2 px-1.5 py-1"
+          >
+            <Switch
+              checked={switchOn}
+              onCheckedChange={(next) => {
+                setSwitchTouched(next);
+                if (serverId && viewerId) {
+                  writeJamSwitchChoice(viewerId, serverId, next);
+                }
+              }}
+              label={t("jam.public.switch.label")}
+              description={t("jam.public.switch.hint")}
+            />
+            {switchOn && (
+              <p className="px-2 pb-2 text-[13px] leading-snug text-text-secondary" data-jam-public-rights="">
+                {t("jam.public.sheet.rights")}{" "}
+                <a href="/terms" target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-2">
+                  {t("jam.public.sheet.rightsLink")}
+                </a>
+              </p>
+            )}
+          </div>
+        )}
 
         {!moreOpen && (
           <div className="flex items-start justify-between gap-3" data-jam-start-summary="">

@@ -22,6 +22,7 @@ import {
   type JamPublicConsentRequest,
   type JamPublicInboxItem,
   type JamPublicLikeResponse,
+  type JamPublicChannelOffer,
   type JamPublicMeConfig,
   type JamPublicReportResponse,
   type JamPublicSongForViewer,
@@ -48,6 +49,7 @@ import {
   jamPublicEnabled,
   jamPublicLimits,
   jamPublicNewAccountReviewOn,
+  jamPublicDefaultInCommunitiesOn,
 } from "../lib/jam-public-config.js";
 import { isStorageConfigured } from "../lib/s3.js";
 import { notBlockedSql } from "./blocks.js";
@@ -77,6 +79,7 @@ import {
   type TakeDecisionTarget,
 } from "./jam-take-notices.js";
 import {
+  everyoneSeesChannelSql,
   LISTED_SONG_SQL,
   PUBLIC_COVER_KEY_SQL,
   PUBLIC_SONG_SQL,
@@ -228,7 +231,73 @@ export async function jamPublicConfigFor(userId: string): Promise<JamPublicMeCon
     // Asked only with the flag on: nothing about where an account came from is read otherwise.
     siteOrigin: siteInbox ? await cameFromJamSite(userId) : false,
     funnel: jamFunnelEnabled(),
+    defaultInCommunities: enabled && jamPublicDefaultInCommunitiesOn(),
   };
+}
+
+/**
+ * `GET /api/jam-public/channel-offer`: does the start sheet of a channel song draw "Aparecer no
+ * jam.pqp.gg" here, and does it start on (`JamPublicChannelOffer`). Computed from the rows on every
+ * call, the one place the rule lives; the client only draws what it is told.
+ *
+ * OFFERED needs the flag, an account that may publish, and a channel @everyone can view (the
+ * channel's own `is_private` flag AND the @everyone role's VIEW through the channel's overwrite,
+ * the same `everyoneCanView` the signed-out live preview uses): a channel members-only by role
+ * never offers it, in a community or anywhere else. DEFAULT ON adds the runtime flag
+ * `jam_public_default_in_communities` and a server that is a public community: `is_community` with
+ * an address, not suspended, communities on (the rule `origin_slug` uses to link `/c/<slug>`).
+ */
+export async function jamPublicChannelOffer(
+  channelId: string,
+  userId: string,
+): Promise<JamPublicChannelOffer> {
+  const none = { offered: false, defaultOn: false, showOriginDefault: false };
+  if (!jamPublicEnabled()) {
+    return none;
+  }
+  const serverId = await publishableChannelServer(channelId);
+  if (serverId === null) {
+    return none;
+  }
+  if ((await standingOf(userId, serverId)).blocked) {
+    return none;
+  }
+  const publicCommunity = await serverIsPublicCommunity(serverId);
+  return {
+    offered: true,
+    defaultOn: jamPublicDefaultInCommunitiesOn() && publicCommunity,
+    showOriginDefault: publicCommunity,
+  };
+}
+
+/**
+ * The server id of a channel the open web may carry a song from (`everyoneSeesChannelSql`), or null
+ * for a channel that is not one (private, hidden from @everyone, in a server @everyone cannot see,
+ * gone). The ONE gate of the offer and of every publish.
+ */
+async function publishableChannelServer(channelId: string): Promise<string | null> {
+  const result = await getPool().query<{ server_id: string }>(
+    `SELECT c.server_id FROM channels c WHERE c.id = $1 AND ${everyoneSeesChannelSql("c.id")}`,
+    [channelId],
+  );
+  return result.rows[0]?.server_id ?? null;
+}
+
+/**
+ * A server that is a public community: `is_community` with an address, not suspended, communities on
+ * (the rule `origin_slug` uses to link `/c/<slug>`). Only there is its name printed on a public song by
+ * default; a private friend group's name is not.
+ */
+async function serverIsPublicCommunity(serverId: string): Promise<boolean> {
+  if (!isCommunitiesEnabled()) {
+    return false;
+  }
+  const result = await getPool().query<{ ok: boolean }>(
+    `SELECT (is_community AND NOT is_community_suspended AND community_slug IS NOT NULL AND community_slug <> '') AS ok
+       FROM servers WHERE id = $1`,
+    [serverId],
+  );
+  return result.rows[0]?.ok === true;
 }
 
 /** Was this account created from the Jam site (`users.jam_site_origin_at`, set once from the first-touch acquisition)? */
@@ -384,6 +453,10 @@ async function publishInternal(input: {
   userId: string;
   showOrigin?: boolean;
   checkLimit: boolean;
+  /** The start sheet's switch asked for this: also never a channel @everyone cannot view. */
+  fromStart?: boolean;
+  /** The starter's answer for their own parts, stored with the publication (default `yes`). */
+  starterConsent?: "yes" | "audio_only";
 }): Promise<void> {
   const { song, userId } = input;
   const standing = await standingOf(userId, song.server_id);
@@ -393,6 +466,18 @@ async function publishInternal(input: {
   const existing = await getPublicationRow(song.id);
   if (existing?.removed_at) {
     throw new HttpError(409, JAM_PUBLIC_ERRORS.removed);
+  }
+  // EVERY path that makes a channel song public or lists it again comes through here: a channel
+  // @everyone cannot view (private, hidden by an overwrite of its own or its category's, in a server
+  // @everyone cannot reach) never publishes, whoever asks and however. `fromStart` only says which
+  // sheet asked.
+  let showOriginDefault = true;
+  if (song.channel_id) {
+    const serverId = await publishableChannelServer(song.channel_id);
+    if (serverId === null) {
+      throw new HttpError(403, JAM_PUBLIC_ERRORS.privateChannel);
+    }
+    showOriginDefault = await serverIsPublicCommunity(serverId);
   }
   if (!existing && input.checkLimit) {
     await assertUnderSongLimit(userId);
@@ -415,9 +500,22 @@ async function publishInternal(input: {
     if ((locked.rowCount ?? 0) === 0) {
       throw new HttpError(404, JAM_NOT_FOUND);
     }
+    // The channel is asked again HERE, in the transaction that writes the publication, and its row is held
+    // (FOR SHARE) until the commit: a privacy flip waits for this publication and then finds it to close, and an
+    // overwrite or role change that lands in the gap is closed by the sweep within a minute. The check above is
+    // the friendly refusal; this one is the one that cannot lose a race.
+    if (song.channel_id) {
+      const stillOpen = await client.query(
+        `SELECT 1 FROM channels c WHERE c.id = $1 AND ${everyoneSeesChannelSql("c.id")} FOR SHARE OF c`,
+        [song.channel_id],
+      );
+      if ((stillOpen.rowCount ?? 0) === 0) {
+        throw new HttpError(403, JAM_PUBLIC_ERRORS.privateChannel);
+      }
+    }
     const upserted = await client.query(
       `INSERT INTO jam_public_songs (song_id, published_by, show_origin, review_state)
-       VALUES ($1, $2, COALESCE($3, TRUE), $4)
+       VALUES ($1, $2, COALESCE($3, $5::boolean), $4)
        ON CONFLICT (song_id) DO UPDATE
          SET unpublished_at = NULL,
              unpublish_reason = NULL,
@@ -425,16 +523,21 @@ async function publishInternal(input: {
                                   THEN jam_public_songs.published_at ELSE NOW() END,
              show_origin = COALESCE($3, jam_public_songs.show_origin)
          WHERE jam_public_songs.removed_at IS NULL`,
-      [song.id, userId, input.showOrigin ?? null, review],
+      [song.id, userId, input.showOrigin ?? null, review, showOriginDefault],
     );
     if ((upserted.rowCount ?? 0) === 0) {
       // Removed by an operator between the read above and this write.
       throw new HttpError(409, JAM_PUBLIC_ERRORS.removed);
     }
     await client.query(
-      `INSERT INTO jam_public_consents (song_id, user_id, choice) VALUES ($1, $2, 'yes')
-       ON CONFLICT (song_id, user_id) DO NOTHING`,
-      [song.id, userId],
+      // A choice the caller SAID (the start sheet's picture switch) replaces an earlier answer, so a retry of
+      // a publish that committed with `yes` and then failed cannot leave the picture public after the
+      // starter turned it off; with none supplied the existing answer stays, a first publish being `yes`.
+      `INSERT INTO jam_public_consents (song_id, user_id, choice) VALUES ($1, $2, $3)
+       ON CONFLICT (song_id, user_id) DO UPDATE
+         SET choice = EXCLUDED.choice, decided_at = NOW()
+         WHERE $4::boolean`,
+      [song.id, userId, input.starterConsent ?? "yes", input.starterConsent !== undefined],
     );
     await client.query(
       `INSERT INTO jam_public_tracks
@@ -485,6 +588,8 @@ export async function publishJamSong(input: {
   song: JamSongRow;
   userId: string;
   showOrigin?: boolean;
+  fromStart?: boolean;
+  starterConsent?: "yes" | "audio_only";
 }): Promise<JamPublication> {
   await publishInternal({ ...input, checkLimit: true });
   return requirePublication(input.song.id);
@@ -672,7 +777,7 @@ export async function noteJamTrackAdded(input: {
   trackId: string;
   userId: string;
   outside: boolean;
-  publicConsent?: "yes" | "audio_only";
+  publicConsent?: JamPublicConsent;
 }): Promise<void> {
   const { song, trackId, userId } = input;
   try {
@@ -2419,6 +2524,80 @@ export async function adminBlockJamPublisher(
  *    current hour).
  *  - outside takes that auto-accept can now admit are admitted (`admitAutoAcceptedTakes`).
  */
+/** What the starter is told when their public song is closed because its channel stopped being open to everybody. */
+export const CHANNEL_CLOSED_REASON = "o canal deixou de ser aberto a todos";
+
+/**
+ * Close the publication of every channel song whose channel is no longer one @everyone can view
+ * (`everyoneSeesChannelSql`): it became private, an overwrite hid it, its category was hidden, or
+ * @everyone lost VIEW_CHANNEL in the server. The public reads already stopped serving it (the same
+ * fragment is in `PUBLIC_SONG_SQL`), so this only makes the state say so: `unpublished_at` set with a
+ * reason, an audit row by the system, and the starter told (`jam-public-notice`, kind `unpublished`,
+ * with the reason). It can come back only by the starter's own publish, which is refused for as long
+ * as the channel stays closed. `channelId` narrows it to one channel (the hooks on a privacy flip and
+ * an overwrite change call it at that moment); without it, it is the minute sweep's backstop for every
+ * change that has no hook (a role edit, a category change).
+ */
+export async function unpublishJamSongsOfClosedChannels(channelId?: string): Promise<number> {
+  const result = await getPool().query<{ id: string; title: string; author_id: string | null }>(
+    `SELECT s.id, s.title, s.author_id
+       FROM jam_public_songs p
+       JOIN jam_songs s ON s.id = p.song_id
+      WHERE p.unpublished_at IS NULL AND p.removed_at IS NULL
+        AND s.channel_id IS NOT NULL AND s.deleted_at IS NULL
+        AND ($1::uuid IS NULL OR s.channel_id = $1::uuid)
+        AND NOT ${everyoneSeesChannelSql("s.channel_id")}
+      ORDER BY p.published_at
+      LIMIT 100`,
+    [channelId ?? null],
+  );
+  if (result.rows.length === 0) {
+    return 0;
+  }
+  // One transaction for the whole batch: the update, then one audit row per song written in the same
+  // statement shape, and only then the notices. A song another process closed meanwhile is not in RETURNING.
+  const closedIds = await withTransaction(async (client) => {
+    const update = await client.query<{ song_id: string }>(
+      `UPDATE jam_public_songs SET unpublished_at = NOW(), unpublish_reason = $2
+        WHERE song_id = ANY($1::uuid[]) AND unpublished_at IS NULL
+        RETURNING song_id`,
+      [result.rows.map((song) => song.id), CHANNEL_CLOSED_REASON],
+    );
+    const ids = update.rows.map((row) => row.song_id);
+    if (ids.length > 0) {
+      await client.query(
+        `INSERT INTO jam_public_audit (action, song_id, track_id, user_id, actor_id, actor_kind, reason)
+         SELECT 'unpublish', id, NULL, NULL, NULL, 'system', 'channel_closed' FROM unnest($1::uuid[]) AS id`,
+        [ids],
+      );
+    }
+    return new Set(ids);
+  });
+  let closed = 0;
+  for (const song of result.rows) {
+    if (!closedIds.has(song.id)) {
+      continue;
+    }
+    closed += 1;
+    counters.unpublished += 1;
+    if (song.author_id) {
+      // A notice is a nudge, never the record (`jam-public-notice`): the durable state is the publication itself,
+      // `unpublished` with its reason, which the starter's song view reads. One that fails must not strand the rest.
+      try {
+        notifyJamPublic(song.author_id, {
+          kind: "unpublished",
+          songId: song.id,
+          title: song.title,
+          reason: CHANNEL_CLOSED_REASON,
+        });
+      } catch (error) {
+        console.error("[jam-public] unpublished notice failed:", error);
+      }
+    }
+  }
+  return closed;
+}
+
 export async function sweepJamPublic(): Promise<{ orphans: number; playMarks: number; admitted: number }> {
   const orphans = await getPool().query<{ id: string }>(
     `SELECT id FROM jam_songs
@@ -2439,6 +2618,7 @@ export async function sweepJamPublic(): Promise<{ orphans: number; playMarks: nu
   // a hook of its own (a block lifted, a scan that finished on another
   // process, a restart in the middle of an admission).
   const admitted = (await admitAutoAcceptedTakes()).length;
+  await unpublishJamSongsOfClosedChannels().catch(() => undefined);
   await sweepJamTakeNotices().catch(() => undefined);
   return { orphans: deleted, playMarks: marks.rowCount ?? 0, admitted };
 }

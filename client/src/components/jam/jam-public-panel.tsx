@@ -5,6 +5,7 @@ import type { ReportTarget } from "@/components/chat/report-dialog";
 import { ReportDialog } from "@/components/deferred-panels";
 import type { ContextMenuItemDef } from "@/components/ui/context-menu";
 import { useJamPublication } from "@/hooks/use-jam-publication";
+import { useJamPublicOffer } from "@/hooks/use-jam-public-offer";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
 import { fetchPublicSongForViewer, likePublicJam } from "@/lib/jam-public-api";
 import { jamShareable } from "@/lib/jam-share-link";
@@ -79,6 +80,9 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
   const state = useJamPublication(song.id, me.enabled && involved);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [report, setReport] = useState<ReportTarget | null>(null);
+  // Whether this song's channel is one @everyone can see (the server's rule, `channel-offer`): a song in a private
+  // channel is never offered "Publicar no jam.pqp.gg", and what a publish shows of the server starts as it says.
+  const offer = useJamPublicOffer(song.channelId ?? "", me.enabled && isStarter && !publicView && song.channelId !== null, true);
 
   // What a visitor sees of a public jam: its counts, where it came from, whether they liked it.
   const [meta, setMeta] = useState<JamPublicSongForViewer | null>(null);
@@ -159,7 +163,8 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
   const publicShare =
     me.enabled && (publicView || (publication !== null && jamShareable(publication.status) && song.channelId !== null));
   const invite = useJamInviteButton(publicShare ? inviteSubject : null);
-  const canPublish = me.enabled && isStarter && me.publishing !== "blocked" && song.channelId !== null;
+  const canPublish =
+    me.enabled && isStarter && me.publishing !== "blocked" && song.channelId !== null && offer?.offered === true;
   const showSheet = me.enabled && isStarter && (canPublish || on);
   const pendingConsent = waiting.consents.some((one) => one.songId === song.id);
   const consent = useConsentAnswer(answerConsent);
@@ -197,6 +202,40 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
 
   // ---- the quiet lines under the title ---------------------------------------
   const lines: ReactNode[] = [];
+  // The way a channel song gets onto the public site, where its starter can see it without opening a menu: what it
+  // does in one line, and the button that opens the same sheet (consent, rights, what becomes public) as the menu entry.
+  const offersPublish =
+    me.enabled &&
+    isStarter &&
+    !publicView &&
+    song.channelId !== null &&
+    me.publishing !== "blocked" &&
+    !on &&
+    publication?.status !== "removed" &&
+    !state.loading &&
+    !state.lookupFailed;
+  if (offersPublish && canPublish) {
+    lines.push(
+      <div
+        key="publish"
+        data-jam-public-line="publish"
+        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-[var(--radius-card)] bg-surface-2 px-3.5 py-2.5"
+      >
+        <p className="min-w-0 flex-1 basis-48 text-[13px] leading-snug text-text-secondary [text-wrap:pretty]">
+          {t("jam.public.switch.hint")}
+        </p>
+        <button
+          type="button"
+          onClick={() => setSheetOpen(true)}
+          data-jam-public-publish=""
+          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-full bg-accent px-4 text-sm font-extrabold text-on-accent outline-none transition-[transform,background-color] duration-[var(--duration-fast)] hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 pointer-coarse:h-11 motion-safe:active:scale-[0.98]"
+        >
+          <Globe className="h-4 w-4" aria-hidden />
+          {t("jam.public.cta.publish")}
+        </button>
+      </div>,
+    );
+  }
   if (me.enabled && isStarter && on && publication) {
     // One fact and the way in. Who answered is in the sheet; the outside requests are listed below the stage.
     const bits = [t(`jam.public.status.short.${publication.status}` as MessageKey)];
@@ -356,6 +395,7 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
           originName={originName}
           state={state}
           publicUrl={publicJamViewUrl(song.id)}
+          showOriginDefault={offer?.showOriginDefault === true}
         />
       )}
       {report && <ReportDialog target={report} onClose={() => setReport(null)} />}

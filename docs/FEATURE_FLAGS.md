@@ -1227,6 +1227,30 @@ Turn it on from controles → interruptores, or `PUT /api/admin/flags
 `server/src/api/jam-funnel.test.ts` (with the flag as a row and the cluster bus
 on) and `server/src/lib/flag-client-contract.test.ts`.
 
+## `jam_public_default_in_communities` (global, default off, restarts nothing)
+
+The start sheet's "Aparecer no jam.pqp.gg" switch for a channel song starts ON in a public
+community's channel (`docs/JAM_PUBLIC.md`, "The start sheet's switch"). Behind
+`JAM_PUBLIC_DEFAULT_IN_COMMUNITIES` (only `true` turns it on), **global**, and it rides on
+`jam_public`: with that off nothing is offered at all.
+
+- **Served as** `defaultInCommunities` on `GET /api/jam-public/config`, only ever true beside
+  `enabled`. The per-channel answer (does the sheet draw the switch here, does it start on) is
+  `GET /api/jam-public/channel-offer`; the client draws what it is told.
+- **Off is the switch drawn and starting off** wherever `jam_public` is on and the channel is one
+  @everyone can view: nobody who just presses Start publishes anything. A private channel never offers
+  it, flag or not, and no publish route accepts a song from such a channel. A song with an artist (a cover) is
+  treated exactly like an original.
+- **On** changes only the starting position, and only in a public community (an address, not
+  suspended, `COMMUNITIES_ENABLED`). The person's own last choice per server still wins, and the
+  publish keeps every rule of the ordinary path (consent, scans, new-account review, limits).
+- **Turning it off later** changes the default of the next sheet; songs already published stay.
+
+Turn it on from controles → interruptores, or `PUT /api/admin/flags
+{ key: "jam_public_default_in_communities", enabled: true }`. Pinned by
+`server/src/api/jam-public-default.test.ts` (with the flag as a row, the rule table and the
+never-publish-private rule) and `server/src/lib/flag-client-contract.test.ts`.
+
 ## `jam_phone_video` (global, default off, client presentation, restarts nothing)
 
 Video from the phone's Jam studio (iOS now, Android when it lands). Behind

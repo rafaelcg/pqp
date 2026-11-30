@@ -702,7 +702,7 @@ describeDb("public jams", () => {
       const song = await channelSong(alice);
       const carolTrack = await trackId(carol, song, "bass", {}, { video: true });
       const bobTrack = await trackId(bob, song, "drums");
-      expect((await publish(alice, song)).status).toBe(200);
+      expect((await publish(alice, song, { showOrigin: true })).status).toBe(200);
       const asked = takeJamPublicNoticesForTests()
         .filter((one) => one.notice.kind === "consent")
         .map((one) => one.userId)

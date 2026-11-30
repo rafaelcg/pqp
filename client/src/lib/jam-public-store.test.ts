@@ -129,6 +129,7 @@ describe("whether a door offers Gravar minha parte", () => {
     siteInbox: false,
     siteOrigin: false,
     funnel: false,
+    defaultInCommunities: false,
     ...patch,
   });
   it("needs a song that takes a part and an account that may record", () => {

@@ -56,7 +56,7 @@ function render(autoAcceptOutside: boolean) {
     publication: publication(autoAcceptOutside),
     busy: false,
     error: null,
-    refresh: async () => undefined,
+    refresh: async () => ({ ok: true as const, publication: null }),
     publish: async () => true,
     setShowOrigin: async () => true,
     setAutoAccept,

@@ -50,6 +50,7 @@ import { useElementWidth } from "./jam-bars";
 import { JamEmptyWall } from "./jam-empty-wall";
 import { JamHowToDialog, JamHowToHero } from "./jam-howto";
 import { openMyJams } from "@/lib/jam-public-nav";
+import { useJamPublicOffer } from "@/hooks/use-jam-public-offer";
 import { useJamPublicMe } from "@/lib/jam-public-store";
 import { JamPublicShelf, useJamPublicShelf } from "./jam-public-shelf";
 import { JamPublicWaitingStrip } from "./jam-public-waiting";
@@ -288,6 +289,8 @@ export function JamPane({
     navigate(pathRef.current, { state: jamHistoryState("studio") });
   }
   const [startOpen, setStartOpen] = useState(false);
+  // The server's answer to "does this channel's start sheet offer Aparecer no jam.pqp.gg, and does it start on".
+  const publicOffer = useJamPublicOffer(channelId, publicMe.enabled, startOpen);
   const [howToOpen, setHowToOpen] = useState(false);
   const [freshTrackId, setFreshTrackId] = useState<string | null>(null);
   const [entrance, setEntrance] = useState(true);
@@ -1177,6 +1180,9 @@ export function JamPane({
           setStartOpen(false);
         }}
         onStart={onStart}
+        publicOffer={publicOffer}
+        serverId={server.id}
+        viewerId={viewerId}
         viewerName={viewerName}
         ownTitles={ownTitles}
         continueSong={continueTarget ? { id: continueTarget.id, title: continueTarget.title } : null}

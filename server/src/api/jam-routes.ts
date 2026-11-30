@@ -515,6 +515,12 @@ export function registerJamRoutes(router: Router): void {
     if (access.kind === "public" && !request.publicConsent) {
       throw new HttpError(400, JAM_PUBLIC_ERRORS.consentRequired);
     }
+    // "No, only on the server" is a channel member's answer about a part that is theirs to keep in the
+    // server. A visitor has no server to keep it in: their part exists to be public, so they say yes or
+    // audio only, or they do not send it.
+    if (access.kind === "public" && request.publicConsent === "no") {
+      throw new HttpError(400, JAM_PUBLIC_ERRORS.consentRequired);
+    }
     // A take on a published song counts toward the daily public take limit.
     // Only asked while the flag is on: with it off nothing is public, and a
     // channel's track adds pay no extra lookup. (A take added to a published

@@ -67,6 +67,17 @@ export function jamFunnelEnabled(): boolean {
   return isEnabled("jam_funnel_events");
 }
 
+/**
+ * `defaultInCommunities` on `GET /api/jam-public/config`: the start sheet's "Aparecer no jam.pqp.gg"
+ * switch starts ON in a public community's channel (runtime flag `jam_public_default_in_communities`,
+ * global, default off, `JAM_PUBLIC_DEFAULT_IN_COMMUNITIES` as its environment default). It only
+ * changes the switch's starting position; the rule of WHERE it is offered and the publish rules are
+ * the same with it off (`jamPublicChannelOffer`). Read per request.
+ */
+export function jamPublicDefaultInCommunitiesOn(): boolean {
+  return isEnabled("jam_public_default_in_communities");
+}
+
 /** The `error` token of a write refused while the flag is off. */
 export const JAM_PUBLIC_OFF = JAM_PUBLIC_ERRORS.off;
 
