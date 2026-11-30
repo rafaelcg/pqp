@@ -287,7 +287,7 @@ interface ChannelFacts {
  * and the channel's @everyone overwrite, with no other role and no member
  * overwrite. A channel with no @everyone role row (should not exist) is false.
  */
-async function everyoneCanView(
+export async function everyoneCanView(
   serverId: string,
   channelIds: string[],
 ): Promise<Map<string, boolean>> {

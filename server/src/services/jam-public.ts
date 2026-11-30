@@ -22,6 +22,7 @@ import {
   type JamPublicConsentRequest,
   type JamPublicInboxItem,
   type JamPublicLikeResponse,
+  type JamPublicChannelOffer,
   type JamPublicMeConfig,
   type JamPublicReportResponse,
   type JamPublicSongForViewer,
@@ -48,11 +49,13 @@ import {
   jamPublicEnabled,
   jamPublicLimits,
   jamPublicNewAccountReviewOn,
+  jamPublicDefaultInCommunitiesOn,
 } from "../lib/jam-public-config.js";
 import { isStorageConfigured } from "../lib/s3.js";
 import { notBlockedSql } from "./blocks.js";
 import { isCommunitiesEnabled } from "./communities.js";
 import { isContentScanConfigured } from "./content-scan.js";
+import { everyoneCanView } from "./live-preview.js";
 import {
   addableInstruments,
   createJamSong,
@@ -228,7 +231,61 @@ export async function jamPublicConfigFor(userId: string): Promise<JamPublicMeCon
     // Asked only with the flag on: nothing about where an account came from is read otherwise.
     siteOrigin: siteInbox ? await cameFromJamSite(userId) : false,
     funnel: jamFunnelEnabled(),
+    defaultInCommunities: enabled && jamPublicDefaultInCommunitiesOn(),
   };
+}
+
+/**
+ * `GET /api/jam-public/channel-offer`: does the start sheet of a channel song draw "Aparecer no
+ * jam.pqp.gg" here, and does it start on (`JamPublicChannelOffer`). Computed from the rows on every
+ * call, the one place the rule lives; the client only draws what it is told.
+ *
+ * OFFERED needs the flag, an account that may publish, and a channel @everyone can view (the
+ * channel's own `is_private` flag AND the @everyone role's VIEW through the channel's overwrite,
+ * the same `everyoneCanView` the signed-out live preview uses): a channel members-only by role
+ * never offers it, in a community or anywhere else. DEFAULT ON adds the runtime flag
+ * `jam_public_default_in_communities` and a server that is a public community: `is_community` with
+ * an address, not suspended, communities on (the rule `origin_slug` uses to link `/c/<slug>`).
+ */
+export async function jamPublicChannelOffer(
+  channelId: string,
+  userId: string,
+): Promise<JamPublicChannelOffer> {
+  const none = { offered: false, defaultOn: false };
+  if (!jamPublicEnabled()) {
+    return none;
+  }
+  const facts = await getPool().query<{
+    server_id: string | null;
+    is_private: boolean;
+    is_community: boolean | null;
+    community_slug: string | null;
+    is_community_suspended: boolean | null;
+  }>(
+    `SELECT c.server_id, c.is_private, s.is_community, s.community_slug, s.is_community_suspended
+       FROM channels c
+       LEFT JOIN servers s ON s.id = c.server_id
+      WHERE c.id = $1 AND c.kind = 'server'`,
+    [channelId],
+  );
+  const row = facts.rows[0];
+  if (!row || !row.server_id || row.is_private) {
+    return none;
+  }
+  if ((await standingOf(userId, row.server_id)).blocked) {
+    return none;
+  }
+  const view = await everyoneCanView(row.server_id, [channelId]);
+  if (view.get(channelId) !== true) {
+    return none;
+  }
+  const publicCommunity =
+    isCommunitiesEnabled() &&
+    row.is_community === true &&
+    row.is_community_suspended !== true &&
+    row.community_slug !== null &&
+    row.community_slug !== "";
+  return { offered: true, defaultOn: jamPublicDefaultInCommunitiesOn() && publicCommunity };
 }
 
 /** Was this account created from the Jam site (`users.jam_site_origin_at`, set once from the first-touch acquisition)? */
@@ -384,6 +441,8 @@ async function publishInternal(input: {
   userId: string;
   showOrigin?: boolean;
   checkLimit: boolean;
+  /** The start sheet's switch asked for this: also never a channel @everyone cannot view. */
+  fromStart?: boolean;
 }): Promise<void> {
   const { song, userId } = input;
   const standing = await standingOf(userId, song.server_id);
@@ -393,6 +452,18 @@ async function publishInternal(input: {
   const existing = await getPublicationRow(song.id);
   if (existing?.removed_at) {
     throw new HttpError(409, JAM_PUBLIC_ERRORS.removed);
+  }
+  // A song with an artist is a cover, and the public site takes music that is the starter's own or in
+  // the public domain: a song is marked original by having no artist. A song already on the site is
+  // left alone (this never unpublishes), and a republish of one taken down is refused like a new one.
+  if (song.artist !== null && !isOpenPublication(existing)) {
+    throw new HttpError(403, JAM_PUBLIC_ERRORS.cover);
+  }
+  if (input.fromStart && song.channel_id && song.server_id) {
+    const offer = await jamPublicChannelOffer(song.channel_id, userId);
+    if (!offer.offered) {
+      throw new HttpError(403, JAM_PUBLIC_ERRORS.privateChannel);
+    }
   }
   if (!existing && input.checkLimit) {
     await assertUnderSongLimit(userId);
@@ -485,6 +556,7 @@ export async function publishJamSong(input: {
   song: JamSongRow;
   userId: string;
   showOrigin?: boolean;
+  fromStart?: boolean;
 }): Promise<JamPublication> {
   await publishInternal({ ...input, checkLimit: true });
   return requirePublication(input.song.id);
@@ -503,6 +575,10 @@ export async function createPublicJam(input: {
   const standing = await standingOf(userId, null);
   if (standing.blocked) {
     throw new HttpError(403, JAM_PUBLIC_ERRORS.blocked);
+  }
+  // A cover never becomes a public jam (see `publishInternal`): refused before the song exists.
+  if (request.artist !== null && request.artist !== undefined) {
+    throw new HttpError(403, JAM_PUBLIC_ERRORS.cover);
   }
   // Refused BEFORE the song exists, so a refusal leaves nothing behind. A
   // retry of a create that already made its song is not a new publish.

@@ -161,6 +161,7 @@ one of a fixed list and `props` holds only the enumerated keys of `jamFunnelProp
 | `second_part_started_own_song` | client | the studio opens over a song the person started that has only their own part (`surface`: `done_screen`, `song_view`, `wall_card`, `start_sheet`; a retake is not one) |
 | `continue_prompt_clicked` | client | the start sheet's "Quer continuar a '...'?" line (`start_sheet`) |
 | `scrubbed` `track_muted` `video_chosen` | client | the studio's controls, so their use is visible: a seek by dragging or tapping a song, the studio, the review (`scrubbed`); muting or soloing a part in one's own ear (`track_muted`); picking "Áudio e vídeo" before recording (`video_chosen`). Once per person per day each, with no `surface`, so a person in three places is one row. The public site sends none (no token there) |
+| `public_switch_shown` `public_switch_on` `published_from_channel` | client | the start sheet of a channel song drew "Aparecer no jam.pqp.gg" (`start_sheet`, `initial` on or off: where it started, once per day), Start was pressed with it on, and the song then went public through the ordinary publish (`done_screen`). `docs/JAM_PUBLIC.md`, "The start sheet's switch" |
 
 - **Client steps** go through ONE authenticated `POST /api/jam/funnel` (`server/src/api/jam-funnel-routes.ts`):
   a batch of at most 20, allowlisted names (the four server-only names are refused from a client),

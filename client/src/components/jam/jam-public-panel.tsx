@@ -6,6 +6,7 @@ import { ReportDialog } from "@/components/deferred-panels";
 import type { ContextMenuItemDef } from "@/components/ui/context-menu";
 import { useJamPublication } from "@/hooks/use-jam-publication";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
+import { jamIsCover } from "@/lib/jam-public-switch";
 import { fetchPublicSongForViewer, likePublicJam } from "@/lib/jam-public-api";
 import { jamShareable } from "@/lib/jam-share-link";
 import { jamPendingOf } from "@/lib/jam-share-text";
@@ -159,7 +160,10 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
   const publicShare =
     me.enabled && (publicView || (publication !== null && jamShareable(publication.status) && song.channelId !== null));
   const invite = useJamInviteButton(publicShare ? inviteSubject : null);
-  const canPublish = me.enabled && isStarter && me.publishing !== "blocked" && song.channelId !== null;
+  // A song with an artist is a cover: the public site takes music that is the starter's own or in the public domain
+  // (the server refuses it, `jam_public_cover`), so neither the button nor the menu entry is offered for one.
+  const cover = jamIsCover(song.artist);
+  const canPublish = me.enabled && isStarter && me.publishing !== "blocked" && song.channelId !== null && !cover;
   const showSheet = me.enabled && isStarter && (canPublish || on);
   const pendingConsent = waiting.consents.some((one) => one.songId === song.id);
   const consent = useConsentAnswer(answerConsent);
@@ -197,6 +201,46 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
 
   // ---- the quiet lines under the title ---------------------------------------
   const lines: ReactNode[] = [];
+  // The way a channel song gets onto the public site, where its starter can see it without opening a menu: what it
+  // does in one line, and the button that opens the same sheet (consent, rights, what becomes public) as the menu entry.
+  const offersPublish =
+    me.enabled &&
+    isStarter &&
+    !publicView &&
+    song.channelId !== null &&
+    me.publishing !== "blocked" &&
+    !on &&
+    publication?.status !== "removed" &&
+    !state.loading &&
+    !state.lookupFailed;
+  if (offersPublish && cover) {
+    lines.push(
+      <p key="cover" data-jam-public-line="cover" className="text-[13px] font-semibold leading-snug text-text-secondary [text-wrap:pretty]">
+        {t("jam.public.switch.cover")}
+      </p>,
+    );
+  } else if (offersPublish && canPublish) {
+    lines.push(
+      <div
+        key="publish"
+        data-jam-public-line="publish"
+        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-[var(--radius-card)] bg-surface-2 px-3.5 py-2.5"
+      >
+        <p className="min-w-0 flex-1 basis-48 text-[13px] leading-snug text-text-secondary [text-wrap:pretty]">
+          {t("jam.public.switch.hint")}
+        </p>
+        <button
+          type="button"
+          onClick={() => setSheetOpen(true)}
+          data-jam-public-publish=""
+          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-full bg-accent px-4 text-sm font-extrabold text-on-accent outline-none transition-[transform,background-color] duration-[var(--duration-fast)] hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 pointer-coarse:h-11 motion-safe:active:scale-[0.98]"
+        >
+          <Globe className="h-4 w-4" aria-hidden />
+          {t("jam.public.cta.publish")}
+        </button>
+      </div>,
+    );
+  }
   if (me.enabled && isStarter && on && publication) {
     // One fact and the way in. Who answered is in the sheet; the outside requests are listed below the stage.
     const bits = [t(`jam.public.status.short.${publication.status}` as MessageKey)];

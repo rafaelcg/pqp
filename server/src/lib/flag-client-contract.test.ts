@@ -1075,6 +1075,7 @@ describe("jam_announcement against the jam-public config the client reads", () =
       "siteInbox",
       "siteOrigin",
       "funnel",
+      "defaultInCommunities",
     ]);
   });
 
@@ -1083,6 +1084,50 @@ describe("jam_announcement against the jam-public config the client reads", () =
     expect(store).toMatch(/answer\.announce === true/);
     const app = readFileSync(path.join(clientSrc, "App.tsx"), "utf8");
     expect(app).toMatch(/jamPublicMe\.announce/);
+  });
+});
+
+/**
+ * `jam_public_default_in_communities`: the start sheet's "Aparecer no jam.pqp.gg" switch starts
+ * ON in a public community's channel. Global, off by default, served as `defaultInCommunities` on
+ * the signed-in jam-public config beside `jam_public`; WHERE the switch is offered and starts on is
+ * the server's own answer (`GET /api/jam-public/channel-offer`), which the client only draws.
+ * Behaviour (the rule table, the private-channel refusal, covers) is pinned on a real Postgres in
+ * `api/jam-public-default.test.ts`.
+ */
+describe("jam_public_default_in_communities against the jam-public config and the offer the client reads", () => {
+  it("is global, off by default, and served as `defaultInCommunities`", () => {
+    const def = FEATURE_FLAGS.jam_public_default_in_communities;
+    expect(def.perServer).toBe(false);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toBe("GET /api/jam-public/config (defaultInCommunities)");
+  });
+
+  it("the server sends it beside jam_public, and the offer reads it through the same function", () => {
+    const lib = readFileSync(path.join(serverSrc, "lib/jam-public-config.ts"), "utf8");
+    expect(lib).toMatch(
+      /jamPublicDefaultInCommunitiesOn\(\)[^{]*\{\s*return isEnabled\("jam_public_default_in_communities"\);/,
+    );
+    const service = readFileSync(path.join(serverSrc, "services/jam-public.ts"), "utf8");
+    expect(service).toMatch(/defaultInCommunities:\s*enabled && jamPublicDefaultInCommunitiesOn\(\)/);
+    expect(service).toMatch(/defaultOn:\s*jamPublicDefaultInCommunitiesOn\(\) && publicCommunity/);
+    const routes = readFileSync(path.join(serverSrc, "api/jam-public-routes.ts"), "utf8");
+    expect(routes).toContain('router.get("/api/jam-public/channel-offer"');
+  });
+
+  it("the client reads the flag's field and the server's offer, and draws nothing of its own rule", () => {
+    const store = readFileSync(path.join(clientSrc, "lib/jam-public-store.ts"), "utf8");
+    expect(store).toMatch(/answer\.defaultInCommunities === true/);
+    const api = readFileSync(path.join(clientSrc, "lib/jam-public-api.ts"), "utf8");
+    expect(api).toContain("/api/jam-public/channel-offer");
+  });
+
+  it("the dashboard has a note for it", () => {
+    const dashboard = readFileSync(
+      path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"),
+      "utf8",
+    );
+    expect(dashboard).toMatch(/\bjam_public_default_in_communities:\s*"/);
   });
 });
 

@@ -1256,6 +1256,19 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/public/jams/config (enabled), GET /api/jam-public/config (enabled)",
   },
+  jam_public_default_in_communities: {
+    description:
+      "Jam: o interruptor \"Aparecer no jam.pqp.gg\" da folha de começar uma música de canal vem LIGADO num servidor que é comunidade pública (endereço público, não suspensa) e num canal que o @everyone vê, e a música sobe pro jam.pqp.gg logo depois da primeira parte. Só vale pra música original (sem artista) e com o jam_public ligado. Desligado, o interruptor continua aparecendo onde o jam_public está ligado, mas começa desligado em todo servidor: quem não mexe não publica nada. Quem começa a música sempre pode desligar, e a escolha fica lembrada por servidor. A publicação segue todas as regras de sempre (consentimento de cada pessoa, scanner, revisão de conta nova, limite diário).",
+    env: "JAM_PUBLIC_DEFAULT_IN_COMMUNITIES",
+    parseEnv: exactTrue,
+    // Off: it changes what a person who just presses Start ends up publishing to
+    // the open web, so it goes on when Rafael says so. Only `true`.
+    codeDefault: false,
+    // GLOBAL like `jam_public`, whose answer it rides on (the rule per server is
+    // the server's own: a public community, a channel @everyone can view).
+    perServer: false,
+    clientVia: "GET /api/jam-public/config (defaultInCommunities)",
+  },
   jam_public_new_account_review: {
     description:
       "Segura a primeira música pública e as partes de uma conta nova pra revisão do operador (por padrão, conta com menos de 72 horas). Ligado é o comportamento de sempre. Desligado, nenhuma conta conta como nova pra isso: música e parte saem direto e a config diz \"open\". Denúncias, scanner de capa e vídeo, bloqueios, bans e limites não mudam. O que já está esperando revisão continua esperando.",

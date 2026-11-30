@@ -438,6 +438,66 @@ itself draws a badge, a line and "Tuas músicas" from a read-only inbox route
 (`GET /api/jam-site/inbox`). `docs/JAM_SITE.md` "Your Jam on the site" has the whole
 design and the security shape; `docs/FEATURE_FLAGS.md` the flag.
 
+## The start sheet's switch (`jam_public_default_in_communities`)
+
+A song started in a server channel is private to that server until its starter publishes it, which
+used to be two menus away: the site opened with "No jams here yet" while the biggest community had a
+song in its Jam channel. The start sheet of a CHANNEL song now asks, on its face, "Aparecer no
+jam.pqp.gg" (one line under it: "Qualquer pessoa pode ouvir e mandar uma parte. Tu escolhe o que
+entra."), and a song whose switch is on is published right after its first part is sent.
+
+**Where it is offered and where it starts on is the server's answer**, never a rule drawn in the
+client: `GET /api/jam-public/channel-offer?channelId=` (`jamPublicChannelOffer`). Drawn nowhere else,
+and the client draws nothing while that read has not answered.
+
+| Channel | Switch | Starts |
+|---|---|---|
+| `jam_public` off | not drawn | - |
+| Account blocked from publishing | not drawn | - |
+| Private channel (`channels.is_private`) or one @everyone cannot VIEW (the @everyone role's bits and the channel's @everyone overwrite, the same `everyoneCanView` the signed-out live preview uses), in any server | **not drawn, never published** | - |
+| A channel everybody can view in a **public community** (`is_community` with a `community_slug`, not suspended, `COMMUNITIES_ENABLED`) | drawn | **on** with `jam_public_default_in_communities` on, else off |
+| A channel everybody can view in any other server (a friend group) | drawn | off |
+| The song has an artist (a cover), anywhere | gives way to one line: "Cover fica só no servidor. No jam.pqp.gg só entra música tua ou de domínio público." | - |
+
+The person's last choice **per server** wins over the default (`localStorage`,
+`pqp:jam-public-switch:<serverId>`, written only when they flip it), so turning it off in the QG
+stays off and a friend group where somebody turned it on finds it on. The rights line ("Só posta o que
+tu fez ou tem direito de usar" and the Terms) rides under the switch while it is on.
+
+**Publishing is the existing path, nothing weaker.** After the first part is stored the client calls
+`PUT /api/jam-songs/:songId/public` with `fromStart: true`; the same `publishInternal` runs: the
+starter only, the flag, a blocked account, the daily song limit, a new account's first jam waiting for
+review (the done screen then says it waits instead of giving a link), each contributor's consent, the
+scans. `fromStart` adds one refusal on the server, 403 `jam_public_channel_private`, for a channel
+@everyone cannot view, so a client that is wrong or old still cannot publish out of a private channel
+through the switch. With "Mostrar meu vídeo" off the starter's answer is "só o áudio" at once. A
+refusal leaves the song on the server and the done screen says why, with a retry where one can work.
+
+**Covers.** The public site takes music that is the starter's own or in the public domain (the
+campaign's words, and the Terms' "ter o direito de publicar", `terms.pt-BR.tsx` "O seu conteúdo";
+`docs/JAM_PUBLIC.md` "Copyright reports" handles a cover after the fact). A song is marked original by
+having no artist. Until this change nothing on the server enforced it: a channel song with an artist
+was published without objection. Now `publishInternal` and `createPublicJam` refuse a song with an
+artist, 403 `jam_public_cover`. A song already on the site is left exactly where it is (nothing is
+unpublished, a repeat publish of a live song is still a no-op); only a republish of one taken down is
+refused. Not covered: an artist added to a song after it was published (the song's edit sheet) does not
+unpublish it.
+
+**The done screen** of a song that went public says "Tá no jam.pqp.gg: {link}" with a copy button;
+"Chama a galera" is unchanged beside it. **The song's view** for its starter, when the song is not
+public, shows the same one-line explanation and a "Publicar no jam.pqp.gg" button that opens the
+existing sheet (what becomes public, consent, rights): no menu to open. A cover shows the cover line
+instead.
+
+**A later contributor to a public song** answers for their part in the studio (`publicConsent`: "yes",
+or "audio_only" with the video switch off), as documented. The web flow could skip it in one case, a
+song published while the contributor's studio was open; the studio now asks the server again right
+before the part is sent and, if the song became public, stays on the review with the question drawn.
+
+Funnel: `public_switch_shown` (once a day, `initial` on or off), `public_switch_on` (Start pressed with
+it on), `published_from_channel` (`docs/JAM_BETA.md`). Phones: see the PR; this change touches neither
+`ios/` nor `android/`.
+
 ## Telling the starter (`jam_take_notices`)
 
 Launch user test, round 2, finding N1: a stranger sent a part to a public song and

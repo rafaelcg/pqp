@@ -207,6 +207,7 @@ import {
  * |-----------------------------------------------|------------------------------|--------|
  * | GET    /api/jam-public/config                 |                              | `JamPublicMeConfig` |
  * | POST   /api/jam-public/songs                  | `createPublicJamSchema`      | 201 `JamPublicSongCreated`; 200 on a nonce retry |
+ * | GET    /api/jam-public/channel-offer?channelId= |                           | `JamPublicChannelOffer` (does the start sheet offer "Aparecer no jam.pqp.gg" in this channel, and is it on by default) |
  * | GET    /api/jam-public/songs/:songId          |                              | `JamPublicSongForViewer` (404 when not public) |
  * | PUT    /api/jam-public/songs/:songId/like     |                              | `JamPublicLikeResponse` |
  * | DELETE /api/jam-public/songs/:songId/like     |                              | `JamPublicLikeResponse` |
@@ -265,6 +266,13 @@ export const JAM_PUBLIC_ERRORS = {
   removed: "jam_public_removed",
   /** 429: a daily or per-minute limit (songs, takes, likes, reports). */
   rateLimited: "jam_public_rate_limited",
+  /**
+   * 403: a song with an artist (a cover) is not published. The public site takes music that is the
+   * starter's own or in the public domain; a song is marked original by having no artist.
+   */
+  cover: "jam_public_cover",
+  /** 403: a publish that asked for the start sheet's rule (`fromStart`) on a channel @everyone cannot view. */
+  privateChannel: "jam_public_channel_private",
 } as const;
 export type JamPublicErrorCode = (typeof JAM_PUBLIC_ERRORS)[keyof typeof JAM_PUBLIC_ERRORS];
 
@@ -612,8 +620,30 @@ export const jamPublicMeConfigSchema = z.object({
    * as off. `docs/JAM_BETA.md`, "Where people stop".
    */
   funnel: z.boolean().optional(),
+  /**
+   * `jam_public_default_in_communities` (only ever true beside `enabled`): the start sheet's
+   * "Aparecer no jam.pqp.gg" switch comes ON in a public community's channel. Off, the switch still
+   * shows wherever `enabled` is on, but starts off. Absent from an API that predates it: off.
+   */
+  defaultInCommunities: z.boolean().optional(),
 });
 export type JamPublicMeConfig = z.infer<typeof jamPublicMeConfigSchema>;
+
+/**
+ * `GET /api/jam-public/channel-offer?channelId=`: what the start sheet of a CHANNEL song says about
+ * "Aparecer no jam.pqp.gg" (docs/JAM_PUBLIC.md, "The start sheet's switch").
+ *
+ *   offered    the switch is drawn: `jam_public` is on, the account may publish, and the channel is one
+ *              @everyone can view (never a private channel, in any server). False draws nothing at all.
+ *   defaultOn  the switch starts ON: `offered`, `jam_public_default_in_communities` on, and the channel's
+ *              server is a public community (`is_community` with an address, not suspended, communities
+ *              on). Otherwise it starts off.
+ */
+export const jamPublicChannelOfferSchema = z.object({
+  offered: z.boolean(),
+  defaultOn: z.boolean(),
+});
+export type JamPublicChannelOffer = z.infer<typeof jamPublicChannelOfferSchema>;
 
 // ------------------------------------------------ authenticated: writes
 
@@ -639,6 +669,12 @@ export type JamPublicSongCreated = z.infer<typeof jamPublicSongCreatedSchema>;
  */
 export const publishJamSongSchema = z.object({
   showOrigin: z.boolean().optional(),
+  /**
+   * The publish comes from the start sheet's "Aparecer no jam.pqp.gg" switch. The server then also
+   * refuses (403 `jam_public_channel_private`) a channel @everyone cannot view, which the person's
+   * own later "Publicar" from the song's sheet (this field absent) has always been free to do.
+   */
+  fromStart: z.boolean().optional(),
 });
 export type PublishJamSongRequest = z.infer<typeof publishJamSongSchema>;
 

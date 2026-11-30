@@ -67,6 +67,12 @@ export interface JamPublicMeState {
    * Independent of `enabled`: the beta runs while public jams are closed. Off, nothing is sent.
    */
   funnel: boolean;
+  /**
+   * `jam_public_default_in_communities`: the start sheet's "Aparecer no jam.pqp.gg" switch starts on
+   * in a public community. The server only says yes beside `enabled`. WHERE it is offered is the
+   * server's per-channel answer (`fetchJamPublicChannelOffer`), never a rule drawn here.
+   */
+  defaultInCommunities: boolean;
 }
 
 const UNKNOWN: JamPublicMeState = {
@@ -79,6 +85,7 @@ const UNKNOWN: JamPublicMeState = {
   siteInbox: false,
   siteOrigin: false,
   funnel: false,
+  defaultInCommunities: false,
 };
 
 export interface JamPublicWaiting {
@@ -172,6 +179,7 @@ export function loadJamPublicMe(options: { force?: boolean } = {}): Promise<void
         siteInbox: answer.enabled === true && answer.siteInbox === true,
         siteOrigin: answer.enabled === true && answer.siteInbox === true && answer.siteOrigin === true,
         funnel: answer.funnel === true,
+        defaultInCommunities: answer.enabled === true && answer.defaultInCommunities === true,
       };
       const changed =
         !me.loaded ||
@@ -182,7 +190,8 @@ export function loadJamPublicMe(options: { force?: boolean } = {}): Promise<void
         me.teaser !== next.teaser ||
         me.siteInbox !== next.siteInbox ||
         me.siteOrigin !== next.siteOrigin ||
-        me.funnel !== next.funnel;
+        me.funnel !== next.funnel ||
+        me.defaultInCommunities !== next.defaultInCommunities;
       me = next;
       if (!next.enabled && waiting !== NOTHING) {
         waiting = NOTHING;

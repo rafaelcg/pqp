@@ -46,6 +46,12 @@ export const JAM_FUNNEL_CLIENT_EVENTS = [
   "scrubbed",
   "track_muted",
   "video_chosen",
+  // The start sheet of a CHANNEL song drew "Aparecer no jam.pqp.gg" (`initial`: where the switch started,
+  // so the default's effect is read off one row), the person pressed Start with it on, and the song then
+  // went to the public site through the ordinary publish (`published_from_channel`, once per publish).
+  "public_switch_shown",
+  "public_switch_on",
+  "published_from_channel",
 ] as const;
 
 export const JAM_FUNNEL_SERVER_EVENTS = [
@@ -78,6 +84,8 @@ export const JAM_FUNNEL_ONCE_PER_DAY: readonly JamFunnelEvent[] = [
   "scrubbed",
   "track_muted",
   "video_chosen",
+  // A sheet that opens on every start is one impression a day, like the other `*_shown` steps.
+  "public_switch_shown",
 ];
 
 /** Where a step happened, for the events that can happen in more than one place. */
@@ -114,6 +122,8 @@ export const jamFunnelPropsSchema = z
     part: z.enum(["first", "later"]).optional(),
     /** `part_sent`: the part is the song starter's own, or somebody else's. */
     by: z.enum(["starter", "other"]).optional(),
+    /** `public_switch_shown`: where the start sheet's "Aparecer no jam.pqp.gg" switch started. */
+    initial: z.enum(["on", "off"]).optional(),
   })
   .strict();
 export type JamFunnelProps = z.infer<typeof jamFunnelPropsSchema>;

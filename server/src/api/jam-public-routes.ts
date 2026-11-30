@@ -46,6 +46,7 @@ import {
   getPublicJamCover,
   getPublicJamForViewer,
   jamPublicConfigFor,
+  jamPublicChannelOffer,
   jamPublicInboxFor,
   listPublicJams,
   myPublicJams,
@@ -461,6 +462,16 @@ async function songForPublication(
 export function registerJamPublicRoutes(router: Router): void {
   router.get("/api/jam-public/config", async ({ user }) => jamPublicConfigFor(user.id));
 
+  // Does the start sheet of a channel song offer "Aparecer no jam.pqp.gg" here, and does it start on.
+  // 404 for a channel the caller cannot open, like every channel read.
+  router.get("/api/jam-public/channel-offer", async ({ url, user }) => {
+    const channelId = url.searchParams.get("channelId") ?? "";
+    if (!/^[0-9a-fA-F-]{36}$/.test(channelId) || !(await canAccessChannel(channelId, user.id))) {
+      throw new HttpError(404, JAM_NOT_FOUND);
+    }
+    return jamPublicChannelOffer(channelId, user.id);
+  });
+
   // The site's read-only inbox token (`jam_site_inbox`): the app, which is signed in, asks for it
   // once per boot and writes it where jam.pqp.gg can read it. 404 with the flag off, like a route
   // that does not exist.
@@ -572,7 +583,12 @@ export function registerJamPublicRoutes(router: Router): void {
       throw new HttpError(403, JAM_PUBLIC_ERRORS.notStarter);
     }
     const body = publishJamSongSchema.parse(await readJsonBody(req));
-    const publication = await publishJamSong({ song, userId: user.id, showOrigin: body.showOrigin });
+    const publication = await publishJamSong({
+      song,
+      userId: user.id,
+      showOrigin: body.showOrigin,
+      fromStart: body.fromStart,
+    });
     return { publication } satisfies JamPublicationResponse;
   });
 

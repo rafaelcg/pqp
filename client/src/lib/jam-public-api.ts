@@ -1,6 +1,7 @@
 import {
   JAM_PUBLIC_ERRORS,
   type CreatePublicJamRequest,
+  type JamPublicChannelOffer,
   type JamPublicConsent,
   type JamPublicConsentsResponse,
   type JamPublicInboxResponse,
@@ -35,6 +36,10 @@ function json(method: string, body?: unknown): RequestInit {
 
 /** The signed-in account's view of the flag, and what it may do. */
 export const fetchJamPublicMe = () => apiFetch<JamPublicMeConfig>("/api/jam-public/config");
+
+/** Does the start sheet of a channel song draw "Aparecer no jam.pqp.gg" in this channel, and does it start on (the server's rule). */
+export const fetchJamPublicChannelOffer = (channelId: string) =>
+  apiFetch<JamPublicChannelOffer>(`/api/jam-public/channel-offer?channelId=${encodeURIComponent(channelId)}`);
 
 export function publicJamListPath(query: PublicJamListQuery = {}): string {
   const params = new URLSearchParams();
@@ -93,10 +98,14 @@ export const ackJamTakeNotice = (id: string) =>
 export const fetchJamPublication = (songId: string) =>
   apiFetch<JamPublicationResponse>(`/api/jam-songs/${songId}/public`);
 
-export const publishJamSong = (songId: string, showOrigin?: boolean) =>
+export const publishJamSong = (songId: string, showOrigin?: boolean, options: { fromStart?: boolean } = {}) =>
   apiFetch<JamPublicationResponse>(
     `/api/jam-songs/${songId}/public`,
-    json("PUT", showOrigin === undefined ? {} : { showOrigin }),
+    json("PUT", {
+      ...(showOrigin === undefined ? {} : { showOrigin }),
+      // The start sheet's switch: the server also refuses a channel @everyone cannot view.
+      ...(options.fromStart ? { fromStart: true } : {}),
+    }),
   );
 
 export const setJamShowOrigin = (songId: string, showOrigin: boolean) =>
@@ -122,6 +131,8 @@ export type JamPublicErrorKind =
   | "removed"
   | "rateLimited"
   | "notStarter"
+  | "cover"
+  | "privateChannel"
   | "network"
   | "gone"
   | "other";
@@ -139,6 +150,10 @@ export function jamPublicErrorKind(error: unknown): JamPublicErrorKind {
         return "rateLimited";
       case JAM_PUBLIC_ERRORS.notStarter:
         return "notStarter";
+      case JAM_PUBLIC_ERRORS.cover:
+        return "cover";
+      case JAM_PUBLIC_ERRORS.privateChannel:
+        return "privateChannel";
       default:
         break;
     }

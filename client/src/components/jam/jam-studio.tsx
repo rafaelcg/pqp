@@ -18,7 +18,7 @@ import { latencyIsMeasured } from "@/lib/jam-latency-trust";
 import { JAM_INSTRUMENT_LOOK, JAM_INSTRUMENT_ORDER } from "@/lib/jam-instruments";
 import { liveTimelineEndMs } from "@/lib/jam-live";
 import { TAKE_STEM_ID } from "@/lib/jam-session";
-import { fetchPublicSongForViewer } from "@/lib/jam-public-api";
+import { fetchJamPublication, fetchPublicSongForViewer } from "@/lib/jam-public-api";
 import { jamShareOffered } from "@/lib/jam-share-link";
 import { readJamChannel, useJamStoreVersion } from "@/lib/jam-store";
 import { songNeed, songTimeline } from "@/lib/jam-wall";
@@ -37,6 +37,7 @@ import { holdForScrub } from "@/lib/jam-seek";
 import { JamSeekSurface } from "@/lib/jam-seek-surface";
 import { JamInviteCard, type JamInviteSubject } from "./jam-invite";
 import { JamChatInviteCard } from "./jam-chat-invite";
+import { JamPublicDone } from "./jam-public-done";
 import { trackJamFunnel } from "@/lib/jam-funnel";
 import { formatList } from "./jam-need";
 import { JamLaneFrame, JamLaneIdentity, JAM_BAND_BOX } from "./jam-lane-frame";
@@ -159,8 +160,22 @@ export function JamStudio({
     return () => window.clearInterval(timer);
   }, [publication.lookupFailed, refreshPublication]);
   const outsideTake = publicAccess && song !== null && song.channelId === null && !canSwitchMix;
+  // Right before a part is sent on a channel song that did not look public: did its starter publish it since this
+  // studio read it? The read also refreshes what the review draws, so the person is asked for their answer.
+  const songId = song?.id ?? null;
+  const recheckPublic = useCallback(async (): Promise<boolean> => {
+    if (!publicMe.enabled || songId === null) {
+      return false;
+    }
+    const answer = await fetchJamPublication(songId);
+    await refreshPublication();
+    return ["live", "review", "hidden"].includes(answer.publication?.status ?? "");
+  }, [publicMe.enabled, songId, refreshPublication]);
   const studio = useJamStudio({
-    publicTake: songIsPublic,
+    // A NEW channel song whose start sheet had the switch on is public once its first part is sent: its first part
+    // says so, and carries the person's picture choice, exactly like a part on a song that is already public.
+    publicTake: songIsPublic || draft?.publishPublic === true,
+    recheckPublic: publicAccess ? undefined : recheckPublic,
     publicUnknown,
     standalone: publicAccess && song === null,
     channelId,
@@ -423,6 +438,16 @@ export function JamStudio({
           instruments: storedSong?.instruments ?? [studio.instrument],
         }
       : null;
+
+  // The start sheet's switch took the song to the public site: one funnel step, once per publish.
+  const publishedNoted = useRef(false);
+  const publicState = studio.publicPublish.state;
+  useEffect(() => {
+    if ((publicState === "live" || publicState === "review") && !publishedNoted.current) {
+      publishedNoted.current = true;
+      trackJamFunnel("published_from_channel", { serverId, props: { surface: "done_screen" } });
+    }
+  }, [publicState, serverId]);
 
   // The funnel (`lib/jam-funnel.ts`): the microphone's question and the first press of record.
   // `askedMic` is true only when the person was shown the browser's prompt by this studio (the
@@ -989,6 +1014,11 @@ export function JamStudio({
                       />
                     </div>
                   )}
+                  {studio.publicJustOn && (
+                    <p role="alert" data-jam-public-just-on="" className="text-[13px] font-semibold leading-snug text-text">
+                      {t("jam.public.studio.justPublic")}
+                    </p>
+                  )}
                   {studio.publicTake && (
                     <div data-jam-public-take="" className="flex flex-col gap-1 rounded-[var(--radius-card)] bg-surface-1 px-4 py-2.5 ring-1 ring-inset ring-border">
                       <p className="text-[13px] font-semibold leading-snug text-text-secondary">
@@ -1069,6 +1099,9 @@ export function JamStudio({
                 : undefined
             }
           >
+            {studio.publicPublish.state !== "idle" && (
+              <JamPublicDone songId={studio.posted.songId} publish={studio.publicPublish} onRetry={studio.retryPublish} />
+            )}
             {inviteSubject ? (
               <JamInviteCard
                 subject={inviteSubject}
