@@ -277,6 +277,33 @@ describeDb("Jam funnel events", () => {
     expect(stored[2]).toMatchObject({ server_id: null, props: {} });
   });
 
+  it("the two steps that say whether 'another part on my own song' works are accepted, with the door that led there, and stay one row per press", async () => {
+    await funnelOn();
+    const reply = await post(bob, [
+      { name: "second_part_started_own_song", serverId, props: { surface: "done_screen" } },
+      { name: "second_part_started_own_song", serverId, props: { surface: "song_view" } },
+      { name: "second_part_started_own_song", serverId, props: { surface: "wall_card" } },
+      { name: "continue_prompt_clicked", serverId, props: { surface: "start_sheet" } },
+      { name: "second_part_started_own_song", serverId, props: { surface: "start_sheet" } },
+      { name: "continue_prompt_clicked", serverId, props: { surface: "start_sheet" } },
+    ]);
+    expect(reply.status).toBe(204);
+    const second = await rows("second_part_started_own_song");
+    expect(second.map((row) => row.props)).toEqual([
+      { surface: "done_screen" },
+      { surface: "song_view" },
+      { surface: "wall_card" },
+      { surface: "start_sheet" },
+    ]);
+    // Not `*_shown` steps: no daily key, so every press of the prompt is a row.
+    expect(second.every((row) => row.dedupe === null)).toBe(true);
+    expect(await rows("continue_prompt_clicked")).toHaveLength(2);
+    // A door that does not exist is refused with the rest of its batch.
+    const refused = await post(bob, [{ name: "continue_prompt_clicked", props: { surface: "nowhere" } }]);
+    expect(refused.status).toBe(400);
+    expect((await rows("continue_prompt_clicked")).length).toBe(2);
+  });
+
   it("a *_shown step is one per person, name and surface per day; the others accumulate", async () => {
     await funnelOn();
     for (let i = 0; i < 3; i += 1) {

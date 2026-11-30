@@ -1,5 +1,5 @@
 import type { JamTrack } from "@pqp/shared";
-import { CircleMinus, CirclePlus, Ear, Flag, Headphones, MoreHorizontal, SlidersHorizontal, ThumbsUp, Trash2 } from "lucide-react";
+import { CircleMinus, CirclePlus, Ear, Flag, Headphones, MoreHorizontal, RotateCcw, SlidersHorizontal, ThumbsUp, Trash2 } from "lucide-react";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Menu } from "@/components/ui/menu";
 import { Slider } from "@/components/ui/slider";
@@ -66,6 +66,11 @@ export interface JamTrackRowProps {
   onVote: () => void;
   onSwitchMix: () => void;
   onAdjust: () => void;
+  /**
+   * "Regravar": the viewer's own latest part, recorded again over it (the studio's review offers to swap it
+   * for the new one, on by default). Given for that one lane only.
+   */
+  onRetake?: () => void;
   onDelete: () => void;
   onAudition: () => void;
   /** A public jam, somebody else's part: "Denunciar essa parte" in the lane's menu. */
@@ -104,6 +109,7 @@ export function JamTrackRow({
   onVote,
   onSwitchMix,
   onAdjust,
+  onRetake,
   onDelete,
   onAudition,
   onReport,
@@ -126,6 +132,7 @@ export function JamTrackRow({
   const who = `${mine ? person : isolate(person)}${track.label ? ` · ${isolate(track.label)}` : ""}`;
 
   const menu: ContextMenuItemDef[] = [
+    ...(onRetake ? [{ id: "retake", label: t("jam.take.retake"), icon: RotateCcw, onSelect: onRetake }] : []),
     ...(canSwitchMix && track.inMix
       ? [{ id: "take-out", label: t("jam.take.takeOut"), icon: CircleMinus, onSelect: onSwitchMix }]
       : []),

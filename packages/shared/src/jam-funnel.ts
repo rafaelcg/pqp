@@ -33,6 +33,11 @@ export const JAM_FUNNEL_CLIENT_EVENTS = [
   "invite_shown",
   "invite_sent",
   "song_opened_by_other",
+  // The starter went back to add to THEIR OWN single-part song instead of starting another one
+  // (the studio opens over a song they began, with only their own part on it; `surface` says by which door).
+  "second_part_started_own_song",
+  // The start sheet's "Quer continuar a '...'?" line was pressed.
+  "continue_prompt_clicked",
 ] as const;
 
 export const JAM_FUNNEL_SERVER_EVENTS = [
@@ -72,6 +77,12 @@ export const JAM_FUNNEL_SURFACES = [
   "studio",
   "chat_invite",
   "public_invite",
+  // The doors back into a song one started: the "done" screen after a part, the song's own dock,
+  // the card on the wall, and the "continue" line in the start sheet.
+  "done_screen",
+  "song_view",
+  "wall_card",
+  "start_sheet",
 ] as const;
 export type JamFunnelSurface = (typeof JAM_FUNNEL_SURFACES)[number];
 

@@ -68,6 +68,7 @@ export function JamChatInviteCard({
   channelId,
   song,
   onDismiss,
+  quiet = false,
   className,
 }: {
   serverId: string;
@@ -76,6 +77,8 @@ export function JamChatInviteCard({
   song: JamChatInviteSong;
   /** "Agora não": the card is closed. */
   onDismiss: () => void;
+  /** Another step is the screen's one primary button (`DoneOverlay`'s "another part"): this one is secondary. */
+  quiet?: boolean;
   className?: string;
 }) {
   const { t } = useTranslation();
@@ -268,6 +271,7 @@ export function JamChatInviteCard({
           )}
 
           <Button
+            variant={quiet ? "secondary" : "default"}
             className="h-12 gap-2 rounded-full text-base"
             onClick={() => void send()}
             disabled={!place || phase === "sending"}

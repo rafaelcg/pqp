@@ -55,6 +55,14 @@ export interface JamTileProps {
   onPlay: () => void;
   /** A song is open beside the wall: the card is a row (a small picture, the words, play), not a square. */
   compact?: boolean;
+  /**
+   * "Gravar outra parte" on the card: given only for a song the viewer started that has nothing on it but
+   * their own part, which is the card they are most likely to be looking for to add to (the wall's
+   * "new song" button is not it). One tap opens the studio on that song. Not drawn in the row layout
+   * (`compact`): with a song open beside the wall a row has no room for the words, and the open song's
+   * own dock says it.
+   */
+  onAddPart?: () => void;
 }
 
 /** The people on a song: "Gabi +2". `wrap` isolates each name for a line that is drawn; an aria-label reads the plain one. */
@@ -65,7 +73,7 @@ function names(song: JamSongSummary, anonymous: string, wrap: (name: string) => 
   return more > 0 ? `${first} +${more}` : first;
 }
 
-export function JamTile({ song, size, detail, index, fresh, entrance, selected, playing, onNear, onOpen, onPlay, compact = false }: JamTileProps) {
+export function JamTile({ song, size, detail, index, fresh, entrance, selected, playing, onNear, onOpen, onPlay, compact = false, onAddPart }: JamTileProps) {
   const { t } = useTranslation();
   const needLabel = useNeedLabel();
   const need = songNeed(song);
@@ -206,6 +214,24 @@ export function JamTile({ song, size, detail, index, fresh, entrance, selected, 
           </div>
 
           {hero && <InstrumentDots song={song} need={need} />}
+
+          {onAddPart && !compact && (
+            <button
+              type="button"
+              onClick={onAddPart}
+              data-jam-tile-add-part=""
+              aria-label={t("jam.tile.addPart", { title: bidiClean(song.title) })}
+              className={cn(
+                "relative z-[2] inline-flex h-8 w-fit max-w-full items-center gap-1.5 rounded-full border border-border-strong bg-surface-2 px-3 text-xs font-bold text-text outline-none",
+                "transition-[transform,background-color,border-color] duration-[var(--duration-fast)] hover:border-accent hover:bg-surface-3 focus-visible:ring-2 focus-visible:ring-focus-ring motion-safe:active:scale-[0.97]",
+                "pointer-coarse:h-11 pointer-coarse:px-4 pointer-coarse:text-[13px] after:absolute after:-inset-1 after:content-['']",
+              )}
+            >
+              <Mic className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
+              <span className="truncate @max-[11rem]/tile:hidden">{t("jam.tile.addPartLong")}</span>
+              <span className="hidden truncate @max-[11rem]/tile:inline">{t("jam.tile.addPartShort")}</span>
+            </button>
+          )}
 
           {/* what it needs, and play: the last line of the card, whatever its size */}
           <div className="mt-auto flex min-w-0 items-center justify-between gap-2">
@@ -351,12 +377,15 @@ export function JamInviteTile({
   disabled,
   onRecord,
   compact = false,
+  another = false,
 }: {
   index: number;
   entrance?: boolean;
   disabled?: boolean;
   onRecord: () => void;
   compact?: boolean;
+  /** The viewer already has a song on the wall: this one is a NEW song, and says so. */
+  another?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -377,8 +406,8 @@ export function JamInviteTile({
           <Mic className="relative h-5 w-5" aria-hidden="true" />
         </span>
         <span className={cn("flex min-w-0 flex-col", compact ? "items-start text-left" : "items-center")}>
-          <span className="font-display text-base font-extrabold text-text">{t("jam.tile.invite")}</span>
-          <span className="text-[13px] text-text-secondary">{t("jam.tile.inviteHint")}</span>
+          <span className="font-display text-base font-extrabold text-text">{t(another ? "jam.tile.inviteNew" : "jam.tile.invite")}</span>
+          <span className="text-[13px] text-text-secondary">{t(another ? "jam.tile.inviteNewHint" : "jam.tile.inviteHint")}</span>
         </span>
       </button>
     </li>

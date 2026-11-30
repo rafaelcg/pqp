@@ -72,6 +72,11 @@ export interface JamSongPanelProps {
   uploads: boolean;
   /** Open the studio over this song on this instrument; `chosen` when the person picked it. */
   onRecord: (instrument: JamInstrument, chosen?: boolean) => void;
+  /**
+   * "Regravar" in the menu of the viewer's own latest part: the studio over this song on that instrument,
+   * where the review offers to swap the old recording for the new one. Without it the item is not drawn.
+   */
+  onRetake?: (instrument: JamInstrument) => void;
   onClose: () => void;
   /** The song started or stopped playing (the wall's tile dances). */
   onPlayingChange?: (playing: boolean) => void;
@@ -113,6 +118,7 @@ export function JamSongPanel({
   enabled,
   uploads,
   onRecord,
+  onRetake,
   onClose,
   onPlayingChange,
   freshTrackId,
@@ -401,13 +407,26 @@ export function JamSongPanel({
 
   // An outside take is a request: the button says so, and a line under it says who decides.
   const outsideRecord = publicView && viewer?.isAuthor !== true && song.channelId === null;
+  // Somebody who already has a part on this song is adding ANOTHER one: the button says so, so it is not
+  // mistaken for the wall's "new song".
+  const addsAnother = !outsideRecord && !publicView && mine.length > 0;
   const recordLabel = outsideRecord
     ? t("jam.public.outside.sendPart")
     : isEmpty
     ? t("jam.song.recordFirst")
     : first && need.kind === "missing" && need.instruments.includes(first)
       ? t(`jam.song.recordAs.${first}` as MessageKey)
-      : t("jam.song.record");
+      : addsAnother
+        ? t("jam.song.recordAnother")
+        : t("jam.song.record");
+  // The lane that offers "Regravar": the viewer's latest part, while it is in the mix and they may record
+  // that instrument again (the server's addable list is the rule, not a guess here). Only the starter or a moderator can swap the old
+  // recording out (`takeToReplace`); anybody else's new take goes in as another version, which is not a retake.
+  const latestMine = [...mine].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1) ?? null;
+  const retakeTrackId =
+    onRetake && !publicView && canManage && reason === null && latestMine && latestMine.inMix && addable.includes(latestMine.instrument)
+      ? latestMine.id
+      : null;
   // The take about to be deleted is the song's last one, and the person may delete
   // the song (its author or a moderator: the server's rule): then deleting the take
   // deletes the song, and the confirm says so.
@@ -693,6 +712,7 @@ export function JamSongPanel({
                         reserveAdjust={hasOwnTake}
                         adjusting={adjustingId === track.id}
                         onAdjust={() => setAdjustingId(track.id)}
+                        onRetake={retakeTrackId === track.id ? () => onRetake?.(track.instrument) : undefined}
                         editor={
                           adjusting && adjusting.id === track.id ? (
                             <TrackAdjust

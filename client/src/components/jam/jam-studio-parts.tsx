@@ -578,21 +578,29 @@ export function DoneOverlay({
   body,
   action,
   onAction,
+  another,
   children,
 }: {
   title: string;
   body: string;
   action: string;
   onAction: () => void;
+  /**
+   * The one primary step after a part: another part on THIS song. When it is there, the green button is
+   * this, the invite card under it is the quiet one and "see the song" is a plain text button. Without it
+   * (a take somebody may not add to again, a studio opened elsewhere) the screen is what it always was.
+   */
+  another?: { label: string; onClick: () => void };
   /** The "chama a galera" card, when the song can be shared: it takes the focus and the action turns quiet. */
   children?: ReactNode;
 }) {
   const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const anotherRef = useRef<HTMLButtonElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const hasMore = Boolean(children);
+  const hasMore = Boolean(children) || Boolean(another);
   useEffect(() => {
     const primary = rootRef.current?.querySelector<HTMLElement>("[data-jam-invite-share], [data-jam-invite-copy], [data-jam-chat-invite-send]");
-    (primary ?? buttonRef.current)?.focus({ preventScroll: true });
+    (anotherRef.current ?? primary ?? buttonRef.current)?.focus({ preventScroll: true });
   }, []);
   return (
     <div
@@ -611,6 +619,17 @@ export function DoneOverlay({
           </span>
           <h2 className={cn("font-display font-extrabold text-text [text-wrap:balance]", hasMore ? "text-2xl" : "text-3xl")}>{title}</h2>
           <p className="text-sm leading-relaxed text-text-secondary [text-wrap:pretty]">{body}</p>
+          {another && (
+            <Button
+              ref={anotherRef}
+              className="h-12 w-full gap-2 rounded-full px-6 text-base"
+              onClick={another.onClick}
+              data-jam-done-another=""
+            >
+              <Mic className="h-4 w-4" aria-hidden />
+              {another.label}
+            </Button>
+          )}
           {children}
           <Button
             ref={buttonRef}

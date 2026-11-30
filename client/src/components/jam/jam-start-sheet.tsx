@@ -10,6 +10,7 @@ import type { NewSongDraft } from "@/hooks/use-jam-studio";
 import { useTranslation, type MessageKey, type MessageVars } from "@/lib/i18n";
 import { JAM_INSTRUMENT_LOOK, JAM_INSTRUMENT_ORDER } from "@/lib/jam-instruments";
 import { newJamNonce } from "@/lib/jam-nonce";
+import { isolate } from "@/lib/bidi";
 import { jamArtistCheck, jamTitleCheck } from "@/lib/jam-text";
 import { cn } from "@/lib/utils";
 
@@ -73,9 +74,18 @@ export function JamStartSheet({
   standalone = false,
   viewerName = null,
   ownTitles = [],
+  continueSong = null,
+  onContinue,
 }: {
   /** Titles of this person's own songs in this channel, so the pre-filled one is not a copy of one of them. */
   ownTitles?: readonly string[];
+  /**
+   * A song this person started here that has only their own part on it. The sheet is for a NEW song, and
+   * four of them in 17 minutes were somebody trying to add to the first: one quiet line above the title
+   * goes straight to that song's studio. Never in the way: the sheet below is untouched.
+   */
+  continueSong?: { id: string; title: string } | null;
+  onContinue?: (songId: string) => void;
   /** A public jam with no server: it says so, and "anybody" is anybody. */
   standalone?: boolean;
   /** Whose name goes on the default title. */
@@ -164,7 +174,7 @@ export function JamStartSheet({
   return (
     <Dialog
       open={open}
-      title={t("jam.start.title")}
+      title={continueSong ? t("jam.start.titleNew") : t("jam.start.title")}
       size="sm"
       onClose={onClose}
       footer={
@@ -192,6 +202,26 @@ export function JamStartSheet({
           submit();
         }}
       >
+        {continueSong && onContinue && (
+          <div
+            data-jam-start-continue=""
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-[var(--radius-card)] bg-surface-2 px-3 py-2.5"
+          >
+            <p className="min-w-0 flex-1 basis-40 text-[13px] leading-snug text-text-secondary [overflow-wrap:anywhere] [text-wrap:pretty]">
+              {t("jam.start.continueLine", { title: isolate([...continueSong.title].slice(0, 60).join("")) })}
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="shrink-0"
+              data-jam-start-continue-go=""
+              onClick={() => onContinue(continueSong.id)}
+            >
+              {t("jam.start.continueGo")}
+            </Button>
+          </div>
+        )}
         <label className="flex flex-col gap-1.5 text-xs font-semibold text-text-secondary">
           {t("jam.start.songTitle")}
           <Input
