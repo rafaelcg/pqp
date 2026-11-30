@@ -91,7 +91,12 @@ export async function signOutOfJam(locale: string | null): Promise<void> {
   const home = jamSiteSignedOutUrl(window.location, locale);
   const clerk = (window as unknown as { Clerk?: { signOut?: (options?: { redirectUrl?: string }) => Promise<void> } }).Clerk;
   if (!isDevAuthBypassEnabled() && clerk?.signOut) {
-    await clerk.signOut({ redirectUrl: home }).catch(() => window.location.replace(home));
+    // Bounded too: a Clerk sign-out that stalls must not keep somebody on a blank screen. The local copies are
+    // already gone, so landing on the site is still a sign-out of everything this browser holds for the Jam.
+    await Promise.race([
+      clerk.signOut({ redirectUrl: home }).catch(() => window.location.replace(home)),
+      new Promise((resolve) => window.setTimeout(resolve, 5000)).then(() => window.location.replace(home)),
+    ]);
     return;
   }
   window.location.replace(home);

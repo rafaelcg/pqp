@@ -80,6 +80,20 @@ describe("signing out of the Jam, on the app's origin", () => {
     vi.unstubAllGlobals();
   });
 
+  it("lands on the site when Clerk's sign-out never finishes", async () => {
+    vi.useFakeTimers();
+    const replaced = stubLocation();
+    (window as unknown as { Clerk: unknown }).Clerk = { signOut: () => new Promise(() => undefined) };
+    const done = signOutOfJam("en");
+    api.calls[0]!({ ok: true });
+    await vi.advanceTimersByTimeAsync(5100);
+    await done;
+    expect(replaced).toEqual(["https://jam.pqp.gg/?lang=en"]);
+    delete (window as unknown as { Clerk?: unknown }).Clerk;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
   it("still leaves when the revoke never answers, and without Clerk goes straight to the site", async () => {
     vi.useFakeTimers();
     const replaced = stubLocation();
