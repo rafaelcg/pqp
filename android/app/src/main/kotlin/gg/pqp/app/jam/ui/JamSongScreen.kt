@@ -23,9 +23,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,13 +67,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.setValue
@@ -89,7 +86,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -100,13 +96,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -128,6 +121,7 @@ import gg.pqp.app.jam.JamNeed
 import gg.pqp.app.jam.JamNotice
 import gg.pqp.app.jam.JamNoticeRules
 import gg.pqp.app.jam.JamPeaks
+import gg.pqp.app.jam.JamScrub
 import gg.pqp.app.jam.JamPermissions
 import gg.pqp.app.jam.JamPlayhead
 import gg.pqp.app.jam.JamInstrument
@@ -1103,6 +1097,8 @@ private fun SmallToggle(
     val background by animateFloatAsState(if (active) 1f else 0f, spring(stiffness = 900f), label = "toggle")
     Box(
         Modifier
+            // 36 dp drawn, 48 dp under a thumb.
+            .minimumInteractiveComponentSize()
             .size(36.dp)
             .clip(CircleShape)
             .background(
@@ -1197,14 +1193,7 @@ private fun Lane(
     val draw = remember { Animatable(if (reduce) 1f else 0f) }
     LaunchedEffect(Unit) { if (draw.value < 1f) draw.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
 
-    val lastSeekNanos = remember { mutableLongStateOf(0L) }
-    fun seekAt(x: Float, force: Boolean = false) {
-        val now = System.nanoTime()
-        if (!force && now - lastSeekNanos.longValue < 50_000_000L) return
-        lastSeekNanos.longValue = now
-        model.seekToX(x, widthPx.toFloat())
-    }
-    val currentSeek by rememberUpdatedState(::seekAt)
+    val seek = remember(model) { songSeek(model) }
 
     Box(
         Modifier
@@ -1213,18 +1202,7 @@ private fun Lane(
             .clip(RoundedCornerShape(12.dp))
             .background(colors.surfaceContainer)
             .onSizeChanged { widthPx = it.width }
-            .pointerInput(duration) {
-                detectTapGestures { offset -> currentSeek(offset.x, true) }
-            }
-            .pointerInput(duration) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset -> currentSeek(offset.x, true) },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        currentSeek(change.position.x, false)
-                    },
-                )
-            }
+            .jamSeekGestures(seek)
             .semantics { contentDescription = label },
     ) {
         when (status) {
@@ -1414,15 +1392,15 @@ private fun TransportBar(
     val seconds by remember { derivedStateOf { (model.positionMs / 1000).toInt() } }
     val clock = JamTime.clock(seconds * 1000.0)
     val total = JamTime.clock(duration)
-    val description = stringResource(R.string.jam_position, clock, total)
     val canPlay = ui.ready && !ui.callLive
     val nothing = ui.phase == JamSongUi.Phase.Ready && !ui.preparing && !ui.ready
 
     Surface(color = colors.surfaceContainerLowest, tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.navigationBarsPadding()) {
             ChromeDivider()
-            // The scrub bar: a thin track the heard position fills, adjustable from TalkBack.
-            ScrubBar(model, duration, description)
+            // The scrub bar: a thin track the heard position fills, adjustable from TalkBack. It measures against the
+            // tracks' own numbers while the stems load, so a place chosen then is kept.
+            ScrubBar(model, model.seekDurationMs())
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter, vertical = Spacing.sm + 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1495,52 +1473,24 @@ private fun TransportBar(
     }
 }
 
+/** The seek the lanes and the bar share: the song goes quiet under the finger and goes on where it lets go. */
+private fun songSeek(model: JamSongViewModel) = JamSeekHandler(
+    begin = model::beginScrub,
+    moveTo = model::scrubToFraction,
+    end = model::endScrub,
+    fraction = { JamScrub.fraction(model.positionMs, model.seekDurationMs()) },
+)
+
 @Composable
-private fun ScrubBar(model: JamSongViewModel, durationMs: Double, description: String) {
-    val colors = MaterialTheme.colorScheme
-    var widthPx by remember { mutableStateOf(0) }
-    val lastSeek = remember { mutableLongStateOf(0L) }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(20.dp)
-            .onSizeChanged { widthPx = it.width }
-            .pointerInput(durationMs) {
-                detectTapGestures { offset -> model.seekToX(offset.x, widthPx.toFloat()) }
-            }
-            .pointerInput(durationMs) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset -> model.seekToX(offset.x, widthPx.toFloat()) },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        val now = System.nanoTime()
-                        if (now - lastSeek.longValue > 50_000_000L) {
-                            lastSeek.longValue = now
-                            model.seekToX(change.position.x, widthPx.toFloat())
-                        }
-                    },
-                )
-            }
-            .semantics {
-                contentDescription = description
-                progressBarRangeInfo = ProgressBarRangeInfo((model.positionMs / 1000).toFloat(), 0f..(durationMs / 1000).toFloat().coerceAtLeast(1f))
-                setProgress { target ->
-                    model.seekTo(target * 1000.0)
-                    true
-                }
-            }
-            .testTag("jam.scrub"),
-        contentAlignment = Alignment.TopStart,
-    ) {
-        Box(Modifier.fillMaxWidth().height(3.dp).background(colors.surfaceContainerHigh))
-        Box(
-            Modifier
-                .height(3.dp)
-                .fillMaxWidth()
-                .drawWithContent {
-                    val fraction = if (durationMs > 0) (model.positionMs / durationMs).toFloat().coerceIn(0f, 1f) else 0f
-                    drawRect(colors.primary, size = androidx.compose.ui.geometry.Size(size.width * fraction, size.height))
-                },
-        )
-    }
+private fun ScrubBar(model: JamSongViewModel, durationMs: Double) {
+    val seek = remember(model) { songSeek(model) }
+    val seconds by remember { derivedStateOf { (model.positionMs / 1000).toInt().coerceAtLeast(0) } }
+    JamSeekBar(
+        durationMs = durationMs,
+        fraction = { JamScrub.fraction(model.positionMs, durationMs) },
+        positionSeconds = seconds,
+        handler = seek,
+        modifier = Modifier.padding(horizontal = Spacing.gutter),
+        testTag = "jam.scrub",
+    )
 }

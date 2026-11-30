@@ -1788,6 +1788,11 @@
     <string name="jam_rec_ms_earlier">%d ms earlier</string>
     <string name="jam_rec_ms_later">%d ms later</string>
     <string name="jam_rec_hold_hint">Hold the button to go faster.</string>
+    <string name="jam_seek_label">Position in the song</string>
+    <string name="jam_listen_hint">Only you hear this. It does not change the song. Press and hold the speaker to hear one track alone.</string>
+    <string name="jam_hear_only">Hear only %s</string>
+    <string name="jam_hear_all">Hear everyone again</string>
+    <string name="jam_rec_starts_at_zero">Recording always starts from the beginning of the song.</string>
     <string name="jam_rec_nudge_reset">Back to automatic</string>
     <string name="jam_rec_nudge_keep">Use this for my next recordings</string>
     <string name="jam_rec_silent_title">This recording has no sound</string>

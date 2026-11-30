@@ -3976,6 +3976,29 @@ stops itself five seconds before ten minutes.
   that was not calibrated says so on the review, and the microphone permission is asked
   when the studio opens, with *Abrir configurações* for a refusal that stuck.
 
+**Scrub, mute and solo in the studio** (`jam/JamListenRules.kt`, `jam/ui/JamSeekSurface.kt`, `JamStudioScreen`).
+Before a take and in the review the band can be heard (the setup step has a play button, the clock and a slim bar,
+the same `JamPlayer` the review uses, loaded with the band alone) and moved through: a tap or a sideways drag on any
+lane, or on the 48 dp bar beside the clock (an `android.widget.SeekBar` for TalkBack, "0:04 de 0:28", five seconds a
+step). A song that is playing goes quiet under the finger and goes on where it lets go; a release on the last
+millisecond stays on the end instead of starting over (`JamScrubSession`); a tick of haptics on reaching either end.
+A drag that starts up or down is left to the scroll view. Recording always starts from the beginning of the song and
+the lanes are not seekable while a take is made (the setup says so once the playhead is past a second). Every lane has
+a 48 dp speaker: a tap mutes it, a long-press hears only that lane (TalkBack gets "Ouvir só" as an action). Solo wins
+over that lane's own mute, which comes back when the solo ends (`JamListenMix`, the web's rule; iOS drops the mute on
+solo). The person's own take is a lane too, so the band can be muted to hear the take and the take to hear the band.
+It is all local listening (a stem's level in the player, and in the recorder's mixer on headphones) and never changes
+the file recorded or sent. **Over the phone's speaker the band always plays in full while a take is made**, the
+microphone would otherwise carry the change into the take, so the speakers are not drawn on the recording screen
+there (the route is re-read from the live stream on the first tick). The line "Só pra ti ouvir. Não muda a música."
+shows until the studio has been closed once with lanes on screen (`JamListenHintStore`). On the open song the same
+seek component drives the lanes and the bar, a seek made while the stems are still loading is kept and applied when
+they are in (`pendingSeekMs`, measured against the tracks' own numbers), and the speaker and solo buttons are 48 dp
+under a 36 dp disc. Pinned by `JamListenRulesTest` and eight cases in `JamStudioViewModelTest` (a muted band is silent
+in the take on headphones and in full on the speaker). Not verified without a real phone: how the hold-and-resume
+sounds on a real output (the emulator's audio was not listened to), TalkBack's adjust gesture on the bar (the node
+is a `SeekBar`, the step arithmetic is a unit test).
+
 **Tested without a phone** (`jam/record/`, 100+ cases): `JamRecordPlacementTest` runs a
 simulated phone (`SimulatedWorld`: an output and an input with their own latency, two
 streams that start apart, and timestamps that are wrong by a constant) through the real
