@@ -111,8 +111,8 @@ class JamListenRulesTest {
         override val isPlaying get() = playing
         override val positionMs get() = position
         override fun holdForScrub() {
+            // The engine goes quiet; what the transport reports is the intent, which only something else changes.
             log += "hold"
-            playing = false
         }
 
         override fun seekTo(ms: Double) {
@@ -140,6 +140,19 @@ class JamListenRulesTest {
         session.end()
         assertEquals(listOf("hold", "seek:20000", "seek:5000", "resume"), t.log)
         assertTrue(t.playing)
+    }
+
+    @Test
+    fun `a call or a pause during the drag is not undone by letting go`() {
+        val t = FakeTransport(playing = true)
+        val session = JamScrubSession(t)
+        session.begin()
+        session.moveTo(8_000.0)
+        // A call arrives: the owner pauses the song and gives the audio focus back.
+        t.playing = false
+        session.end()
+        assertEquals(listOf("hold", "seek:8000"), t.log)
+        assertFalse(t.playing)
     }
 
     @Test

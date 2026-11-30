@@ -52,6 +52,8 @@ internal class JamSeekHandler(
     val fraction: () -> Float,
 )
 
+private const val SEEK_MIN_INTERVAL_NANOS = 50_000_000L
+
 /**
  * Tap or drag sideways to seek. A tap seeks where it lands; a drag follows the finger and ticks (haptics) on reaching
  * either end. A drag that starts up or down is not ours (the setup screen scrolls from the lanes). The handler is read
@@ -76,22 +78,40 @@ internal fun Modifier.jamSeekGestures(handler: JamSeekHandler?): Modifier {
         }
         .pointerInput(Unit) {
             var last = 0f
+            var sentAt = 0L
+            var unsent: Float? = null
             fun move(x: Float) {
                 val h = current
                 val at = (x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                h.moveTo(at)
+                // A display reports 60 to 120 touches a second; the engine is moved at most every 50 ms, and the last
+                // place is always sent when the finger lets go.
+                val now = System.nanoTime()
+                if (now - sentAt >= SEEK_MIN_INTERVAL_NANOS) {
+                    sentAt = now
+                    unsent = null
+                    h.moveTo(at)
+                } else {
+                    unsent = at
+                }
                 if (JamScrub.reachedEdge(last, at)) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 last = at
+            }
+            fun finish() {
+                unsent?.let { current.moveTo(it) }
+                unsent = null
+                current.end()
             }
             detectHorizontalDragGestures(
                 onDragStart = { offset ->
                     last = current.fraction()
+                    sentAt = 0L
+                    unsent = null
                     current.begin()
                     // The drag starts a slop's width from where the finger came down: that is where it is now.
                     move(offset.x)
                 },
-                onDragEnd = { current.end() },
-                onDragCancel = { current.end() },
+                onDragEnd = { finish() },
+                onDragCancel = { finish() },
             ) { change, _ ->
                 change.consume()
                 move(change.position.x)

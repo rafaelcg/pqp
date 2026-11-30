@@ -111,7 +111,10 @@ object JamScrub {
 
 /** The transport a scrub holds. The studio's player and the song screen's both implement it. */
 interface ScrubTransport {
-    /** The song is being heard right now. */
+    /**
+     * The song is being heard, or was and only the scrub holds it quiet. It turns false when something else stops it
+     * (a pause, a call, a lost audio focus, the app left), which is what cancels the scrub's resume.
+     */
     val isPlaying: Boolean
     val durationMs: Double
     val positionMs: Double
@@ -132,6 +135,9 @@ interface ScrubTransport {
  * One drag or tap on the lanes or the bar. A song that is playing goes quiet while the finger moves (restarting the
  * engine thirty times a second is a stutter, not a scrub, and the playhead then follows the finger instead of racing
  * ahead of it) and goes on from where the finger lets go. A song that was not playing is only moved.
+ *
+ * IT NEVER UNDOES A STOP. If a call, a lost audio focus or the person's own pause stops the song while the finger is
+ * down, letting go does not start it again (the transport's [ScrubTransport.isPlaying] is asked again at the end).
  *
  * AT THE END IT STAYS THERE. A drag let go on the last millisecond is the song finished, not a request to hear it
  * again: a player asked to play from the very end finishes at once and starts over from zero, so a release at or past
@@ -157,7 +163,8 @@ class JamScrubSession(private val transport: ScrubTransport) {
     fun end() {
         if (!active) return
         active = false
-        val resume = wasPlaying
+        // Whatever stopped the song during the drag (a call, focus lost, a pause) is not undone by letting go.
+        val resume = wasPlaying && transport.isPlaying
         wasPlaying = false
         if (!resume) return
         if (transport.positionMs < transport.durationMs - 1) transport.resume() else transport.stopAtEnd()
