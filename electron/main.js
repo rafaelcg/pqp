@@ -55,6 +55,7 @@ const {
   screenPermission,
   captureResponse,
   sourceIsListed,
+  shouldRecheckWindow,
   windowsBuildAllowsOwnAudioExclude,
   windowsNtBuild,
   pickerAudioState,
@@ -1493,7 +1494,13 @@ async function chooseDisplaySource(audioRequested, requester = null) {
   // never miss. A window closed after that snapshot (while the picker was
   // open, or before Share) is only noticed by asking again; left alone it
   // fails inside Chromium as `NotReadableError` and the page blames the sound.
-  if (choice.id.startsWith("window:") && !(await windowStillListed(choice.id))) {
+  // Never on Wayland or after an auto-pick: there `getSources` is the system
+  // picker and asking again shows it a second time (`shouldRecheckWindow`).
+  if (
+    choice.id.startsWith("window:") &&
+    shouldRecheckWindow({ platform, autoPicked: Boolean(autoId), env: process.env }) &&
+    !(await windowStillListed(choice.id))
+  ) {
     shareRefusal.note("source-gone", requester);
     return null;
   }

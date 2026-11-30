@@ -1828,3 +1828,21 @@ Do those on a Linux desktop before submitting.
    to serve at `https://pqp.gg/.well-known/org.flathub.VerifiedApps.txt`,
    which is a file in `client/public/.well-known/` here.
 6. Add "Flathub" to the download page once the listing is live.
+
+### On Wayland, `getSources` is the system picker: ask once (2026-11-30)
+
+Feedback #134 (CachyOS, AppImage and Flatpak, 0.2.11 and 0.2.12): pick a screen,
+get asked to "select a window", then "the window you picked closed before the
+share started" (`voice.error.shareSourceGone`, raised by the shell's
+`source-gone` refusal). Cause: under Wayland, Electron 44's
+`desktopCapturer.getSources` builds ONE generic PipeWire capturer for screens and
+windows (treated as window capture) and shows the xdg-desktop-portal dialog on
+every call. `windowStillListed` (0.2.11, #1634, a window closed after the picker
+opened) called `getSources` a second time to see whether the pick was still
+there: a second portal dialog, a new PipeWire session, ids that never match.
+`shouldRecheckWindow` (`lib/display-sources.js`) now skips that re-check after an
+auto-pick and on any Linux session with `XDG_SESSION_TYPE=wayland` or
+`WAYLAND_DISPLAY` set (the Flatpak always); X11, Windows and macOS keep it.
+Needs a desktop release. Not run on a real Wayland session, from the code and
+Electron's own source only. Unrelated to `linux_desktop_system_audio`: the
+re-check runs before the audio bus is touched.
