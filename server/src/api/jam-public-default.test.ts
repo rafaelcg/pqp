@@ -534,6 +534,40 @@ describeDb("the start sheet's switch for a channel song", () => {
       expect((await publish(alice, song)).body.error).toBe("jam_public_channel_private");
     });
 
+    it("closes every song of the channel in one batch, each told and audited by the system", async () => {
+      await publicOn(true);
+      const songs = [await channelSong(alice, jamId), await channelSong(alice, jamId), await channelSong(alice, jamId)];
+      for (const song of songs) {
+        expect((await publish(alice, song)).status).toBe(200);
+      }
+      takeJamPublicNoticesForTests();
+      expect((await call(alice, "PATCH", `/api/channels/${jamId}`, { isPrivate: true })).status).toBe(200);
+      const told = takeJamPublicNoticesForTests().filter((one) => one.notice.kind === "unpublished");
+      expect(told.map((one) => one.notice.songId).sort()).toEqual([...songs].sort());
+      const audit = await getPool().query<{ actor_kind: string; reason: string }>(
+        `SELECT actor_kind, reason FROM jam_public_audit WHERE action = 'unpublish' AND song_id = ANY($1::uuid[])`,
+        [songs],
+      );
+      expect(audit.rows).toHaveLength(3);
+      expect(audit.rows.every((row) => row.actor_kind === "system" && row.reason === "channel_closed")).toBe(true);
+      // Nothing left to close: a second pass changes nothing and tells nobody again.
+      takeJamPublicNoticesForTests();
+      expect(await sweepJamPublic()).toMatchObject({ orphans: 0 });
+      expect(takeJamPublicNoticesForTests().filter((one) => one.notice.kind === "unpublished")).toHaveLength(0);
+    });
+
+    it("a channel closed by a plain flag write (no hook) still writes no publication", async () => {
+      await publicOn(true);
+      const song = await channelSong(alice, jamId);
+      // (The in-transaction recheck, `FOR SHARE` on the channel row, closes the gap between the gate and the write;
+      // a race that narrow is covered by reading, and by the sweep, not by a test that could not hit it.)
+      await getPool().query(`UPDATE channels SET is_private = TRUE WHERE id = $1`, [jamId]);
+      const refused = await publish(alice, song);
+      expect(refused.status).toBe(403);
+      const rows = await getPool().query(`SELECT 1 FROM jam_public_songs WHERE song_id = $1`, [song]);
+      expect(rows.rowCount).toBe(0);
+    });
+
     it("an overwrite that hides the channel later has the same effect, and the minute sweep is the backstop for everything else", async () => {
       await publicOn(true);
       const song = await channelSong(alice, jamId);

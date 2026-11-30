@@ -500,6 +500,19 @@ async function publishInternal(input: {
     if ((locked.rowCount ?? 0) === 0) {
       throw new HttpError(404, JAM_NOT_FOUND);
     }
+    // The channel is asked again HERE, in the transaction that writes the publication, and its row is held
+    // (FOR SHARE) until the commit: a privacy flip waits for this publication and then finds it to close, and an
+    // overwrite or role change that lands in the gap is closed by the sweep within a minute. The check above is
+    // the friendly refusal; this one is the one that cannot lose a race.
+    if (song.channel_id) {
+      const stillOpen = await client.query(
+        `SELECT 1 FROM channels c WHERE c.id = $1 AND ${everyoneSeesChannelSql("c.id")} FOR SHARE OF c`,
+        [song.channel_id],
+      );
+      if ((stillOpen.rowCount ?? 0) === 0) {
+        throw new HttpError(403, JAM_PUBLIC_ERRORS.privateChannel);
+      }
+    }
     const upserted = await client.query(
       `INSERT INTO jam_public_songs (song_id, published_by, show_origin, review_state)
        VALUES ($1, $2, COALESCE($3, $5::boolean), $4)
@@ -2538,36 +2551,42 @@ export async function unpublishJamSongsOfClosedChannels(channelId?: string): Pro
       LIMIT 100`,
     [channelId ?? null],
   );
+  if (result.rows.length === 0) {
+    return 0;
+  }
+  // One transaction for the whole batch: the update, then one audit row per song written in the same
+  // statement shape, and only then the notices. A song another process closed meanwhile is not in RETURNING.
+  const closedIds = await withTransaction(async (client) => {
+    const update = await client.query<{ song_id: string }>(
+      `UPDATE jam_public_songs SET unpublished_at = NOW(), unpublish_reason = $2
+        WHERE song_id = ANY($1::uuid[]) AND unpublished_at IS NULL
+        RETURNING song_id`,
+      [result.rows.map((song) => song.id), CHANNEL_CLOSED_REASON],
+    );
+    const ids = update.rows.map((row) => row.song_id);
+    if (ids.length > 0) {
+      await client.query(
+        `INSERT INTO jam_public_audit (action, song_id, track_id, user_id, actor_id, actor_kind, reason)
+         SELECT 'unpublish', id, NULL, NULL, NULL, 'system', 'channel_closed' FROM unnest($1::uuid[]) AS id`,
+        [ids],
+      );
+    }
+    return new Set(ids);
+  });
   let closed = 0;
   for (const song of result.rows) {
-    const changed = await withTransaction(async (client) => {
-      const update = await client.query(
-        `UPDATE jam_public_songs SET unpublished_at = NOW(), unpublish_reason = $2
-          WHERE song_id = $1 AND unpublished_at IS NULL`,
-        [song.id, CHANNEL_CLOSED_REASON],
-      );
-      if ((update.rowCount ?? 0) === 0) {
-        return false;
-      }
-      await audit(client, {
-        action: "unpublish",
+    if (!closedIds.has(song.id)) {
+      continue;
+    }
+    closed += 1;
+    counters.unpublished += 1;
+    if (song.author_id) {
+      notifyJamPublic(song.author_id, {
+        kind: "unpublished",
         songId: song.id,
-        actor: { kind: "system" },
-        reason: "channel_closed",
+        title: song.title,
+        reason: CHANNEL_CLOSED_REASON,
       });
-      return true;
-    });
-    if (changed) {
-      closed += 1;
-      counters.unpublished += 1;
-      if (song.author_id) {
-        notifyJamPublic(song.author_id, {
-          kind: "unpublished",
-          songId: song.id,
-          title: song.title,
-          reason: CHANNEL_CLOSED_REASON,
-        });
-      }
     }
   }
   return closed;
