@@ -47,7 +47,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>pqp uses your camera for video calls and to shoot stories.</string>
+	<string>pqp uses your camera for video calls, to shoot stories and, only when you choose video, to record the video of your part of a song in Jam.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>pqp uses the local network to find the best path for voice and video calls with people on the same network as you.</string>
 	<key>NSMicrophoneUsageDescription</key>

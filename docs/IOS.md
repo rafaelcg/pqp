@@ -1536,6 +1536,18 @@ scrubs only on its ruler (its transport slider is off), and its speaker is an
 "M". The wording is the web's (`jam.lane.*`). iOS has no `es` localisation, so
 Spanish speakers get the English source.
 
+**Video from the studio** (behind the runtime flag `jam_phone_video`, served as `phoneVideo`
+on `GET /api/jam/config`; `docs/JAM_PHONE_VIDEO.md` has the numbers, the sync design and the
+device test). Before a take the person chooses "Só áudio" (default) or "Áudio e vídeo"; the
+camera is asked only for video, with a self-view, a flip button, a self-view that stays in the
+corner while recording, the picture in the review in sync with the band, "Mandar só o áudio", and
+the upload as a second ticket with `videoUploadId` on the claim (and `publicConsent` on a public
+jam). A refused permission or a camera that will not open falls back to sound with a line, and a
+picture the server refuses goes without it. Code: `JamVideoRules`, `JamVideoWriter`,
+`JamVideoCapture`. `NSCameraUsageDescription` now says Jam, and is localised in
+`Resources/InfoPlist.xcstrings`. A DEBUG launch argument, `-pqp.fakeJamCamera`, feeds the same
+pipeline from a drawn feed on the simulator, which has no camera.
+
 **A song link opens in the app.** `JamLinks.song` builds the web's own route,
 `/app/server/<server>/channel/<jam channel>/song/<song>` (shaped like the forum's
 `/post/` link), and `DeepLink` parses the same string into

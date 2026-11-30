@@ -5,8 +5,10 @@ import SwiftUI
 /// It looks like a recorder and not a form: one big button, the band's lanes in
 /// view the whole time, a large clock.
 ///
-/// The flow and the wording follow the web's studio (`jam-studio.tsx`), with
-/// one deliberate difference: there is no camera in this build.
+/// The flow and the wording follow the web's studio (`jam-studio.tsx`). Before a
+/// take, behind the runtime flag `jam_phone_video`, the person chooses "Só áudio"
+/// or "Áudio e vídeo" (`docs/JAM_PHONE_VIDEO.md`); audio only is the default and
+/// the camera is never opened, nor asked for, until video is chosen.
 ///
 /// LISTENING. Before a take and in the review the lanes can be scrubbed (tap or
 /// drag, or the bar by the clock) and every lane has a speaker button that
@@ -74,7 +76,7 @@ struct JamStudioView: View {
         }
         .task(id: model.phase) {
             guard model.phase == .done else { return }
-            try? await Task.sleep(for: .seconds(1.3))
+            try? await Task.sleep(for: .seconds(model.videoFailedToSend ? 3.2 : 1.3))
             // Closed by hand during the wait: the view's task is cancelled and
             // `finish` has already run.
             guard !Task.isCancelled else { return }
@@ -203,6 +205,9 @@ struct JamStudioView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, Metrics.hPadding)
+                // The choice sits right under the heading so it is on screen without
+                // scrolling on the smallest phone.
+                if model.phoneVideoOffered { videoChoice }
                 // Above the fold on purpose: "too short", "microphone off" and
                 // "leave the call" are the reason the person is looking at this
                 // screen again, and at the bottom they sat behind the Record bar.
@@ -348,6 +353,86 @@ struct JamStudioView: View {
         .padding(.horizontal, Metrics.hPadding)
     }
 
+    // MARK: Audio only or audio and video
+
+    private var videoChoice: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("How do you want to record?")
+                .font(JamFont.text(13, .bold)).foregroundStyle(Palette.paperMuted)
+                .textCase(.uppercase).tracking(1)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 4) {
+                modeSegment(.audio, title: "Audio only", id: "jam.studio.mode.audio")
+                modeSegment(.video, title: "Audio and video", id: "jam.studio.mode.video")
+            }
+            .padding(4)
+            .background(RoundedRectangle(cornerRadius: Metrics.cornerRadius, style: .continuous).fill(Palette.surface))
+            .overlay(RoundedRectangle(cornerRadius: Metrics.cornerRadius, style: .continuous).strokeBorder(Palette.border, lineWidth: 1))
+            .accessibilityElement(children: .contain)
+            Text(model.videoMode == .video
+                 ? "We ask for the camera now so you can frame yourself. Your video shows on your track, in place of your photo."
+                 : "The camera stays off. It is only asked for if you pick video.")
+                .font(JamFont.text(12)).foregroundStyle(Palette.paperMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            if model.videoMode == .video, model.cameraReady, let camera = model.camera {
+                HStack(alignment: .bottom, spacing: 12) {
+                    selfView(camera, width: 84)
+                        .overlay(alignment: .bottomTrailing) {
+                            Button { Task { await model.flipCamera() } } label: {
+                                Image(systemName: "arrow.triangle.2.circlepath.camera.fill")
+                                    .font(JamFont.text(14, .bold)).foregroundStyle(Palette.paper)
+                                    .frame(width: 32, height: 32)
+                                    .background(Circle().fill(Palette.inkDeep.opacity(0.7)))
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .offset(x: 6, y: 6)
+                            .accessibilityLabel(Text("Flip the camera"))
+                            .accessibilityIdentifier("jam.studio.flipCamera")
+                        }
+                    Text("Hold the phone upright. The picture does not turn with the phone.")
+                        .font(JamFont.text(12)).foregroundStyle(Palette.paperMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.top, 2)
+            }
+        }
+        .padding(.horizontal, Metrics.hPadding)
+    }
+
+    private func modeSegment(_ mode: JamVideoMode, title: LocalizedStringKey, id: String) -> some View {
+        let selected = model.videoMode == mode
+        return Button {
+            Haptics.selection()
+            Task { await model.chooseMode(mode) }
+        } label: {
+            Text(title)
+                .font(JamFont.text(14, .semibold))
+                .foregroundStyle(selected ? Palette.inkDeep : Palette.paper)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .padding(.horizontal, 6)
+                .background(RoundedRectangle(cornerRadius: Metrics.cornerRadius - 3, style: .continuous).fill(selected ? Palette.signal : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier(id)
+    }
+
+    /// The camera, small, in a rounded frame: mirrored, the way a mirror is.
+    private func selfView(_ camera: JamVideoCapture, width: CGFloat) -> some View {
+        JamCameraPreview(capture: camera)
+            .frame(width: width, height: width * 4 / 3)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.border, lineWidth: 1))
+            .accessibilityLabel(Text("Your camera"))
+            .accessibilityIdentifier("jam.studio.selfView")
+    }
+
     // MARK: Notices
 
     @ViewBuilder
@@ -358,6 +443,17 @@ struct JamStudioView: View {
                     ? "Recording needs you to leave the call. Leave the call, then come back here."
                     : "", tone: Palette.warning, id: "jam.studio.callNotice"
             )
+        }
+        if let videoNotice = model.videoNotice {
+            banner(videoNoticeText(videoNotice), tone: Palette.warning, id: "jam.studio.videoNotice") {
+                if videoNotice == .denied {
+                    Button("Open Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                    .font(JamFont.text(13, .bold)).foregroundStyle(Palette.paper)
+                    .frame(minHeight: 44)
+                }
+            }
         }
         if let notice = model.notice, let text = noticeText(notice) {
             banner(text, tone: noticeIsGood(notice) ? Palette.warning : Palette.danger, id: "jam.studio.notice") {
@@ -373,6 +469,15 @@ struct JamStudioView: View {
                         .frame(minHeight: 44)
                 }
             }
+        }
+    }
+
+    private func videoNoticeText(_ notice: JamRecordModel.VideoNotice) -> LocalizedStringKey {
+        switch notice {
+        case .denied: "The camera is blocked. Allow it in Settings to record video. For now the recording is sound only."
+        case .unavailable: "Could not open the camera. Recording sound only."
+        case .lost: "The video did not come out. The sound is kept."
+        case .tooLarge: "The video came out too large to send, so only the sound goes. Record a shorter part to send the video too."
         }
     }
 
@@ -465,6 +570,15 @@ struct JamStudioView: View {
                 .padding(.horizontal, Metrics.hPadding * 2)
             Spacer(minLength: 4)
         }
+        // The self-view stays up while recording, in the corner: not over the
+        // record button (the bottom bar) and not over the lanes (the middle).
+        .overlay(alignment: .topTrailing) {
+            if model.videoMode == .video, let camera = model.camera, model.cameraReady || model.phase == .recording || model.phase == .countIn {
+                selfView(camera, width: 72)
+                    .padding(.top, 4)
+                    .padding(.trailing, Metrics.hPadding)
+            }
+        }
     }
 
     private var clock: some View {
@@ -472,7 +586,7 @@ struct JamStudioView: View {
         let tenth = Int(ms / 100) % 10
         return HStack(alignment: .firstTextBaseline, spacing: 2) {
             Text(verbatim: JamTime.clock(ms))
-                .font(.system(size: 76, weight: .bold, design: .rounded).monospacedDigit())
+                .font(.system(size: model.videoMode == .video ? 60 : 76, weight: .bold, design: .rounded).monospacedDigit())
             Text(verbatim: ".\(tenth)")
                 .font(.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(Palette.paperMuted)
@@ -521,6 +635,8 @@ struct JamStudioView: View {
                 if model.take?.isSilent == true {
                     banner("The microphone did not pick anything up. Send it anyway?", tone: Palette.warning, id: "jam.studio.silent")
                 }
+                if model.takeVideo != nil { reviewVideo }
+                if model.asksPublicConsent { publicCard }
                 let tl = model.timeline
                 let _ = model.seekRevision
                 JamStudioLanes(
@@ -538,6 +654,70 @@ struct JamStudioView: View {
             .padding(.bottom, 24)
         }
         .scrollIndicators(.hidden)
+    }
+
+    /// The take's picture, as the song's stage will crop it (16:9, filling), locked
+    /// to the engine's clock, and the way out: "Mandar so o audio".
+    @ViewBuilder
+    private var reviewVideo: some View {
+        let shown = JamVideoReview.isShown(listen: model.listen, takeId: JamRecordModel.takeId)
+        VStack(alignment: .leading, spacing: 10) {
+            if !model.videoSkipped, let player = model.video.player(for: JamRecordModel.takeId) {
+                JamPlayerLayerView(player: player)
+                    .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: Metrics.cornerRadius, style: .continuous))
+                    .opacity(shown ? 1 : 0.25)
+                    .overlay {
+                        if !shown {
+                            Image(systemName: "speaker.slash.fill").font(JamFont.text(22, .bold)).foregroundStyle(Palette.paper)
+                        }
+                    }
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: shown)
+                    .accessibilityLabel(Text("Your camera"))
+                    .accessibilityIdentifier("jam.studio.reviewVideo")
+            }
+            if model.videoNotice != .tooLarge {
+                Button { model.setVideoSkipped(!model.videoSkipped) } label: {
+                    Text(model.videoSkipped ? "Send with the video" : "Send the sound only")
+                        .font(JamFont.text(13, .semibold)).foregroundStyle(Palette.paper)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .overlay(Capsule().strokeBorder(Palette.border, lineWidth: 1))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("jam.studio.videoSkip")
+            }
+        }
+        .padding(.horizontal, Metrics.hPadding)
+    }
+
+    /// The jam is public: the part carries the person's answer, and with a
+    /// picture, one switch for whether the picture shows (the web's wording).
+    private var publicCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("This jam is public. Your recording can show at jam.pqp.gg, with your name.")
+                .font(JamFont.text(13, .semibold)).foregroundStyle(Palette.paperMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            if model.takeVideo != nil, model.sendsVideo {
+                @Bindable var bindable = model
+                Toggle(isOn: $bindable.shareVideoPublicly) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Show my video").font(JamFont.text(15, .semibold)).foregroundStyle(Palette.paper)
+                        Text(model.shareVideoPublicly ? "Your video shows, with your name." : "Only the sound shows.")
+                            .font(JamFont.text(12)).foregroundStyle(Palette.paperMuted)
+                    }
+                }
+                .tint(Palette.signal)
+                .accessibilityIdentifier("jam.studio.shareVideo")
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Metrics.cornerRadius, style: .continuous).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: Metrics.cornerRadius, style: .continuous).strokeBorder(Palette.border, lineWidth: 1))
+        .padding(.horizontal, Metrics.hPadding)
+        .accessibilityIdentifier("jam.studio.publicCard")
     }
 
     private func transport(duration: Double) -> some View {
@@ -624,7 +804,11 @@ struct JamStudioView: View {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 72)).foregroundStyle(Palette.signal)
                     .symbolEffect(.bounce, value: reduceMotion ? false : model.phase == .done)
-                Text(model.posted?.track.inMix == false ? "Sent. Your recording is waiting as another version of the song." : "Sent. Your part is in the song.")
+                Text(model.posted?.track.inMix == false
+                     ? "Sent. Your recording is waiting as another version of the song."
+                     : (model.videoFailedToSend
+                        ? "Sent. The video did not go up, so your part went with the sound only."
+                        : "Sent. Your part is in the song."))
                     .font(JamFont.title(22)).foregroundStyle(Palette.paper)
                     .multilineTextAlignment(.center)
                     .accessibilityIdentifier("jam.studio.done")
@@ -641,6 +825,9 @@ struct JamStudioView: View {
                         bigButton("Send as a new song", primary: true, id: "jam.studio.asNew") { model.sendAsNewSong() }
                     } else if !error.isFinal {
                         bigButton("Try again", primary: true, id: "jam.studio.retry") { model.send(confirmedSilent: true) }
+                    }
+                    if error != .gone, model.takeVideo != nil, !model.videoSkipped {
+                        bigButton("Send the sound only", primary: false, id: "jam.studio.sendAudioOnly") { model.sendAudioOnly() }
                     }
                     bigButton(error == .gone ? "Discard the recording" : "Back to the recording", primary: false, id: "jam.studio.backToReview") {
                         if error == .gone { finish(nil) } else { model.backToReview() }

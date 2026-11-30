@@ -36,7 +36,18 @@ export function jamConfigForServer(rawServerId: string | null): JamConfig {
     enabled,
     uploads: isStorageConfigured(),
     betaNotice: enabled && serverId !== null && isEnabled("jam_beta_notice", { serverId }),
+    phoneVideo: jamPhoneVideoEnabled(),
   };
+}
+
+/**
+ * `phoneVideo` is the runtime flag `jam_phone_video` (global, default off): the
+ * phone apps offer "Só áudio / Áudio e vídeo" in their studio only when it is
+ * true. Missing (an older API) reads as off on the phones. It does not gate the
+ * upload route: the web studio sends video through the very same tickets.
+ */
+export function jamPhoneVideoEnabled(): boolean {
+  return isEnabled("jam_phone_video");
 }
 
 export function jamChannelsEnabled(serverId: string | null): boolean {
