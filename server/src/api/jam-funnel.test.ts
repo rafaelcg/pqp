@@ -338,6 +338,25 @@ describeDb("Jam funnel events", () => {
     );
   });
 
+  it("scrubbed, track_muted and video_chosen are each one row per person per day, whatever the number of presses", async () => {
+    await funnelOn();
+    for (let i = 0; i < 4; i += 1) {
+      await post(bob, [
+        { name: "scrubbed", serverId },
+        { name: "track_muted", serverId },
+        { name: "video_chosen", serverId },
+      ]);
+    }
+    expect(await rows("scrubbed")).toHaveLength(1);
+    expect(await rows("track_muted")).toHaveLength(1);
+    expect(await rows("video_chosen")).toHaveLength(1);
+    // another person's own first is their own row
+    await post(owner, [{ name: "track_muted", serverId }]);
+    expect(await rows("track_muted")).toHaveLength(2);
+    // no surface in the key: these count people, not places
+    expect(funnelDedupeKey("video_chosen", undefined)).toMatch(/^video_chosen\|\|\d{4}-\d{2}-\d{2}$/);
+  });
+
   it("song_opened_by_other is one per person per song per day (one open from a chat link wrote seven), and the song id is never stored", async () => {
     await funnelOn();
     const songA = "0b8f2c1e-4d5a-4e6f-8a7b-1c2d3e4f5a6b";

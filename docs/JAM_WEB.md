@@ -189,6 +189,22 @@ row of dots. Every tile has a small caption with the person and the
 instrument's mark (a dark pill over a video, plain text on a flat ground; the name goes
 below 120 px of tile), and dims when its lane is muted or another lane is soloed.
 
+**Seeking and the listener's own mix are one component and one model on every surface** (the open song, the
+studio's setup and review, an in-app public song, and the public site). `lib/jam-seek.ts` is the arithmetic
+(fraction under a pointer, the 5 s arrow step, Home and End, `holdForScrub`), `lib/jam-seek-surface.tsx` the two
+components: `JamSeekSurface` (a box a pointer taps or drags: the ruler and every lane's waveform) and `JamSeekBar`
+(the slim bar under each transport, the one `role="slider"`: arrows seek 5 s, Home, End, the page keys a seventh of
+the song; `aria-valuetext` "0:03 de 0:10"; a 44 px tall hit area). A mouse seeks on the press and follows; a touch
+seeks on lift or once it has gone sideways past a few pixels, and `touch-action: pan-y` leaves vertical scrolling to
+the browser. While a pointer is down the engine is paused, so the playheads (which follow its clock) follow the
+pointer, and letting go plays on from the new spot when it was playing. `lib/jam-listen-mix.ts` is the mute and solo
+model (the engine's rule: heard when not muted and, if anybody is soloed and audible, soloed too; one test pins it),
+`lib/jam-listen-controls.tsx` the buttons (a speaker for mute, "S" for solo, 44 px under a finger) and the line "Só
+pra ti ouvir. Não muda a música." that shows the first time a device mutes or solos anything. Muted and pushed-back
+lanes are dimmed; the state resets with the song (the studio's with the studio). In the studio's review the person's
+own take and the band can each be muted (the "Tua gravação" and "A banda" chips, and per lane). Usage is counted by
+the funnel as `scrubbed`, `track_muted` and `video_chosen`, once per person per day each (`docs/JAM_BETA.md`).
+
 **One tile look for the app and the public site.** The ground, ink, caption, level strip,
 person mark and "+N" tile are `lib/jam-tile-look.ts` and `lib/jam-tile-parts.tsx` (and
 `lib/jam-tile.css`), drawn by this stage and by `jam-site/` alike. The colours are the
@@ -303,6 +319,14 @@ Telegram beside it. A private channel song gets none of this, as before. The sam
 card opens from the song's own share button (`Compartilhar` in the header of a public
 view, an entry in the `...` menu of a live channel song). Every address it hands out
 comes from `jamPublicSongLink` (`ref=share`); see `docs/JAM_SITE.md`.
+
+**Audio only, or audio and video, is a choice made before recording** (`RecordModeChoice`): a two-option segmented
+control on the setup step, "Só áudio" (the default, no camera) and "Áudio e vídeo", with a line under it that says why
+the camera is asked for ("A câmera é pedida agora, pra tu ver o enquadramento"). The camera opens, and the browser
+asks, only when video is picked; one that cannot open puts the choice back on audio and says so. It sits right under
+the instrument picker, so it is on the first screen of a phone at 390 x 700. (It used to be a "Gravar vídeo também"
+switch that defaulted off and said nothing when off.) A recorded video uploads with the take and the part carries
+`videoUrl`; mp4 is the Safari fallback of `lib/jam/video-take.ts`.
 
 **No tempo, no BPM.** The count-in is a switch, "Contar antes de começar" (four
 clicks at a fixed speed, then the band), on by default. Its speed was a BPM field

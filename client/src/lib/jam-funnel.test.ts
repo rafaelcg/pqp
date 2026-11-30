@@ -50,6 +50,18 @@ describe("the Jam funnel, client side", () => {
     });
   });
 
+  it("the studio's controls are one step per load each, however many presses", async () => {
+    funnel.setJamFunnelEnabled(true);
+    for (let i = 0; i < 6; i += 1) {
+      funnel.trackJamFunnel("scrubbed", { serverId: "s1" });
+      funnel.trackJamFunnel("track_muted", { serverId: "s1" });
+      funnel.trackJamFunnel("video_chosen", { serverId: "s1" });
+    }
+    await vi.advanceTimersByTimeAsync(2000);
+    const sent = JSON.parse(apiFetch.mock.calls[0]![1].body).events.map((event: { name: string }) => event.name);
+    expect(sent).toEqual(["scrubbed", "track_muted", "video_chosen"]);
+  });
+
   it("a *_shown step is one per name, surface and server in a load", async () => {
     funnel.setJamFunnelEnabled(true);
     for (let i = 0; i < 5; i += 1) {

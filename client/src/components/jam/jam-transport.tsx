@@ -19,19 +19,41 @@ function useClockReadout(clock: JamClock): { positionMs: number; durationMs: num
   // The latest duration shown, read by the subscription (a value captured from the
   // first render would be 0 forever and make every tick look like a change).
   const shownDuration = useRef(0);
-  useEffect(
-    () =>
-      clock.subscribe((positionMs, durationMs) => {
-        const now = performance.now();
-        if (now - last.current < 100 && durationMs === shownDuration.current) {
-          return;
+  useEffect(() => {
+    // A tick that arrives inside the 100 ms window is not dropped, it waits: while the song is
+    // paused no other tick follows (a drag's last seek is exactly that), and a clock that kept the
+    // value before it would say a place the bar is no longer at.
+    let trailing: ReturnType<typeof setTimeout> | null = null;
+    let latest = { positionMs: 0, durationMs: 0 };
+    const unsubscribe = clock.subscribe((positionMs, durationMs) => {
+      latest = { positionMs, durationMs };
+      const now = performance.now();
+      if (now - last.current < 100 && durationMs === shownDuration.current) {
+        if (trailing === null) {
+          trailing = setTimeout(() => {
+            trailing = null;
+            last.current = performance.now();
+            shownDuration.current = latest.durationMs;
+            setReading(latest);
+          }, 100);
         }
-        last.current = now;
-        shownDuration.current = durationMs;
-        setReading({ positionMs, durationMs });
-      }),
-    [clock],
-  );
+        return;
+      }
+      if (trailing !== null) {
+        clearTimeout(trailing);
+        trailing = null;
+      }
+      last.current = now;
+      shownDuration.current = durationMs;
+      setReading(latest);
+    });
+    return () => {
+      unsubscribe();
+      if (trailing !== null) {
+        clearTimeout(trailing);
+      }
+    };
+  }, [clock]);
   return reading;
 }
 

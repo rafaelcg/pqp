@@ -2,6 +2,7 @@ import type { JamTrack } from "@pqp/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JamEngine, TransportState } from "@/lib/jam";
 import { isJamStudioOpen } from "@/lib/jam-hint-context";
+import { holdForScrub } from "@/lib/jam-seek";
 import { getJamEngine, syncJamStems, TAKE_STEM_ID, type StemStatus } from "@/lib/jam-session";
 import { useEngineClock, type JamClock } from "./use-jam-clock";
 
@@ -42,6 +43,11 @@ export interface JamPlayback {
   /** Press play (or pause). Call it from the click itself: it unlocks the audio. */
   toggle: () => void;
   seek: (ms: number) => void;
+  /**
+   * Hold the sound while somebody drags a seek; call the returned function to let it go (it plays on from where
+   * the drag ended when it was playing). See `holdForScrub`.
+   */
+  hold: () => () => void;
   setLane: (trackId: string, patch: Partial<JamLaneMix>) => void;
   /**
    * Hear a track at a volume that is not stored yet (its author is adjusting it),
@@ -279,6 +285,8 @@ export function useJamPlayback(
     [engine],
   );
 
+  const hold = useCallback(() => (engine ? holdForScrub(engine.player) : () => undefined), [engine]);
+
   const setLane = useCallback((trackId: string, patch: Partial<JamLaneMix>) => {
     setLanes((before) => ({
       ...before,
@@ -321,6 +329,7 @@ export function useJamPlayback(
     setAudition,
     toggle,
     seek,
+    hold,
     setLane,
     previewGain,
     attachVideo,

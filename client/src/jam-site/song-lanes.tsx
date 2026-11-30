@@ -2,6 +2,9 @@ import type { PublicJamTrack } from "@pqp/shared";
 import { CopyrightIcon as Copyright, EllipsisIcon as Ellipsis, FlagIcon as Flag } from "./icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { jt } from "@/lib/i18n/jam-site";
+import { JamListenHint, JamMuteButton, JamSoloButton, useListenHint } from "@/lib/jam-listen-controls";
+import { isDimmed, type ListenLane } from "@/lib/jam-listen-mix";
+import { JamSeekSurface } from "@/lib/jam-seek-surface";
 import { asInstrument, inkMix, INSTRUMENT_LOOK, type Instrument } from "./instruments";
 import { laneBars } from "./levels";
 import type { PublicPlayer } from "./player";
@@ -150,21 +153,17 @@ function barPath(values: readonly number[]): string {
     .join("");
 }
 
-function Wave({ track, durationMs, player }: { track: PublicJamTrack; durationMs: number; player: PublicPlayer }) {
+function Wave({ track, durationMs, player, muted }: { track: PublicJamTrack; durationMs: number; player: PublicPlayer; muted: boolean }) {
   const instrument = asInstrument(track.instrument);
   const path = useMemo(() => barPath(laneBars(track, durationMs, BARS)), [track, durationMs]);
-  const root = useRef<HTMLDivElement | null>(null);
-  const seekFromPointer = (event: React.PointerEvent<HTMLDivElement>) => {
-    const box = event.currentTarget.getBoundingClientRect();
-    if (box.width <= 0) return;
-    player.seek(((event.clientX - box.left) / box.width) * durationMs);
-  };
+  const hold = useCallback(() => player.hold(), [player]);
   return (
-    <div
-      ref={root}
+    <JamSeekSurface
+      aria-hidden="true"
       data-jam-wave={track.id}
-      onPointerDown={seekFromPointer}
-      className="relative h-10 w-full cursor-pointer overflow-hidden rounded-[var(--radius-control)] bg-surface-1"
+      onSeek={(fraction) => player.seek(fraction * durationMs)}
+      hold={hold}
+      className={cn("relative h-10 w-full overflow-hidden rounded-[var(--radius-control)] bg-surface-1 transition-opacity motion-reduce:transition-none", muted && "opacity-45")}
       style={{ color: inkMix(instrument) }}
     >
       {/* still to play: a plain neutral grey, not a dimmed copy of the hue (a dimmed yellow is khaki, a dimmed violet is slate) */}
@@ -185,7 +184,7 @@ function Wave({ track, durationMs, player }: { track: PublicJamTrack; durationMs
         <path d={path} fill="currentColor" />
       </svg>
       <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 rounded-full bg-text" style={{ left: "var(--p, 0%)" }} />
-    </div>
+    </JamSeekSurface>
   );
 }
 
@@ -195,6 +194,9 @@ export function SongLanes({
   durationMs,
   player,
   spot,
+  muted,
+  onMute,
+  onSolo,
   onReport,
   onCopyright,
 }: {
@@ -203,10 +205,22 @@ export function SongLanes({
   durationMs: number;
   player: PublicPlayer;
   spot: number | null;
+  /** The ids the listener has silenced in their own ear. */
+  muted: readonly string[];
+  onMute: (trackId: string) => void;
+  /** "Only this" for the lane at this index: the same thing a tile press does (the spotlight). */
+  onSolo: (index: number) => void;
   onReport: (trackId: string) => void;
   onCopyright: (trackId: string) => void;
 }) {
   const root = useRef<HTMLDivElement | null>(null);
+  const listenHint = useListenHint();
+  // The one listening model (`lib/jam-listen-mix.ts`): which lanes the engine will play, so the rest are drawn dim.
+  const ids = tracks.map((track) => track.id);
+  const mix: Record<string, ListenLane> = {};
+  tracks.forEach((track, index) => {
+    mix[track.id] = { muted: muted.includes(track.id), solo: spot === index };
+  });
   const total = Math.max(1, durationMs);
   const draw = useCallback(() => {
     root.current?.style.setProperty("--p", `${Math.min(100, (player.position() / total) * 100)}%`);
@@ -218,11 +232,14 @@ export function SongLanes({
       <h2 id="jam-lanes-title" className="text-xl font-extrabold">
         {jt("lanes.title")}
       </h2>
+      <JamListenHint visible={listenHint.visible} text={jt("lanes.hint")} className="mt-2" />
       <div ref={root} className="mt-3 divide-y divide-border border-y border-border">
         {tracks.map((track, index) => {
           const instrument = asInstrument(track.instrument);
           const who = personLabel(track.person);
-          const dim = spot !== null && spot !== index;
+          const dim = isDimmed(track.id, ids, mix);
+          const isMuted = muted.includes(track.id);
+          const name = `${instrumentName(instrument)}, ${who}`;
           return (
             <div
               key={track.id}
@@ -243,9 +260,32 @@ export function SongLanes({
                 </div>
               </div>
               <div className="order-last col-span-2 md:order-none md:col-span-1">
-                <Wave track={track} durationMs={total} player={player} />
+                <Wave track={track} durationMs={total} player={player} muted={dim} />
               </div>
-              <LaneMenu name={who} trackId={track.id} onReport={onReport} onCopyright={onCopyright} />
+              <div className="flex items-center">
+                {/* only for the listener: nothing here changes the song, and the first press says so */}
+                <div role="group" aria-label={jt("lanes.mineOnly")} data-jam-lane-mix={track.id} className="flex items-center">
+                  <JamMuteButton
+                    pressed={isMuted}
+                    label={isMuted ? jt("lanes.unmute", { name }) : jt("lanes.mute", { name })}
+                    onPress={() => {
+                      listenHint.note();
+                      onMute(track.id);
+                    }}
+                    className="h-11 w-11"
+                  />
+                  <JamSoloButton
+                    pressed={spot === index}
+                    label={spot === index ? jt("lanes.unsolo", { name }) : jt("lanes.solo", { name })}
+                    onPress={() => {
+                      listenHint.note();
+                      onSolo(index);
+                    }}
+                    className="h-11 w-11"
+                  />
+                </div>
+                <LaneMenu name={who} trackId={track.id} onReport={onReport} onCopyright={onCopyright} />
+              </div>
             </div>
           );
         })}
