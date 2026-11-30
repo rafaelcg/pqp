@@ -724,9 +724,9 @@ export function JamPane({
 
   // Another part on a song the viewer started (a card on the wall, the start sheet's "continue" line, the
   // done screen after a part): the studio opens over THAT song, on an instrument it does not have yet.
-  function addPartTo(song: JamSongSummary, via: JamFunnelSurface) {
+  function addPartTo(song: JamSongSummary, via: JamFunnelSurface, instrumentsOnIt: readonly JamInstrument[] = song.instruments) {
     unlockJamAudio();
-    answerCall(song.id, nextOwnInstrument(song.instruments, played), via);
+    answerCall(song.id, nextOwnInstrument(instrumentsOnIt, played), via);
   }
   const continueTarget = viewerId ? continuableSong(songs, viewerId) : null;
   function continueOwnSong(songId: string) {
@@ -743,9 +743,13 @@ export function JamPane({
   // does, then open the studio over it as soon as the pane has the song and its parts (the reads that follow
   // a post). A wish that never finds them is dropped, and the person is left on the song, where the same
   // button is the dock.
-  const [anotherPart, setAnotherPart] = useState<string | null>(null);
-  const anotherSong = anotherPart ? (songs.find((song) => song.id === anotherPart) ?? null) : null;
-  const anotherDetail = anotherPart ? state.details[anotherPart] : undefined;
+  const [anotherPart, setAnotherPart] = useState<{ songId: string; trackId: string } | null>(null);
+  const anotherSong = anotherPart ? (songs.find((song) => song.id === anotherPart.songId) ?? null) : null;
+  const anotherDetail = anotherPart ? state.details[anotherPart.songId] : undefined;
+  // Ready only once the song as it is AFTER the post is in the store: a song that was loaded before still
+  // holds its old parts until the reads that follow the post land, and opening the studio on that would
+  // leave the part just sent out of the band in the person's ear and could pick the instrument just recorded.
+  const anotherPosted = anotherDetail?.tracks.find((one) => one.id === anotherPart?.trackId) ?? null;
   useEffect(() => {
     if (!anotherPart) {
       return;
@@ -754,13 +758,22 @@ export function JamPane({
     return () => clearTimeout(timer);
   }, [anotherPart]);
   useEffect(() => {
-    if (!anotherPart || studio !== null || step === "studio" || openSongId !== anotherPart || !anotherSong || !anotherDetail) {
+    if (
+      !anotherPart ||
+      studio !== null ||
+      step === "studio" ||
+      openSongId !== anotherPart.songId ||
+      !anotherSong ||
+      !anotherDetail ||
+      !anotherPosted
+    ) {
       return;
     }
     setAnotherPart(null);
-    addPartTo(anotherSong, "done_screen");
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `addPartTo` is a fresh closure each render; this waits on the reads below
-  }, [anotherPart, studio, step, openSongId, anotherSong, anotherDetail]);
+    // The instruments on the song are read from the parts themselves, which are what the check above waited for.
+    addPartTo(anotherSong, "done_screen", [...new Set([...anotherSong.instruments, ...anotherDetail.tracks.map((one) => one.instrument)])]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `addPartTo` is a fresh closure each render; this waits on the reads above
+  }, [anotherPart, studio, step, openSongId, anotherSong, anotherDetail, anotherPosted]);
 
   function onStart(result: JamStartResult) {
     takeJamStart(channelId);
@@ -1152,7 +1165,7 @@ export function JamPane({
           onPosted={landOnPosted}
           onRecordAnother={(posted) => {
             landOnPosted(posted);
-            setAnotherPart(posted.songId);
+            setAnotherPart({ songId: posted.songId, trackId: posted.trackId });
           }}
         />
       )}
