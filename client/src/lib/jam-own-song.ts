@@ -10,11 +10,18 @@ import { preselectInstrument } from "@/lib/jam-record";
  * "a song I started and nobody else is on yet" is.
  */
 
-type OwnSongFields = Pick<JamSongSummary, "authorId" | "trackCount" | "contributorCount" | "updatedAt">;
+type OwnSongFields = Pick<JamSongSummary, "authorId" | "instruments" | "contributorCount" | "updatedAt">;
 
-/** A song the viewer started whose only part is the viewer's own. */
+/**
+ * A song the viewer started whose only part is the viewer's own: one person on it and one instrument.
+ *
+ * Not `trackCount === 1`: "Regravar" (and any retake) leaves the replaced recording in the song, out of the
+ * mix, so a song with one live part can have two tracks. `instruments` (distinct instruments among the
+ * live tracks, in the mix or not) and `contributorCount` (distinct people) do not move on a retake, and
+ * they do move on the things that make it a band: a second instrument or a second person.
+ */
 export function isOwnSinglePartSong(song: OwnSongFields, viewerId: string | null | undefined): boolean {
-  return Boolean(viewerId) && song.authorId === viewerId && song.trackCount === 1 && song.contributorCount === 1;
+  return Boolean(viewerId) && song.authorId === viewerId && song.instruments.length === 1 && song.contributorCount === 1;
 }
 
 /** The viewer's songs on this wall that still have only their own part, newest activity first. */
