@@ -121,6 +121,16 @@
         }
       }
     },
+    "%@ of %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ de %2$@"
+          }
+        }
+      }
+    },
     "%@ open" : {
       "localizations" : {
         "pt-BR" : {
@@ -647,6 +657,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fone ajustado · %lld ms"
+          }
+        }
+      }
+    },
+    "Hear everyone again" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvir todo mundo de novo"
+          }
+        }
+      }
+    },
+    "Hear only %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvir só %@"
           }
         }
       }
@@ -1378,6 +1408,16 @@
         }
       }
     },
+    "Mute %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mutar %@"
+          }
+        }
+      }
+    },
     "Mute, deafen and volume per person." : {
       "localizations" : {
         "pt-BR" : {
@@ -1554,6 +1594,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Só alguns instrumentos"
+          }
+        }
+      }
+    },
+    "Only this one" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só essa"
+          }
+        }
+      }
+    },
+    "Only you hear this. It does not change the song. Press and hold the speaker to hear one track alone." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só pra ti ouvir. Não muda a música. Segura o alto-falante pra ouvir só uma faixa."
           }
         }
       }
@@ -1794,6 +1854,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gravando %@"
+          }
+        }
+      }
+    },
+    "Recording always starts from the beginning of the song." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A gravação sempre começa do começo da música."
           }
         }
       }
@@ -3734,6 +3804,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Liga o endereço público primeiro."
+          }
+        }
+      }
+    },
+    "Unmute %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tirar o mute de %@"
           }
         }
       }
