@@ -240,12 +240,14 @@ export function JamTrackRow({
             pressed={lane.muted}
             label={lane.muted ? t("jam.lane.unmute", { name }) : t("jam.lane.mute", { name })}
             onPress={() => onLane({ muted: !lane.muted })}
+            data-jam-mute=""
             className="w-7 pointer-coarse:w-11"
           />
           <JamSoloButton
             pressed={lane.solo}
             label={lane.solo ? t("jam.lane.unsolo", { name }) : t("jam.lane.solo", { name })}
             onPress={() => onLane({ solo: !lane.solo })}
+            data-jam-solo=""
             className="w-7 pointer-coarse:w-11"
           />
           <Slider

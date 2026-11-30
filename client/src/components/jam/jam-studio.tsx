@@ -1342,6 +1342,7 @@ function StudioLaneMix({ name, lane, onMute, onSolo }: { name: string; lane: Lis
         pressed={lane.solo}
         label={lane.solo ? t("jam.lane.unsolo", { name }) : t("jam.lane.solo", { name })}
         onPress={onSolo}
+        data-jam-studio-solo=""
       />
     </div>
   );

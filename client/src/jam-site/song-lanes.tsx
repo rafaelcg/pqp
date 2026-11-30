@@ -272,6 +272,7 @@ export function SongLanes({
                       listenHint.note();
                       onMute(track.id);
                     }}
+                    data-jam-lane-mute={track.id}
                     className="h-11 w-11"
                   />
                   <JamSoloButton
@@ -281,6 +282,7 @@ export function SongLanes({
                       listenHint.note();
                       onSolo(index);
                     }}
+                    data-jam-lane-solo={track.id}
                     className="h-11 w-11"
                   />
                 </div>

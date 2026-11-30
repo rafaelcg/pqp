@@ -114,7 +114,6 @@ export function JamMuteButton({ pressed, onPress, label, className, ...rest }: B
       aria-label={label}
       title={label}
       onClick={onPress}
-      data-jam-mute=""
       className={cn(BUTTON, pressed && "bg-warning-soft text-on-warning-soft hover:bg-warning-soft hover:text-on-warning-soft", className)}
       {...rest}
     >
@@ -132,7 +131,6 @@ export function JamSoloButton({ pressed, onPress, label, className, ...rest }: B
       aria-label={label}
       title={label}
       onClick={onPress}
-      data-jam-solo=""
       className={cn(BUTTON, pressed && "bg-accent text-on-accent hover:bg-accent hover:text-on-accent", className)}
       {...rest}
     >

@@ -1445,9 +1445,9 @@ test.describe("on a phone", () => {
     const seek = page.locator("[data-jam-seek]");
     await seek.focus();
     await seek.press("End");
-    await expect(seek).toHaveAttribute("aria-valuetext", "0:06 / 0:06");
+    await expect(seek).toHaveAttribute("aria-valuetext", "0:06 de 0:06");
     await seek.press("Home");
-    await expect(seek).toHaveAttribute("aria-valuetext", "0:00 / 0:06");
+    await expect(seek).toHaveAttribute("aria-valuetext", "0:00 de 0:06");
   });
 });
 
