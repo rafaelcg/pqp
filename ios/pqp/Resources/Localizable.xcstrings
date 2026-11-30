@@ -331,6 +331,26 @@
         }
       }
     },
+    "Audio and video" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Áudio e vídeo"
+          }
+        }
+      }
+    },
+    "Audio only" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só áudio"
+          }
+        }
+      }
+    },
     "Back to automatic" : {
       "localizations" : {
         "pt-BR" : {
@@ -417,6 +437,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Não deu pra medir direito. Tenta de novo mais perto do alto-falante, ou pula."
+          }
+        }
+      }
+    },
+    "Could not open the camera. Recording sound only." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não deu pra abrir a câmera. Grava só o áudio."
           }
         }
       }
@@ -571,6 +601,16 @@
         }
       }
     },
+    "Flip the camera" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Virar a câmera"
+          }
+        }
+      }
+    },
     "For wired headphones. Clap or hit a muted string on every click." : {
       "localizations" : {
         "pt-BR" : {
@@ -697,6 +737,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Encosta o fone no microfone, ou mede no alto-falante, pro microfone ouvir os cliques."
+          }
+        }
+      }
+    },
+    "Hold the phone upright. The picture does not turn with the phone." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segura o celular em pé. A imagem não gira junto com o celular."
+          }
+        }
+      }
+    },
+    "How do you want to record?" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como tu quer gravar?"
           }
         }
       }
@@ -1598,6 +1658,16 @@
         }
       }
     },
+    "Only the sound shows." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só o som aparece."
+          }
+        }
+      }
+    },
     "Only this one" : {
       "localizations" : {
         "pt-BR" : {
@@ -1948,12 +2018,32 @@
         }
       }
     },
+    "Send the sound only" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mandar só o áudio"
+          }
+        }
+      }
+    },
     "Send to the band" : {
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mandar pra banda"
+          }
+        }
+      }
+    },
+    "Send with the video" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mandar com o vídeo"
           }
         }
       }
@@ -1974,6 +2064,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mandando pra banda"
+          }
+        }
+      }
+    },
+    "Sent. The video did not go up, so your part went with the sound only." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mandou. O vídeo não subiu, então tua parte foi só com o áudio."
           }
         }
       }
@@ -2004,6 +2104,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Compartilhar link"
+          }
+        }
+      }
+    },
+    "Show my video" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar meu vídeo"
           }
         }
       }
@@ -3248,6 +3358,26 @@
         }
       }
     },
+    "The camera is blocked. Allow it in Settings to record video. For now the recording is sound only." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A câmera tá bloqueada. Libera nas Configurações pra gravar vídeo. Por enquanto grava só o áudio."
+          }
+        }
+      }
+    },
+    "The camera stays off. It is only asked for if you pick video." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A câmera fica desligada. Ela só é pedida se tu escolher vídeo."
+          }
+        }
+      }
+    },
     "The file came out too large." : {
       "localizations" : {
         "pt-BR" : {
@@ -3384,6 +3514,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A sala continua sendo tua: expulsar, banir e canal privado funcionam igual. Mas denúncia sobre comunidade pública vai pra quem cuida do pqp, que pode tirar do ar a página e a listagem."
+          }
+        }
+      }
+    },
+    "The video came out too large to send, so only the sound goes. Record a shorter part to send the video too." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O vídeo ficou grande demais pra mandar, então vai só o áudio. Grava um trecho mais curto pra mandar o vídeo também."
+          }
+        }
+      }
+    },
+    "The video did not come out. The sound is kept." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O vídeo não saiu. O áudio tá guardado."
           }
         }
       }
@@ -3574,6 +3724,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A comunidade está no diretório. Só quem é dono tira ela de lá, então o endereço não desliga aqui."
+          }
+        }
+      }
+    },
+    "This jam is public. Your recording can show at jam.pqp.gg, with your name." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essa jam é pública. Tua gravação pode aparecer em jam.pqp.gg, com teu nome."
           }
         }
       }
@@ -3884,6 +4044,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esperando conexão"
+          }
+        }
+      }
+    },
+    "We ask for the camera now so you can frame yourself. Your video shows on your track, in place of your photo." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A câmera é pedida agora, pra tu ver o enquadramento. Teu vídeo aparece na tua faixa, no lugar da tua foto."
           }
         }
       }
@@ -13660,6 +13830,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tua vez"
+          }
+        }
+      }
+    },
+    "Your video shows, with your name." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teu vídeo aparece, com teu nome."
           }
         }
       }

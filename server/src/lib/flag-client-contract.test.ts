@@ -273,6 +273,11 @@ describe("GET /api/voice/config against the client that reads it", () => {
   });
 });
 
+/** Fields served for a native client only, and the file that reads each by name. */
+const NATIVE_ONLY_FIELDS: Record<string, string> = {
+  phoneVideo: "ios/pqp/Sources/Jam/JamModels.swift",
+};
+
 describe("every flag that says it reaches the client", () => {
   const withField = Object.entries(FEATURE_FLAGS).flatMap(([key, def]) => {
     const clientVia = "clientVia" in def ? def.clientVia : undefined;
@@ -288,7 +293,13 @@ describe("every flag that says it reaches the client", () => {
     expect(mentions(serverFiles, field), `no server source outside flags.ts mentions ${field}`).toBe(
       true,
     );
-    expect(mentions(clientFiles, field), `no client source mentions ${field}`).toBe(true);
+    // A field only a native app reads (the web studio has no phone camera) is
+    // looked for in that app's source instead.
+    const native = NATIVE_ONLY_FIELDS[field];
+    const read = native
+      ? [{ text: readFileSync(path.resolve(here, "../../..", native), "utf8") }]
+      : clientFiles;
+    expect(mentions(read, field), `no client source mentions ${field}`).toBe(true);
   });
 });
 
@@ -614,7 +625,7 @@ describe("jam_channels against the jam config", () => {
     expect(def.perServer).toBe(true);
     expect(def.codeDefault).toBe(false);
     expect(def.clientVia).toBe("GET /api/jam/config?serverId= (enabled)");
-    expect(Object.keys(jamConfigForServer(null))).toEqual(["enabled", "uploads", "betaNotice"]);
+    expect(Object.keys(jamConfigForServer(null))).toEqual(["enabled", "uploads", "betaNotice", "phoneVideo"]);
     expect(jamConfigForServer(null).enabled).toBe(false);
   });
 
@@ -1196,5 +1207,40 @@ describe("jam_funnel_events against the config the client reads", () => {
   it("the dashboard has a note for it", () => {
     const dashboard = readFileSync(path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"), "utf8");
     expect(dashboard).toMatch(/\bjam_funnel_events:\s*"/);
+  });
+});
+
+/**
+ * `jam_phone_video`: the phones' audio-only / audio-and-video choice. Global, off
+ * by default, served as `phoneVideo` on `GET /api/jam/config`, the answer the
+ * iOS (and Android) studio already reads. The client half is native, so the
+ * Swift source is read by name here, the way the web's is above.
+ */
+describe("jam_phone_video against the config the phones read", () => {
+  it("is global, off by default, and served where the phones read it", () => {
+    const def = FEATURE_FLAGS.jam_phone_video;
+    expect(def.perServer).toBe(false);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toBe("GET /api/jam/config (phoneVideo)");
+    expect(Object.keys(jamConfigForServer(null))).toContain("phoneVideo");
+  });
+
+  it("the server sends it from the flag alone", () => {
+    const lib = readFileSync(path.join(serverSrc, "lib/jam-config.ts"), "utf8");
+    expect(lib).toMatch(/jamPhoneVideoEnabled\(\)[^{]*\{\s*return isEnabled\("jam_phone_video"\);/);
+    expect(lib).toMatch(/phoneVideo:\s*jamPhoneVideoEnabled\(\)/);
+  });
+
+  it("the iOS app reads the field by its name, and a missing one is off", () => {
+    const models = readFileSync(
+      path.resolve(here, "../../../ios/pqp/Sources/Jam/JamModels.swift"),
+      "utf8",
+    );
+    expect(models).toMatch(/forKey: \.phoneVideo\)\)\s*\?\?\s*false/);
+  });
+
+  it("the dashboard has a note for it", () => {
+    const dashboard = readFileSync(path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"), "utf8");
+    expect(dashboard).toMatch(/\bjam_phone_video:\s*"/);
   });
 });

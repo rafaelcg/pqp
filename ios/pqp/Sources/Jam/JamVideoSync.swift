@@ -79,6 +79,33 @@ final class JamVideoSync {
         order = wanted.map(\.id).filter { items[$0] != nil }
     }
 
+    /// The take just recorded: a local file, placed by the same numbers as its
+    /// sound. Replaces the player when the file changes, keeps it when only the
+    /// numbers do (a nudge).
+    func loadLocal(trackId: String, url: URL, timing: JamTakeTiming) {
+        for id in items.keys where id != trackId {
+            items[id]?.player.pause()
+            items.removeValue(forKey: id)
+        }
+        if let existing = items[trackId], (existing.player.currentItem?.asset as? AVURLAsset)?.url == url {
+            items[trackId] = Item(
+                trackId: trackId, player: existing.player, offsetMs: timing.offsetMs,
+                trimStartMs: timing.trimStartMs, trimEndMs: timing.trimEndMs, durationMs: timing.durationMs
+            )
+            return
+        }
+        items[trackId]?.player.pause()
+        let player = AVPlayer(url: url)
+        player.isMuted = true
+        player.actionAtItemEnd = .pause
+        player.automaticallyWaitsToMinimizeStalling = false
+        items[trackId] = Item(
+            trackId: trackId, player: player, offsetMs: timing.offsetMs,
+            trimStartMs: timing.trimStartMs, trimEndMs: timing.trimEndMs, durationMs: timing.durationMs
+        )
+        order = [trackId]
+    }
+
     /// File time in seconds of a video at a song time, clamped into the slice
     /// the track actually plays.
     func fileSeconds(_ item: Item, songMs: Double) -> Double {

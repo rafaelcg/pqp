@@ -53,6 +53,16 @@ struct JamPostState: Equatable, Sendable {
     var ticket: JamUploadTicket?
     var stored = false
     var result: JamTrackWithSongBox?
+    /// The picture's own ticket and whether its bytes are in the bucket: kept
+    /// across retries like the sound's, so a retry sends only what is missing.
+    var videoTicket: JamUploadTicket?
+    var videoStored = false
+
+    func videoTicketUsable(now: Date = Date()) -> Bool {
+        guard let videoTicket else { return false }
+        guard let expires = videoTicket.expiresAt else { return true }
+        return expires.timeIntervalSince(now) > 60
+    }
 
     /// A ticket is good for 15 minutes; one with under a minute left is not
     /// worth the PUT.
