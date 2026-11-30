@@ -104,6 +104,31 @@ describe("the note for a song its channel took off the public site", () => {
     expect(host.querySelector("[data-jam-public-line=closed]")).not.toBeNull();
   });
 
+  it("a note left mounted while the person moves to another song or account is judged afresh", async () => {
+    const draw = (viewerId: string, songId: string) => (
+      <I18nProvider>
+        <MemoryRouter>
+          <JamClosedNote viewerId={viewerId} songId={songId} />
+        </MemoryRouter>
+      </I18nProvider>
+    );
+    await act(async () => {
+      root = createRoot(host);
+      root.render(draw("ana", "s1"));
+    });
+    await act(async () => host.querySelector<HTMLButtonElement>("[data-jam-public-closed-dismiss]")!.click());
+    expect(host.querySelector("[data-jam-public-line=closed]")).toBeNull();
+    // The same component instance, another closed song: the note is back.
+    await act(async () => root!.render(draw("ana", "s2")));
+    expect(host.querySelector("[data-jam-public-line=closed]")).not.toBeNull();
+    // ... and another account on the song that was dismissed.
+    await act(async () => root!.render(draw("bia", "s1")));
+    expect(host.querySelector("[data-jam-public-line=closed]")).not.toBeNull();
+    // Back to the first pair: still dismissed.
+    await act(async () => root!.render(draw("ana", "s1")));
+    expect(host.querySelector("[data-jam-public-line=closed]")).toBeNull();
+  });
+
   it("is the very reason the server writes", () => {
     const server = readFileSync(
       path.resolve(__dirname, "../../../../server/src/services/jam-public.ts"),

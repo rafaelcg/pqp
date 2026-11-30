@@ -221,7 +221,7 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
   }
   // A starter who was away when the channel closed finds out here, durably, until they dismiss it.
   if (me.enabled && isStarter && !publicView && wasClosedWithItsChannel(publication)) {
-    lines.push(<JamClosedNote key="closed" viewerId={viewerId} songId={song.id} />);
+    lines.push(<JamClosedNote key={`closed:${viewerId}:${song.id}`} viewerId={viewerId} songId={song.id} />);
   }
   if (me.enabled && isStarter && on && publication) {
     // One fact and the way in. Who answered is in the sheet; the outside requests are listed below the stage.

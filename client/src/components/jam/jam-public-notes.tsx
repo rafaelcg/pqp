@@ -50,7 +50,12 @@ export function JamPublishBlock({ onPublish }: { onPublish: () => void }) {
  */
 export function JamClosedNote({ viewerId, songId }: { viewerId: string | null; songId: string }) {
   const { t } = useTranslation();
-  const [seen, setSeen] = useState(() => viewerId === null || jamClosedNoteSeen(viewerId, songId));
+  // What was dismissed here is named by account AND song, and "seen" is derived from it and the stored answer on
+  // every render: a panel that stays mounted while the person moves to another closed song, or another account,
+  // never carries one's dismissal over to the other.
+  const identity = `${viewerId ?? ""}:${songId}`;
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const seen = viewerId === null || dismissed === identity || jamClosedNoteSeen(viewerId, songId);
   if (seen) {
     return null;
   }
@@ -72,7 +77,7 @@ export function JamClosedNote({ viewerId, songId }: { viewerId: string | null; s
           if (viewerId !== null) {
             markJamClosedNoteSeen(viewerId, songId);
           }
-          setSeen(true);
+          setDismissed(identity);
         }}
       >
         {t("jam.public.closed.dismiss")}
