@@ -1201,6 +1201,32 @@ Turn it on from controles → interruptores (per server override), or `PUT
 Pinned by `server/src/api/jam-beta-notice-flag.test.ts` (with rows, the way
 production sets it) and `server/src/lib/flag-client-contract.test.ts`.
 
+## `jam_funnel_events` (global, default off, restarts nothing)
+
+The Jam beta's event log (`docs/JAM_BETA.md`, "Where people stop"): the table
+`jam_funnel_events`, one row per step from "an owner was told" to "a second
+person sent a part". Behind `JAM_FUNNEL_EVENTS` (only `true` turns it on), born
+as a flag, **global**: it is about the beta as a whole and the client's first
+steps (the teaser card) have no server.
+
+- **Served as** `funnel` on `GET /api/jam-public/config` (signed in), so the
+  client sends nothing while it is off. The server checks the flag on every
+  write too.
+- **Off is nothing**: `POST /api/jam/funnel` answers 204 and drops, the four
+  server-side writers (`beta_signup`, `owner_notice_sent`, `channel_created`,
+  `part_sent`) return before touching the database, and the client never sends.
+  An open tab follows on the next config refresh.
+- **What it holds**: a step name from a fixed list, an account and a server
+  (both nullable), a few enumerated props. No free text, no content, no IP, no
+  user agent. Rows older than 90 days are deleted daily whatever the flag says.
+- **Read it** at `GET /api/admin/jam-funnel?days=14` (machine token). The read
+  works with the flag off too and says `enabled: false`.
+
+Turn it on from controles → interruptores, or `PUT /api/admin/flags
+{ key: "jam_funnel_events", enabled: true }`. Pinned by
+`server/src/api/jam-funnel.test.ts` (with the flag as a row and the cluster bus
+on) and `server/src/lib/flag-client-contract.test.ts`.
+
 ## `jam_take_notices` (global, default ON, a kill switch)
 
 Notices about parts sent to public jams (`docs/JAM_PUBLIC.md` §"Telling the

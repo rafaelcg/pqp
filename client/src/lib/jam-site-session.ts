@@ -73,20 +73,29 @@ export async function leaveForSite(url: string, options: { replace?: boolean } =
 }
 
 /**
- * "Sair", on the app's origin (the site sends the person here with `?jamout=1`, and jam mode's menu calls it
- * directly): end the site's tokens on the server while the session can still say who is leaving, take every local
- * copy away, sign out of Clerk, and land on the site signed out. Best effort at each step: a server that does not
- * answer in three seconds never keeps somebody from leaving.
+ * End every Jam site token of the signed-in account on the server (`POST /api/jam-site/revoke`). Bounded: a server
+ * that does not answer in three seconds never keeps somebody from leaving, and the token also ends by itself and at
+ * the next sign-out. Called by "Sair" and by the chat app's ordinary sign-out, while the session can still say who.
  */
-export async function signOutOfJam(locale: string | null): Promise<void> {
+export async function revokeJamSiteTokens(): Promise<void> {
   try {
     await Promise.race([
       apiFetch("/api/jam-site/revoke", { method: "POST" }),
       new Promise((resolve) => window.setTimeout(resolve, 3000)),
     ]);
   } catch {
-    // Signed out anyway: the token also ends by itself and by the next sign-out.
+    // Signed out anyway.
   }
+}
+
+/**
+ * "Sair", on the app's origin (the site sends the person here with `?jamout=1`, and jam mode's menu calls it
+ * directly): end the site's tokens on the server while the session can still say who is leaving, take every local
+ * copy away, sign out of Clerk, and land on the site signed out. Best effort at each step: a server that does not
+ * answer in three seconds never keeps somebody from leaving.
+ */
+export async function signOutOfJam(locale: string | null): Promise<void> {
+  await revokeJamSiteTokens();
   forgetSignedIn();
   const home = jamSiteSignedOutUrl(window.location, locale);
   const clerk = (window as unknown as { Clerk?: { signOut?: (options?: { redirectUrl?: string }) => Promise<void> } }).Clerk;

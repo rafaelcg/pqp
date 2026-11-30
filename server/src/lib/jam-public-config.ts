@@ -57,6 +57,16 @@ export function jamSiteInboxEnabled(): boolean {
   return jamPublicEnabled() && isEnabled("jam_site_inbox");
 }
 
+/**
+ * `funnel` on `GET /api/jam-public/config`: the Jam funnel event log is on
+ * (runtime flag `jam_funnel_events`, global, default off, `JAM_FUNNEL_EVENTS` as
+ * its environment default). Read by the writers in `services/jam-funnel.ts` on
+ * every write, and by the client through the config, so off stops both halves.
+ */
+export function jamFunnelEnabled(): boolean {
+  return isEnabled("jam_funnel_events");
+}
+
 /** The `error` token of a write refused while the flag is off. */
 export const JAM_PUBLIC_OFF = JAM_PUBLIC_ERRORS.off;
 

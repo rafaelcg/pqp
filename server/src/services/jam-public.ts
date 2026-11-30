@@ -43,6 +43,7 @@ import { HttpError } from "../lib/http.js";
 import {
   jamAnnouncementEnabled,
   jamSiteInboxEnabled,
+  jamFunnelEnabled,
   jamTeaserEnabled,
   jamPublicEnabled,
   jamPublicLimits,
@@ -226,6 +227,7 @@ export async function jamPublicConfigFor(userId: string): Promise<JamPublicMeCon
     siteInbox,
     // Asked only with the flag on: nothing about where an account came from is read otherwise.
     siteOrigin: siteInbox ? await cameFromJamSite(userId) : false,
+    funnel: jamFunnelEnabled(),
   };
 }
 

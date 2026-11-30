@@ -30,6 +30,7 @@ const base: JamBetaNoticeFacts = {
   appRunning: false,
   campaignsYield: false,
   arriving: false,
+  approvalPending: false,
   typing: false,
   showing: false,
 };
@@ -150,6 +151,16 @@ describe("the quiet contexts", () => {
 
   it("not while the arrival strip is up for that server", () => {
     expect(jamBetaNoticeAction({ ...base, arriving: true })).toBeNull();
+  });
+
+  it("not while the owner's own 'A Jam chegou' notice for that server is still unanswered", () => {
+    // Two cards for one message, side by side, was the leftover found in QA.
+    expect(jamBetaNoticeAction({ ...base, approvalPending: true })).toBeNull();
+    expect(jamBetaNoticeAction({ ...base, jamChannelId: null, canCreate: true, approvalPending: true })).toBeNull();
+    // Answered (the card is gone): the corner card is allowed again, where it is otherwise due.
+    expect(jamBetaNoticeAction({ ...base, jamChannelId: null, canCreate: true, approvalPending: false })).toEqual({
+      kind: "create",
+    });
   });
 
   it("typing holds the entrance only: a card already up stays", () => {

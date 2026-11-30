@@ -16,6 +16,7 @@ import { HttpError } from "../lib/http.js";
 import { jamTeaserEnabled } from "../lib/jam-public-config.js";
 import { logEvent } from "../lib/log.js";
 import { approveJamBetaRequests } from "./jam-beta-approval.js";
+import { noteJamFunnel } from "./jam-funnel.js";
 import { memberHasPermission } from "./permissions.js";
 import { getMemberRole } from "./users.js";
 
@@ -274,6 +275,8 @@ export async function joinJamBeta(
       serverId: input.serverId,
       ref: input.ref,
     });
+    // The funnel's first step (flag `jam_funnel_events`; never throws). A re-join is not a new signup.
+    await noteJamFunnel({ userId, serverId: input.serverId, name: "beta_signup" });
   }
   // THE RACE WITH THE OPERATOR'S SWITCH. The "is Jam on" check above and this write are
   // separate statements, and the operator's approval can run between them: it would not

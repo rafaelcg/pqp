@@ -15,6 +15,7 @@ import {
 } from "@/lib/jam-share-link";
 import { canShareNatively, copyShareLink, shareNatively } from "@/lib/jam-share-run";
 import { jamShareKind, jamShareText, jamStillNeeds, type JamShareKind } from "@/lib/jam-share-text";
+import { trackJamFunnel } from "@/lib/jam-funnel";
 import { track } from "@/lib/track";
 import { cn } from "@/lib/utils";
 import { bandOrder } from "./jam-art";
@@ -97,7 +98,12 @@ function useShareActions(url: string, text: string, title: string, surface: JamI
       if (target === "copy") {
         tap("copy");
       }
-      setState((await copyShareLink(url)) ? "copied" : "copyFailed");
+      const copied = await copyShareLink(url);
+      setState(copied ? "copied" : "copyFailed");
+      // The funnel counts a link that really left (on the clipboard), not the press.
+      if (copied) {
+        trackJamFunnel("invite_sent", { props: { surface: "public_invite" } });
+      }
     },
     [url, tap],
   );
@@ -106,6 +112,7 @@ function useShareActions(url: string, text: string, title: string, surface: JamI
     const outcome = await shareNatively({ title, text, url });
     if (outcome === "shared") {
       setState("shared");
+      trackJamFunnel("invite_sent", { props: { surface: "public_invite" } });
     } else if (outcome === "failed" || outcome === "unavailable") {
       // The sheet could not open: the link still has to leave, so it is copied and said so.
       await copy("native");
@@ -114,7 +121,7 @@ function useShareActions(url: string, text: string, title: string, surface: JamI
   return { state, tap, copy, share };
 }
 
-function SongLine({ subject, kind, needs }: { subject: JamInviteSubject; kind: JamShareKind; needs: readonly string[] }) {
+export function SongLine({ subject, kind, needs }: { subject: JamInviteSubject; kind: JamShareKind; needs: readonly string[] }) {
   const { t } = useTranslation();
   const needLabel = useNeedLabel();
   const cover = useJamCover(subject.coverUrl ?? null);
@@ -166,6 +173,7 @@ export function JamInviteCard({
     if (!shown.current) {
       shown.current = true;
       track("jam_share_shown", { surface, kind, native });
+      trackJamFunnel("invite_shown", { props: { surface: "public_invite" } });
     }
   }, [surface, kind, native]);
 
@@ -228,6 +236,8 @@ export function JamInviteCard({
                   rel="noopener noreferrer"
                   aria-label={t("jam.invite.shareOn", { network: NETWORK_LABEL[network] })}
                   data-jam-invite-network={network}
+                  // A network's own page opens in another tab and nothing tells us it was sent there:
+                  // the press stays `jam_share_tap`, and the funnel counts only a link we know left.
                   onClick={() => tap(network)}
                   className="inline-flex h-10 items-center rounded-full border border-border-strong bg-surface-2 px-4 text-sm font-semibold text-text outline-none hover:bg-surface-3 focus-visible:ring-2 focus-visible:ring-focus-ring"
                 >

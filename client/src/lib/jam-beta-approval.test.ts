@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { jamBetaApprovalGo, jamBetaApprovedFrame, withJamBetaApprovalCard } from "./jam-beta-approval";
+import {
+  hasJamBetaApprovalCard,
+  jamBetaApprovalGo,
+  jamBetaApprovedFrame,
+  withJamBetaApprovalCard,
+} from "./jam-beta-approval";
 
 const SERVER = "11111111-1111-4111-8111-111111111111";
 
@@ -24,7 +29,15 @@ describe("jam beta approval (the notice an owner gets when their server gets the
     expect(withJamBetaApprovalCard(once, { serverId: "other", serverName: "Outro" })).toHaveLength(2);
   });
 
-  it("opens the jam channel when the server has one, else the existing create question", () => {
+  it("knows whether a notice is up for a server, so the corner card can wait", () => {
+    const cards = [{ serverId: SERVER, serverName: "Garagem" }];
+    expect(hasJamBetaApprovalCard(cards, SERVER)).toBe(true);
+    expect(hasJamBetaApprovalCard(cards, "other")).toBe(false);
+    expect(hasJamBetaApprovalCard(cards, null)).toBe(false);
+    expect(hasJamBetaApprovalCard([], SERVER)).toBe(false);
+  });
+
+  it("opens the jam channel when the server has one, else creates it and records", () => {
     expect(
       jamBetaApprovalGo([
         { id: "t1", type: "text" },

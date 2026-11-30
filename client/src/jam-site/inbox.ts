@@ -31,9 +31,13 @@ export function unseenAnswers(data: JamSiteInboxResponse, seen: ReadonlySet<stri
   return data.answers.filter((answer) => !seen.has(answerKey(answer)));
 }
 
-/** The number on the header badge: parts waiting, plus answers not seen yet. Zero draws nothing. */
+/**
+ * The number on the header badge: parts waiting, plus answers not seen yet. Zero draws nothing. An answer about a song
+ * that went off the air is a line, not news: it says so once and counts for nothing, so the badge never promises
+ * something there is nowhere to open.
+ */
 export function badgeCount(data: JamSiteInboxResponse, seen: ReadonlySet<string>): number {
-  return totalWaiting(data) + unseenAnswers(data, seen).length;
+  return totalWaiting(data) + unseenAnswers(data, seen).filter((answer) => answer.live).length;
 }
 
 export type InboxLine =

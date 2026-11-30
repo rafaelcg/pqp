@@ -62,6 +62,11 @@ export interface JamPublicMeState {
   siteInbox: boolean;
   /** This account was created from the Jam site (`users.jam_site_origin_at`); only ever true beside `siteInbox`. */
   siteOrigin: boolean;
+  /**
+   * `jam_funnel_events`: the server wants the Jam beta's steps (`lib/jam-funnel.ts`).
+   * Independent of `enabled`: the beta runs while public jams are closed. Off, nothing is sent.
+   */
+  funnel: boolean;
 }
 
 const UNKNOWN: JamPublicMeState = {
@@ -73,6 +78,7 @@ const UNKNOWN: JamPublicMeState = {
   teaser: false,
   siteInbox: false,
   siteOrigin: false,
+  funnel: false,
 };
 
 export interface JamPublicWaiting {
@@ -165,6 +171,7 @@ export function loadJamPublicMe(options: { force?: boolean } = {}): Promise<void
         teaser: answer.teaser === true,
         siteInbox: answer.enabled === true && answer.siteInbox === true,
         siteOrigin: answer.enabled === true && answer.siteInbox === true && answer.siteOrigin === true,
+        funnel: answer.funnel === true,
       };
       const changed =
         !me.loaded ||
@@ -174,7 +181,8 @@ export function loadJamPublicMe(options: { force?: boolean } = {}): Promise<void
         me.announce !== next.announce ||
         me.teaser !== next.teaser ||
         me.siteInbox !== next.siteInbox ||
-        me.siteOrigin !== next.siteOrigin;
+        me.siteOrigin !== next.siteOrigin ||
+        me.funnel !== next.funnel;
       me = next;
       if (!next.enabled && waiting !== NOTHING) {
         waiting = NOTHING;

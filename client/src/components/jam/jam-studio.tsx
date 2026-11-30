@@ -31,6 +31,8 @@ import { coverGradient } from "./jam-art";
 import { JamClipEditor } from "./jam-clip-editor";
 import { JamLaneWave } from "./jam-lane-wave";
 import { JamInviteCard, type JamInviteSubject } from "./jam-invite";
+import { JamChatInviteCard } from "./jam-chat-invite";
+import { trackJamFunnel } from "@/lib/jam-funnel";
 import { formatList } from "./jam-need";
 import { JamLaneFrame, JamLaneIdentity, JAM_BAND_BOX } from "./jam-lane-frame";
 import { bandOf, Ruler } from "./jam-song-panel";
@@ -93,6 +95,12 @@ export interface JamStudioProps {
   publicAccess?: boolean;
   /** The song's starter lets outside takes in by themselves (changes what an outside take is told). */
   autoAcceptOutside?: boolean;
+  /**
+   * The server whose Jam channel this is. With it, the first part of a NEW channel song offers
+   * "Chama a galera" in that server's chat (`jam-chat-invite.tsx`); without it (a public jam,
+   * which has its own public link), that card is never drawn.
+   */
+  serverId?: string | null;
 }
 
 export function JamStudio({
@@ -112,6 +120,7 @@ export function JamStudio({
   onPosted,
   publicAccess = false,
   autoAcceptOutside = false,
+  serverId = null,
 }: JamStudioProps) {
   const { t, locale } = useTranslation();
   const backing = useMemo(() => tracks.filter((track) => track.inMix), [tracks]);
@@ -152,6 +161,11 @@ export function JamStudio({
     songDeleted,
   });
   const words = useLatencyWords();
+  /** A recorded take thrown away (record again, or leave without sending): a funnel step, then the hook's own discard. */
+  const discardTake = () => {
+    trackJamFunnel("take_discarded", { serverId });
+    studio.discardTake();
+  };
   const { clock, transport, durationMs } = useEngineClock(studio.engine);
   /** Which question the leave dialog is asking: a live recording, or a take not sent. */
   const [confirmLeave, setConfirmLeave] = useState<"recording" | "take" | null>(null);
@@ -339,6 +353,50 @@ export function JamStudio({
           pending: outsideTake && !autoAcceptOutside ? [studio.instrument] : [],
         }
       : null;
+
+  // "Chama a galera" in the server's chat: for the FIRST part of a NEW song in a server's Jam
+  // channel, which has no public page to share (the card above is for public songs, and the two
+  // never both draw). Closed by "Agora não"; the song is open to everybody whatever they answer.
+  const [chatInviteClosed, setChatInviteClosed] = useState(false);
+  const chatInviteSong =
+    !inviteSubject && created && !publicAccess && serverId && postedSongId && !chatInviteClosed
+      ? {
+          id: postedSongId,
+          title: storedSong?.title ?? draft?.title ?? "",
+          artist: storedSong ? storedSong.artist : (draft?.artist ?? null),
+          joinMode: storedSong?.joinMode ?? draft?.joinMode ?? "open",
+          wantedInstruments: storedSong?.wantedInstruments ?? draft?.wantedInstruments ?? [],
+          instruments: storedSong?.instruments ?? [studio.instrument],
+        }
+      : null;
+
+  // The funnel (`lib/jam-funnel.ts`): the microphone's question and the first press of record.
+  // `askedMic` is true only when the person was shown the browser's prompt by this studio (the
+  // permission was neither granted nor refused before), so "granted" counts answers, not habits.
+  const askedMic = useRef(false);
+  const previousMic = useRef(studio.mic);
+  useEffect(() => {
+    const before = previousMic.current;
+    previousMic.current = studio.mic;
+    if (before === studio.mic) {
+      return;
+    }
+    if (studio.mic === "denied") {
+      trackJamFunnel("mic_denied", { serverId });
+    } else if (studio.mic === "ready" && before === "opening" && askedMic.current) {
+      askedMic.current = false;
+      trackJamFunnel("mic_granted", { serverId });
+    }
+  }, [studio.mic, serverId]);
+  const startedTake = useRef(false);
+  useEffect(() => {
+    if (phase === "countdown" && !startedTake.current) {
+      startedTake.current = true;
+      trackJamFunnel("record_started", { serverId, props: { instrument: studio.instrument } });
+    } else if (phase !== "countdown" && phase !== "recording") {
+      startedTake.current = false;
+    }
+  }, [phase, serverId, studio.instrument]);
 
   const stageVideo = useRef<HTMLVideoElement | null>(null);
   useEffect(() => {
@@ -560,7 +618,7 @@ export function JamStudio({
                       variant="secondary"
                       data-jam-back-to-wall=""
                       onClick={() => {
-                        studio.discardTake();
+                        discardTake();
                         (onLeaveToWall ?? onClose)();
                       }}
                     >
@@ -599,7 +657,7 @@ export function JamStudio({
                         variant="secondary"
                         data-jam-discard-take=""
                         onClick={() => {
-                          studio.discardTake();
+                          discardTake();
                           onClose();
                         }}
                       >
@@ -935,12 +993,19 @@ export function JamStudio({
             action={t("jam.post.view")}
             onAction={() => onPosted(studio.posted!)}
           >
-            {inviteSubject && (
+            {inviteSubject ? (
               <JamInviteCard
                 subject={inviteSubject}
                 surface={created ? "created" : "sent"}
               />
-            )}
+            ) : chatInviteSong && serverId ? (
+              <JamChatInviteCard
+                serverId={serverId}
+                channelId={channelId}
+                song={chatInviteSong}
+                onDismiss={() => setChatInviteClosed(true)}
+              />
+            ) : null}
           </DoneOverlay>
         )}
       </div>
@@ -960,6 +1025,11 @@ export function JamStudio({
               onClick={() => {
                 if (studio.needsCheck) {
                   studio.skipCheck();
+                }
+                // "Waiting" is the browser never having been asked: this press is what shows its prompt.
+                if (studio.mic === "waiting") {
+                  askedMic.current = true;
+                  trackJamFunnel("mic_prompt_shown", { serverId, props: { surface: "studio" } });
                 }
                 void studio.startRecording();
               }}
@@ -1017,7 +1087,7 @@ export function JamStudio({
               <Send className="h-5 w-5 transition-transform duration-[var(--duration-base)] ease-[var(--ease-emphasized)] motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5" aria-hidden />
               {backing.length === 0 ? t("jam.review.postAlone") : t("jam.review.post")}
             </button>
-            <Button variant="ghost" className="h-12 gap-2 rounded-full px-5 text-text-secondary" onClick={studio.discardTake} data-jam-again="">
+            <Button variant="ghost" className="h-12 gap-2 rounded-full px-5 text-text-secondary" onClick={discardTake} data-jam-again="">
               <RotateCcw className="h-4 w-4" aria-hidden />
               {t("jam.review.again")}
             </Button>
@@ -1048,7 +1118,7 @@ export function JamStudio({
                   <Button variant={tooLarge ? "default" : "secondary"} className="h-12 rounded-full px-5" onClick={studio.backToReview} data-jam-back-to-take="">
                     {t("jam.post.backToTake")}
                   </Button>
-                  <Button variant="ghost" className="h-12 gap-2 rounded-full px-5 text-text-secondary" onClick={studio.discardTake} data-jam-again="">
+                  <Button variant="ghost" className="h-12 gap-2 rounded-full px-5 text-text-secondary" onClick={discardTake} data-jam-again="">
                     <RotateCcw className="h-4 w-4" aria-hidden />
                     {t("jam.review.again")}
                   </Button>

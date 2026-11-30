@@ -57,6 +57,18 @@ describe("the badge", () => {
     expect(badgeCount(data, new Set(data.answers.map(answerKey)))).toBe(3);
   });
 
+  it("never counts the line about a song that went off the air", () => {
+    const gone = inbox({ answers: [answer({ live: false })] });
+    expect(badgeCount(gone, none)).toBe(0);
+    expect(pickLine(gone, none, none)).toMatchObject({ kind: "answer", answer: { live: false } });
+    // Beside a live answer and a waiting part, only those two count.
+    const mixed = inbox({
+      waiting: [waiting()],
+      answers: [answer({ live: false }), answer({ id: "44444444-4444-4444-8444-444444444444" })],
+    });
+    expect(badgeCount(mixed, none)).toBe(2);
+  });
+
   it("counts an answer again when it changes (a part answered a second time is news again)", () => {
     const first = answer();
     const seen = new Set([answerKey(first)]);

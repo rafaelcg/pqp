@@ -1074,6 +1074,7 @@ describe("jam_announcement against the jam-public config the client reads", () =
       "teaser",
       "siteInbox",
       "siteOrigin",
+      "funnel",
     ]);
   });
 
@@ -1159,5 +1160,41 @@ describe("jam_site_inbox against the configs the client and the site read", () =
   it("the dashboard has a note for it", () => {
     const dashboard = readFileSync(path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"), "utf8");
     expect(dashboard).toMatch(/\bjam_site_inbox:\s*"/);
+  });
+});
+
+/**
+ * `jam_funnel_events`: the Jam funnel log. Global, off by default, served as
+ * `funnel` on the signed-in jam-public config so the client sends nothing while
+ * it is off. The server half writes through `services/jam-funnel.ts`, which asks
+ * the flag on every write; the client half is `lib/jam-funnel.ts`, fed by `App`.
+ */
+describe("jam_funnel_events against the config the client reads", () => {
+  it("is global, off by default, and served where the client reads it", () => {
+    const def = FEATURE_FLAGS.jam_funnel_events;
+    expect(def.perServer).toBe(false);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toContain("GET /api/jam-public/config (funnel)");
+  });
+
+  it("the server sends it from the flag alone, and every writer asks the same function", () => {
+    const lib = readFileSync(path.join(serverSrc, "lib/jam-public-config.ts"), "utf8");
+    expect(lib).toMatch(/jamFunnelEnabled\(\)[^{]*\{\s*return isEnabled\("jam_funnel_events"\);/);
+    const service = readFileSync(path.join(serverSrc, "services/jam-public.ts"), "utf8");
+    expect(service).toMatch(/funnel:\s*jamFunnelEnabled\(\)/);
+    const funnel = readFileSync(path.join(serverSrc, "services/jam-funnel.ts"), "utf8");
+    expect(funnel).toMatch(/jamFunnelEnabled\(\)/);
+  });
+
+  it("the client keeps the field and hands it to the sender", () => {
+    const store = readFileSync(path.join(clientSrc, "lib/jam-public-store.ts"), "utf8");
+    expect(store).toMatch(/answer\.funnel === true/);
+    const app = readFileSync(path.join(clientSrc, "App.tsx"), "utf8");
+    expect(app).toMatch(/setJamFunnelEnabled\(jamPublicMe\.funnel\)/);
+  });
+
+  it("the dashboard has a note for it", () => {
+    const dashboard = readFileSync(path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"), "utf8");
+    expect(dashboard).toMatch(/\bjam_funnel_events:\s*"/);
   });
 });
