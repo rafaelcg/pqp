@@ -505,9 +505,14 @@ async function publishInternal(input: {
       throw new HttpError(409, JAM_PUBLIC_ERRORS.removed);
     }
     await client.query(
+      // A choice the caller SAID (the start sheet's picture switch) replaces an earlier answer, so a retry of
+      // a publish that committed with `yes` and then failed cannot leave the picture public after the
+      // starter turned it off; with none supplied the existing answer stays, a first publish being `yes`.
       `INSERT INTO jam_public_consents (song_id, user_id, choice) VALUES ($1, $2, $3)
-       ON CONFLICT (song_id, user_id) DO NOTHING`,
-      [song.id, userId, input.starterConsent ?? "yes"],
+       ON CONFLICT (song_id, user_id) DO UPDATE
+         SET choice = EXCLUDED.choice, decided_at = NOW()
+         WHERE $4::boolean`,
+      [song.id, userId, input.starterConsent ?? "yes", input.starterConsent !== undefined],
     );
     await client.query(
       `INSERT INTO jam_public_tracks

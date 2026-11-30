@@ -406,6 +406,22 @@ describeDb("the start sheet's switch for a channel song", () => {
         [song, alice.id],
       );
       expect(stored.rows.map((row) => row.choice)).toEqual(["audio_only"]);
+      // A retry that says something else replaces the answer (the first call committed as yes, then failed).
+      const retried = await channelSong(alice, jamId);
+      expect((await publish(alice, retried, { fromStart: true, consent: "yes" })).status).toBe(200);
+      expect((await publish(alice, retried, { fromStart: true, consent: "audio_only" })).status).toBe(200);
+      const swapped = await getPool().query<{ choice: string }>(
+        `SELECT choice FROM jam_public_consents WHERE song_id = $1 AND user_id = $2`,
+        [retried, alice.id],
+      );
+      expect(swapped.rows.map((row) => row.choice)).toEqual(["audio_only"]);
+      // ... and a republish that says nothing leaves what the starter answered.
+      expect((await publish(alice, retried, { fromStart: true })).status).toBe(200);
+      const kept = await getPool().query<{ choice: string }>(
+        `SELECT choice FROM jam_public_consents WHERE song_id = $1 AND user_id = $2`,
+        [retried, alice.id],
+      );
+      expect(kept.rows.map((row) => row.choice)).toEqual(["audio_only"]);
       // Left out, the answer is the yes it always was.
       const other = await channelSong(alice, jamId);
       expect((await publish(alice, other, { fromStart: true })).status).toBe(200);
