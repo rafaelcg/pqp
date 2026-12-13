@@ -2098,6 +2098,8 @@
   "voice.notice.nativeShareAudioFailed": "La app no pudo capturar el sonido de esa ventana, así que estás compartiendo sin sonido. El próximo vuelve al método de antes.",
   "voice.notice.nativeShareAudioEnded": "La app perdió la captura de sonido de esta transmisión, así que ahora sale sin sonido. El próximo vuelve al método de antes.",
   "voice.notice.shareAudioFallback": "No se pudo abrir el sonido de la computadora, así que tu pantalla se está compartiendo sin sonido. Si el sonido importa, abre pqp en Chrome y comparte una pestaña con \"Compartir también el audio de la pestaña\".",
+  "voice.notice.shareNoSound": "Tu transmisión está sin sonido. Para enviar el sonido, comparte una pestaña o la pantalla completa y marca \"Compartir audio\".",
+  "voice.notice.shareNoSoundTab": "Tu transmisión está sin sonido. Para enviar el sonido, comparte una pestaña de Chrome y marca \"Compartir también el audio de la pestaña\".",
   "voice.notice.watchPartyShareSilentTitle": "Tu audiencia no tiene sonido.",
   "voice.notice.watchPartyShareSilent": "No se pudo abrir el sonido de la computadora, así que la Watch party sale solo con imagen. Para tener sonido, deja de compartir y vuelve a compartir desde pqp en Chrome, eligiendo una pestaña con \"Compartir también el audio de la pestaña\".",
   "voice.notice.systemAudioStripped": "El sonido de la computadora quedó fuera de esta transmisión. En esta versión de Windows se habría ido la llamada con él.",

@@ -2086,6 +2086,8 @@
   "voice.notice.nativeShareAudioFailed": "O app não conseguiu pegar o som dessa janela, então tu tá compartilhando sem som. O próximo compartilhamento volta pro jeito de antes.",
   "voice.notice.nativeShareAudioEnded": "O app perdeu a captura de som dessa transmissão, então ela está saindo sem som. O próximo compartilhamento volta pro jeito de antes.",
   "voice.notice.shareAudioFallback": "Não deu pra pegar o som do computador, então tua tela está sendo compartilhada sem som. Se o som importa, abre o pqp no Chrome e compartilha uma aba com \"Também compartilhar áudio da guia\".",
+  "voice.notice.shareNoSound": "Tua transmissão tá sem som. Pra mandar o som, compartilha uma aba ou a tela inteira e marca \"Compartilhar áudio\".",
+  "voice.notice.shareNoSoundTab": "Tua transmissão tá sem som. Pra mandar o som, compartilha uma aba do Chrome e marca \"Também compartilhar áudio da guia\".",
   "voice.notice.watchPartyShareSilentTitle": "A audiência está sem som.",
   "voice.notice.watchPartyShareSilent": "Não deu pra pegar o som do computador, então a Watch party está indo só com a imagem. Pra ter som, para de compartilhar e compartilha de novo pelo pqp no Chrome, numa aba com \"Também compartilhar áudio da guia\".",
   "voice.notice.systemAudioStripped": "Tirei o som do computador dessa transmissão. Nessa versão do Windows a call iria junto.",

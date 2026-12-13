@@ -83,6 +83,11 @@ import {
 } from "@/lib/screen-capture-audio";
 import { lostSoundToFailure, retryShareWithoutSound } from "@/lib/share-silent-fallback";
 import {
+  isChromiumUserAgent,
+  shareNoSoundHint,
+  shareNoSoundHintKey,
+} from "@/lib/share-no-sound-hint";
+import {
   readShellRefusal,
   reportShellRefusal,
   shellRefusalMessageKey,
@@ -7479,6 +7484,10 @@ export function createVoiceController(transport: RealtimeTransport) {
       let sharedWithoutSoundAfterFailure = false;
       // The shell's own capture of the computer's sound did not attach.
       let nativeAudioFailed = false;
+      // Whatever notice was up before this share began, so that a notice THIS
+      // share raises about its sound (stripped, failed) is told apart from an
+      // older one when deciding whether the no-sound hint has anything to add.
+      const noticeBeforeShare = state.notice;
       // A stream the caller already opened (the watch party preview) is
       // published as it is. The picker has already run, the host has already
       // looked at the result, and asking again here would broadcast a
@@ -7815,6 +7824,27 @@ export function createVoiceController(transport: RealtimeTransport) {
       state.isSharingScreen = true;
       state.localScreenStream = stream;
       state.isSharingScreenAudio = hasAudio;
+      // The browser's silent share: nothing was ticked, or a window was
+      // picked. Said once, to the presenter, as the strip every other voice
+      // notice uses. `lib/share-no-sound-hint.ts` lists where it stays quiet.
+      if (!hasAudio) {
+        const noSoundHint = shareNoSoundHint({
+          hasAudio,
+          isDesktopShell: captureEnv.isDesktopShell,
+          watchParty: intent.watchParty === true,
+          askedForAudio,
+          offeredSystemAudio: options.systemAudio === "include",
+          soundLost: lostSound || nativeAudioFailed,
+          shareRaisedNotice: state.notice !== noticeBeforeShare,
+          platform: detectPlatform(readPlatformSignals()),
+          chromium: isChromiumUserAgent(
+            typeof navigator === "undefined" ? undefined : navigator.userAgent,
+          ),
+        });
+        if (noSoundHint) {
+          state.notice = translateMessage(shareNoSoundHintKey(noSoundHint));
+        }
+      }
       state.watchPartyShareSilent = lostSound && intent.watchParty === true;
       // A new share answers whatever the last one's dead-picture card said.
       state.shareCaptureHint = null;
