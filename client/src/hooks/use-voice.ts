@@ -3410,16 +3410,29 @@ export function createVoiceController(transport: RealtimeTransport) {
       emit();
       return;
     }
-    // The device would not open (another app holds it, it is still gone).
-    // `watched` is still the pipeline in use and its watcher already fired, so
-    // without this nothing would ever try again. Not for a muted episode: that
+    // The reopen failed. Either the device would not open (another app holds
+    // it, it is still gone) and `watched` is still the pipeline in use, or the
+    // replacement opened and a later step (putting its track on the senders)
+    // failed AFTER it was installed. The old pipeline is stopped for good in
+    // that case, so the replacement is the recovery target from here on: it is
+    // what `pipeline` is, what the card is about and what a retry must reopen.
+    // (Rolling back is not possible: the old capture is already released.)
+    const target =
+      swap.installed !== null && pipeline === swap.installed ? swap.installed : watched;
+    // A reopen that never produced a confirmed capture does not count as the
+    // muted episode's one reopen: the next muted fault gets its own.
+    if (!micCaptureMuted(target) || target === watched) {
+      micMutedEpisodeAt = null;
+    }
+    // Without confirmation the watcher fired once and is spent; without a
+    // retry nothing would ever try again. Not for a muted episode: that
     // gets its one reopen, and a failure of it is reported as it is.
     const delay = fault === "capture-muted" ? undefined : MIC_RECOVERY_RETRY_MS[attempt];
-    if (delay !== undefined && pipeline === watched) {
-      scheduleMicRecovery(watched, fault, attempt + 1, delay);
+    if (delay !== undefined && pipeline === target) {
+      scheduleMicRecovery(target, fault, attempt + 1, delay);
       return;
     }
-    announceMicLost(watched);
+    announceMicLost(target);
   }
 
   function scheduleMicRecovery(
@@ -3449,7 +3462,10 @@ export function createVoiceController(transport: RealtimeTransport) {
     }
     micLostPipeline = watched;
     void snapshotAudioInputs().then((key) => {
-      micLostInputsKey = key;
+      // Not for a call that ended, or a pipeline that was replaced, meanwhile.
+      if (micLostPipeline === watched) {
+        micLostInputsKey = key;
+      }
     });
     reportFaroEvent("voice.micRecovery", {
       fault: "none",
@@ -3518,16 +3534,30 @@ export function createVoiceController(transport: RealtimeTransport) {
     });
     const swap = await swapPipeline("Failed to reopen microphone");
     if (
-      swap.outcome === "installed" &&
-      pipeline === swap.installed &&
-      (state.status as VoiceStatus) !== "idle"
+      swap.installed === null ||
+      pipeline !== swap.installed ||
+      (state.status as VoiceStatus) === "idle"
     ) {
+      // Superseded, or the device would not open: `lost` is still the pipeline
+      // in use and still the target of the next real change.
+      return;
+    }
+    if (swap.outcome === "installed") {
       micLostPipeline = null;
+      if (!micCaptureMuted(swap.installed)) {
+        micMutedEpisodeAt = null;
+      }
       state.micNotice = null;
       state.error = null;
       state.errorKind = null;
       emit();
+      return;
     }
+    // Installed, then a later step failed: the replacement is what is running
+    // and it is not reaching the call. `lost` is a dead pipeline now, so the
+    // card (cleared when the replacement was installed) and the target move
+    // to the replacement, or the next change would exit at the stale guard.
+    announceMicLost(swap.installed);
   }
 
   /** Leave or teardown: nothing about this microphone is pending any more. */

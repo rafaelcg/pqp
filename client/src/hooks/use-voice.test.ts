@@ -33,6 +33,8 @@ import { showsDockedShareError } from "@/components/voice/docked-share-error";
  */
 
 const managers: ManagerStub[] = [];
+/** How many of the next `replaceLocalTrack` calls reject (a sender that refuses). */
+let replaceTrackFailures = 0;
 
 interface ManagerStub {
   peerIds: string[];
@@ -202,7 +204,12 @@ vi.mock("@/lib/peer-connection-manager", () => ({
       handleAnswer: async () => {},
       handleIceCandidate: async () => {},
       retryPeer: async () => {},
-      replaceLocalTrack: async () => {},
+      replaceLocalTrack: async () => {
+        if (replaceTrackFailures > 0) {
+          replaceTrackFailures -= 1;
+          throw new Error("replace failed");
+        }
+      },
       setIceServers: () => {},
       dispose: () => {
         stub.disposed = true;
@@ -6040,6 +6047,58 @@ describe("a microphone that goes quiet on its own", () => {
       await vi.advanceTimersByTimeAsync(60_000);
       expect(getUserMedia).toHaveBeenCalledTimes(2);
       expect(voice.getState().micNotice).toBe("lost");
+    });
+  });
+
+  describe("a replacement that is installed and then fails to reach the senders", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      replaceTrackFailures = 0;
+    });
+
+    it("is the recovery target: it is retried, not left stuck on the dead pipeline", async () => {
+      const { getUserMedia, opened } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      replaceTrackFailures = 1;
+      opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(10);
+      // The replacement opened (mic-2) and the sender refused it.
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(voice.getState().error).toBeTruthy();
+      await vi.advanceTimersByTimeAsync(3_100);
+      // Retried against the replacement, and this time it lands.
+      expect(getUserMedia).toHaveBeenCalledTimes(3);
+      expect(stoppedTracks).toContain("mic-2");
+      expect(voice.getState().error).toBeNull();
+      expect(voice.getState().micNotice).toBeNull();
+    });
+
+    it("keeps the card on the replacement when a devicechange retry installs it and the senders refuse", async () => {
+      const { getUserMedia, opened, control, plugDevice } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      control.failOpens = true;
+      opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(voice.getState().micNotice).toBe("lost");
+
+      control.failOpens = false;
+      replaceTrackFailures = 1;
+      control.inputs = ["mic-a", "mic-b"];
+      plugDevice();
+      await vi.advanceTimersByTimeAsync(10);
+      // Installed, then refused: still not delivering, so still told.
+      expect(opened).toHaveLength(2);
+      expect(voice.getState().micNotice).toBe("lost");
+
+      // The next real change is acted on (it used to exit at a stale guard).
+      const before = getUserMedia.mock.calls.length;
+      control.inputs = ["mic-a", "mic-b", "mic-c"];
+      plugDevice();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(getUserMedia).toHaveBeenCalledTimes(before + 1);
+      expect(voice.getState().micNotice).toBeNull();
     });
   });
 
