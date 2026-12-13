@@ -6038,6 +6038,27 @@ describe("a microphone that goes quiet on its own", () => {
       expect(voice.getState().micNotice).toBeNull();
     });
 
+    it("an unrelated capture (the person picks another microphone) starts a clean episode", async () => {
+      const { getUserMedia, opened } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      // Inside the settle window the person switches microphones by hand.
+      await vi.advanceTimersByTimeAsync(500);
+      await voice.setInputDevice("mic-a");
+      await vi.advanceTimersByTimeAsync(50);
+      expect(getUserMedia).toHaveBeenCalledTimes(3);
+      // The new microphone is then muted, well inside two minutes: that is a
+      // new episode of its own and gets its one reopen.
+      await vi.advanceTimersByTimeAsync(1_000);
+      opened[2]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(4);
+      expect(voice.getState().micNotice).toBeNull();
+    });
+
     it("cancels the settle timer when the call is left", async () => {
       const { opened } = micDevices();
       const voice = await connectedMeshCall();

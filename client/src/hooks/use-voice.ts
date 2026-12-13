@@ -1882,6 +1882,8 @@ export function createVoiceController(transport: RealtimeTransport) {
   const micRecoveryBudget = createMicRecoveryBudget();
   /** The pending retry of a reopen that could not happen yet or failed. */
   let micRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The capture `watchCurrentMic` last armed, to tell a takeover from a re-arm. */
+  let micWatchedPipeline: MicPipeline | null = null;
   /** Settles a muted episode once its replacement has stayed un-muted. */
   let micMutedSettleTimer: ReturnType<typeof setTimeout> | null = null;
   let micMutedSettlePipeline: MicPipeline | null = null;
@@ -3281,6 +3283,14 @@ export function createVoiceController(transport: RealtimeTransport) {
         state.micNotice = null;
       }
     }
+    // An UNRELATED capture taking over (a device picked by hand, a rejoin)
+    // starts clean: the episode belonged to the one it replaced. A recovery's
+    // own replacement keeps it (`recoverMic` hands the timestamp back), so a
+    // late mute on that replacement is still recognised.
+    if (micWatchedPipeline !== null && micWatchedPipeline !== watched) {
+      micMutedEpisodeAt = null;
+    }
+    micWatchedPipeline = watched;
     if (micMutedSettleTimer !== null && micMutedSettlePipeline !== watched) {
       clearTimeout(micMutedSettleTimer);
       micMutedSettleTimer = null;
@@ -3416,11 +3426,18 @@ export function createVoiceController(transport: RealtimeTransport) {
       announceMicLost(watched);
       return;
     }
+    // Installing the replacement re-arms the watcher, which forgets the
+    // episode of whatever it replaces; the recovery's own replacement is the
+    // same episode, so the timestamp is handed back below.
+    const episodeAt = micMutedEpisodeAt;
     const swap = await swapPipeline("Failed to reopen microphone");
     if (swap.outcome === "superseded") {
       // Left, rejoined or replaced meanwhile: this recovery is history and
       // must not touch what belongs to the call that is there now.
       return;
+    }
+    if (swap.installed !== null && pipeline === swap.installed) {
+      micMutedEpisodeAt = episodeAt;
     }
     if (swap.outcome === "installed") {
       if (pipeline !== swap.installed || (state.status as VoiceStatus) === "idle") {
@@ -3611,6 +3628,7 @@ export function createVoiceController(transport: RealtimeTransport) {
       micMutedSettleTimer = null;
     }
     micMutedSettlePipeline = null;
+    micWatchedPipeline = null;
     disposeMicUnmuteWatch?.();
     disposeMicUnmuteWatch = null;
     micLostPipeline = null;
