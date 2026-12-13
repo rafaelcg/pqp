@@ -2130,6 +2130,7 @@
   "voice.error.shareBlocked": "Screen share was blocked or cancelled.",
   "voice.error.shareAudioUnavailable": "That screen's audio could not be opened, so nothing was shared. Only a Chrome tab has audio to give: pick \"Chrome Tab\", tick \"Also share tab audio\" and try again. A window never has sound, and a whole screen only does on Windows.",
   "voice.error.shareAudioUnavailable_desktop": "That screen's sound could not be opened, so nothing was shared. In the app only a whole screen on Windows can carry sound. Share without sound, or open pqp in Chrome and share a tab if the sound matters.",
+  "voice.error.shareCaptureUnavailable": "That screen could not start capturing, and it is not about the sound. Try another screen or window, or close any game running in exclusive fullscreen, then try again.",
   "voice.error.shareNeedsAppUpdate": "Update the pqp desktop app to share your screen.",
   "voice.error.shareShellRefused": "Your screen was not shared: the picker closed without a screen chosen. Try again. If the picker does not open at all, quit pqp completely and open it again.",
   "voice.error.sharePickerBusy": "The screen picker is already open. Choose what to share there.",

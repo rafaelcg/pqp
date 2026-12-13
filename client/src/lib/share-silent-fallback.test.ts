@@ -121,6 +121,64 @@ describe("retryShareWithoutSound", () => {
     expect(getDisplayMedia).not.toHaveBeenCalled();
   });
 
+  it("says sound was ruled out when the shell had no loopback to retry", async () => {
+    const onAudioRuledOut = vi.fn();
+    await retryShareWithoutSound({
+      err: named("NotReadableError"),
+      options: audioOptions,
+      env: { isDesktopShell: true },
+      desktop: shell({ shareSilentRetryArm: vi.fn(async () => false) }),
+      getDisplayMedia: vi.fn(async () => fakeStream),
+      onAudioRuledOut,
+    });
+    expect(onAudioRuledOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("says sound was ruled out when the silent request fails too, and not when it works", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failed = vi.fn();
+    await retryShareWithoutSound({
+      err: named("NotReadableError"),
+      options: audioOptions,
+      env: { isDesktopShell: true },
+      desktop: shell(),
+      getDisplayMedia: async () => {
+        throw named("NotReadableError");
+      },
+      onAudioRuledOut: failed,
+    });
+    expect(failed).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+
+    const worked = vi.fn();
+    await retryShareWithoutSound({
+      err: named("NotReadableError"),
+      options: audioOptions,
+      env: { isDesktopShell: true },
+      desktop: shell(),
+      getDisplayMedia: async () => fakeStream,
+      onAudioRuledOut: worked,
+    });
+    expect(worked).not.toHaveBeenCalled();
+  });
+
+  it("does not claim sound was ruled out when the arm itself throws", async () => {
+    const onAudioRuledOut = vi.fn();
+    await retryShareWithoutSound({
+      err: named("NotReadableError"),
+      options: audioOptions,
+      env: { isDesktopShell: true },
+      desktop: shell({
+        shareSilentRetryArm: vi.fn(async () => {
+          throw new Error("ipc gone");
+        }),
+      }),
+      getDisplayMedia: vi.fn(async () => fakeStream),
+      onAudioRuledOut,
+    });
+    expect(onAudioRuledOut).not.toHaveBeenCalled();
+  });
+
   it("returns null when the arm itself throws", async () => {
     const getDisplayMedia = vi.fn(async () => fakeStream);
     const stream = await retryShareWithoutSound({

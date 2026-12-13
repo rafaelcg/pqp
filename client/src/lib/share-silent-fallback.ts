@@ -24,6 +24,14 @@ export interface SilentShareRetryInput {
   env: Pick<ScreenCaptureEnvironment, "isDesktopShell">;
   desktop: Pick<PqpDesktop, "capabilities" | "shareSilentRetryArm"> | null | undefined;
   getDisplayMedia: (options: ScreenCaptureOptions) => Promise<MediaStream>;
+  /**
+   * Called when this attempt learned that SOUND was not what failed the
+   * capture: the shell says the request carried no loopback (the box was left
+   * unticked), or the same surface failed again with no sound requested at
+   * all. The caller then words the error as the picture's problem and stops
+   * offering "share without sound", which would fail the same way.
+   */
+  onAudioRuledOut?: () => void;
 }
 
 /**
@@ -81,6 +89,10 @@ export async function retryShareWithoutSound(
     return null;
   }
   if (!armed) {
+    // The shell only arms a retry for a request it answered with loopback. A
+    // refusal here means this request carried none (the picker's sound box was
+    // unticked), so the failure was the picture and not the sound.
+    input.onAudioRuledOut?.();
     return null;
   }
   try {
@@ -91,6 +103,8 @@ export async function retryShareWithoutSound(
     return stream;
   } catch (retryErr) {
     console.warn("[share] silent retry failed", retryErr);
+    // The same surface, asked for with no sound at all, failed too.
+    input.onAudioRuledOut?.();
     return null;
   }
 }

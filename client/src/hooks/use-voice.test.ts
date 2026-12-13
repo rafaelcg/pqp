@@ -1254,9 +1254,12 @@ describe("screen share audio", () => {
       expect(voice.getState().watchPartyShareSilent).toBe(false);
     });
 
-    it("falls back to the old banner when the shell has nothing to retry", async () => {
-      // The failed request did not carry loopback (or the memory expired):
-      // the arm says no and nothing is asked a second time.
+    it("words it as the picture's problem when the shell had no loopback to retry", async () => {
+      // The failed request did not carry loopback (the picker's sound box was
+      // unticked): the arm says no, nothing is asked a second time, and the
+      // failure cannot be the sound. QG, 12 Dec 2026: "mesmo eu deixando sem
+      // som nao compartilha". Blaming the sound, and offering "share without
+      // sound", sent that person in circles.
       const shell = loopbackShell({ shareSilentRetryArm: vi.fn(async () => false) });
       installShell(shell);
       audioFailsOnce();
@@ -1265,7 +1268,10 @@ describe("screen share audio", () => {
 
       expect(displayMediaCalls).toHaveLength(1);
       expect(voice.getState().isSharingScreen).toBe(false);
-      expect(voice.getState().screenShareAudioFailed).toBe(true);
+      expect(voice.getState().error).toBe(
+        translateMessage("voice.error.shareCaptureUnavailable"),
+      );
+      expect(voice.getState().screenShareAudioFailed).toBe(false);
     });
 
     it("keeps today's behaviour in a shell built before silentRetry", async () => {
@@ -1309,7 +1315,7 @@ describe("screen share audio", () => {
       expect(voice.getState().screenShareAudioFailed).toBe(false);
     });
 
-    it("shows the original error when the silent retry fails too", async () => {
+    it("stops blaming the sound when the same surface fails without it too", async () => {
       const shell = loopbackShell();
       installShell(shell);
       displayMedia = async () => {
@@ -1322,8 +1328,50 @@ describe("screen share audio", () => {
 
       expect(displayMediaCalls).toHaveLength(2);
       expect(voice.getState().isSharingScreen).toBe(false);
-      expect(voice.getState().error).not.toBeNull();
+      // The retry asked for no sound at all and failed: the picture is what
+      // will not start, so the error says that, and no "share without sound"
+      // button is offered for a request that just failed without sound.
+      expect(voice.getState().error).toBe(
+        translateMessage("voice.error.shareCaptureUnavailable"),
+      );
+      expect(voice.getState().screenShareAudioFailed).toBe(false);
+    });
+
+    it("keeps the sound wording when an older shell cannot say the sound was ruled out", async () => {
+      const shell = loopbackShell({
+        capabilities: {
+          displayMedia: true,
+          systemAudio: "loopback",
+          restrictOwnAudio: true,
+          pickerOffersAudio: true,
+          version: "0.2.6",
+        },
+      });
+      installShell(shell);
+      audioFailsOnce();
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare(false);
+
+      expect(voice.getState().error).not.toBe(
+        translateMessage("voice.error.shareCaptureUnavailable"),
+      );
       expect(voice.getState().screenShareAudioFailed).toBe(true);
+    });
+
+    it("names the picture when Chromium says the video source would not start", async () => {
+      // No silentRetry shell, a browser: nothing was ruled out by the shell,
+      // but Chromium itself said which source failed.
+      displayMedia = async () => {
+        const err = new Error("Could not start video source");
+        err.name = "NotReadableError";
+        throw err;
+      };
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare(false);
+
+      expect(voice.getState().error).toBe(
+        translateMessage("voice.error.shareCaptureUnavailable"),
+      );
     });
   });
 

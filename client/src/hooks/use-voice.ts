@@ -1364,7 +1364,14 @@ function micErrorMessage(err: unknown): string {
   return err.message;
 }
 
-function screenShareErrorMessage(err: unknown): string {
+/**
+ * `audioRequested: false` is the caller saying sound cannot be what failed:
+ * the request carried none, or the same surface failed again without it.
+ */
+function screenShareErrorMessage(
+  err: unknown,
+  opts: { audioRequested?: boolean } = {},
+): string {
   if (!(err instanceof Error)) {
     return translateMessage("voice.error.shareFailed");
   }
@@ -1390,6 +1397,17 @@ function screenShareErrorMessage(err: unknown): string {
     return translateMessage("voice.error.shareBlocked");
   }
   if (err.name === "NotReadableError") {
+    // Chromium says which source it could not open ("Could not start video
+    // source" / "Could not start audio source"), and the caller knows whether
+    // sound was in the request at all. Blaming the sound when neither points
+    // at it is how a Windows user who unticked the sound box (QG, 12 Dec 2026)
+    // was told "could not get the sound" for a picture that would not start,
+    // and was then offered a "share without sound" that failed the same way.
+    const videoSource = /video source/i.test(err.message ?? "");
+    if (opts.audioRequested === false || videoSource) {
+      console.warn("[share] screen capture could not start:", err.message);
+      return translateMessage("voice.error.shareCaptureUnavailable");
+    }
     // "Could not start audio source", verbatim, in English, is what a user hit
     // in the QG on 24 Aug 2026. It is thrown when the picked surface's audio
     // cannot be opened, and it rejects the WHOLE capture: the video was fine
@@ -7495,6 +7513,10 @@ export function createVoiceController(transport: RealtimeTransport) {
       if (intent.stream) {
         stream = intent.stream;
       } else {
+      // Set when the desktop shell's silent retry shows sound was not the
+      // problem: the failure is the picture, and the sound-worded error and
+      // the "share without sound" button would both be wrong.
+      let audioRuledOut = false;
       try {
         stream = await navigator.mediaDevices.getDisplayMedia(options);
       } catch (err) {
@@ -7504,6 +7526,9 @@ export function createVoiceController(transport: RealtimeTransport) {
           env: captureEnv,
           desktop: getDesktop(),
           getDisplayMedia: (retry) => navigator.mediaDevices.getDisplayMedia(retry),
+          onAudioRuledOut: () => {
+            audioRuledOut = true;
+          },
         });
         // The desktop shell answered with nothing. Every such answer is
         // `AbortError: Invalid capture constraints`, a Cancel included, so it
@@ -7551,7 +7576,9 @@ export function createVoiceController(transport: RealtimeTransport) {
             (err.name === "TypeError" || err.name === "NotSupportedError");
           if (!shapeRefused) {
             recordCaptureFailed(err, askedForAudio);
-            state.error = screenShareErrorMessage(err);
+            state.error = screenShareErrorMessage(err, {
+              audioRequested: askedForAudio && !audioRuledOut,
+            });
             state.screenShareError = state.error;
             state.errorKind = "share";
             // Everything audio can do to a capture, it does to the whole capture:
@@ -7563,6 +7590,7 @@ export function createVoiceController(transport: RealtimeTransport) {
             // browser and every older shell.
             state.screenShareAudioFailed =
               askedForAudio &&
+              !audioRuledOut &&
               err instanceof Error &&
               err.name !== "NotAllowedError";
             // The audio graph the arm built is for a share that did not happen.
