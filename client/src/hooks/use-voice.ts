@@ -3297,8 +3297,11 @@ export function createVoiceController(transport: RealtimeTransport) {
     const wasOnPurpose = micMutedOnPurposePipeline === watched;
     micMutedOnPurposePipeline = null;
     micMutedEpisodeAt = null;
-    if (state.micNotice === "muted-by-system") {
+    // Samples are flowing again, so whatever the card said (muted, or a
+    // "lost" raised by a capture that has since come back) is no longer true.
+    if (state.micNotice !== null && state.micNotice !== undefined) {
       state.micNotice = null;
+      micLostPipeline = null;
       emit();
     }
     if (wasOnPurpose) {
@@ -3356,6 +3359,12 @@ export function createVoiceController(transport: RealtimeTransport) {
       outcome: allowed ? (attempt === 0 ? "reopen" : "retry") : "budget-exhausted",
     });
     if (!allowed) {
+      // A muted capture with no reopens left is still not a lost one: it may
+      // be a headset switch flipped more than three times in ten minutes.
+      if (fault === "capture-muted") {
+        concludeMutedOnPurpose(watched);
+        return;
+      }
       announceMicLost(watched);
       return;
     }

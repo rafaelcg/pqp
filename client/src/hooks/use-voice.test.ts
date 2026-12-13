@@ -5977,6 +5977,36 @@ describe("a microphone that goes quiet on its own", () => {
       expect(getUserMedia).toHaveBeenCalledTimes(3);
     });
 
+    it("never calls a muted capture lost when the reopen budget is spent", async () => {
+      const { getUserMedia, opened } = micDevices();
+      const voice = await connectedMeshCall();
+      // The three reopens the budget allows, used up by genuine faults.
+      for (let i = 0; i < 3; i++) {
+        opened[opened.length - 1]!.end();
+        await settle();
+        await settle();
+      }
+      expect(getUserMedia).toHaveBeenCalledTimes(4);
+      vi.useFakeTimers();
+      // A headset switch flipped once more: muted, no budget left.
+      opened[opened.length - 1]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(4);
+      expect(voice.getState().micNotice).toBe("muted-by-system");
+    });
+
+    it("clears a lost card when the capture delivers again (unmute)", async () => {
+      const { opened, control } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      control.failOpens = true;
+      opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(voice.getState().micNotice).toBe("lost");
+      opened[0]!.goUnmute();
+      expect(voice.getState().micNotice).toBeNull();
+    });
+
     it("does not retry a muted episode's reopen when that reopen fails", async () => {
       const { getUserMedia, opened, control } = micDevices();
       const voice = await connectedMeshCall();
