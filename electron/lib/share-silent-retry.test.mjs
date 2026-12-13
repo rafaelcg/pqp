@@ -104,7 +104,10 @@ describe("share silent retry (PQP-31)", () => {
     c.advance(SILENT_RETRY_WINDOW_MS + 1);
     assert.equal(retry.armWithReason(win), "expired");
 
-    // Another frame asking.
+    // Another frame that made a loopback request of its own, asking while
+    // `win`'s pick is what is remembered.
+    retry.take(true, otherWin);
+    retry.rememberLoopback({ id: "screen:1:0" }, otherWin);
     retry.take(true, win);
     retry.rememberLoopback(screen, win);
     assert.equal(retry.armWithReason(otherWin), "other-frame");
@@ -112,6 +115,33 @@ describe("share silent retry (PQP-31)", () => {
     // Loopback may have been answered, but the frame could not be read.
     retry.take(true, null);
     retry.rememberLoopback(screen, null);
+    assert.equal(retry.armWithReason(null), "unknown");
+  });
+
+  it("never lets another frame's request turn into no-loopback for this one", () => {
+    const retry = createShareSilentRetry();
+    // Window A's request is answered with loopback, then fails in Chromium.
+    retry.take(true, win);
+    retry.rememberLoopback(screen, win);
+    // Before A can arm, window B asks and is answered without loopback.
+    retry.take(true, otherWin);
+    // A is told its pick is gone, never that it carried no loopback.
+    assert.equal(retry.armWithReason(win), "expired");
+    // And B, whose request really carried none, still gets the certain answer.
+    assert.equal(retry.armWithReason(otherWin), "no-loopback");
+
+    // Same, with B answered WITH loopback: A is "other-frame", not "no-loopback".
+    retry.take(true, win);
+    retry.rememberLoopback(screen, win);
+    retry.take(true, otherWin);
+    retry.rememberLoopback({ id: "screen:1:0" }, otherWin);
+    assert.equal(retry.armWithReason(win), "other-frame");
+  });
+
+  it("gives no certain answer to a frame it has never seen or cannot read", () => {
+    const retry = createShareSilentRetry();
+    assert.equal(retry.armWithReason(win), "unknown");
+    retry.take(true, null);
     assert.equal(retry.armWithReason(null), "unknown");
   });
 

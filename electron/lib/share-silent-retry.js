@@ -51,11 +51,26 @@ function requesterKey(frame) {
 function createShareSilentRetry({ now = Date.now, windowMs = SILENT_RETRY_WINDOW_MS } = {}) {
   let remembered = null;
   let armed = false;
-  // What the most recent request was answered with, kept apart from
-  // `remembered` (which an arm can clear) so a refusal can say WHY:
-  // "none" the request carried no loopback (certain), "loopback" it did,
-  // "unknown" it may have, but its frame could not be read.
-  let lastRequest = "none";
+  // What each frame's most recent request was answered with, kept apart from
+  // `remembered` (which an arm can clear, and which any request clears) so a
+  // refusal can say WHY: "none" the request carried no loopback (certain),
+  // "loopback" it did. Per frame, never global: another window's request
+  // landing between this frame's failure and its arm must not turn into "your
+  // request carried no loopback". A frame that cannot be read has no record,
+  // and so never gets a certain answer.
+  const lastRequestByFrame = new Map();
+  const MAX_FRAMES = 16;
+
+  function noteRequest(requester, state) {
+    if (requester === null) {
+      return;
+    }
+    lastRequestByFrame.delete(requester);
+    lastRequestByFrame.set(requester, state);
+    if (lastRequestByFrame.size > MAX_FRAMES) {
+      lastRequestByFrame.delete(lastRequestByFrame.keys().next().value);
+    }
+  }
 
   function fresh(requester) {
     return (
@@ -77,14 +92,14 @@ function createShareSilentRetry({ now = Date.now, windowMs = SILENT_RETRY_WINDOW
         armed && audioRequested !== true && fresh(requester) ? remembered.source : null;
       remembered = null;
       armed = false;
-      lastRequest = "none";
+      noteRequest(requester, "none");
       return reuse;
     },
     /** The request `requester` just made was answered with loopback for `source`. */
     rememberLoopback(source, requester = null) {
       remembered = source && requester !== null ? { source, requester, at: now() } : null;
       armed = false;
-      lastRequest = !source ? "none" : requester === null ? "unknown" : "loopback";
+      noteRequest(requester, source ? "loopback" : "none");
     },
     /**
      * The page saw its request fail. True when a retry is now armed. Another
@@ -103,16 +118,17 @@ function createShareSilentRetry({ now = Date.now, windowMs = SILENT_RETRY_WINDOW
     /**
      * `arm()` with the reason for a refusal, for a page that must not guess.
      * `"armed"` is a retry ready. Only `"no-loopback"` is proof that sound was
-     * not what failed the capture: the request this frame just made was not
-     * answered with loopback. `"expired"`, `"other-frame"` and `"unknown"`
+     * not what failed the capture: the latest request THIS frame made was not
+     * answered with loopback (another frame's request never changes that). `"expired"`, `"other-frame"` and `"unknown"`
      * (an unreadable frame) say nothing about the sound either way.
      */
     armWithReason(requester = null) {
       let reason;
-      if (lastRequest === "none") {
-        reason = "no-loopback";
-      } else if (lastRequest === "unknown") {
+      const last = requester === null ? undefined : lastRequestByFrame.get(requester);
+      if (last === undefined) {
         reason = "unknown";
+      } else if (last === "none") {
+        reason = "no-loopback";
       } else if (remembered === null) {
         reason = "expired";
       } else if (remembered.requester !== requester) {
