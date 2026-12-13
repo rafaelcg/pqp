@@ -88,6 +88,7 @@ import { LinuxShareAudioHint } from "@/components/voice/linux-share-audio-hint";
 import { ShareSoundIndicator } from "@/components/voice/share-sound-indicator";
 import { CapacityNotice } from "@/components/voice/capacity-notice";
 import { MicFallbackNotice } from "@/components/voice/mic-fallback-notice";
+import { MicNotice } from "@/components/voice/mic-notice";
 import { AudioHealthNotice } from "@/components/voice/audio-health-notice";
 import { ShareGameCaptureNotice } from "@/components/voice/share-game-capture-notice";
 import { MacShareAudioPermissionNotice } from "@/components/voice/mac-share-audio-permission-notice";
@@ -2316,6 +2317,7 @@ function ActiveCall({
         visible={!chrome.hidden}
         onDismiss={onDismissMicFallbackNotice}
       />
+      <MicNotice kind={voiceState.micNotice ?? null} visible={!chrome.hidden} />
       {onRepairAudio && onDismissAudioHealthPrompt ? (
         <AudioHealthNotice
           prompt={voiceState.audioHealthPrompt ?? null}
@@ -2475,6 +2477,12 @@ function ActiveCall({
         }
       }}
     >
+      {/* The collapsed stage (an audio-only call) draws none of the bar's
+          notices and no notice strip, so the one about the microphone itself
+          rides in the bar. On a docked expanded stage `barNotices` has it. */}
+      {collapsed && (
+        <MicNotice kind={voiceState.micNotice ?? null} visible={!chrome.hidden} />
+      )}
       {showsDockedShareError(collapsed, voiceState) && voiceState.error && (
         <DockedShareError
           message={voiceState.error}

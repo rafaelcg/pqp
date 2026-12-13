@@ -519,6 +519,13 @@ export interface VoiceState {
    * `voice_audio_self_heal` off, and after the card was closed for the call.
    */
   audioHealthPrompt: AudioHealthPrompt | null;
+  /**
+   * A card about the microphone itself, above the call bar (`MicNotice`):
+   * "lost" is a capture that could not be brought back, "muted-by-system" a
+   * source that stays muted by the headset or the OS. Not `notice`, whose
+   * strip is only drawn on an expanded stage. Absent is null.
+   */
+  micNotice?: "lost" | "muted-by-system" | null;
   voiceChannelId: string | null;
   self: VoiceParticipant | null;
   speakingPeerIds: string[];
@@ -957,8 +964,6 @@ export class MicUnreadableError extends Error {
 /** How many other microphones to try after the chosen one and the default. */
 const MIC_FALLBACK_ATTEMPTS = 3;
 
-/** What started a mic recovery: a fault the watcher saw, or the device list moving. */
-type MicRecoveryCause = MicFault | "device-change";
 /**
  * Waits between reopens of a microphone that would not open (another app
  * holds it, the device is still gone). Two waits for three attempts, which is
@@ -968,6 +973,11 @@ type MicRecoveryCause = MicFault | "device-change";
 const MIC_RECOVERY_RETRY_MS = [3_000, 10_000];
 /** How often a fault that arrived mid-join or mid-resume asks if the call is up yet. */
 const MIC_RECOVERY_WAIT_MS = 2_000;
+/**
+ * How long after a muted episode's one reopen a second `mute` still counts as
+ * the same episode (muted on purpose) rather than a new fault.
+ */
+const MIC_MUTED_EPISODE_MS = 2 * 60_000;
 
 async function openMic(
   deviceId: string | undefined,
@@ -1866,6 +1876,16 @@ export function createVoiceController(transport: RealtimeTransport) {
    * told so: a `devicechange` (the headset plugged back in) tries it once more.
    */
   let micLostPipeline: MicPipeline | null = null;
+  /** The microphones listed when the person was told, to spot a REAL change. */
+  let micLostInputsKey: string | null = null;
+  /** One extra reopen per real change of that list, a few per call at most. */
+  const micDeviceRetryBudget = createMicRecoveryBudget(3, 10 * 60_000);
+  /** When a muted episode's one reopen happened. */
+  let micMutedEpisodeAt: number | null = null;
+  /** The capture that came back muted after its reopen: muted on purpose. */
+  let micMutedOnPurposePipeline: MicPipeline | null = null;
+  /** Stops listening for the raw capture's `unmute`; see `watchCurrentMic`. */
+  let disposeMicUnmuteWatch: (() => void) | null = null;
   /**
    * This seat was taken as audience: deliberately no microphone, and none was
    * ever asked for. Distinct from `pipeline === null` after a failed open,
@@ -2185,6 +2205,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     notice: null,
     micFallback: null,
     audioHealthPrompt: null,
+    micNotice: null,
     voiceChannelId: null,
     self: null,
     speakingPeerIds: [],
@@ -2417,6 +2438,7 @@ export function createVoiceController(transport: RealtimeTransport) {
         // the server to drop us if the room ever registered the join.
         stopMicPipeline(pipeline);
         pipeline = null;
+        resetMicRecovery();
         intendedChannelId = null;
         ringOnWelcomeChannelId = null;
         releaseCameraCapture();
@@ -2472,6 +2494,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     void teardownSfu();
     stopMicPipeline(pipeline);
     pipeline = null;
+    resetMicRecovery();
     // The room runs a transport this client cannot: the call, and the share
     // in it, end for that reason.
     releaseScreenCapture("transport-changed");
@@ -3075,7 +3098,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     }
     deviceChangeHandler = () => {
       void tryRecoverPreferredMic();
-      retryLostMic();
+      void retryLostMic();
     };
     navigator.mediaDevices.addEventListener("devicechange", deviceChangeHandler);
   }
@@ -3207,9 +3230,9 @@ export function createVoiceController(transport: RealtimeTransport) {
 
   /**
    * Reopen the microphone when the one being published has gone quiet on its
-   * own: the capture ended, or the context that clocks the published track
-   * stopped running. See `lib/mic-health.ts` for why the published track
-   * cannot tell us itself.
+   * own: the capture ended, it sat muted, or the context that clocks the
+   * published track stopped running. See `lib/mic-health.ts` for why the
+   * published track cannot tell us itself.
    *
    * Only on a connected call, and only for the pipeline still in use: a fault
    * on one that a leave, a device pick or a previous recovery already
@@ -3218,8 +3241,30 @@ export function createVoiceController(transport: RealtimeTransport) {
    * died is gone, and carrying mute, deafen and push-to-talk onto the new
    * track. Bounded by `micRecoveryBudget` so a device that dies on every open
    * cannot loop.
+   *
+   * A MUTED capture is the one fault that can be somebody's choice: a headset
+   * mute switch, an OS privacy switch or a phone call (iOS) all stop the source
+   * delivering and the browser can only say `mute`. So a muted episode gets AT
+   * MOST ONE reopen, and a fresh capture that comes back muted too is read as
+   * "muted on purpose": no more reopens, no budget spent, a quiet accurate
+   * card instead of "could not be reopened", and `mute` is no longer watched
+   * until an `unmute` ends the episode.
    */
   function watchCurrentMic(watched: MicPipeline) {
+    // A different capture than the one the card was about (a device picked by
+    // hand, a rejoin): whatever it said is history.
+    if (micMutedOnPurposePipeline !== null && micMutedOnPurposePipeline !== watched) {
+      micMutedOnPurposePipeline = null;
+      if (state.micNotice === "muted-by-system") {
+        state.micNotice = null;
+      }
+    }
+    if (micLostPipeline !== null && micLostPipeline !== watched) {
+      micLostPipeline = null;
+      if (state.micNotice === "lost") {
+        state.micNotice = null;
+      }
+    }
     disposeMicWatch?.();
     disposeMicWatch = watchMicHealth(
       {
@@ -3229,12 +3274,55 @@ export function createVoiceController(transport: RealtimeTransport) {
       (fault) => {
         void recoverMic(watched, fault);
       },
+      { watchMute: micMutedOnPurposePipeline !== watched },
     );
+    disposeMicUnmuteWatch?.();
+    const tracks = watched.rawStream.getAudioTracks();
+    const onUnmute = () => endMutedEpisode(watched);
+    for (const track of tracks) {
+      track.addEventListener?.("unmute", onUnmute);
+    }
+    disposeMicUnmuteWatch = () => {
+      for (const track of tracks) {
+        track.removeEventListener?.("unmute", onUnmute);
+      }
+    };
+  }
+
+  /** An `unmute` ends the episode: the next mute is a new one, watched afresh. */
+  function endMutedEpisode(watched: MicPipeline) {
+    if (pipeline !== watched) {
+      return;
+    }
+    const wasOnPurpose = micMutedOnPurposePipeline === watched;
+    micMutedOnPurposePipeline = null;
+    micMutedEpisodeAt = null;
+    if (state.micNotice === "muted-by-system") {
+      state.micNotice = null;
+      emit();
+    }
+    if (wasOnPurpose) {
+      watchCurrentMic(watched);
+    }
+  }
+
+  /** The reopened capture is muted too: somebody muted it on purpose. */
+  function concludeMutedOnPurpose(watched: MicPipeline) {
+    micMutedOnPurposePipeline = watched;
+    reportFaroEvent("voice.micRecovery", {
+      fault: "capture-muted",
+      transport: state.usingSfu ? "livekit" : "mesh",
+      outcome: "muted-on-purpose",
+    });
+    state.micNotice = "muted-by-system";
+    // Re-armed without the mute rule: the context and `ended` still count.
+    watchCurrentMic(watched);
+    emit();
   }
 
   async function recoverMic(
     watched: MicPipeline,
-    fault: MicRecoveryCause,
+    fault: MicFault,
     attempt = 0,
   ) {
     if (pipeline !== watched || state.status === "idle") {
@@ -3247,6 +3335,19 @@ export function createVoiceController(transport: RealtimeTransport) {
       // ends on its own the moment the pipeline is replaced or the call is.
       scheduleMicRecovery(watched, fault, attempt, MIC_RECOVERY_WAIT_MS);
       return;
+    }
+    if (fault === "capture-muted") {
+      const now = Date.now();
+      if (
+        micMutedOnPurposePipeline === watched ||
+        (micMutedEpisodeAt !== null && now - micMutedEpisodeAt < MIC_MUTED_EPISODE_MS)
+      ) {
+        // The one reopen of this episode already happened and the source is
+        // muted again: that is a choice, not a fault.
+        concludeMutedOnPurpose(watched);
+        return;
+      }
+      micMutedEpisodeAt = now;
     }
     const allowed = micRecoveryBudget.take(Date.now());
     reportFaroEvent("voice.micRecovery", {
@@ -3261,18 +3362,24 @@ export function createVoiceController(transport: RealtimeTransport) {
     const reopened = await swapPipeline("Failed to reopen microphone");
     if (reopened) {
       micLostPipeline = null;
+      // Whatever the card said about the old capture is no longer true. A
+      // fresh capture that is muted raises its own once its grace is over.
+      if (state.micNotice !== null) {
+        state.micNotice = null;
+      }
       if (attempt > 0 && state.error) {
         // The failed attempts before this one left their error up.
         state.error = null;
         state.errorKind = null;
-        emit();
       }
+      emit();
       return;
     }
     // The device would not open (another app holds it, it is still gone).
     // `watched` is still the pipeline in use and its watcher already fired, so
-    // without this nothing would ever try again.
-    const delay = MIC_RECOVERY_RETRY_MS[attempt];
+    // without this nothing would ever try again. Not for a muted episode: that
+    // gets its one reopen, and a failure of it is reported as it is.
+    const delay = fault === "capture-muted" ? undefined : MIC_RECOVERY_RETRY_MS[attempt];
     if (delay !== undefined && pipeline === watched) {
       scheduleMicRecovery(watched, fault, attempt + 1, delay);
       return;
@@ -3282,7 +3389,7 @@ export function createVoiceController(transport: RealtimeTransport) {
 
   function scheduleMicRecovery(
     watched: MicPipeline,
-    fault: MicRecoveryCause,
+    fault: MicFault,
     attempt: number,
     delayMs: number,
   ) {
@@ -3297,31 +3404,94 @@ export function createVoiceController(transport: RealtimeTransport) {
 
   /**
    * The microphone is gone and could not be reopened: say so, once, where the
-   * person will see it, because the mute button still reads "unmuted".
+   * person will see it, because the mute button still reads "unmuted". A card
+   * above the call bar (`MicNotice`), not the stage's notice strip: that one
+   * is only drawn on an expanded stage, and an audio-only call is collapsed.
    */
   function announceMicLost(watched: MicPipeline) {
     if (pipeline !== watched || state.status === "idle") {
       return;
     }
     micLostPipeline = watched;
+    void snapshotAudioInputs().then((key) => {
+      micLostInputsKey = key;
+    });
     reportFaroEvent("voice.micRecovery", {
       fault: "none",
       transport: state.usingSfu ? "livekit" : "mesh",
       outcome: "gave-up",
     });
-    state.notice = translateMessage("voice.notice.micLost");
+    state.micNotice = "lost";
     emit();
   }
 
-  /** The device list changed after a lost microphone: one more try. */
-  function retryLostMic() {
+  /** The set of microphones the browser lists, as one comparable string. */
+  async function snapshotAudioInputs(): Promise<string | null> {
+    try {
+      const { inputs } = await listAudioDevices();
+      return inputs
+        .map((input) => input.deviceId)
+        .sort()
+        .join("|");
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * A `devicechange` after giving up: one more reopen per REAL change of the
+   * list of microphones (the headset plugged back in), never per event. A
+   * reopen can itself raise `devicechange` (reported on Firefox) with the list
+   * unchanged, which is why the ids are compared. It has a small budget of its
+   * own and never touches `micRecoveryBudget`, so it cannot loop past it.
+   */
+  async function retryLostMic() {
     const lost = micLostPipeline;
     if (!lost || pipeline !== lost || state.status !== "connected") {
       return;
     }
+    const key = await snapshotAudioInputs();
+    if (
+      key === null ||
+      micLostPipeline !== lost ||
+      pipeline !== lost ||
+      key === micLostInputsKey
+    ) {
+      return;
+    }
+    micLostInputsKey = key;
+    if (!micDeviceRetryBudget.take(Date.now())) {
+      return;
+    }
+    reportFaroEvent("voice.micRecovery", {
+      fault: "device-change",
+      transport: state.usingSfu ? "livekit" : "mesh",
+      outcome: "retry",
+    });
+    if (await swapPipeline("Failed to reopen microphone")) {
+      micLostPipeline = null;
+      state.micNotice = null;
+      state.error = null;
+      state.errorKind = null;
+      emit();
+    }
+  }
+
+  /** Leave or teardown: nothing about this microphone is pending any more. */
+  function resetMicRecovery() {
+    if (micRecoveryTimer !== null) {
+      clearTimeout(micRecoveryTimer);
+      micRecoveryTimer = null;
+    }
+    disposeMicUnmuteWatch?.();
+    disposeMicUnmuteWatch = null;
     micLostPipeline = null;
+    micLostInputsKey = null;
+    micMutedOnPurposePipeline = null;
+    micMutedEpisodeAt = null;
+    micDeviceRetryBudget.reset();
     micRecoveryBudget.reset();
-    void recoverMic(lost, "device-change", 1);
+    state.micNotice = null;
   }
 
   /**
@@ -5650,6 +5820,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     // last one closed it: "the rest of the call" ends here.
     activeMicFallback = null;
     dismissedMicFallbackKey = null;
+    resetMicRecovery();
     unregisterSoundboard?.();
     unregisterSoundboard = null;
     state = {
@@ -5672,6 +5843,7 @@ export function createVoiceController(transport: RealtimeTransport) {
       notice: null,
       micFallback: null,
       audioHealthPrompt: null,
+      micNotice: null,
       voiceChannelId: null,
       self: null,
       speakingPeerIds: [],

@@ -84,6 +84,14 @@ export function watchMicHealth(
     resumeTimeoutMs?: number;
     muteGraceMs?: number;
     /**
+     * False stops listening for `mute` altogether (`ended` and the context are
+     * still watched). The controller turns it off after a reopened capture
+     * came back muted too: a source that stays muted across a fresh open is
+     * muted on purpose (a headset switch, an OS privacy switch, a phone call),
+     * and reopening it again can only spend the budget.
+     */
+    watchMute?: boolean;
+    /**
      * A page the user cannot see: WebKit mutes capture for a backgrounded tab
      * and gives it back on return, and reopening then would fail. A muted
      * capture is not declared lost while this says true.
@@ -107,6 +115,12 @@ export function watchMicHealth(
   let done = false;
   let resumeTimer: unknown = null;
   let muteTimer: unknown = null;
+  const watchMute = options.watchMute !== false;
+  // The page was hidden at an earlier check. WebKit hands capture back on
+  // return and its `unmute` lands a moment AFTER `visibilitychange`, so the
+  // first check that finds the page visible gives it one more grace period
+  // instead of judging in that very moment.
+  let sawHidden = false;
 
   const fault = (kind: MicFault) => {
     if (done) {
@@ -136,19 +150,26 @@ export function watchMicHealth(
       return;
     }
     if (isPageHidden()) {
+      sawHidden = true;
+      muteTimer = setTimer(checkMuted, muteGraceMs);
+      return;
+    }
+    if (sawHidden) {
+      sawHidden = false;
       muteTimer = setTimer(checkMuted, muteGraceMs);
       return;
     }
     fault("capture-muted");
   };
   const onTrackMute = () => {
-    if (done || muteTimer !== null) {
+    if (done || !watchMute || muteTimer !== null) {
       return;
     }
     muteTimer = setTimer(checkMuted, muteGraceMs);
   };
   const onTrackUnmute = () => {
     if (!anyMuted()) {
+      sawHidden = false;
       clearMuteTimer();
     }
   };
@@ -219,7 +240,7 @@ export function watchMicHealth(
   if (tracks.some((track) => track.readyState === "ended")) {
     queueMicrotask(() => fault("capture-ended"));
   } else {
-    if (anyMuted()) {
+    if (watchMute && anyMuted()) {
       onTrackMute();
     }
     if (context.state === "suspended") {

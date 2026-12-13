@@ -150,7 +150,45 @@ describe("watchMicHealth", () => {
       expect(clock.pending).toHaveLength(1);
       hidden = false;
       clock.pending.shift()!.fn();
+      clock.pending.shift()!.fn();
       expect(onFault).toHaveBeenCalledWith("capture-muted");
+    });
+
+    it("gives unmute a fresh grace in the first moment after the page becomes visible", () => {
+      const t = target();
+      const clock = timers();
+      let hidden = true;
+      const onFault = vi.fn();
+      watchMicHealth({ tracks: [t.track], context: t.context }, onFault, {
+        ...clock.options,
+        isPageHidden: () => hidden,
+      });
+      t.track.muted = true;
+      t.fire("mute");
+      clock.pending.shift()!.fn();
+      // The tab came back and the next check lands before WebKit's `unmute`.
+      hidden = false;
+      clock.pending.shift()!.fn();
+      expect(onFault).not.toHaveBeenCalled();
+      expect(clock.pending).toHaveLength(1);
+      // Still muted a whole grace later: now it counts.
+      clock.pending.shift()!.fn();
+      expect(onFault).toHaveBeenCalledWith("capture-muted");
+    });
+
+    it("does not watch mute at all when told not to, but still watches ended", () => {
+      const t = target();
+      t.track.muted = true;
+      const clock = timers();
+      const onFault = vi.fn();
+      watchMicHealth({ tracks: [t.track], context: t.context }, onFault, {
+        ...clock.options,
+        watchMute: false,
+      });
+      t.fire("mute");
+      expect(clock.pending).toHaveLength(0);
+      t.fire("ended");
+      expect(onFault).toHaveBeenCalledWith("capture-ended");
     });
 
     it("reports a capture that was already muted when the watch began", () => {
