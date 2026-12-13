@@ -2143,6 +2143,8 @@
   "voice.error.shareBlocked": "Se bloqueó o canceló la pantalla compartida.",
   "voice.error.shareAudioUnavailable": "No se pudo abrir el audio de esa pantalla, así que no se compartió nada. Solo una pestaña de Chrome tiene audio para dar: elige \"Pestaña de Chrome\", marca \"Compartir también el audio de la pestaña\" e intenta de nuevo. Una ventana nunca tiene sonido, y una pantalla completa solo en Windows.",
   "voice.error.shareAudioUnavailable_desktop": "No se pudo abrir el sonido de esa pantalla, así que no se compartió nada. En la app, solo una pantalla completa en Windows puede llevar sonido. Comparte sin sonido, o abre pqp en Chrome y comparte una pestaña si el sonido importa.",
+  "voice.error.shareCaptureUnavailable": "No se pudo empezar a capturar esa pantalla, y no es por el sonido. Prueba con otra pantalla o ventana, o cierra el juego que esté en pantalla completa exclusiva e inténtalo de nuevo.",
+  "voice.error.shareCaptureUnavailableUnsure": "No se pudo empezar a capturar esa pantalla. Puede ser el sonido o la imagen. Inténtalo de nuevo, o comparte sin sonido.",
   "voice.error.shareNeedsAppUpdate": "Actualiza la app de escritorio de pqp para compartir tu pantalla.",
   "voice.error.shareShellRefused": "No se compartió la pantalla: el selector se cerró sin ninguna pantalla elegida. Prueba de nuevo. Si el selector ni siquiera se abre, cierra pqp por completo y vuelve a abrirlo.",
   "voice.error.sharePickerBusy": "El selector de pantalla ya está abierto. Elige ahí lo que quieres compartir.",

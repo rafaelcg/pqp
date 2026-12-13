@@ -145,6 +145,11 @@ const SHARE_CAPABILITIES = Object.freeze({
    */
   silentRetry: true,
   /**
+   * `shareSilentRetryArmReason()` exists: the same arm, answering why it
+   * refused. Absent in older shells, which only answer a boolean.
+   */
+  silentRetryReason: true,
+  /**
    * Every refusal of a display-media request reaches the page as the same
    * `AbortError: Invalid capture constraints` (a Cancel, a picker that never
    * loaded, a second request while one is open). This binary answers
@@ -301,6 +306,16 @@ contextBridge.exposeInMainWorld("pqpDesktop", {
    */
   shareSilentRetryArm() {
     return ipcRenderer.invoke("pqp:share-silent-retry-arm");
+  },
+
+  /**
+   * `shareSilentRetryArm()` with a reason: `"armed"`, or why not
+   * (`"no-loopback"`, `"expired"`, `"other-frame"`, `"unknown"`). Only
+   * `"no-loopback"` proves the sound was not what failed
+   * (`capabilities.silentRetryReason`).
+   */
+  shareSilentRetryArmReason() {
+    return ipcRenderer.invoke("pqp:share-silent-retry-arm-reason");
   },
 
   /**

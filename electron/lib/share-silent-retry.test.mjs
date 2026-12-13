@@ -87,6 +87,71 @@ describe("share silent retry (PQP-31)", () => {
     assert.equal(retry.take(false, null), null);
   });
 
+  it("says why an arm was refused, and only no-loopback proves the sound was not asked", () => {
+    const c = clock();
+    const retry = createShareSilentRetry({ now: c.now });
+    // A request answered with no loopback: the one certain case.
+    assert.equal(retry.take(true, win), null);
+    assert.equal(retry.armWithReason(win), "no-loopback");
+
+    // Answered with loopback: armed.
+    retry.rememberLoopback(screen, win);
+    assert.equal(retry.armWithReason(win), "armed");
+
+    // Expired.
+    retry.take(true, win);
+    retry.rememberLoopback(screen, win);
+    c.advance(SILENT_RETRY_WINDOW_MS + 1);
+    assert.equal(retry.armWithReason(win), "expired");
+
+    // Another frame that made a loopback request of its own, asking while
+    // `win`'s pick is what is remembered.
+    retry.take(true, otherWin);
+    retry.rememberLoopback({ id: "screen:1:0" }, otherWin);
+    retry.take(true, win);
+    retry.rememberLoopback(screen, win);
+    assert.equal(retry.armWithReason(otherWin), "other-frame");
+
+    // Loopback may have been answered, but the frame could not be read.
+    retry.take(true, null);
+    retry.rememberLoopback(screen, null);
+    assert.equal(retry.armWithReason(null), "unknown");
+  });
+
+  it("never lets another frame's request turn into no-loopback for this one", () => {
+    const retry = createShareSilentRetry();
+    // Window A's request is answered with loopback, then fails in Chromium.
+    retry.take(true, win);
+    retry.rememberLoopback(screen, win);
+    // Before A can arm, window B asks and is answered without loopback.
+    retry.take(true, otherWin);
+    // A is told its pick is gone, never that it carried no loopback.
+    assert.equal(retry.armWithReason(win), "expired");
+    // And B, whose request really carried none, still gets the certain answer.
+    assert.equal(retry.armWithReason(otherWin), "no-loopback");
+
+    // Same, with B answered WITH loopback: A is "other-frame", not "no-loopback".
+    retry.take(true, win);
+    retry.rememberLoopback(screen, win);
+    retry.take(true, otherWin);
+    retry.rememberLoopback({ id: "screen:1:0" }, otherWin);
+    assert.equal(retry.armWithReason(win), "other-frame");
+  });
+
+  it("gives no certain answer to a frame it has never seen or cannot read", () => {
+    const retry = createShareSilentRetry();
+    assert.equal(retry.armWithReason(win), "unknown");
+    retry.take(true, null);
+    assert.equal(retry.armWithReason(null), "unknown");
+  });
+
+  it("keeps the boolean arm exactly as it was for shells and pages that use it", () => {
+    const retry = createShareSilentRetry();
+    retry.rememberLoopback(screen, win);
+    assert.equal(retry.armWithReason(win), "armed");
+    assert.equal(retry.take(false, win), screen);
+  });
+
   it("remembers nothing for a request whose frame is unknown", () => {
     const retry = createShareSilentRetry();
     retry.rememberLoopback(screen, null);
@@ -122,6 +187,17 @@ describe("share silent retry (PQP-31)", () => {
     assert.ok(at > 0, "arm handler registered through the origin-checking guard");
     const handler = main.slice(at, at + 300);
     assert.match(handler, /shareSilentRetry\.arm\(requesterKey\(event\.senderFrame\)\)/);
+  });
+
+  it("answers the reason for a refusal on its own channel, behind the same guard", () => {
+    const at = main.indexOf('ipcGuard.handle(\n    "pqp:share-silent-retry-arm-reason"');
+    assert.ok(at > 0, "reason handler registered through the origin-checking guard");
+    assert.match(
+      main.slice(at, at + 300),
+      /shareSilentRetry\.armWithReason\(requesterKey\(event\.senderFrame\)\)/,
+    );
+    assert.match(preload, /silentRetryReason: true/);
+    assert.match(preload, /ipcRenderer\.invoke\("pqp:share-silent-retry-arm-reason"\)/);
   });
 
   it("is published to the page as a capability and a bridge method", () => {

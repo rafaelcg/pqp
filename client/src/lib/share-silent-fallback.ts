@@ -22,8 +22,26 @@ export interface SilentShareRetryInput {
   /** What the failed request asked for. */
   options: ScreenCaptureOptions;
   env: Pick<ScreenCaptureEnvironment, "isDesktopShell">;
-  desktop: Pick<PqpDesktop, "capabilities" | "shareSilentRetryArm"> | null | undefined;
+  desktop:
+    | Pick<PqpDesktop, "capabilities" | "shareSilentRetryArm" | "shareSilentRetryArmReason">
+    | null
+    | undefined;
   getDisplayMedia: (options: ScreenCaptureOptions) => Promise<MediaStream>;
+  /**
+   * Called only when this attempt PROVED sound was not what failed the
+   * capture: a shell that says so explicitly (`"no-loopback"`, the request it
+   * just answered carried no loopback), or the same surface failing again with
+   * no sound requested at all. The caller then words the error as the
+   * picture's problem and stops offering "share without sound".
+   */
+  onAudioRuledOut?: () => void;
+  /**
+   * Called when the shell declined to arm a retry without proving anything: a
+   * shell that only answers a boolean, or a reason of `expired`,
+   * `other-frame` or `unknown`. Sound is neither blamed nor cleared, so the
+   * caller keeps "share without sound" on offer.
+   */
+  onArmInconclusive?: () => void;
 }
 
 /**
@@ -75,12 +93,33 @@ export async function retryShareWithoutSound(
     return null;
   }
   let armed = false;
+  let provenNoLoopback = false;
   try {
-    armed = (await input.desktop?.shareSilentRetryArm?.()) === true;
+    const desktop = input.desktop;
+    if (
+      desktop?.capabilities?.silentRetryReason === true &&
+      typeof desktop.shareSilentRetryArmReason === "function"
+    ) {
+      const reason = await desktop.shareSilentRetryArmReason();
+      armed = reason === "armed";
+      provenNoLoopback = reason === "no-loopback";
+    } else {
+      armed = (await desktop?.shareSilentRetryArm?.()) === true;
+    }
   } catch {
+    // The arm itself failed (the bridge went away): no evidence either way.
+    input.onArmInconclusive?.();
     return null;
   }
   if (!armed) {
+    // A bare `false` is ambiguous: the request carried no loopback, OR the
+    // remembered pick expired, OR the asking frame could not be read. Only a
+    // shell that says "no-loopback" proves the picture was the problem.
+    if (provenNoLoopback) {
+      input.onAudioRuledOut?.();
+    } else {
+      input.onArmInconclusive?.();
+    }
     return null;
   }
   try {
@@ -91,6 +130,8 @@ export async function retryShareWithoutSound(
     return stream;
   } catch (retryErr) {
     console.warn("[share] silent retry failed", retryErr);
+    // The same surface, asked for with no sound at all, failed too.
+    input.onAudioRuledOut?.();
     return null;
   }
 }
