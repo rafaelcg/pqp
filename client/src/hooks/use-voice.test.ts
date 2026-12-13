@@ -582,6 +582,78 @@ describe("screen share audio", () => {
     });
   });
 
+  /**
+   * Feedback 135 (2026-12-09): a Chrome-on-Windows presenter picked a window,
+   * pressed Share and got a silent share with nothing to say so.
+   */
+  describe("the no-sound hint for a browser share", () => {
+    const WINDOWS_CHROME =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+    const MAC_CHROME =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+    const WINDOWS_FIREFOX =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:130.0) Gecko/20100101 Firefox/130.0";
+
+    function asBrowser(userAgent: string) {
+      Object.defineProperty(globalThis.navigator, "userAgent", {
+        configurable: true,
+        value: userAgent,
+      });
+    }
+
+    afterEach(() => {
+      // Back to the runtime's own getter.
+      delete (globalThis.navigator as unknown as Record<string, unknown>).userAgent;
+    });
+
+    it("tells a Windows Chrome presenter once, when the share starts with no sound", async () => {
+      asBrowser(WINDOWS_CHROME);
+      displayMedia = async () => fakeCapture("cap-window", false, "window");
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare();
+
+      expect(voice.getState().isSharingScreenAudio).toBe(false);
+      expect(voice.getState().notice).toBe(translateMessage("voice.notice.shareNoSound"));
+    });
+
+    it("says tab only where the browser cannot carry the whole screen's sound", async () => {
+      asBrowser(MAC_CHROME);
+      displayMedia = async () => fakeCapture("cap-window-mac", false, "window");
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare();
+
+      expect(voice.getState().notice).toBe(translateMessage("voice.notice.shareNoSoundTab"));
+    });
+
+    it("stays quiet when the share carries sound", async () => {
+      asBrowser(WINDOWS_CHROME);
+      displayMedia = async () => fakeCapture("cap-tab", true, "browser");
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare();
+
+      expect(voice.getState().isSharingScreenAudio).toBe(true);
+      expect(voice.getState().notice).toBeNull();
+    });
+
+    it("stays quiet in a watch party, whose setup sheet already says it", async () => {
+      asBrowser(WINDOWS_CHROME);
+      displayMedia = async () => fakeCapture("cap-party", false, "window");
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare(false, { watchParty: true });
+
+      expect(voice.getState().notice).toBeNull();
+    });
+
+    it("stays quiet in a browser that has no share-audio box to tick", async () => {
+      asBrowser(WINDOWS_FIREFOX);
+      displayMedia = async () => fakeCapture("cap-firefox", false, "window");
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare();
+
+      expect(voice.getState().notice).toBeNull();
+    });
+  });
+
   it("asks for the machine's audio only when the caller opted in", async () => {
     const { voice } = await connectedMesh();
     await voice.startScreenShare(true);

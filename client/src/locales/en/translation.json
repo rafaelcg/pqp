@@ -2086,6 +2086,8 @@
   "voice.notice.nativeShareAudioFailed": "The app could not capture that window's sound, so you are sharing without sound. The next share goes back to the usual way.",
   "voice.notice.nativeShareAudioEnded": "The app lost the sound capture for this share, so it is now going out without sound. The next share goes back to the usual way.",
   "voice.notice.shareAudioFallback": "Your computer's sound could not be opened, so your screen is being shared without sound. If the sound matters, open pqp in Chrome and share a tab with \"Also share tab audio\".",
+  "voice.notice.shareNoSound": "Your share has no sound. To send the sound, share a tab or the entire screen and tick \"Share audio\".",
+  "voice.notice.shareNoSoundTab": "Your share has no sound. To send the sound, share a Chrome tab and tick \"Also share tab audio\".",
   "voice.notice.watchPartyShareSilentTitle": "Your audience has no sound.",
   "voice.notice.watchPartyShareSilent": "Your computer's sound could not be opened, so the watch party is going out with picture only. For sound, stop sharing and share again from pqp in Chrome, picking a tab with \"Also share tab audio\".",
   "voice.notice.systemAudioStripped": "Computer sound was left out of this share. On this Windows version it would have sent the call with it.",
