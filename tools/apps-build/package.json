@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@pqp/shared": "workspace:*",
-    "vite": "6.4.3"
+    "vite": "8.4.0"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
