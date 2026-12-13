@@ -2131,6 +2131,7 @@
   "voice.error.shareAudioUnavailable": "Não deu pra pegar o áudio dessa tela, então nada foi compartilhado. Só aba do Chrome tem áudio pra dar: escolhe \"Guia do Chrome\", marca \"Também compartilhar áudio da guia\" e tenta de novo. Janela nunca tem som, e tela inteira só no Windows.",
   "voice.error.shareAudioUnavailable_desktop": "Não deu pra pegar o som dessa tela, então nada foi compartilhado. No app, só tela inteira no Windows consegue levar som. Compartilha sem som, ou abre o pqp no Chrome e compartilha uma guia se o som for o importante.",
   "voice.error.shareCaptureUnavailable": "Não deu pra começar a captura dessa tela, e não é por causa do som. Tenta outra tela ou janela, ou fecha o jogo que estiver em tela cheia exclusiva e tenta de novo.",
+  "voice.error.shareCaptureUnavailableUnsure": "Não deu pra começar a captura dessa tela. Pode ser o som ou a imagem. Tenta de novo, ou compartilha sem som.",
   "voice.error.shareNeedsAppUpdate": "Atualiza o app do pqp pra compartilhar a tela.",
   "voice.error.shareShellRefused": "A tela não foi compartilhada: a janela de escolha fechou sem nenhuma tela escolhida. Tenta de novo. Se ela nem abrir, fecha o pqp de vez e abre de novo.",
   "voice.error.sharePickerBusy": "A janela pra escolher a tela já tá aberta. Escolhe ali o que tu quer compartilhar.",

@@ -1365,12 +1365,30 @@ function micErrorMessage(err: unknown): string {
 }
 
 /**
- * `audioRequested: false` is the caller saying sound cannot be what failed:
- * the request carried none, or the same surface failed again without it.
+ * Which source Chromium says it could not start. `NotReadableError` words it
+ * ("Could not start video source" / "Could not start audio source"); anything
+ * else, including a message in another language, is `"unknown"`.
+ */
+function failedCaptureSource(err: unknown): "video" | "audio" | "unknown" {
+  const message = err instanceof Error ? (err.message ?? "") : "";
+  if (/video source/i.test(message)) {
+    return "video";
+  }
+  if (/audio source/i.test(message)) {
+    return "audio";
+  }
+  return "unknown";
+}
+
+/**
+ * `audioRequested: false` is the caller PROVING sound cannot be what failed:
+ * the request carried none, the shell said so, or the same surface failed
+ * again without it. `armInconclusive` is the shell declining to arm a silent
+ * retry without proving anything, which blames nothing and clears nothing.
  */
 function screenShareErrorMessage(
   err: unknown,
-  opts: { audioRequested?: boolean } = {},
+  opts: { audioRequested?: boolean; armInconclusive?: boolean } = {},
 ): string {
   if (!(err instanceof Error)) {
     return translateMessage("voice.error.shareFailed");
@@ -1403,10 +1421,16 @@ function screenShareErrorMessage(
     // at it is how a Windows user who unticked the sound box (QG, 12 Dec 2026)
     // was told "could not get the sound" for a picture that would not start,
     // and was then offered a "share without sound" that failed the same way.
-    const videoSource = /video source/i.test(err.message ?? "");
-    if (opts.audioRequested === false || videoSource) {
+    const failed = failedCaptureSource(err);
+    if (opts.audioRequested === false || failed === "video") {
       console.warn("[share] screen capture could not start:", err.message);
       return translateMessage("voice.error.shareCaptureUnavailable");
+    }
+    // The shell would not say whether sound was involved and Chromium did not
+    // name a source either: blame neither, keep the recovery button.
+    if (opts.armInconclusive === true && failed === "unknown") {
+      console.warn("[share] screen capture could not start:", err.message);
+      return translateMessage("voice.error.shareCaptureUnavailableUnsure");
     }
     // "Could not start audio source", verbatim, in English, is what a user hit
     // in the QG on 24 Aug 2026. It is thrown when the picked surface's audio
@@ -7517,6 +7541,8 @@ export function createVoiceController(transport: RealtimeTransport) {
       // problem: the failure is the picture, and the sound-worded error and
       // the "share without sound" button would both be wrong.
       let audioRuledOut = false;
+      // Set when the shell declined to arm a retry without proving anything.
+      let armInconclusive = false;
       try {
         stream = await navigator.mediaDevices.getDisplayMedia(options);
       } catch (err) {
@@ -7528,6 +7554,9 @@ export function createVoiceController(transport: RealtimeTransport) {
           getDisplayMedia: (retry) => navigator.mediaDevices.getDisplayMedia(retry),
           onAudioRuledOut: () => {
             audioRuledOut = true;
+          },
+          onArmInconclusive: () => {
+            armInconclusive = true;
           },
         });
         // The desktop shell answered with nothing. Every such answer is
@@ -7578,6 +7607,7 @@ export function createVoiceController(transport: RealtimeTransport) {
             recordCaptureFailed(err, askedForAudio);
             state.error = screenShareErrorMessage(err, {
               audioRequested: askedForAudio && !audioRuledOut,
+              armInconclusive,
             });
             state.screenShareError = state.error;
             state.errorKind = "share";
@@ -7591,6 +7621,8 @@ export function createVoiceController(transport: RealtimeTransport) {
             state.screenShareAudioFailed =
               askedForAudio &&
               !audioRuledOut &&
+              // Chromium itself named the picture: sound is not on trial.
+              failedCaptureSource(err) !== "video" &&
               err instanceof Error &&
               err.name !== "NotAllowedError";
             // The audio graph the arm built is for a share that did not happen.

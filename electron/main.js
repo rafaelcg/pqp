@@ -2771,6 +2771,14 @@ if (probingShareAudio) {
     { rejected: false },
   );
 
+  // The same arm, with the reason for a refusal ("no-loopback" is the only one
+  // that proves sound was not the failure). `capabilities.silentRetryReason`.
+  ipcGuard.handle(
+    "pqp:share-silent-retry-arm-reason",
+    (event) => shareSilentRetry.armWithReason(requesterKey(event.senderFrame)),
+    { rejected: "unknown" },
+  );
+
   // The request this frame just made was answered with nothing, and the page
   // saw `AbortError: Invalid capture constraints`. Which refusal it was, once
   // (`lib/share-refusal.js`); null when there is nothing to say.

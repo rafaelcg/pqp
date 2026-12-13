@@ -43,6 +43,13 @@ export interface PqpDesktop {
    */
   shareSilentRetryArm?(): Promise<boolean>;
   /**
+   * `shareSilentRetryArm` with the reason for a refusal. Only `"no-loopback"`
+   * proves the sound was not what failed. See `capabilities.silentRetryReason`.
+   */
+  shareSilentRetryArmReason?(): Promise<
+    "armed" | "no-loopback" | "expired" | "other-frame" | "unknown"
+  >;
+  /**
    * The share just requested was answered with nothing, which the page sees
    * as `AbortError: Invalid capture constraints` whatever the cause. Which
    * refusal it was, once, or null. See `capabilities.shareRefusalReason` and
@@ -317,6 +324,8 @@ export interface DesktopShareCapabilities {
    * sound on the same surface, with no second picker. Absent before it.
    */
   silentRetry?: boolean;
+  /** The shell answers `shareSilentRetryArmReason()`. Absent before it. */
+  silentRetryReason?: boolean;
   /**
    * The shell answers `shareRefusalReason()`: why it answered a share
    * request with nothing (a Cancel, a picker that never loaded, a second

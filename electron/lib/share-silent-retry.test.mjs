@@ -87,6 +87,41 @@ describe("share silent retry (PQP-31)", () => {
     assert.equal(retry.take(false, null), null);
   });
 
+  it("says why an arm was refused, and only no-loopback proves the sound was not asked", () => {
+    const c = clock();
+    const retry = createShareSilentRetry({ now: c.now });
+    // A request answered with no loopback: the one certain case.
+    assert.equal(retry.take(true, win), null);
+    assert.equal(retry.armWithReason(win), "no-loopback");
+
+    // Answered with loopback: armed.
+    retry.rememberLoopback(screen, win);
+    assert.equal(retry.armWithReason(win), "armed");
+
+    // Expired.
+    retry.take(true, win);
+    retry.rememberLoopback(screen, win);
+    c.advance(SILENT_RETRY_WINDOW_MS + 1);
+    assert.equal(retry.armWithReason(win), "expired");
+
+    // Another frame asking.
+    retry.take(true, win);
+    retry.rememberLoopback(screen, win);
+    assert.equal(retry.armWithReason(otherWin), "other-frame");
+
+    // Loopback may have been answered, but the frame could not be read.
+    retry.take(true, null);
+    retry.rememberLoopback(screen, null);
+    assert.equal(retry.armWithReason(null), "unknown");
+  });
+
+  it("keeps the boolean arm exactly as it was for shells and pages that use it", () => {
+    const retry = createShareSilentRetry();
+    retry.rememberLoopback(screen, win);
+    assert.equal(retry.armWithReason(win), "armed");
+    assert.equal(retry.take(false, win), screen);
+  });
+
   it("remembers nothing for a request whose frame is unknown", () => {
     const retry = createShareSilentRetry();
     retry.rememberLoopback(screen, null);
@@ -122,6 +157,17 @@ describe("share silent retry (PQP-31)", () => {
     assert.ok(at > 0, "arm handler registered through the origin-checking guard");
     const handler = main.slice(at, at + 300);
     assert.match(handler, /shareSilentRetry\.arm\(requesterKey\(event\.senderFrame\)\)/);
+  });
+
+  it("answers the reason for a refusal on its own channel, behind the same guard", () => {
+    const at = main.indexOf('ipcGuard.handle(\n    "pqp:share-silent-retry-arm-reason"');
+    assert.ok(at > 0, "reason handler registered through the origin-checking guard");
+    assert.match(
+      main.slice(at, at + 300),
+      /shareSilentRetry\.armWithReason\(requesterKey\(event\.senderFrame\)\)/,
+    );
+    assert.match(preload, /silentRetryReason: true/);
+    assert.match(preload, /ipcRenderer\.invoke\("pqp:share-silent-retry-arm-reason"\)/);
   });
 
   it("is published to the page as a capability and a bridge method", () => {

@@ -121,17 +121,77 @@ describe("retryShareWithoutSound", () => {
     expect(getDisplayMedia).not.toHaveBeenCalled();
   });
 
-  it("says sound was ruled out when the shell had no loopback to retry", async () => {
+  it("does not rule sound out on a bare false, which could mean anything", async () => {
     const onAudioRuledOut = vi.fn();
-    await retryShareWithoutSound({
+    const onArmInconclusive = vi.fn();
+    const stream = await retryShareWithoutSound({
       err: named("NotReadableError"),
       options: audioOptions,
       env: { isDesktopShell: true },
       desktop: shell({ shareSilentRetryArm: vi.fn(async () => false) }),
       getDisplayMedia: vi.fn(async () => fakeStream),
       onAudioRuledOut,
+      onArmInconclusive,
+    });
+    expect(stream).toBeNull();
+    expect(onAudioRuledOut).not.toHaveBeenCalled();
+    expect(onArmInconclusive).toHaveBeenCalledTimes(1);
+  });
+
+  function reasonShell(reason: string) {
+    const base = shell();
+    return shell({
+      capabilities: { ...base.capabilities, silentRetryReason: true },
+      shareSilentRetryArmReason: vi.fn(async () => reason),
+    });
+  }
+
+  it("rules sound out only when the shell explicitly says no loopback", async () => {
+    const onAudioRuledOut = vi.fn();
+    const onArmInconclusive = vi.fn();
+    await retryShareWithoutSound({
+      err: named("NotReadableError"),
+      options: audioOptions,
+      env: { isDesktopShell: true },
+      desktop: reasonShell("no-loopback"),
+      getDisplayMedia: vi.fn(async () => fakeStream),
+      onAudioRuledOut,
+      onArmInconclusive,
     });
     expect(onAudioRuledOut).toHaveBeenCalledTimes(1);
+    expect(onArmInconclusive).not.toHaveBeenCalled();
+  });
+
+  it.each(["expired", "other-frame", "unknown"])(
+    "keeps sound on trial when the shell's reason is %s",
+    async (reason) => {
+      const onAudioRuledOut = vi.fn();
+      const onArmInconclusive = vi.fn();
+      await retryShareWithoutSound({
+        err: named("NotReadableError"),
+        options: audioOptions,
+        env: { isDesktopShell: true },
+        desktop: reasonShell(reason),
+        getDisplayMedia: vi.fn(async () => fakeStream),
+        onAudioRuledOut,
+        onArmInconclusive,
+      });
+      expect(onAudioRuledOut).not.toHaveBeenCalled();
+      expect(onArmInconclusive).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("retries when the detailed arm says armed", async () => {
+    const getDisplayMedia = vi.fn(async () => fakeStream);
+    const stream = await retryShareWithoutSound({
+      err: named("NotReadableError"),
+      options: audioOptions,
+      env: { isDesktopShell: true },
+      desktop: reasonShell("armed"),
+      getDisplayMedia,
+    });
+    expect(stream).toBe(fakeStream);
+    expect(getDisplayMedia).toHaveBeenCalledTimes(1);
   });
 
   it("says sound was ruled out when the silent request fails too, and not when it works", async () => {

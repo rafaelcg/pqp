@@ -1254,15 +1254,27 @@ describe("screen share audio", () => {
       expect(voice.getState().watchPartyShareSilent).toBe(false);
     });
 
-    it("words it as the picture's problem when the shell had no loopback to retry", async () => {
-      // The failed request did not carry loopback (the picker's sound box was
-      // unticked): the arm says no, nothing is asked a second time, and the
-      // failure cannot be the sound. QG, 12 Dec 2026: "mesmo eu deixando sem
-      // som nao compartilha". Blaming the sound, and offering "share without
-      // sound", sent that person in circles.
-      const shell = loopbackShell({ shareSilentRetryArm: vi.fn(async () => false) });
+    function unnamedSourceFails() {
+      displayMedia = async () => {
+        const err = new Error("Failed to capture");
+        err.name = "NotReadableError";
+        throw err;
+      };
+    }
+
+    it("words it as the picture's problem when the shell proves no loopback was asked", async () => {
+      // The shell says the request it answered carried no loopback (the
+      // picker's sound box was unticked), so the failure cannot be the sound.
+      // QG, 12 Dec 2026: "mesmo eu deixando sem som nao compartilha". Blaming
+      // the sound, and offering "share without sound", sent that person in
+      // circles.
+      const base = loopbackShell();
+      const shell = loopbackShell({
+        capabilities: { ...base.capabilities, silentRetryReason: true },
+        shareSilentRetryArmReason: vi.fn(async () => "no-loopback"),
+      });
       installShell(shell);
-      audioFailsOnce();
+      unnamedSourceFails();
       const { voice } = await connectedMesh();
       await voice.startScreenShare(false);
 
@@ -1272,6 +1284,54 @@ describe("screen share audio", () => {
         translateMessage("voice.error.shareCaptureUnavailable"),
       );
       expect(voice.getState().screenShareAudioFailed).toBe(false);
+    });
+
+    it("blames nothing and keeps the recovery button when a bare false could mean anything", async () => {
+      // A shell that only answers a boolean: false is "no loopback", or "the
+      // memory expired", or "the frame could not be read". Not proof.
+      const shell = loopbackShell({ shareSilentRetryArm: vi.fn(async () => false) });
+      installShell(shell);
+      unnamedSourceFails();
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare(false);
+
+      expect(displayMediaCalls).toHaveLength(1);
+      expect(voice.getState().error).toBe(
+        translateMessage("voice.error.shareCaptureUnavailableUnsure"),
+      );
+      expect(voice.getState().screenShareAudioFailed).toBe(true);
+    });
+
+    it("treats an expired or unreadable reason like a bare false", async () => {
+      for (const reason of ["expired", "other-frame", "unknown"]) {
+        const base = loopbackShell();
+        installShell(
+          loopbackShell({
+            capabilities: { ...base.capabilities, silentRetryReason: true },
+            shareSilentRetryArmReason: vi.fn(async () => reason),
+          }),
+        );
+        unnamedSourceFails();
+        const { voice } = await connectedMesh();
+        await voice.startScreenShare(false);
+        expect(voice.getState().error).toBe(
+          translateMessage("voice.error.shareCaptureUnavailableUnsure"),
+        );
+        expect(voice.getState().screenShareAudioFailed).toBe(true);
+      }
+    });
+
+    it("trusts Chromium naming the audio source even when the arm is inconclusive", async () => {
+      const shell = loopbackShell({ shareSilentRetryArm: vi.fn(async () => false) });
+      installShell(shell);
+      audioFailsOnce();
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare(false);
+
+      expect(voice.getState().error).toBe(
+        translateMessage("voice.error.shareAudioUnavailable", { context: "desktop" }),
+      );
+      expect(voice.getState().screenShareAudioFailed).toBe(true);
     });
 
     it("keeps today's behaviour in a shell built before silentRetry", async () => {
@@ -1372,6 +1432,9 @@ describe("screen share audio", () => {
       expect(voice.getState().error).toBe(
         translateMessage("voice.error.shareCaptureUnavailable"),
       );
+      // And the one-click "share without sound" is not offered for a picture
+      // failure, even though the request did ask for sound.
+      expect(voice.getState().screenShareAudioFailed).toBe(false);
     });
   });
 
