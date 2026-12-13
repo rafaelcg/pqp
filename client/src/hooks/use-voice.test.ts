@@ -6007,6 +6007,49 @@ describe("a microphone that goes quiet on its own", () => {
       expect(voice.getState().micNotice).toBeNull();
     });
 
+    it("a mute that shows up shortly after the reopen is the same episode: one reopen in total", async () => {
+      const { getUserMedia, opened } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      // The replacement opened healthy and the source reports its mute a
+      // moment later, as a persistent hardware mute does.
+      await vi.advanceTimersByTimeAsync(300);
+      opened[1]!.goMute();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(voice.getState().micNotice).toBe("muted-by-system");
+    });
+
+    it("a new mute after the settle window is a new episode and is recovered", async () => {
+      const { getUserMedia, opened } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      // Stayed un-muted past the window: the episode is over.
+      await vi.advanceTimersByTimeAsync(3_100);
+      opened[1]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(3);
+      expect(voice.getState().micNotice).toBeNull();
+    });
+
+    it("cancels the settle timer when the call is left", async () => {
+      const { opened } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      // The replacement is up and its settle window is running.
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      voice.leave();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
     it("never calls a muted capture lost when the reopen budget is spent", async () => {
       const { getUserMedia, opened } = micDevices();
       const voice = await connectedMeshCall();

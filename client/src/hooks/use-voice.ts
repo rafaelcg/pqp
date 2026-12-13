@@ -983,6 +983,12 @@ interface SwapResult {
  * the same episode (muted on purpose) rather than a new fault.
  */
 const MIC_MUTED_EPISODE_MS = 2 * 60_000;
+/**
+ * How long a muted episode's replacement must stay un-muted before the
+ * episode counts as over. Longer than the delay with which a source can
+ * report a mute after opening (hundreds of ms), far shorter than the episode.
+ */
+const MIC_MUTED_SETTLE_MS = 3_000;
 
 async function openMic(
   deviceId: string | undefined,
@@ -1876,6 +1882,9 @@ export function createVoiceController(transport: RealtimeTransport) {
   const micRecoveryBudget = createMicRecoveryBudget();
   /** The pending retry of a reopen that could not happen yet or failed. */
   let micRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Settles a muted episode once its replacement has stayed un-muted. */
+  let micMutedSettleTimer: ReturnType<typeof setTimeout> | null = null;
+  let micMutedSettlePipeline: MicPipeline | null = null;
   /** A `devicechange` heard while the call was not connected, waiting for it. */
   let micDeviceRetryTimer: ReturnType<typeof setTimeout> | null = null;
   /**
@@ -3272,6 +3281,11 @@ export function createVoiceController(transport: RealtimeTransport) {
         state.micNotice = null;
       }
     }
+    if (micMutedSettleTimer !== null && micMutedSettlePipeline !== watched) {
+      clearTimeout(micMutedSettleTimer);
+      micMutedSettleTimer = null;
+      micMutedSettlePipeline = null;
+    }
     disposeMicWatch?.();
     disposeMicWatch = watchMicHealth(
       {
@@ -3294,6 +3308,29 @@ export function createVoiceController(transport: RealtimeTransport) {
         track.removeEventListener?.("unmute", onUnmute);
       }
     };
+  }
+
+  /**
+   * Ends a muted episode once `installed` has stayed un-muted for
+   * `MIC_MUTED_SETTLE_MS`. A `mute` inside the window finds the marker still
+   * set and goes straight to "muted on purpose", with no further reopen.
+   * Cancelled by leaving and by any other pipeline taking over.
+   */
+  function settleMutedEpisode(installed: MicPipeline) {
+    if (micMutedEpisodeAt === null) {
+      return;
+    }
+    if (micMutedSettleTimer !== null) {
+      clearTimeout(micMutedSettleTimer);
+    }
+    micMutedSettlePipeline = installed;
+    micMutedSettleTimer = setTimeout(() => {
+      micMutedSettleTimer = null;
+      micMutedSettlePipeline = null;
+      if (pipeline === installed && !micCaptureMuted(installed)) {
+        micMutedEpisodeAt = null;
+      }
+    }, MIC_MUTED_SETTLE_MS);
   }
 
   function micCaptureMuted(p: MicPipeline): boolean {
@@ -3390,13 +3427,12 @@ export function createVoiceController(transport: RealtimeTransport) {
         return;
       }
       micLostPipeline = null;
-      // The episode is over once the replacement is confirmed delivering. A
-      // healthy track never emits `unmute`, so nothing else would end it and
-      // a genuinely new mute within two minutes would be judged the same one.
-      // Kept only when the replacement came back muted too.
-      if (!micCaptureMuted(swap.installed)) {
-        micMutedEpisodeAt = null;
-      }
+      // The episode is not over at install time: a source can report `mute`
+      // a few hundred ms AFTER the capture opens, and reading "healthy" now
+      // would spend the whole budget on a persistent hardware mute. It ends
+      // on a real `unmute`, or once the replacement has stayed un-muted for
+      // the settle window (a healthy track never emits `unmute`).
+      settleMutedEpisode(swap.installed);
       // Whatever the card said about the old capture is no longer true. A
       // fresh capture that is muted raises its own once its grace is over.
       if (state.micNotice !== null) {
@@ -3421,8 +3457,10 @@ export function createVoiceController(transport: RealtimeTransport) {
       swap.installed !== null && pipeline === swap.installed ? swap.installed : watched;
     // A reopen that never produced a confirmed capture does not count as the
     // muted episode's one reopen: the next muted fault gets its own.
-    if (!micCaptureMuted(target) || target === watched) {
+    if (target === watched) {
       micMutedEpisodeAt = null;
+    } else {
+      settleMutedEpisode(target);
     }
     // Without confirmation the watcher fired once and is spent; without a
     // retry nothing would ever try again. Not for a muted episode: that
@@ -3544,9 +3582,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     }
     if (swap.outcome === "installed") {
       micLostPipeline = null;
-      if (!micCaptureMuted(swap.installed)) {
-        micMutedEpisodeAt = null;
-      }
+      settleMutedEpisode(swap.installed);
       state.micNotice = null;
       state.error = null;
       state.errorKind = null;
@@ -3570,6 +3606,11 @@ export function createVoiceController(transport: RealtimeTransport) {
       clearTimeout(micDeviceRetryTimer);
       micDeviceRetryTimer = null;
     }
+    if (micMutedSettleTimer !== null) {
+      clearTimeout(micMutedSettleTimer);
+      micMutedSettleTimer = null;
+    }
+    micMutedSettlePipeline = null;
     disposeMicUnmuteWatch?.();
     disposeMicUnmuteWatch = null;
     micLostPipeline = null;
