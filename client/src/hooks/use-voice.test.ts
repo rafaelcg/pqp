@@ -5681,9 +5681,16 @@ describe("a microphone that goes quiet on its own", () => {
       openMuted: false,
       /** The microphone ids the browser lists. */
       inputs: ["mic-a"],
+      /** When set, the next open waits for it (then it is cleared). */
+      holdNext: null as Promise<void> | null,
     };
     const deviceListeners: Array<() => void> = [];
     const getUserMedia = vi.fn(async () => {
+      if (control.holdNext && opened.length > 0) {
+        const hold = control.holdNext;
+        control.holdNext = null;
+        await hold;
+      }
       if (control.failOpens && opened.length > 0) {
         throw new Error("Could not start audio source");
       }
@@ -5977,6 +5984,22 @@ describe("a microphone that goes quiet on its own", () => {
       expect(getUserMedia).toHaveBeenCalledTimes(3);
     });
 
+    it("a healthy replacement ends the episode: a genuinely new mute is reopened, not read as the same", async () => {
+      const { getUserMedia, opened } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      // The replacement is healthy (a healthy track never emits `unmute`).
+      // Well inside the two minutes, it is muted again.
+      await vi.advanceTimersByTimeAsync(10_000);
+      opened[1]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(3);
+      expect(voice.getState().micNotice).toBeNull();
+    });
+
     it("never calls a muted capture lost when the reopen budget is spent", async () => {
       const { getUserMedia, opened } = micDevices();
       const voice = await connectedMeshCall();
@@ -6017,6 +6040,85 @@ describe("a microphone that goes quiet on its own", () => {
       await vi.advanceTimersByTimeAsync(60_000);
       expect(getUserMedia).toHaveBeenCalledTimes(2);
       expect(voice.getState().micNotice).toBe("lost");
+    });
+  });
+
+  describe("a recovery that outlives its call", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("does not touch the card of the call that is there now", async () => {
+      const { opened, control } = micDevices();
+      const { transport } = createTransport();
+      const voice = createVoiceController(transport);
+      await voice.join(CHANNEL);
+      voice.handleSignaling(welcome("mesh", [{ peerId: "other" }]));
+      await settle();
+      // The reopen is waiting on the device when the person leaves and comes back.
+      let release!: () => void;
+      control.holdNext = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      opened[0]!.end();
+      await settle();
+      voice.leave();
+      await voice.join(CHANNEL);
+      voice.handleSignaling(welcome("mesh", [{ peerId: "other" }]));
+      await settle();
+      expect(voice.getState().status).toBe("connected");
+
+      // The new call has its own card: a source muted on purpose.
+      vi.useFakeTimers();
+      control.openMuted = true;
+      opened[opened.length - 1]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(voice.getState().micNotice).toBe("muted-by-system");
+
+      // Now the old call's reopen comes back. It belongs to nobody.
+      release();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(voice.getState().micNotice).toBe("muted-by-system");
+    });
+  });
+
+  describe("a devicechange heard while the call is not connected", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("is kept and acted on once the call is connected again", async () => {
+      const { getUserMedia, opened, control, plugDevice } = micDevices();
+      const { transport } = createTransport();
+      const voice = createVoiceController(transport);
+      await voice.join(CHANNEL);
+      voice.handleSignaling(welcome("mesh", [{ peerId: "other" }]));
+      await settle();
+      vi.useFakeTimers();
+      control.failOpens = true;
+      opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(voice.getState().micNotice).toBe("lost");
+      const before = getUserMedia.mock.calls.length;
+
+      // The socket drops and the resume grace runs out: the seat is retaken.
+      voice.notifyDisconnected();
+      await vi.advanceTimersByTimeAsync(91_000);
+      expect(voice.getState().status).toBe("joining");
+
+      // The headset comes back while the call is joining.
+      control.failOpens = false;
+      control.inputs = ["mic-a", "mic-b"];
+      plugDevice();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(getUserMedia).toHaveBeenCalledTimes(before);
+
+      voice.handleSignaling(welcome("mesh", [{ peerId: "other" }]));
+      await vi.advanceTimersByTimeAsync(2_500);
+      expect(voice.getState().status).toBe("connected");
+      expect(getUserMedia).toHaveBeenCalledTimes(before + 1);
+      expect(voice.getState().micNotice).toBeNull();
     });
   });
 

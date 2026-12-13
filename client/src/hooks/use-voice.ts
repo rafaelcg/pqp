@@ -973,6 +973,11 @@ const MIC_FALLBACK_ATTEMPTS = 3;
 const MIC_RECOVERY_RETRY_MS = [3_000, 10_000];
 /** How often a fault that arrived mid-join or mid-resume asks if the call is up yet. */
 const MIC_RECOVERY_WAIT_MS = 2_000;
+/** What `swapPipeline` came to; see its doc. */
+interface SwapResult {
+  outcome: "installed" | "failed" | "superseded";
+  installed: MicPipeline | null;
+}
 /**
  * How long after a muted episode's one reopen a second `mute` still counts as
  * the same episode (muted on purpose) rather than a new fault.
@@ -1871,6 +1876,8 @@ export function createVoiceController(transport: RealtimeTransport) {
   const micRecoveryBudget = createMicRecoveryBudget();
   /** The pending retry of a reopen that could not happen yet or failed. */
   let micRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A `devicechange` heard while the call was not connected, waiting for it. */
+  let micDeviceRetryTimer: ReturnType<typeof setTimeout> | null = null;
   /**
    * The pipeline whose microphone could not be brought back and the person was
    * told so: a `devicechange` (the headset plugged back in) tries it once more.
@@ -3289,6 +3296,10 @@ export function createVoiceController(transport: RealtimeTransport) {
     };
   }
 
+  function micCaptureMuted(p: MicPipeline): boolean {
+    return p.rawStream.getAudioTracks().some((track) => track.muted === true);
+  }
+
   /** An `unmute` ends the episode: the next mute is a new one, watched afresh. */
   function endMutedEpisode(watched: MicPipeline) {
     if (pipeline !== watched) {
@@ -3368,9 +3379,24 @@ export function createVoiceController(transport: RealtimeTransport) {
       announceMicLost(watched);
       return;
     }
-    const reopened = await swapPipeline("Failed to reopen microphone");
-    if (reopened) {
+    const swap = await swapPipeline("Failed to reopen microphone");
+    if (swap.outcome === "superseded") {
+      // Left, rejoined or replaced meanwhile: this recovery is history and
+      // must not touch what belongs to the call that is there now.
+      return;
+    }
+    if (swap.outcome === "installed") {
+      if (pipeline !== swap.installed || (state.status as VoiceStatus) === "idle") {
+        return;
+      }
       micLostPipeline = null;
+      // The episode is over once the replacement is confirmed delivering. A
+      // healthy track never emits `unmute`, so nothing else would end it and
+      // a genuinely new mute within two minutes would be judged the same one.
+      // Kept only when the replacement came back muted too.
+      if (!micCaptureMuted(swap.installed)) {
+        micMutedEpisodeAt = null;
+      }
       // Whatever the card said about the old capture is no longer true. A
       // fresh capture that is muted raises its own once its grace is over.
       if (state.micNotice !== null) {
@@ -3456,7 +3482,20 @@ export function createVoiceController(transport: RealtimeTransport) {
    */
   async function retryLostMic() {
     const lost = micLostPipeline;
-    if (!lost || pipeline !== lost || state.status !== "connected") {
+    if (!lost || pipeline !== lost || state.status === "idle") {
+      return;
+    }
+    if (state.status !== "connected") {
+      // Joining or resuming when the device list moved: do not drop it. Ask
+      // again once the call is up (the list is compared then, so an unchanged
+      // one still does nothing). Ends with the call or the pipeline.
+      if (micDeviceRetryTimer !== null) {
+        clearTimeout(micDeviceRetryTimer);
+      }
+      micDeviceRetryTimer = setTimeout(() => {
+        micDeviceRetryTimer = null;
+        void retryLostMic();
+      }, MIC_RECOVERY_WAIT_MS);
       return;
     }
     const key = await snapshotAudioInputs();
@@ -3477,7 +3516,12 @@ export function createVoiceController(transport: RealtimeTransport) {
       transport: state.usingSfu ? "livekit" : "mesh",
       outcome: "retry",
     });
-    if (await swapPipeline("Failed to reopen microphone")) {
+    const swap = await swapPipeline("Failed to reopen microphone");
+    if (
+      swap.outcome === "installed" &&
+      pipeline === swap.installed &&
+      (state.status as VoiceStatus) !== "idle"
+    ) {
       micLostPipeline = null;
       state.micNotice = null;
       state.error = null;
@@ -3492,6 +3536,10 @@ export function createVoiceController(transport: RealtimeTransport) {
       clearTimeout(micRecoveryTimer);
       micRecoveryTimer = null;
     }
+    if (micDeviceRetryTimer !== null) {
+      clearTimeout(micDeviceRetryTimer);
+      micDeviceRetryTimer = null;
+    }
     disposeMicUnmuteWatch?.();
     disposeMicUnmuteWatch = null;
     micLostPipeline = null;
@@ -3504,14 +3552,18 @@ export function createVoiceController(transport: RealtimeTransport) {
   }
 
   /**
-   * Replace the microphone in place. Resolves false only when the new one
-   * could not be opened or swapped in; true when it worked or when the swap
-   * was superseded or moot.
+   * Replace the microphone in place. `installed` is the replacement now in
+   * use (also when a later step failed), `failed` is a new one that could not
+   * be opened or swapped in, and `superseded` is a swap that was moot or lost
+   * its place to a leave, a rejoin or another swap. A caller about to touch
+   * recovery state must check the outcome AND that `pipeline` is still the
+   * one `installed` names: after a leave and rejoin both look like success.
    */
-  async function swapPipeline(failureMessage: string): Promise<boolean> {
+  async function swapPipeline(failureMessage: string): Promise<SwapResult> {
     if (!pipeline || state.status === "idle") {
-      return true;
+      return { outcome: "superseded", installed: null };
     }
+    let installed: MicPipeline | null = null;
     // Shares `joinGeneration` with the join path rather than a counter of its
     // own: leaving, a rejoin, or a second device/processing change while an
     // advanced pipeline is still loading its WASM and worklet all bump it
@@ -3561,11 +3613,12 @@ export function createVoiceController(transport: RealtimeTransport) {
         // Superseded while the new mic was being set up (left, rejoined, or
         // another swap started): nothing left to swap it into.
         stopMicPipeline(next);
-        return true;
+        return { outcome: "superseded", installed: null };
       }
       resolveMicFallback(requestedDeviceId, fellBack, fellBackLabel, next.rawStream);
       stopMicPipeline(pipeline);
       pipeline = next;
+      installed = next;
       watchCurrentMic(next);
       // Carries mute, deafen and the push-to-talk gate onto the new track: a
       // swap must never be a way to end up transmitting when you were not.
@@ -3594,10 +3647,10 @@ export function createVoiceController(transport: RealtimeTransport) {
         void syncVoiceTrackPublication();
       }
       emit();
-      return true;
+      return { outcome: "installed", installed: next };
     } catch (err) {
       if (err instanceof MicSetupCancelledError || generation !== joinGeneration) {
-        return true;
+        return { outcome: "superseded", installed };
       }
       state.error = err instanceof Error ? err.message : failureMessage;
       state.errorKind = null;
@@ -3605,7 +3658,7 @@ export function createVoiceController(transport: RealtimeTransport) {
         screenMix.setMic(micForScreenMix());
       }
       emit();
-      return false;
+      return { outcome: "failed", installed };
     }
   }
 
