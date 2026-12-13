@@ -5658,13 +5658,29 @@ describe("a microphone that goes quiet on its own", () => {
         track.readyState = "ended";
         for (const fn of [...(listeners.get("ended") ?? [])]) fn();
       },
+      muted: false,
+      /** The browser flags a source that stopped delivering; the track stays live. */
+      goMute() {
+        track.muted = true;
+        for (const fn of [...(listeners.get("mute") ?? [])]) fn();
+      },
+      goUnmute() {
+        track.muted = false;
+        for (const fn of [...(listeners.get("unmute") ?? [])]) fn();
+      },
     };
     return track;
   }
 
   function micDevices() {
     const opened: ReturnType<typeof endableMic>[] = [];
+    /** Set to make every open after the first fail, like a device another app holds. */
+    const control = { failOpens: false };
+    const deviceListeners: Array<() => void> = [];
     const getUserMedia = vi.fn(async () => {
+      if (control.failOpens && opened.length > 0) {
+        throw new Error("Could not start audio source");
+      }
       const track = endableMic(`mic-${opened.length + 1}`);
       opened.push(track);
       return { getTracks: () => [track], getAudioTracks: () => [track] };
@@ -5673,11 +5689,21 @@ describe("a microphone that goes quiet on its own", () => {
       configurable: true,
       value: {
         getUserMedia,
+        addEventListener: (type: string, fn: () => void) => {
+          if (type === "devicechange") deviceListeners.push(fn);
+        },
+        removeEventListener: () => {},
+        enumerateDevices: async () => [],
         getSupportedConstraints: () => ({ restrictOwnAudio: true }),
         getDisplayMedia: async () => fakeCapture("screen", false),
       },
     });
-    return { getUserMedia, opened };
+    return {
+      getUserMedia,
+      opened,
+      control,
+      plugDevice: () => deviceListeners.forEach((fn) => fn()),
+    };
   }
 
   async function connectedMeshCall() {
@@ -5741,6 +5767,131 @@ describe("a microphone that goes quiet on its own", () => {
     await settle();
     await settle();
     expect(getUserMedia).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a capture that is muted and never ends", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("reopens it once it has stayed muted past the grace", async () => {
+      const { getUserMedia, opened } = micDevices();
+      await connectedMeshCall();
+      vi.useFakeTimers();
+      // Another app takes the device in exclusive mode: `mute`, no `ended`.
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(stoppedTracks).toContain("mic-1");
+    });
+
+    it("leaves a blip alone", async () => {
+      const { getUserMedia, opened } = micDevices();
+      await connectedMeshCall();
+      vi.useFakeTimers();
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(2_000);
+      opened[0]!.goUnmute();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("reopens on a LiveKit call as well, through the same swap", async () => {
+    const { getUserMedia, opened } = micDevices();
+    const { transport } = createTransport();
+    const voice = createVoiceController(transport);
+    voice.setSessionProvider(async () => sfuSession());
+    await voice.join(CHANNEL);
+    voice.handleSignaling(welcome("livekit"));
+    await settle();
+    expect(voice.getState().usingSfu).toBe(true);
+    opened[0]!.end();
+    await settle();
+    await settle();
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+  });
+
+  describe("when the device will not open again", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("tries again, then tells the person, instead of staying silently mute", async () => {
+      const { getUserMedia, opened, control } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      control.failOpens = true;
+      opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(10);
+      // First try, immediately.
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(voice.getState().notice).toBeNull();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(3);
+      expect(voice.getState().notice).toBeNull();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(4);
+      // Out of tries: the notice is up, and nothing loops.
+      expect(voice.getState().notice).toBe(translateMessage("voice.notice.micLost"));
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(4);
+    });
+
+    it("recovers on a later try and clears the error the failed ones left", async () => {
+      const { getUserMedia, opened, control } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      control.failOpens = true;
+      opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(voice.getState().error).toBeTruthy();
+      control.failOpens = false;
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(3);
+      expect(opened).toHaveLength(2);
+      expect(voice.getState().error).toBeNull();
+      expect(voice.getState().notice).toBeNull();
+    });
+
+    it("tries once more when a device shows up after giving up", async () => {
+      const { getUserMedia, opened, control, plugDevice } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      control.failOpens = true;
+      opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(voice.getState().notice).toBe(translateMessage("voice.notice.micLost"));
+      const before = getUserMedia.mock.calls.length;
+      control.failOpens = false;
+      plugDevice();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(getUserMedia).toHaveBeenCalledTimes(before + 1);
+      expect(opened).toHaveLength(2);
+    });
+  });
+
+  it("does not drop a fault that arrives while the call is still joining", async () => {
+    vi.useFakeTimers();
+    try {
+      const { getUserMedia, opened } = micDevices();
+      const { transport } = createTransport();
+      const voice = createVoiceController(transport);
+      await voice.join(CHANNEL);
+      expect(voice.getState().status).toBe("joining");
+      opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(10);
+      // Not connected yet: nothing may be swapped into a call that is not up.
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      voice.handleSignaling(welcome("mesh", [{ peerId: "other" }]));
+      await vi.advanceTimersByTimeAsync(2_500);
+      expect(voice.getState().status).toBe("connected");
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("resumes a context that was suspended under the call, and reopens only if it will not run", async () => {

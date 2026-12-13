@@ -16,8 +16,9 @@ function target() {
   const fire = (type: string) => {
     for (const fn of [...(listeners.get(type) ?? [])]) fn();
   };
-  const track: WatchableMicTrack & { readyState: string } = {
+  const track: WatchableMicTrack & { readyState: string; muted: boolean } = {
     readyState: "live",
+    muted: false,
     addEventListener: on,
     removeEventListener: off,
   };
@@ -68,6 +69,117 @@ describe("watchMicHealth", () => {
     watchMicHealth({ tracks: [t.track], context: t.context }, onFault);
     await flush();
     expect(onFault).toHaveBeenCalledWith("capture-ended");
+  });
+
+  describe("a capture that is muted but never ends", () => {
+    function timers() {
+      const pending: Array<{ id: number; fn: () => void; ms: number }> = [];
+      let next = 1;
+      return {
+        pending,
+        options: {
+          setTimer: (fn: () => void, ms: number) => {
+            const id = next++;
+            pending.push({ id, fn, ms });
+            return id;
+          },
+          clearTimer: (id: unknown) => {
+            const at = pending.findIndex((entry) => entry.id === id);
+            if (at >= 0) pending.splice(at, 1);
+          },
+          isPageHidden: () => false,
+        },
+      };
+    }
+
+    it("reports it once it stays muted past the grace", () => {
+      const t = target();
+      const clock = timers();
+      const onFault = vi.fn();
+      watchMicHealth({ tracks: [t.track], context: t.context }, onFault, {
+        ...clock.options,
+        muteGraceMs: 5000,
+      });
+      t.track.muted = true;
+      t.fire("mute");
+      expect(onFault).not.toHaveBeenCalled();
+      expect(clock.pending).toHaveLength(1);
+      expect(clock.pending[0]!.ms).toBe(5000);
+      clock.pending[0]!.fn();
+      expect(onFault).toHaveBeenCalledTimes(1);
+      expect(onFault).toHaveBeenCalledWith("capture-muted");
+      expect(t.listenerCount()).toBe(0);
+    });
+
+    it("says nothing for a blip that unmutes inside the grace", () => {
+      const t = target();
+      const clock = timers();
+      const onFault = vi.fn();
+      watchMicHealth({ tracks: [t.track], context: t.context }, onFault, clock.options);
+      t.track.muted = true;
+      t.fire("mute");
+      t.track.muted = false;
+      t.fire("unmute");
+      expect(clock.pending).toHaveLength(0);
+      expect(onFault).not.toHaveBeenCalled();
+    });
+
+    it("does not stack timers for repeated mute events", () => {
+      const t = target();
+      const clock = timers();
+      watchMicHealth({ tracks: [t.track], context: t.context }, vi.fn(), clock.options);
+      t.track.muted = true;
+      t.fire("mute");
+      t.fire("mute");
+      expect(clock.pending).toHaveLength(1);
+    });
+
+    it("does not give up on a hidden page, and checks again", () => {
+      const t = target();
+      const clock = timers();
+      let hidden = true;
+      const onFault = vi.fn();
+      watchMicHealth({ tracks: [t.track], context: t.context }, onFault, {
+        ...clock.options,
+        isPageHidden: () => hidden,
+      });
+      t.track.muted = true;
+      t.fire("mute");
+      clock.pending.shift()!.fn();
+      expect(onFault).not.toHaveBeenCalled();
+      expect(clock.pending).toHaveLength(1);
+      hidden = false;
+      clock.pending.shift()!.fn();
+      expect(onFault).toHaveBeenCalledWith("capture-muted");
+    });
+
+    it("reports a capture that was already muted when the watch began", () => {
+      const t = target();
+      t.track.muted = true;
+      const clock = timers();
+      const onFault = vi.fn();
+      watchMicHealth({ tracks: [t.track], context: t.context }, onFault, clock.options);
+      expect(clock.pending).toHaveLength(1);
+      clock.pending[0]!.fn();
+      expect(onFault).toHaveBeenCalledWith("capture-muted");
+    });
+
+    it("drops the timer and the listeners on dispose", () => {
+      const t = target();
+      const clock = timers();
+      const onFault = vi.fn();
+      const dispose = watchMicHealth(
+        { tracks: [t.track], context: t.context },
+        onFault,
+        clock.options,
+      );
+      t.track.muted = true;
+      t.fire("mute");
+      dispose();
+      expect(clock.pending).toHaveLength(0);
+      expect(t.listenerCount()).toBe(0);
+      expect(onFault).not.toHaveBeenCalled();
+    });
   });
 
   it("resumes a suspended context and says nothing when it runs again", async () => {

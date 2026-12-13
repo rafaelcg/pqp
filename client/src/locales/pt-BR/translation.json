@@ -2083,6 +2083,7 @@
   "voice.notice.listenOnly": "Tu entrou sem microfone, então dá para ouvir mas não para falar. {reason}",
   "voice.notice.micRetryEndsShare": "Pra ligar o microfone a conexão da call é refeita, e isso derruba a transmissão ou a câmera. Desliga e aperta o microfone de novo.",
   "voice.notice.micMixFailed": "Não deu pra colocar teu mic no stream. A sala te ouve; quem assiste de fora, não.",
+  "voice.notice.micLost": "Teu microfone parou e não deu pra reabrir, então ninguém tá te ouvindo. Vê se ele tá conectado e escolhe ele de novo nas configurações de voz.",
   "voice.notice.nativeShareAudioFailed": "O app não conseguiu pegar o som dessa janela, então tu tá compartilhando sem som. O próximo compartilhamento volta pro jeito de antes.",
   "voice.notice.nativeShareAudioEnded": "O app perdeu a captura de som dessa transmissão, então ela está saindo sem som. O próximo compartilhamento volta pro jeito de antes.",
   "voice.notice.shareAudioFallback": "Não deu pra pegar o som do computador, então tua tela está sendo compartilhada sem som. Se o som importa, abre o pqp no Chrome e compartilha uma aba com \"Também compartilhar áudio da guia\".",

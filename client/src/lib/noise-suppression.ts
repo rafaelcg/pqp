@@ -170,6 +170,8 @@ export async function createRnnoiseNode(
 export interface MicChainNode {
   connect(destination: never, output?: number, input?: number): unknown;
   disconnect(destination?: never): void;
+  /** Present on a real `AudioWorkletNode`; the suppressor is one. */
+  onprocessorerror?: ((...args: never[]) => unknown) | null;
 }
 
 /** The voice gate as the wiring sees it: a node with a failure hook. */
@@ -197,19 +199,51 @@ export type MicChainGate = MicChainNode & {
  * microphone is the one failure this chain may never have, so when the gate
  * reports `processorerror` it is cut out and the suppressor is wired straight
  * to the gain, which is the chain it was before the gate existed.
+ *
+ * The suppressor fails open the same way, and for a worse reason: it is the
+ * FIRST node after the microphone, so a worklet that dies (`processorerror`:
+ * the wasm trapped, the render thread ran out of memory) leaves everything
+ * downstream, the published track and the local level meter included, reading
+ * silence while the capture, the published track and the mute button all look
+ * fine. The meter being silent too is what keeps the audio-health witness from
+ * ever seeing it. So the suppressor, and the gate that needs it, are cut out
+ * and the microphone goes straight to the gain, and `onSuppressorFailed` lets
+ * the caller ask the browser to suppress instead.
  */
 export function connectMicChain({
   source,
   suppressor,
   gain,
   gate = null,
+  onSuppressorFailed,
 }: {
   source: MicChainNode;
   suppressor: MicChainNode | null;
   gain: MicChainNode;
   gate?: MicChainGate | null;
+  onSuppressorFailed?: () => void;
 }): void {
   if (suppressor) {
+    suppressor.onprocessorerror = () => {
+      for (const cut of [
+        () => source.disconnect(suppressor as never),
+        () => suppressor.disconnect(),
+        ...(gate
+          ? [
+              () => source.disconnect(gate as never),
+              () => gate.disconnect(),
+            ]
+          : []),
+      ]) {
+        try {
+          cut();
+        } catch {
+          // Already disconnected, or gone with its context.
+        }
+      }
+      source.connect(gain as never);
+      onSuppressorFailed?.();
+    };
     source.connect(suppressor as never);
     if (gate) {
       suppressor.connect(gate as never, 0, 0);

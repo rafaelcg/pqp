@@ -6,12 +6,17 @@
  * the output of a WebAudio graph (`createMicPipeline` in `use-voice.ts`): the
  * raw `getUserMedia` track feeds a source node, through the suppressor and the
  * gain, into a `MediaStreamAudioDestinationNode`, and THAT node's track is the
- * one on every mesh sender and the SFU publication. Two things can kill the
+ * one on every mesh sender and the SFU publication. Three things can kill the
  * sound without touching the published track at all:
  *
  *  - the raw capture ENDS: a Bluetooth headset sleeps or drops to another
  *    profile, a USB headset hiccups, the OS default device changes, the OS
  *    revokes the device. The source node then reads silence for ever;
+ *  - the raw capture is MUTED and stays live: the browser flags a source that
+ *    stopped delivering samples (another app took the device in exclusive
+ *    mode, a privacy switch, a driver stall) with a `mute` event and never
+ *    ends the track. Waited out for `MIC_CAPTURE_MUTE_GRACE_MS` in case an
+ *    `unmute` follows, since a blip undoes itself;
  *  - the AudioContext stops RUNNING (`suspended`). The destination node is
  *    clocked by the context's render thread, so a context that is not
  *    rendering produces nothing.
@@ -34,10 +39,12 @@
  * nothing rather than throwing.
  */
 
-export type MicFault = "capture-ended" | "context-stalled";
+export type MicFault = "capture-ended" | "capture-muted" | "context-stalled";
 
 export interface WatchableMicTrack {
   readyState?: string;
+  /** The browser's own "this source is delivering nothing" flag. */
+  muted?: boolean;
   addEventListener?: (type: string, listener: () => void) => void;
   removeEventListener?: (type: string, listener: () => void) => void;
 }
@@ -57,6 +64,15 @@ export interface WatchableMicContext {
 export const MIC_CONTEXT_RESUME_TIMEOUT_MS = 2_000;
 
 /**
+ * How long a raw capture may sit `muted` before it counts as lost. A `mute`
+ * event is the browser saying the source stopped delivering samples, and it is
+ * sometimes a blip that undoes itself within a second or two (a device
+ * renegotiating, the OS busy), so a fault is only declared when no `unmute`
+ * has come back inside this window.
+ */
+export const MIC_CAPTURE_MUTE_GRACE_MS = 5_000;
+
+/**
  * Watch one pipeline. Calls `onFault` at most once, then stops watching: the
  * caller replaces the pipeline, and the replacement gets a watcher of its own.
  * Returns a dispose function; safe to call more than once.
@@ -66,6 +82,13 @@ export function watchMicHealth(
   onFault: (fault: MicFault) => void,
   options: {
     resumeTimeoutMs?: number;
+    muteGraceMs?: number;
+    /**
+     * A page the user cannot see: WebKit mutes capture for a backgrounded tab
+     * and gives it back on return, and reopening then would fail. A muted
+     * capture is not declared lost while this says true.
+     */
+    isPageHidden?: () => boolean;
     setTimer?: (fn: () => void, ms: number) => unknown;
     clearTimer?: (id: unknown) => void;
   } = {},
@@ -76,9 +99,14 @@ export function watchMicHealth(
   const clearTimer =
     options.clearTimer ??
     ((id: unknown) => clearTimeout(id as ReturnType<typeof setTimeout>));
+  const muteGraceMs = options.muteGraceMs ?? MIC_CAPTURE_MUTE_GRACE_MS;
+  const isPageHidden =
+    options.isPageHidden ??
+    (() => typeof document !== "undefined" && document.visibilityState === "hidden");
   const { tracks, context } = target;
   let done = false;
   let resumeTimer: unknown = null;
+  let muteTimer: unknown = null;
 
   const fault = (kind: MicFault) => {
     if (done) {
@@ -89,6 +117,41 @@ export function watchMicHealth(
   };
 
   const onTrackEnded = () => fault("capture-ended");
+
+  const clearMuteTimer = () => {
+    if (muteTimer !== null) {
+      clearTimer(muteTimer);
+      muteTimer = null;
+    }
+  };
+
+  // The capture is `live` but muted: the source node reads silence, the
+  // published track stays live and enabled, and the person's own meter (which
+  // sits downstream of the source) reads silence too, so the audio-health
+  // witness that compares the meter with the wire has nothing to compare.
+  const anyMuted = () => tracks.some((track) => track.muted === true);
+  const checkMuted = () => {
+    muteTimer = null;
+    if (done || !anyMuted()) {
+      return;
+    }
+    if (isPageHidden()) {
+      muteTimer = setTimer(checkMuted, muteGraceMs);
+      return;
+    }
+    fault("capture-muted");
+  };
+  const onTrackMute = () => {
+    if (done || muteTimer !== null) {
+      return;
+    }
+    muteTimer = setTimer(checkMuted, muteGraceMs);
+  };
+  const onTrackUnmute = () => {
+    if (!anyMuted()) {
+      clearMuteTimer();
+    }
+  };
 
   const onContextState = () => {
     if (done || context.state !== "suspended") {
@@ -127,12 +190,15 @@ export function watchMicHealth(
       return;
     }
     done = true;
+    clearMuteTimer();
     if (resumeTimer !== null) {
       clearTimer(resumeTimer);
       resumeTimer = null;
     }
     for (const track of tracks) {
       track.removeEventListener?.("ended", onTrackEnded);
+      track.removeEventListener?.("mute", onTrackMute);
+      track.removeEventListener?.("unmute", onTrackUnmute);
     }
     context.removeEventListener?.("statechange", onContextState);
   }
@@ -140,6 +206,8 @@ export function watchMicHealth(
   for (const track of tracks) {
     if (typeof track.addEventListener === "function") {
       track.addEventListener("ended", onTrackEnded);
+      track.addEventListener("mute", onTrackMute);
+      track.addEventListener("unmute", onTrackUnmute);
     }
   }
   if (typeof context.addEventListener === "function") {
@@ -150,8 +218,13 @@ export function watchMicHealth(
   // `getUserMedia` resolving and this watcher being attached.
   if (tracks.some((track) => track.readyState === "ended")) {
     queueMicrotask(() => fault("capture-ended"));
-  } else if (context.state === "suspended") {
-    onContextState();
+  } else {
+    if (anyMuted()) {
+      onTrackMute();
+    }
+    if (context.state === "suspended") {
+      onContextState();
+    }
   }
 
   return dispose;
