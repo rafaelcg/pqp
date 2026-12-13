@@ -107,6 +107,8 @@ export async function retryShareWithoutSound(
       armed = (await desktop?.shareSilentRetryArm?.()) === true;
     }
   } catch {
+    // The arm itself failed (the bridge went away): no evidence either way.
+    input.onArmInconclusive?.();
     return null;
   }
   if (!armed) {
