@@ -10,7 +10,10 @@ const {
   RETRY_AFTER_UNKNOWN_MS,
   createElevationProbe,
   parseWhoamiGroups,
+  whoamiPath,
 } = require("./elevation.js");
+
+const WIN_ENV = { SystemRoot: "C:\\Windows" };
 
 const row = (name, sid) =>
   `"${name}","Well-known group","${sid}","Mandatory group, Enabled by default, Enabled group"`;
@@ -52,7 +55,65 @@ describe("parseWhoamiGroups", () => {
   });
 });
 
+describe("whoamiPath", () => {
+  it("builds the System32 path from SystemRoot", () => {
+    assert.deepEqual(whoamiPath({ SystemRoot: "C:\\Windows" }), {
+      file: "C:\\Windows\\System32\\whoami.exe",
+      dir: "C:\\Windows\\System32",
+    });
+    assert.equal(whoamiPath({ SystemRoot: "D:\\WinNT\\" }).file, "D:\\WinNT\\System32\\whoami.exe");
+  });
+
+  it("falls back to C:\\Windows only when SystemRoot is unset or blank", () => {
+    assert.equal(whoamiPath({}).file, "C:\\Windows\\System32\\whoami.exe");
+    assert.equal(whoamiPath({ SystemRoot: "  " }).file, "C:\\Windows\\System32\\whoami.exe");
+  });
+
+  it("refuses a relative or UNC root, never searching for the name", () => {
+    assert.equal(whoamiPath({ SystemRoot: "Windows" }), null);
+    assert.equal(whoamiPath({ SystemRoot: ".\\Windows" }), null);
+    assert.equal(whoamiPath({ SystemRoot: "\\\\host\\share" }), null);
+  });
+});
+
 describe("createElevationProbe", () => {
+  it("launches the absolute System32 binary, in System32, with a minimal env", async () => {
+    let seen;
+    const probe = createElevationProbe({
+      platform: "win32",
+      env: { SystemRoot: "D:\\WinNT", PATH: "C:\\evil", USERPROFILE: "C:\\Users\\x" },
+      exists: () => true,
+      execFile: (file, _a, options, cb) => {
+        seen = { file, options };
+        cb(null, ELEVATED);
+      },
+    });
+    await probe.query();
+    assert.equal(seen.file, "D:\\WinNT\\System32\\whoami.exe");
+    assert.equal(seen.options.cwd, "D:\\WinNT\\System32");
+    assert.equal(seen.options.windowsHide, true);
+    assert.deepEqual(seen.options.env, { SystemRoot: "D:\\WinNT" });
+  });
+
+  it("answers unknown, spawning nothing, when whoami.exe is missing or the root is unusable", async () => {
+    for (const opts of [
+      { env: WIN_ENV, exists: () => false },
+      { env: { SystemRoot: "..\\Windows" }, exists: () => true },
+      { env: { SystemRoot: "\\\\server\\share\\Windows" }, exists: () => true },
+    ]) {
+      let spawned = 0;
+      const probe = createElevationProbe({
+        platform: "win32",
+        ...opts,
+        execFile: () => {
+          spawned += 1;
+        },
+      });
+      assert.deepEqual(await probe.query(), { elevated: null });
+      assert.equal(spawned, 0);
+    }
+  });
+
   it("answers not elevated off Windows without spawning anything", async () => {
     let spawned = 0;
     const probe = createElevationProbe({
@@ -68,7 +129,7 @@ describe("createElevationProbe", () => {
   it("runs whoami once, hidden and bounded, and caches a known answer", async () => {
     const calls = [];
     const probe = createElevationProbe({
-      platform: "win32",
+      platform: "win32", env: WIN_ENV, exists: () => true,
       execFile: (file, args, options, cb) => {
         calls.push({ file, args, options });
         cb(null, ELEVATED);
@@ -77,7 +138,7 @@ describe("createElevationProbe", () => {
     assert.deepEqual(await probe.query(), { elevated: true });
     assert.deepEqual(await probe.query(), { elevated: true });
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].file, "whoami.exe");
+    assert.equal(calls[0].file, "C:\\Windows\\System32\\whoami.exe");
     assert.deepEqual(calls[0].args, ["/groups", "/fo", "csv", "/nh"]);
     assert.equal(calls[0].options.windowsHide, true);
     assert.ok(calls[0].options.timeout > 0);
@@ -85,7 +146,7 @@ describe("createElevationProbe", () => {
 
   it("answers not elevated for a normal token", async () => {
     const probe = createElevationProbe({
-      platform: "win32",
+      platform: "win32", env: WIN_ENV, exists: () => true,
       execFile: (_f, _a, _o, cb) => cb(null, NORMAL),
     });
     assert.deepEqual(await probe.query(), { elevated: false });
@@ -101,7 +162,7 @@ describe("createElevationProbe", () => {
         throw new Error("spawn blew up");
       },
     ]) {
-      const probe = createElevationProbe({ platform: "win32", execFile });
+      const probe = createElevationProbe({ platform: "win32", env: WIN_ENV, exists: () => true, execFile });
       assert.deepEqual(await probe.query(), { elevated: null });
     }
   });
@@ -110,7 +171,7 @@ describe("createElevationProbe", () => {
     let calls = 0;
     let finish = () => {};
     const probe = createElevationProbe({
-      platform: "win32",
+      platform: "win32", env: WIN_ENV, exists: () => true,
       execFile: (_f, _a, _o, cb) => {
         calls += 1;
         finish = () => cb(null, ELEVATED);
@@ -127,7 +188,7 @@ describe("createElevationProbe", () => {
     let clock = 0;
     let calls = 0;
     const probe = createElevationProbe({
-      platform: "win32",
+      platform: "win32", env: WIN_ENV, exists: () => true,
       now: () => clock,
       execFile: (_f, _a, _o, cb) => {
         calls += 1;
@@ -159,6 +220,28 @@ describe("the elevation contract between shell and page", () => {
       main,
       /ipcGuard\.handle\("pqp:elevation-state", async \(\) => elevationProbe\.query\(\), \{\s*rejected: \{ elevated: null \},/,
     );
+  });
+
+  it("registers the handler on a normal launch, beside the capability that promises it", () => {
+    // A normal launch is the last `else` of the single-instance chain. A
+    // handler registered ahead of it, or in the probe or quit branches, would
+    // be missing for every real user while the preload advertises it.
+    const launch = main.indexOf(
+      "if (probingShareAudio) {\n  startShareAudioProbe();\n} else if (!gotLock) {\n  app.quit();\n} else {",
+    );
+    assert.ok(launch > 0, "the launch branch chain is where this test expects it");
+    const normal = main.slice(launch);
+    for (const channel of ["pqp:elevation-state", "pqp:share-silent-retry-arm-reason"]) {
+      assert.ok(
+        new RegExp(`ipcGuard\\.handle\\(\\s*"${channel}"`).test(normal),
+        `${channel} handled in the normal launch branch`,
+      );
+      assert.equal(
+        main.slice(0, launch).includes(`"${channel}"`),
+        false,
+        `${channel} not registered ahead of the launch chain`,
+      );
+    }
   });
 
   it("is typed on the page's side, both as a capability and as a method", () => {

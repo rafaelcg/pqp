@@ -33,7 +33,10 @@
  * not permanent.
  */
 
-const HIGH_MANDATORY_LEVEL = "S-1-16-12288";
+const path = require("node:path");
+const fs = require("node:fs");
+
+const HIGH_MANDATORY_LEVEL ="S-1-16-12288";
 const TIMEOUT_MS = 5_000;
 const RETRY_AFTER_UNKNOWN_MS = 30_000;
 
@@ -54,13 +57,55 @@ function parseWhoamiGroups(stdout) {
 }
 
 /**
+ * The absolute path of the System32 `whoami.exe`, or null when it cannot be
+ * resolved to one.
+ *
+ * Never the bare name: `execFile("whoami.exe")` goes through the executable
+ * search, and a `whoami.exe` planted in a searched location would run with
+ * THIS process's token, which is the elevated one in exactly the case this
+ * probe exists for. So the path is built from `SystemRoot` (`C:\Windows`
+ * only when it is unset) and must resolve, by `path.win32` rules, to a file
+ * directly under `<root>\System32`. A relative `SystemRoot` is refused.
+ *
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {{ file: string, dir: string } | null}
+ */
+function whoamiPath(env = process.env) {
+  const win = path.win32;
+  const root =
+    typeof env.SystemRoot === "string" && env.SystemRoot.trim() !== ""
+      ? env.SystemRoot.trim()
+      : "C:\\Windows";
+  if (!win.isAbsolute(root) || !/^[a-z]:[\\/]/i.test(root)) {
+    return null;
+  }
+  const dir = win.resolve(root, "System32");
+  const file = win.resolve(dir, "whoami.exe");
+  if (
+    win.basename(dir).toLowerCase() !== "system32" ||
+    win.dirname(file).toLowerCase() !== dir.toLowerCase()
+  ) {
+    return null;
+  }
+  return { file, dir };
+}
+
+/**
  * @param {{
  *   platform?: string,
  *   execFile: (file: string, args: string[], options: object, cb: (err: Error | null, stdout: string) => void) => void,
  *   now?: () => number,
+ *   env?: Record<string, string | undefined>,
+ *   exists?: (file: string) => boolean,
  * }} deps
  */
-function createElevationProbe({ platform = process.platform, execFile, now = () => Date.now() }) {
+function createElevationProbe({
+  platform = process.platform,
+  execFile,
+  now = () => Date.now(),
+  env = process.env,
+  exists = (file) => fs.existsSync(file),
+}) {
   /** @type {{ at: number, elevated: boolean | null } | null} */
   let cached = null;
   /** @type {Promise<{ elevated: boolean | null }> | null} */
@@ -76,10 +121,22 @@ function createElevationProbe({ platform = process.platform, execFile, now = () 
         }
       };
       try {
+        const target = whoamiPath(env);
+        if (!target || !exists(target.file)) {
+          done(null);
+          return;
+        }
         execFile(
-          "whoami.exe",
+          target.file,
           ["/groups", "/fo", "csv", "/nh"],
-          { timeout: TIMEOUT_MS, windowsHide: true, encoding: "utf8" },
+          {
+            timeout: TIMEOUT_MS,
+            windowsHide: true,
+            encoding: "utf8",
+            cwd: target.dir,
+            // whoami needs nothing from the environment but where Windows is.
+            env: { SystemRoot: path.win32.dirname(target.dir) },
+          },
           (err, stdout) => done(err ? null : parseWhoamiGroups(stdout)),
         );
       } catch {
@@ -114,4 +171,5 @@ module.exports = {
   RETRY_AFTER_UNKNOWN_MS,
   createElevationProbe,
   parseWhoamiGroups,
+  whoamiPath,
 };
