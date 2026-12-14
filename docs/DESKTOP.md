@@ -725,6 +725,28 @@ Also worth one run each: the game's compatibility tab with "Disable fullscreen
 optimizations" ticked (expected worse), and alt-tab in Fullscreen (Discord's
 test: a game that minimizes on alt-tab is in exclusive fullscreen).
 
+### Running as administrator breaks every share (Windows)
+
+Windows Graphics Capture refuses an elevated process
+([electron/electron#49684](https://github.com/electron/electron/issues/49684)),
+so a pqp started with "Executar como administrador" (or the Compatibility
+checkbox on the shortcut) fails every screen and window share with
+`NotReadableError`, with and without sound. People tick that box exactly when
+something else broke, so the generic "could not capture this screen" never
+led back to it (a user on 0.2.13 and 0.2.14, two machines; unticking fixed it
+at once).
+
+The shell answers `elevationState()` (`capabilities.elevationState`, Windows
+only): `whoami /groups` looked at for the High Mandatory Level label
+`S-1-16-12288` (`electron/lib/elevation.js`). The SID does not translate, no
+service has to be running (unlike `net session`) and there is no native module.
+Run hidden, bounded to 5 s, cached for the process. An error, a timeout or no
+label at all is `null` and never read as elevated. The page asks only after a
+`NotReadableError` (`client/src/lib/desktop-elevation.ts`) and then says to
+reopen pqp normally (`voice.error.shareElevated`), with no silent retry and no
+"share without sound". A shell without the capability keeps the generic
+message, and so does a new shell under an old page.
+
 ---
 
 ## 2. Build locally

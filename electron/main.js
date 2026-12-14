@@ -106,6 +106,7 @@ const {
 const { createShareAudioController } = require("./lib/win-share-audio-session");
 const { createSharePriority } = require("./lib/share-priority");
 const { createFullscreenState } = require("./lib/fullscreen-state");
+const { createElevationProbe } = require("./lib/elevation");
 const { screenCapturerFor } = require("./lib/capture-backend");
 const { summariseGpuStatus, formatGpuStatusLine } = require("./lib/gpu-status");
 const {
@@ -213,6 +214,16 @@ const sharePriority = createSharePriority({
  * dead. See `lib/fullscreen-state.js`.
  */
 const fullscreenState = createFullscreenState({
+  platform: process.platform,
+  execFile,
+});
+
+/**
+ * Windows only: is this shell elevated ("Executar como administrador")?
+ * Windows Graphics Capture refuses an elevated process, so the page words a
+ * failed share differently when this says yes. See `lib/elevation.js`.
+ */
+const elevationProbe = createElevationProbe({
   platform: process.platform,
   execFile,
 });
@@ -2848,6 +2859,15 @@ if (probingShareAudio) {
    */
   ipcGuard.handle("pqp:fullscreen-app-state", async () => fullscreenState.query(), {
     rejected: { state: "unsupported", raw: null, exclusiveFullscreen: null },
+  });
+
+  /**
+   * `capabilities.elevationState`: is this shell running elevated? Asked by
+   * the page only after a share failed, or when a share is about to start.
+   * `{ elevated: boolean | null }`, null when unknown. App window only.
+   */
+  ipcGuard.handle("pqp:elevation-state", async () => elevationProbe.query(), {
+    rejected: { elevated: null },
   });
 
   ipcGuard.on("pqp:voice-state", (_event, payload) => {

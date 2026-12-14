@@ -57,6 +57,13 @@ export interface PqpDesktop {
    */
   shareRefusalReason?(): Promise<string | null>;
   /**
+   * Is this shell running elevated ("Executar como administrador")? Windows
+   * Graphics Capture refuses an elevated process, so every share fails.
+   * `elevated` is null when the shell could not tell, which is never read as
+   * elevated. See `capabilities.elevationState` and `lib/desktop-elevation.ts`.
+   */
+  elevationState?(): Promise<{ elevated: boolean | null }>;
+  /**
    * After `getDisplayMedia`: did the share start a capture? If so its PCM
    * port has been posted to this window as a `message` event first.
    */
@@ -318,6 +325,12 @@ export interface DesktopShareCapabilities {
   flatpak?: boolean;
   /** The shell answers `fullscreenAppState()` (Windows). Absent before it. */
   fullscreenAppState?: boolean;
+  /**
+   * The shell answers `elevationState()` (Windows): whether it runs elevated,
+   * in which case Windows refuses every screen capture. Absent before it and
+   * off Windows.
+   */
+  elevationState?: boolean;
   /**
    * The shell answers `shareSilentRetryArm()` (PQP-31): a share that failed
    * because its loopback sound would not open can be asked again without
