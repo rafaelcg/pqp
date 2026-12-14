@@ -55,8 +55,8 @@ modules:
     buildsystem: simple
     sources:
       - type: file
-        url: https://github.com/rafaelcg/pqp/releases/download/v0.2.5/pqp-0.2.5-amd64.deb
-        sha256: 98fa98a36d529095f73489409719a94395c183213ef544cc46ba2daa3cd75f96
+        url: https://github.com/rafaelcg/pqp/releases/download/v0.2.15/pqp-0.2.15-amd64.deb
+        sha256: 0304b1bb807f615b733bb96bc42a351f02c98447a2b4e88a962dc0f765a99294
         dest-filename: pqp.deb
         only-arches: [x86_64]
         x-checker-data:
@@ -71,7 +71,7 @@ modules:
       # Chromium's but not ours; flatpak-builder installs a LICENSE it finds in
       # the build directory to share/licenses/gg.pqp.pqp.
       - type: file
-        url: https://raw.githubusercontent.com/rafaelcg/pqp/v0.2.5/LICENSE
+        url: https://raw.githubusercontent.com/rafaelcg/pqp/v0.2.15/LICENSE
         sha256: 0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0
       - type: file
         path: pqp.sh
