@@ -2136,6 +2136,7 @@
   "voice.error.shareAudioUnavailable_desktop": "That screen's sound could not be opened, so nothing was shared. In the app only a whole screen on Windows can carry sound. Share without sound, or open pqp in Chrome and share a tab if the sound matters.",
   "voice.error.shareCaptureUnavailable": "That screen could not start capturing, and it is not about the sound. Try another screen or window, or close any game running in exclusive fullscreen, then try again.",
   "voice.error.shareCaptureUnavailableUnsure": "That screen could not start capturing. It may be the sound or the picture. Try again, or share without sound.",
+  "voice.error.shareElevated": "pqp is open as administrator, and Windows blocks screen capture in that mode. Close pqp and open it normally, without \"Run as administrator\".",
   "voice.error.shareNeedsAppUpdate": "Update the pqp desktop app to share your screen.",
   "voice.error.shareShellRefused": "Your screen was not shared: the picker closed without a screen chosen. Try again. If the picker does not open at all, quit pqp completely and open it again.",
   "voice.error.sharePickerBusy": "The screen picker is already open. Choose what to share there.",

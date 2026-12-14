@@ -138,6 +138,14 @@ const SHARE_CAPABILITIES = Object.freeze({
    */
   fullscreenAppState: process.platform === "win32",
   /**
+   * This binary can answer `elevationState()`: whether the shell runs
+   * elevated, which makes Windows Graphics Capture refuse every share
+   * (`lib/elevation.js`). Windows only; the page words a failed share
+   * differently when it says yes. Absent in older shells, which keep the
+   * generic message.
+   */
+  elevationState: process.platform === "win32",
+  /**
    * PQP-31: when a share fails because its loopback sound would not open, the
    * page may call `shareSilentRetryArm()` and ask again with `audio: false`.
    * This binary then reuses the surface just picked, with no second picker.
@@ -279,6 +287,15 @@ contextBridge.exposeInMainWorld("pqpDesktop", {
    */
   fullscreenAppState() {
     return ipcRenderer.invoke("pqp:fullscreen-app-state");
+  },
+
+  /**
+   * `capabilities.elevationState`: is this shell running elevated? Resolves
+   * `{ elevated }`, `elevated` null when the shell cannot tell. Never
+   * `true` on a guess.
+   */
+  elevationState() {
+    return ipcRenderer.invoke("pqp:elevation-state");
   },
 
   /**

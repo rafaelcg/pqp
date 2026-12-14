@@ -1328,6 +1328,59 @@ describe("screen share audio", () => {
       }
     });
 
+    describe("when the shell runs elevated", () => {
+      function elevatedShell(elevated: boolean | null | "throws", overrides = {}) {
+        const base = loopbackShell();
+        return loopbackShell({
+          capabilities: { ...base.capabilities, elevationState: true },
+          elevationState: vi.fn(async () => {
+            if (elevated === "throws") {
+              throw new Error("bridge gone");
+            }
+            return { elevated };
+          }),
+          ...overrides,
+        });
+      }
+
+      it("says to reopen without administrator, retries nothing and offers no sound-less share", async () => {
+        const shell = elevatedShell(true);
+        installShell(shell);
+        audioFailsOnce();
+        const { voice } = await connectedMesh();
+        await voice.startScreenShare(false);
+
+        expect(displayMediaCalls).toHaveLength(1);
+        expect(shell.shareSilentRetryArm).not.toHaveBeenCalled();
+        const state = voice.getState();
+        expect(state.isSharingScreen).toBe(false);
+        expect(state.error).toBe(translateMessage("voice.error.shareElevated"));
+        expect(state.screenShareAudioFailed).toBe(false);
+      });
+
+      it("keeps the generic message when the shell says no, cannot tell, or errors", async () => {
+        for (const answer of [false, null, "throws"] as const) {
+          installShell(elevatedShell(answer, { shareSilentRetryArm: vi.fn(async () => false) }));
+          unnamedSourceFails();
+          const { voice } = await connectedMesh();
+          await voice.startScreenShare(false);
+          expect(voice.getState().error).toBe(
+            translateMessage("voice.error.shareCaptureUnavailableUnsure"),
+          );
+        }
+      });
+
+      it("ignores a shell without the capability even if it has the method", async () => {
+        const elevationState = vi.fn(async () => ({ elevated: true }));
+        installShell(loopbackShell({ elevationState }));
+        unnamedSourceFails();
+        const { voice } = await connectedMesh();
+        await voice.startScreenShare(false);
+        expect(elevationState).not.toHaveBeenCalled();
+        expect(voice.getState().error).not.toBe(translateMessage("voice.error.shareElevated"));
+      });
+    });
+
     it("trusts Chromium naming the audio source even when the arm is inconclusive", async () => {
       const shell = loopbackShell({ shareSilentRetryArm: vi.fn(async () => false) });
       installShell(shell);

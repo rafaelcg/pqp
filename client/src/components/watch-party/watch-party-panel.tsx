@@ -79,6 +79,7 @@ import {
 } from "@/lib/channel-session-schedule";
 import { supportsScreenShare } from "@/components/voice/capabilities";
 import { getDesktop, isDesktopApp } from "@/lib/desktop";
+import { shareFailedBecauseElevated } from "@/lib/desktop-elevation";
 import { retryShareWithoutSound } from "@/lib/share-silent-fallback";
 import { readShellRefusal, reportShellRefusal } from "@/lib/share-shell-refusal";
 import {
@@ -1327,7 +1328,12 @@ function SetupStage(props: WatchPartyPanelProps & { party: WatchParty }) {
       if (error instanceof Error && error.name === "NotAllowedError") {
         return;
       }
-      setPickError(t("watchParty.setup.pickError"));
+      // An elevated Windows shell fails every capture; say what fixes it.
+      setPickError(
+        (await shareFailedBecauseElevated(error, getDesktop()))
+          ? t("voice.error.shareElevated")
+          : t("watchParty.setup.pickError"),
+      );
     }
   };
 

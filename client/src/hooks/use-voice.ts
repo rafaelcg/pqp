@@ -81,6 +81,7 @@ import {
   systemAudioStrippedNoticeKey,
   type ScreenCaptureIntent,
 } from "@/lib/screen-capture-audio";
+import { shareFailedBecauseElevated } from "@/lib/desktop-elevation";
 import { lostSoundToFailure, retryShareWithoutSound } from "@/lib/share-silent-fallback";
 import {
   isChromiumUserAgent,
@@ -1430,7 +1431,7 @@ function failedCaptureSource(err: unknown): "video" | "audio" | "unknown" {
  */
 function screenShareErrorMessage(
   err: unknown,
-  opts: { audioRequested?: boolean; armInconclusive?: boolean } = {},
+  opts: { audioRequested?: boolean; armInconclusive?: boolean; elevated?: boolean } = {},
 ): string {
   if (!(err instanceof Error)) {
     return translateMessage("voice.error.shareFailed");
@@ -1457,6 +1458,14 @@ function screenShareErrorMessage(
     return translateMessage("voice.error.shareBlocked");
   }
   if (err.name === "NotReadableError") {
+    // The desktop app runs as administrator and Windows refuses to capture a
+    // screen for an elevated process, whatever was picked and with or without
+    // sound. The caller asked the shell; this is only the wording. Nothing
+    // here is retryable, so no sound is blamed and none is offered back.
+    if (opts.elevated === true) {
+      console.warn("[share] screen capture refused: the desktop app is elevated");
+      return translateMessage("voice.error.shareElevated");
+    }
     // Chromium says which source it could not open ("Could not start video
     // source" / "Could not start audio source"), and the caller knows whether
     // sound was in the request at all. Blaming the sound when neither points
@@ -7981,6 +7990,18 @@ export function createVoiceController(transport: RealtimeTransport) {
       try {
         stream = await navigator.mediaDevices.getDisplayMedia(options);
       } catch (err) {
+        // An elevated Windows shell fails EVERY capture, so neither a silent
+        // retry nor "share without sound" can help; say what does.
+        if (await shareFailedBecauseElevated(err, getDesktop())) {
+          recordCaptureFailed(err, askedForAudio);
+          state.error = screenShareErrorMessage(err, { elevated: true });
+          state.screenShareError = state.error;
+          state.errorKind = "share";
+          state.screenShareAudioFailed = false;
+          discardPrimedNativeShareAudio();
+          emit();
+          return;
+        }
         const silent = await retryShareWithoutSound({
           err,
           options,
