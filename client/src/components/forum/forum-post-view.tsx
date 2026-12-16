@@ -466,6 +466,8 @@ export function ForumPostView({
   const [firstVisit, setFirstVisit] = useState(false);
   const markReadRef = useRef(markRead);
   markReadRef.current = markRead;
+  const removedRef = useRef(removed);
+  removedRef.current = removed;
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -529,7 +531,8 @@ export function ForumPostView({
       // of the same post cancels it.
       const markReadNow = markReadRef.current;
       // A post whose replies never loaded was not read: the cursor stays.
-      if (!transcriptLoaded) {
+      // A post that was deleted has no cursor left to move (it answers 404).
+      if (!transcriptLoaded || removedRef.current) {
         return;
       }
       leaveTimers.set(
@@ -550,9 +553,20 @@ export function ForumPostView({
   // Replies only change the people count, so they refresh it at most every
   // 30 s; a new answer refreshes at once.
   const repliesBucket = Math.floor(Date.now() / DETAIL_REFRESH_MS);
+  // A reply that went away is not a new answer, but it may have been THE
+  // answer: the count falling asks again at once, so the answer card says
+  // "deleted" instead of quoting a message that is gone.
+  const [detailEpoch, setDetailEpoch] = useState(0);
+  const seenReplyCountRef = useRef(post.replyCount);
+  useEffect(() => {
+    if (post.replyCount < seenReplyCountRef.current) {
+      setDetailEpoch((current) => current + 1);
+    }
+    seenReplyCountRef.current = post.replyCount;
+  }, [post.replyCount]);
   const detailKey = `${postId}:${post.acceptedAnswerId ?? ""}:${
     post.replyCount > 0 ? repliesBucket : 0
-  }`;
+  }:${detailEpoch}`;
   useEffect(() => {
     let cancelled = false;
     let timer: number | undefined;

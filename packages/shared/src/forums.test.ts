@@ -164,6 +164,9 @@ describe("list query", () => {
     expect(listForumPostsQuerySchema.safeParse({ tag: six }).success).toBe(false);
     expect(listForumPostsQuerySchema.safeParse({ limit: "51" }).success).toBe(false);
     expect(listForumPostsQuerySchema.safeParse({ q: "   " }).success).toBe(false);
+    // A NUL byte is a 400, not a Postgres encoding error.
+    expect(listForumPostsQuerySchema.safeParse({ q: "a\u0000b" }).success).toBe(false);
+    expect(listForumPostsQuerySchema.safeParse({ q: "a\tb" }).success).toBe(true);
   });
 
   it("the list answer carries pinned, viewer halves and counts", () => {
