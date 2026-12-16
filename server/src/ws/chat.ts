@@ -2182,7 +2182,8 @@ function queueForumRound(postId: string, at: Date | null, refresh: boolean): voi
                 return;
               }
             } catch (error) {
-              if (!next.refresh) {
+              // `state.refresh` is a delete that landed while the bump ran.
+              if (!next.refresh && !state.refresh) {
                 throw error;
               }
               console.error("[forums] bump failed:", error);
