@@ -2173,10 +2173,19 @@ function queueForumRound(postId: string, at: Date | null, refresh: boolean): voi
         // that arrived meanwhile, whose time is the next round's bump.
         try {
           if (next.at) {
-            const forumId = await bumpForumPostActivity(postId, next.at);
-            if (!forumId) {
-              // A chat thread, or a shell: nothing listed moved, nor will.
-              return;
+            // A failed bump must not swallow a queued refresh, whose delete
+            // already committed: the summary below is still read for it.
+            try {
+              const forumId = await bumpForumPostActivity(postId, next.at);
+              if (!forumId && !next.refresh && !state.refresh) {
+                // A chat thread, or a shell: nothing listed moved, nor will.
+                return;
+              }
+            } catch (error) {
+              if (!next.refresh) {
+                throw error;
+              }
+              console.error("[forums] bump failed:", error);
             }
           }
           const summary = await getForumPostSummary(postId);
