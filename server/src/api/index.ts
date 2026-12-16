@@ -10792,7 +10792,7 @@ router.delete("/api/messages/:messageId", async ({ user }, { messageId }) => {
   if (!existing) {
     throw new NotFound("Message not found");
   }
-  await requireChannelAccess(existing.channel_id, user.id);
+  const channelRow = await requireChannelAccess(existing.channel_id, user.id);
 
   // Authors delete their own; moderators delete anyone's. A conversation has no
   // server and therefore no moderators, so `server_id` being null is not a
@@ -10824,6 +10824,13 @@ router.delete("/api/messages/:messageId", async ({ user }, { messageId }) => {
     channelId: existing.channel_id,
     messageId: messageId!,
   });
+  // A forum post's card (reply count, the opening preview, the accepted
+  // answer) is read from the messages, and a deletion is no bump: without a
+  // fresh summary an open forum keeps showing the reply and the preview it
+  // just lost until somebody reloads. Best effort, never the answer.
+  if (channelRow.type === "thread") {
+    void refreshForumPostAfterDelete(existing.channel_id);
+  }
   // Only a moderator acting on someone else's message is worth a trace — an
   // author deleting their own is not a moderation action, and the body itself
   // is deliberately not recorded: it is already gone, and copying deleted
@@ -11486,6 +11493,24 @@ router.patch("/api/forum-posts/:postId", async ({ req, user }, { postId }) => {
   forumBestEffort("upsert", () => announceForumPostUpdate(updated));
   return { post: updated };
 });
+
+/**
+ * After a message was deleted in a thread: if the thread is a forum post, send
+ * the forum its refreshed summary. A chat thread has no summary and sends
+ * nothing. The delete is committed; a failure here is only logged.
+ */
+async function refreshForumPostAfterDelete(postId: string): Promise<void> {
+  try {
+    const summary = await getForumPostSummary(postId);
+    if (!summary) {
+      return;
+    }
+    invalidateForumList(summary.forumId);
+    announceForumPostUpdate(summary);
+  } catch (error) {
+    console.error("[forums] refresh after delete failed:", error);
+  }
+}
 
 /**
  * A fan-out after a committed forum write: logged, never the request's

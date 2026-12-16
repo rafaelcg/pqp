@@ -617,8 +617,14 @@ export function ForumPane({
   const canSplit = !isPhone && width >= SPLIT_MIN_WIDTH;
   const postOpen = openPostId !== null && (openPost !== null || removedOpenId === openPostId);
   const fullOnce = postOpen && fullOnceId === openPostId;
-  const postFull = postOpen && (!canSplit || maximized || fullOnce);
-  const compactList = postOpen && !postFull;
+  // A dead deep link draws its "could not open" panel like an open post: beside
+  // the list (which then takes the narrow rows of a split) when there is room
+  // for two columns, over it when there is not. Without this the 520px panel
+  // squeezed the list's wide toolbar into a sliver.
+  const failedPanelShown = openPostId !== null && !openPost && openFailed;
+  const postFull =
+    (postOpen && (!canSplit || maximized || fullOnce)) || (failedPanelShown && !canSplit);
+  const compactList = (postOpen && !postFull) || (failedPanelShown && canSplit);
   // The reader's layout for this forum; beside an open post the list is
   // always rows, the only shape that fits two columns.
   const [layout, setLayout] = useState<ForumLayout>(() => readForumLayout(forumId));
@@ -1810,7 +1816,12 @@ export function ForumPane({
         />
       )}
       {openPostId && !openPost && openFailed && (
-        <aside className="flex w-full flex-col items-center justify-center bg-surface-0 px-6 text-center shadow-[-1px_0_0_var(--color-border)] max-md:fixed max-md:inset-0 max-md:z-30 md:w-[520px]">
+        <aside
+          className={cn(
+            "flex w-full flex-col items-center justify-center bg-surface-0 px-6 text-center shadow-[-1px_0_0_var(--color-border)] max-md:fixed max-md:inset-0 max-md:z-30",
+            postFull ? "md:flex-1" : "md:w-[520px]",
+          )}
+        >
           <Trash2 className="h-7 w-7 text-text-secondary" aria-hidden strokeWidth={1.5} />
           <p className="mt-4 forum-display text-xl font-bold text-text">{t("forum.post.loadFailed")}</p>
           <p className="mt-1.5 max-w-xs text-sm text-text-secondary">{t("forum.post.loadFailed.body")}</p>

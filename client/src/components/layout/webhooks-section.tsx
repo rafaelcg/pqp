@@ -121,6 +121,12 @@ export function WebhooksSection({
           aria-label={t("webhooks.nameAria")}
           disabled={creating}
           onChange={(event) => setName(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing && name.trim() && !creating) {
+              event.preventDefault();
+              void create();
+            }
+          }}
         />
         <Button disabled={creating || !name.trim()} onClick={() => void create()}>
           {creating ? t("webhooks.creating") : t("webhooks.create")}
