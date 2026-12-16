@@ -899,6 +899,25 @@ describeDb("forum posts", () => {
     expect(card.preview).toBeNull();
   });
 
+  it("overlapping deletes settle on the last count, never an older one", async () => {
+    const created = await post(bob, "Varias de uma vez");
+    const postId = created.body.post.id;
+    const ids: string[] = [];
+    for (const body of ["um", "dois", "tres"]) {
+      const sent = await postChannelMessage({ author: carol as never, channelId: postId, body });
+      ids.push(sent.ok ? sent.message.id : "");
+    }
+    await settleForumBumps();
+    expect((await list(bob)).posts.find((one) => one.id === postId)!.replyCount).toBe(3);
+    // Three deletes in flight together: the refreshes share one queue per post.
+    const replies = await Promise.all(
+      ids.map((id) => call(carol, "DELETE", `/api/messages/${id}`)),
+    );
+    expect(replies.map((one) => one.status)).toEqual([200, 200, 200]);
+    await settleForumBumps();
+    expect((await list(bob)).posts.find((one) => one.id === postId)!.replyCount).toBe(0);
+  });
+
   it("strips markdown from the card preview", async () => {
     // A MonitoRSS item opens with `**title**` and a link; the card must read
     // as words, not syntax. Same rules as the DM list preview.

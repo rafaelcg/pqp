@@ -117,6 +117,7 @@ import { getThreadInfo } from "../services/threads.js";
 import {
   bumpForumPostActivity,
   getForumPostSummary,
+  invalidateForumList,
 } from "../services/forums.js";
 import {
   canAccessChannel,
@@ -2111,11 +2112,19 @@ export function announceJam(frame: JamFrame): void {
 }
 
 /**
- * Posts with a bump in flight on this process, and the newest message time
- * that arrived while it ran. A burst of replies to one post costs one refresh
- * in flight plus one trailing refresh, not one summary read per reply.
+ * Posts with a bump or a refresh in flight on this process, the newest message
+ * time that arrived while it ran, and whether somebody asked for a plain
+ * re-read of the summary. A burst of replies (or deletes) on one post costs
+ * one round in flight plus one trailing round, not one summary read per event,
+ * and rounds for one post never overlap, so a slow read can never announce an
+ * older summary after a newer one.
  */
-const forumBumps = new Map<string, { latest: Date | null; done?: Promise<void> }>();
+interface ForumBumpState {
+  latest: Date | null;
+  refresh: boolean;
+  done?: Promise<void>;
+}
+const forumBumps = new Map<string, ForumBumpState>();
 
 /** Test seam: wait for every bump in flight on this process to land. */
 export async function settleForumBumps(): Promise<void> {
@@ -2132,36 +2141,58 @@ export async function settleForumBumps(): Promise<void> {
  * cost of a database hiccup here.
  */
 function bumpForumPost(postId: string, at: Date): void {
+  queueForumRound(postId, at, false);
+}
+
+/**
+ * A message in a post was deleted: nothing bumped, but the card's reply count,
+ * preview and accepted-answer quote all read from messages, so the summary is
+ * re-read and announced. Same queue as the bump, so it is ordered with it.
+ * Fire and forget; a chat thread (no summary) announces nothing.
+ */
+export function refreshForumPostSummary(postId: string): void {
+  queueForumRound(postId, null, true);
+}
+
+function queueForumRound(postId: string, at: Date | null, refresh: boolean): void {
   const running = forumBumps.get(postId);
   if (running) {
-    if (!running.latest || at > running.latest) {
+    if (at && (!running.latest || at > running.latest)) {
       running.latest = at;
     }
+    running.refresh = running.refresh || refresh;
     return;
   }
-  const state: { latest: Date | null; done?: Promise<void> } = { latest: null };
+  const state: ForumBumpState = { latest: null, refresh: false };
   forumBumps.set(postId, state);
   state.done = (async () => {
-    let next: Date | null = at;
+    let next: { at: Date | null; refresh: boolean } | null = { at, refresh };
     try {
       while (next) {
         // Each round on its own: a failed summary read must not drop a reply
         // that arrived meanwhile, whose time is the next round's bump.
         try {
-          const forumId = await bumpForumPostActivity(postId, next);
-          if (!forumId) {
-            // A chat thread, or a shell: nothing listed moved, nor will.
-            return;
+          if (next.at) {
+            const forumId = await bumpForumPostActivity(postId, next.at);
+            if (!forumId) {
+              // A chat thread, or a shell: nothing listed moved, nor will.
+              return;
+            }
           }
           const summary = await getForumPostSummary(postId);
           if (summary) {
+            if (next.refresh) {
+              invalidateForumList(summary.forumId);
+            }
             announceForumPostUpdate(summary);
           }
         } catch (error) {
           console.error("[forums] bump failed:", error);
         }
-        next = state.latest;
+        next =
+          state.latest || state.refresh ? { at: state.latest, refresh: state.refresh } : null;
         state.latest = null;
+        state.refresh = false;
       }
     } finally {
       forumBumps.delete(postId);
