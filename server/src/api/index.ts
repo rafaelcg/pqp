@@ -68,6 +68,8 @@ import {
   deleteAccountSchema,
   deleteConfirmationMatches,
   executeWebhookSchema,
+  WEBHOOK_EMPTY_MESSAGE,
+  WEBHOOK_EMPTY_MESSAGE_CODE,
   expectedDeleteConfirmation,
   formatUserTag,
   createOutgoingWebhookSchema,
@@ -15335,7 +15337,25 @@ async function handleWebhookExecute(
   let body;
   try {
     body = executeWebhookSchema.parse(await readJsonBody(req));
-  } catch {
+  } catch (error) {
+    // A message with nothing to show is its own refusal, in Discord's words
+    // and code: on a forum it used to surface as a missing `thread_name`.
+    if (
+      error instanceof z.ZodError &&
+      error.issues.some((issue) => issue.message === WEBHOOK_EMPTY_MESSAGE)
+    ) {
+      sendJson(
+        res,
+        400,
+        {
+          error: WEBHOOK_EMPTY_MESSAGE,
+          message: WEBHOOK_EMPTY_MESSAGE,
+          code: WEBHOOK_EMPTY_MESSAGE_CODE,
+        },
+        req,
+      );
+      return;
+    }
     sendError(res, 400, "Invalid webhook payload", req);
     return;
   }

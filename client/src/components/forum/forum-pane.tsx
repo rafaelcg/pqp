@@ -632,13 +632,16 @@ export function ForumPane({
     },
     [forumId],
   );
+  // A phone has no layout switch (it is drawn for a pointer and a wide
+  // toolbar), so it always reads the plain list. The saved choice is left
+  // alone: it comes back at a desktop width.
   const cardVariant = compactList
     ? "row"
-    : layout === "compact"
-      ? "row"
-      : layout === "gallery"
-        ? "tile"
-        : "card";
+    : isPhone || layout === "card"
+      ? "card"
+      : layout === "compact"
+        ? "row"
+        : "tile";
   // The list column's own width, which decides how many tags fit inline and
   // whether the filters ride one scrolling strip instead of wrapping.
   const railShown = (w: number) =>

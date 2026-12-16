@@ -62,6 +62,59 @@ describe("stripMarkdownForPreview", () => {
   it("trims leading and trailing whitespace", () => {
     expect(stripMarkdownForPreview("   oi   ")).toBe("oi");
   });
+
+  it("drops heading, list, task box and rule markers at a line start", () => {
+    expect(stripMarkdownForPreview("# Titulo\n## Sub ##\ntexto")).toBe("Titulo Sub texto");
+    expect(stripMarkdownForPreview("- um\n* dois\n+ tres\n1. quatro\n2) cinco")).toBe(
+      "um dois tres quatro cinco",
+    );
+    expect(stripMarkdownForPreview("- [ ] fazer\n- [x] feito")).toBe("fazer feito");
+    expect(stripMarkdownForPreview("antes\n---\ndepois\n***")).toBe("antes depois");
+    // Not markers: no space after the symbol, or not at a line start.
+    expect(stripMarkdownForPreview("#hashtag e a - b e 3.5 ok")).toBe("#hashtag e a - b e 3.5 ok");
+  });
+
+  it("strips nested and quoted blockquote markers", () => {
+    expect(stripMarkdownForPreview("> > fundo\n> raso\nfora")).toBe("fundo raso fora");
+  });
+
+  it("keeps the content of a fenced block and drops the fences", () => {
+    expect(stripMarkdownForPreview("```ts\nconst a = 1;\nconst b = *2*;\n```\ndepois")).toBe(
+      "const a = 1; const b = *2*; depois",
+    );
+    expect(stripMarkdownForPreview("~~~\nx\n~~~")).toBe("x");
+    expect(stripMarkdownForPreview("```\n```\ndepois")).toBe("depois");
+    // An unterminated fence runs to the end.
+    expect(stripMarkdownForPreview("```\nsem fim")).toBe("sem fim");
+  });
+
+  it("treats code as literal, so markers inside it survive", () => {
+    expect(stripMarkdownForPreview("usa `a*b*c` e ``x ` y`` ok")).toBe("usa a*b*c e x ` y ok");
+    expect(stripMarkdownForPreview("`**nao negrito**`")).toBe("**nao negrito**");
+  });
+
+  it("drops a link's whole URL, whatever it holds", () => {
+    expect(stripMarkdownForPreview("[x](javascript:alert(1)) fim")).toBe("x fim");
+    expect(stripMarkdownForPreview("[w](https://pt.wikipedia.org/wiki/Foo_(bar)) ok")).toBe("w ok");
+    expect(stripMarkdownForPreview('[a](https://e.com "titulo") e [b]( https://e.com )')).toBe("a e b");
+    expect(stripMarkdownForPreview("![foto](https://e.com/a.png) oi")).toBe("foto oi");
+    expect(stripMarkdownForPreview("[**forte**](https://e.com)")).toBe("forte");
+  });
+
+  it("unwraps nested emphasis and leaves HTML as plain text", () => {
+    expect(stripMarkdownForPreview("**a *b* c** e ***d*** e ~~**e**~~")).toBe("a b c e d e e");
+    expect(stripMarkdownForPreview("<b>oi</b> <script>x</script>")).toBe(
+      "<b>oi</b> <script>x</script>",
+    );
+  });
+
+  it("a card-shaped body reads as words", () => {
+    expect(
+      stripMarkdownForPreview(
+        "# Titulo\n- item um\n- item dois\n```js\nlet x = 1;\n```\nveja `inline` e\n> citacao",
+      ),
+    ).toBe("Titulo item um item dois let x = 1; veja inline e citacao");
+  });
 });
 
 describe("truncatePreview", () => {

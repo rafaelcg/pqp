@@ -114,18 +114,21 @@ export function ForumTagList({
   tagsById,
   max,
   size = "md",
+  trailing,
 }: {
   tagIds: readonly string[];
   tagsById: ReadonlyMap<string, ForumTag>;
   max: number;
   size?: "sm" | "md";
+  /** Drawn after the chips inside the same wrapping row, so it never lands alone on a line. */
+  trailing?: ReactNode;
 }) {
   const tagLabel = useForumTagLabel();
   const tags = tagIds
     .map((tagId) => tagsById.get(tagId))
     .filter((tag): tag is ForumTag => Boolean(tag));
   if (tags.length === 0) {
-    return null;
+    return trailing ? <span className="flex items-center">{trailing}</span> : null;
   }
   const shown = tags.slice(0, max);
   const hidden = tags.length - shown.length;
@@ -148,6 +151,7 @@ export function ForumTagList({
           +{hidden}
         </span>
       )}
+      {trailing}
     </span>
   );
 }
@@ -625,7 +629,7 @@ export const ForumPostCard = memo(function ForumPostCard({
             aria-hidden
             className="block aspect-[4/3] w-full overflow-hidden rounded-[var(--radius-card)] bg-surface-1 p-4 text-sm leading-5 text-text-secondary"
           >
-            <span className="line-clamp-6">{preview}</span>
+            <span className="line-clamp-6 [overflow-wrap:anywhere]">{preview}</span>
           </span>
         )}
         <div className="px-1 pb-1 pt-2.5">
@@ -697,7 +701,7 @@ export const ForumPostCard = memo(function ForumPostCard({
       {preview && !(previewKind && hasMedia(post)) && (
         <p
           className={cn(
-            "mt-1 line-clamp-2 text-sm leading-5 text-text-secondary",
+            "mt-1 line-clamp-2 text-sm leading-5 text-text-secondary [overflow-wrap:anywhere]",
             post.openingDeleted && "italic",
           )}
         >
