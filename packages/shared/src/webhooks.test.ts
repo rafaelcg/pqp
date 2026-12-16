@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { cleanWebhookPayload, executeWebhookSchema } from "./webhooks.js";
+import {
+  cleanWebhookPayload,
+  executeWebhookSchema,
+  WEBHOOK_EMPTY_MESSAGE,
+} from "./webhooks.js";
 
 // Found by a soak of real RSS tools against a forum: each of these answered
 // 500 (the insert) or 400 (the schema) for a payload a Discord webhook takes.
@@ -72,6 +76,31 @@ describe("execute payload from a tool built for Discord", () => {
       { embeds: Array.from({ length: 11 }, () => ({ title: "t" })) },
     ]) {
       expect(executeWebhookSchema.safeParse(body).success, JSON.stringify(body)).toBe(false);
+    }
+  });
+
+  it("an embed that draws nothing is no message, and says so", () => {
+    for (const body of [
+      { embeds: [{}] },
+      { embeds: [{ title: "  " }] },
+      { embeds: [{ url: "https://e.com", color: 1, timestamp: "2026-01-01T00:00:00Z" }] },
+      { embeds: [{ fields: [] }, {}] },
+      { content: " ", embeds: [{}] },
+    ]) {
+      const result = executeWebhookSchema.safeParse(body);
+      expect(result.success, JSON.stringify(body)).toBe(false);
+      expect(result.error?.issues.map((issue) => issue.message)).toContain(WEBHOOK_EMPTY_MESSAGE);
+    }
+    // Anything that shows a word is a message.
+    for (const body of [
+      { embeds: [{ title: "t" }] },
+      { embeds: [{ description: "d" }] },
+      { embeds: [{ fields: [{ name: "n", value: "v" }] }] },
+      { embeds: [{ footer: { text: "f" } }] },
+      { embeds: [{}, { title: "t" }] },
+      { content: "oi", embeds: [{}] },
+    ]) {
+      expect(executeWebhookSchema.safeParse(body).success, JSON.stringify(body)).toBe(true);
     }
   });
 

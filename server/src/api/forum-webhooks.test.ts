@@ -8,6 +8,8 @@ import {
   forumPostSummarySchema,
   Permission,
   WEBHOOK_DEDUPLICATED_HEADER,
+  WEBHOOK_EMPTY_MESSAGE,
+  WEBHOOK_EMPTY_MESSAGE_CODE,
   WEBHOOK_FORUM_THREAD_NAME_CODE,
   type ForumPostSummary,
 } from "@pqp/shared";
@@ -438,6 +440,24 @@ describeDb("webhooks into a forum", () => {
     expect((answer.body as unknown as Record<string, unknown>).message).toContain("thread_name");
     expect(await postCount()).toBe(0);
     expect(await messageCount(forumId)).toBe(0);
+  });
+
+  it("an empty embed is an empty message, not a missing thread_name", async () => {
+    const webhook = await makeWebhook();
+    for (const payload of [{ embeds: [{}] }, { embeds: [{ color: 1 }], thread_name: "Com nome" }]) {
+      const answer = await execute(webhook.url, payload);
+      expect(answer.status).toBe(400);
+      expect(answer.body.code).toBe(WEBHOOK_EMPTY_MESSAGE_CODE);
+      expect((answer.body as unknown as Record<string, unknown>).message).toBe(WEBHOOK_EMPTY_MESSAGE);
+      expect(JSON.stringify(answer.body)).not.toContain("thread_name");
+    }
+    expect(await postCount()).toBe(0);
+    expect(await messageCount(forumId)).toBe(0);
+    // A text channel's webhook gets the same answer, and no blank message.
+    const text = await makeWebhook(generalId, "text");
+    const plain = await execute(text.url, { embeds: [{}] });
+    expect(plain.status).toBe(400);
+    expect(plain.body.code).toBe(WEBHOOK_EMPTY_MESSAGE_CODE);
   });
 
   it("moderated-tag: a staff-only tag is ignored unless the allowlist names it", async () => {

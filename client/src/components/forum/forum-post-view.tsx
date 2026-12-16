@@ -1070,7 +1070,25 @@ export function ForumPostView({
               {t("forum.badge.pinned")}
             </span>
           )}
-          <ForumTagList tagIds={post.tagIds} tagsById={tagsById} max={FORUM_MAX_TAGS_PER_POST} />
+          <ForumTagList
+            tagIds={post.tagIds}
+            tagsById={tagsById}
+            max={FORUM_MAX_TAGS_PER_POST}
+            trailing={
+              canEdit && tags.length > 0 && post.tagIds.length > 0 ? (
+                <Tooltip label={t("forum.editTags")}>
+                  <button
+                    type="button"
+                    onClick={() => setEditTagsOpen(true)}
+                    aria-label={t("forum.editTags")}
+                    className="grid h-7 w-7 place-items-center rounded-[var(--radius-control)] text-text-secondary hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring max-sm:h-9 max-sm:w-9"
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden />
+                  </button>
+                </Tooltip>
+              ) : undefined
+            }
+          />
           {canEdit && tags.length > 0 && post.tagIds.length === 0 && (
             // No tags yet: a lone pencil read as "edit the title" or as
             // nothing at all (forum QA P12). Say what it adds.
@@ -1083,18 +1101,6 @@ export function ForumPostView({
               <Plus className="h-3 w-3" aria-hidden />
               {t("forum.post.addTags")}
             </button>
-          )}
-          {canEdit && tags.length > 0 && post.tagIds.length > 0 && (
-            <Tooltip label={t("forum.editTags")}>
-              <button
-                type="button"
-                onClick={() => setEditTagsOpen(true)}
-                aria-label={t("forum.editTags")}
-                className="grid h-7 w-7 place-items-center rounded-[var(--radius-control)] text-text-secondary hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring max-sm:h-9 max-sm:w-9"
-              >
-                <Pencil className="h-3.5 w-3.5" aria-hidden />
-              </button>
-            </Tooltip>
           )}
         </div>
         {editingTitle ? (

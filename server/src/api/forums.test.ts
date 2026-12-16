@@ -871,6 +871,18 @@ describeDb("forum posts", () => {
     );
   });
 
+  it("block markdown on a card reads as words: headings, lists, quotes, fences, odd links", async () => {
+    const body =
+      "# Titulo\n- um\n- dois\n1. tres\n```js\nlet x = *1*;\n```\nveja `a*b*c`\n> citacao\n[x](javascript:alert(1)) fim";
+    const created = await post(bob, "Markdown de bloco", { body });
+    expect(created.status).toBe(201);
+    const expected = "Titulo um dois tres let x = *1*; veja a*b*c citacao x fim";
+    expect(created.body.post.preview).toBe(expected);
+    expect((await list(bob)).posts.find((one) => one.id === created.body.post.id)?.preview).toBe(
+      expected,
+    );
+  });
+
   it("a post that is only a clip gives the card its video, never as the image thumbnail", async () => {
     // A remote row is the only attachment a test can mint without storage;
     // the remote helper takes image hosts only, so the row is made a video
