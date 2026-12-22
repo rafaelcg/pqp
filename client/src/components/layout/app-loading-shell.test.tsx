@@ -68,11 +68,12 @@ describe("AppLoadingShell", () => {
     expect(html).toContain('aria-label="Entrando…"');
   });
 
-  it("draws one fixed-size card with the one loading label", () => {
-    const html = renderToStaticMarkup(<AppLoadingShell />);
+  it("draws one fixed-size card with the one loading label under the redesign", async () => {
+    setRedesignFlag(true);
+    const html = (await mountShell(<AppLoadingShell />)).innerHTML;
     const card = /<div data-boot-card="" class="([^"]*)"/.exec(html)?.[1] ?? "";
     // Width and height are set, so a longer or shorter word cannot resize it.
-    expect(card.split(" ")).toEqual(expect.arrayContaining(["w-44", "redesign:h-32"]));
+    expect(card.split(" ")).toEqual(expect.arrayContaining(["redesign:w-44", "redesign:h-32"]));
     expect(html).toContain('aria-label="Loading…"');
     expect(html.match(/data-boot-label=""/g)).toHaveLength(1);
   });

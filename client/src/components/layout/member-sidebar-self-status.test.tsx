@@ -1,11 +1,29 @@
-import { renderToStaticMarkup } from "react-dom/server";
+// @vitest-environment jsdom
+import { act, type ReactElement } from "react";
+import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import type { UserStatus } from "@pqp/shared";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ProfilePopoverProvider } from "@/components/user/user-profile-popover";
 import type { ServerMember } from "@/lib/api";
+import { resetRedesignForTests, setRedesignFlag } from "@/lib/redesign";
 import { MemberSidebar } from "./member-sidebar";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** A real mount: a static render never sees the redesign switch. */
+function markup(node: ReactElement, redesign: boolean): string {
+  setRedesignFlag(redesign);
+  const frame = document.createElement("div");
+  const root = createRoot(frame);
+  act(() => root.render(node));
+  const html = frame.innerHTML;
+  act(() => root.unmount());
+  return html;
+}
+
+afterEach(resetRedesignForTests);
 
 const SERVER_ID = "11111111-1111-4111-8111-111111111111";
 const ANA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -27,7 +45,7 @@ function member(
 }
 
 function render(members: ServerMember[], selfStatus: UserStatus | null): string {
-  return renderToStaticMarkup(
+  return markup(
     <MemoryRouter>
       <TooltipProvider>
         <ProfilePopoverProvider
@@ -57,6 +75,7 @@ function render(members: ServerMember[], selfStatus: UserStatus | null): string 
         </ProfilePopoverProvider>
       </TooltipProvider>
     </MemoryRouter>,
+    true,
   );
 }
 

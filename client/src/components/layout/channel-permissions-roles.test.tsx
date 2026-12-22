@@ -1,10 +1,29 @@
-import { renderToStaticMarkup } from "react-dom/server";
+// @vitest-environment jsdom
+import { act, type ReactElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ServerRole } from "@/lib/api";
 import { setActiveCatalogue } from "@/lib/i18n";
+import { resetRedesignForTests, setRedesignFlag } from "@/lib/redesign";
 import { ChannelPermissionsSection } from "./channel-permissions-section";
 
-afterEach(() => setActiveCatalogue(undefined));
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** A real mount: a static render never sees the redesign switch. */
+function markup(node: ReactElement, redesign: boolean): string {
+  setRedesignFlag(redesign);
+  const frame = document.createElement("div");
+  const root = createRoot(frame);
+  act(() => root.render(node));
+  const html = frame.innerHTML;
+  act(() => root.unmount());
+  return html;
+}
+
+afterEach(() => {
+  setActiveCatalogue(undefined);
+  resetRedesignForTests();
+});
 
 const SERVER = "11111111-1111-4111-8111-111111111111";
 
@@ -38,7 +57,7 @@ const roles: ServerRole[] = [
   role("r-owner", "Owner", 60, { systemKey: "owner" }),
 ];
 
-function render(): string {
+function render(redesign = true): string {
   setActiveCatalogue({
     "roles.system.everyone": "@everyone",
     "roles.system.owner": "Dono",
@@ -46,7 +65,7 @@ function render(): string {
     "roles.system.moderator": "Mod",
     "roles.system.vip": "VIP",
   });
-  return renderToStaticMarkup(
+  return markup(
     <ChannelPermissionsSection
       channelId="22222222-2222-4222-8222-222222222222"
       channelType="text"
@@ -66,6 +85,7 @@ function render(): string {
       onPrivateChange={async () => {}}
       privateBusy={false}
     />,
+    redesign,
   );
 }
 
@@ -78,6 +98,12 @@ describe("ChannelPermissionsSection role names", () => {
     expect(html).not.toMatch(/>Owner</);
     expect(html).not.toMatch(/>Admin</);
     expect(html).not.toMatch(/>Moderator</);
+  });
+
+  it("keeps the stored names with the old look", () => {
+    const html = render(false);
+    expect(html).toContain(">Owner<");
+    expect(html).not.toContain(">Dono<");
   });
 
   it("lists them high to low, Dono first", () => {
