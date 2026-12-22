@@ -14,8 +14,9 @@ import { openApp } from "./fixtures";
 
 /**
  * Every section, in nav order: Account (Profile, Connections, Privacy, Your
- * data), App (Voice & Video, Notifications, Appearance & Language, Keyboard,
- * Beta), Support (Feedback, Help and contact). The list IS the assertion.
+ * data), App (Voice & Video, Notifications, Appearance & Language, Keyboard),
+ * Support (Feedback, Help and contact). The list IS the assertion. Beta is not
+ * in it: the redesign switch is offered only to an unlocked browser.
  */
 const SECTIONS = [
   "Profile",
@@ -26,7 +27,6 @@ const SECTIONS = [
   "Notifications",
   "Appearance & Language",
   "Keyboard",
-  "Beta",
   "Feedback",
   "Help and contact",
 ] as const;
@@ -196,6 +196,8 @@ test.describe("settings on a phone", () => {
 });
 
 test("Beta > New look turns the redesign attribute on and off", async ({ page }) => {
+  // `useRedesignOffered`: the same unlock as the `pqp` look.
+  await page.addInitScript(() => localStorage.setItem("pqp:look-preview", "1"));
   await openApp(page);
   await openSettings(page);
   await page.getByRole("tab", { name: "Beta", exact: true }).click();

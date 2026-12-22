@@ -3427,7 +3427,7 @@ export const MessageList = memo(function MessageList({
         // in half-finished sentences. The single sr-only status region below
         // is the only thing that speaks, and only for genuine new arrivals.
         aria-live="off"
-        className="flex-1 overflow-y-auto [overflow-anchor:none] py-4"
+        className="flex-1 overflow-y-auto [overflow-anchor:none] py-4 redesign:pb-7"
       >
         {unreadStrip && !unreadDismissed && (
           <UnreadStrip

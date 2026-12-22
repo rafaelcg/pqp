@@ -3503,6 +3503,13 @@ html[data-app-shell] body {
   overflow: hidden;
 }
 
+/* Under the redesign the frame spaces its panes with a flex gap, and a closed
+   dialog leaves a bare empty box beside them: each one opened another gutter
+   at the right edge of the window. */
+:root[data-redesign] .app-shell > div:not([class]):not([style]):empty {
+  display: none;
+}
+
 /* Under the redesign a presence dot in the conversation is cut out of the
    conversation pane's colour. */
 :where([data-redesign]) main {
