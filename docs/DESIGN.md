@@ -389,6 +389,10 @@ Two kinds of block in `index.css`, both scoped to `data-redesign`:
    Night, Modo 2005, Everforest and Catppuccin get small fixes so the new roles
    pass in them. Every other look keeps its colours as they are.
 
+The `pqp` look turns the redesign on by itself and repaints these roles inside
+its green columns. See `docs/THEMING.md`, "Stage 5.6", before adding a token
+block here.
+
 Source order is the cascade. The redesign selectors have the same specificity
 as a look or the light block (`:where()` keeps the look and the brightness out
 of it). So a look wins over the shape block, and high contrast and the custom

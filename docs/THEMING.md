@@ -235,6 +235,27 @@ components keep their classes. In every other look the tokens default to the
 roles they stand for and no rule matches. A menu or dialog drawn inside a frame
 goes back to the page's colours. A new green column needs only the attribute.
 
+**With the redesign.** This look and the redesign (`docs/DESIGN.md`, "The
+redesign (Salas)") are one visual. While `pqp` is the look on screen the
+redesign is on, unless the person used the "Novo visual" switch in that
+browser, which always wins. Nothing is written when the look is picked, so
+picking another look gives back what the person had before, and the pair
+follows the account to other devices. `isRedesignOn` in `lib/redesign.ts` is
+the rule, and the boot script in `index.html` repeats it.
+
+A custom property is resolved where it is declared. A redesign token derived
+from a role on `:root` (`--card-bg`, `--button-*`, `--menu-*`) would carry the
+page's colour into a green column. So the redesign's own token blocks list the
+frame as an extra selector (first, tests look for the plain one last), and are declared again inside it. A new redesign
+token block needs that selector too. The bench measures both columns
+(`FRAME_PAIRS` in `client/bench/theme-tokens.mjs`).
+
+**Mentions and role names.** A message that pings you and its `@name` chip use
+the warning yellow, never a green. In light, a role's name is drawn no lighter
+than `--role-ink-l` and no stronger than `--role-ink-c`, with its own hue. The
+stored colour does not change. The bench sweeps every hue against each ground
+a name sits on (4.5:1).
+
 **Type.** Onest for text and Parkinsans for headings, self-hosted, latin and
 latin-ext. A browser fetches a face when something on screen uses it, so other
 looks never download them; they are left out of the service worker's precache.

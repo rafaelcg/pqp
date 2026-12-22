@@ -4626,7 +4626,7 @@ const MessageRow = memo(function MessageRow({
     ? ({ "--stream-name-hue": String(streamNameHue(message.authorId)) } as CSSProperties)
     : undefined;
   const nameStyle: CSSProperties | undefined = roleColor
-    ? { color: roleColor }
+    ? ({ color: roleColor, "--role-color": roleColor } as CSSProperties)
     : hashedName
       ? { color: "var(--stream-name)" }
       : undefined;
