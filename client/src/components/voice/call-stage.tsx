@@ -135,7 +135,10 @@ import {
   type StageFullscreenStrategy,
 } from "@/lib/fullscreen";
 import { BringFriendsHint } from "@/components/layout/bring-friends-hint";
-import { ChatMusicContext } from "@/components/layout/call-split";
+import {
+  ChatMusicContext,
+  HiddenStageNoticesContext,
+} from "@/components/layout/call-split";
 import { FeatureHint, useFeatureHintEnabled } from "@/components/layout/feature-hint";
 import { Tooltip } from "@/components/ui/tooltip";
 import { shareAppTarget } from "@/lib/share-app-hint";
@@ -1953,7 +1956,11 @@ function ActiveCall({
   // Beside an app the bar is the call's only set of controls and sits in its
   // own band under the picture, so fading it leaves an empty band and a
   // person who cannot find mute (`app_pane_layout_v2`).
-  const chromeMayHide = !appColumn.active && stageChromeMayHide({
+  // Set while the video is put away: the errors and notices go there.
+  const hiddenStageNotices = useContext(HiddenStageNoticesContext);
+  // With the stage off screen no pointer can wake faded chrome, and the
+  // notices fade with it.
+  const chromeMayHide = !appColumn.active && !stageHidden && stageChromeMayHide({
     autoHideSetting,
     expanded: chromeExpanded && anyVideo,
     streamOnStage,
@@ -2310,6 +2317,76 @@ function ActiveCall({
 
   // The bar's notices: drawn above the floating bar, or, when the controls
   // are docked in the composer, at the bottom of the stage they talk about.
+  // The red strip, or the one-line notice when there is no error. Drawn on
+  // the stage, or beside the chat while the video is put away.
+  const errorStrip = (
+    <>
+      {voiceState.error && (
+        <div
+          role="alert"
+          data-voice-error
+          // Solid, not a wash: it sits over video, and red text on 15% red
+          // over a bright picture could not be read.
+          className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-danger-soft px-3 py-1 text-center text-xs text-on-danger-soft"
+        >
+          <span>{voiceState.error}</span>
+          {/* Every microphone error is fixed by picking another microphone,
+              so the banner carries the door to where that happens. */}
+          {voiceState.errorKind === "connection" && (
+            <button
+              type="button"
+              data-voice-error-check
+              className="rounded-md bg-danger/20 px-2 py-0.5 font-semibold text-on-danger-soft hover:bg-danger/30"
+              onClick={() => requestConnectionCheck()}
+            >
+              {t("connection.check")}
+            </button>
+          )}
+          {/* Sound is the only part of a capture that can fail on its own and
+              take the picture with it. One click puts the share back, minus
+              the thing that broke it, and it has to be a click: the picker
+              already spent this attempt's user activation. */}
+          {voiceState.screenShareAudioFailed && onShareWithoutSound && (
+            <button
+              type="button"
+              data-voice-error-share-silent
+              className="rounded-md bg-danger/20 px-2 py-0.5 font-semibold text-on-danger-soft hover:bg-danger/30"
+              onClick={onShareWithoutSound}
+            >
+              {t("voice.control.shareWithoutSound")}
+            </button>
+          )}
+          {voiceState.errorKind === "mic" && (
+            <button
+              type="button"
+              data-voice-error-settings
+              className="rounded-md bg-danger/20 px-2 py-0.5 font-semibold text-on-danger-soft hover:bg-danger/30"
+              onClick={() => requestSettingsSection("voice")}
+            >
+              {t("voice.error.openVoiceSettings")}
+            </button>
+          )}
+          {onDismissError && (
+            <button
+              type="button"
+              data-voice-error-dismiss
+              aria-label={t("common.close")}
+              title={t("common.close")}
+              // 32px: a target a thumb can hit.
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-on-danger-soft hover:bg-danger/20"
+              onClick={onDismissError}
+            >
+              <X className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          )}
+        </div>
+      )}
+      {!voiceState.error && (
+        <VoiceNoticeBar notice={notice.shown} onClose={notice.hide} stacked />
+      )}
+    </>
+  );
+
   const barNotices = (
     <>
       <MicFallbackNotice
@@ -2672,69 +2749,7 @@ function ActiveCall({
             {t("voice.meshWarning")}
           </p>
         )}
-      {voiceState.error && (
-        <div
-          role="alert"
-          data-voice-error
-          // Solid, not a wash: it sits over video, and red text on 15% red
-          // over a bright picture could not be read.
-          className="pointer-events-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-danger-soft px-3 py-1 text-center text-xs text-on-danger-soft"
-        >
-          <span>{voiceState.error}</span>
-          {/* Every microphone error is fixed by picking another microphone,
-              so the banner carries the door to where that happens. */}
-          {voiceState.errorKind === "connection" && (
-            <button
-              type="button"
-              data-voice-error-check
-              className="rounded-md bg-danger/20 px-2 py-0.5 font-semibold text-on-danger-soft hover:bg-danger/30"
-              onClick={() => requestConnectionCheck()}
-            >
-              {t("connection.check")}
-            </button>
-          )}
-          {/* Sound is the only part of a capture that can fail on its own and
-              take the picture with it. One click puts the share back, minus
-              the thing that broke it, and it has to be a click: the picker
-              already spent this attempt's user activation. */}
-          {voiceState.screenShareAudioFailed && onShareWithoutSound && (
-            <button
-              type="button"
-              data-voice-error-share-silent
-              className="rounded-md bg-danger/20 px-2 py-0.5 font-semibold text-on-danger-soft hover:bg-danger/30"
-              onClick={onShareWithoutSound}
-            >
-              {t("voice.control.shareWithoutSound")}
-            </button>
-          )}
-          {voiceState.errorKind === "mic" && (
-            <button
-              type="button"
-              data-voice-error-settings
-              className="rounded-md bg-danger/20 px-2 py-0.5 font-semibold text-on-danger-soft hover:bg-danger/30"
-              onClick={() => requestSettingsSection("voice")}
-            >
-              {t("voice.error.openVoiceSettings")}
-            </button>
-          )}
-          {onDismissError && (
-            <button
-              type="button"
-              data-voice-error-dismiss
-              aria-label={t("common.close")}
-              title={t("common.close")}
-              // 32px: a target a thumb can hit.
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-on-danger-soft hover:bg-danger/20"
-              onClick={onDismissError}
-            >
-              <X className="h-3.5 w-3.5" aria-hidden />
-            </button>
-          )}
-        </div>
-      )}
-      {!voiceState.error && (
-        <VoiceNoticeBar notice={notice.shown} onClose={notice.hide} stacked />
-      )}
+      {!hiddenStageNotices && errorStrip}
       </div>
       <div className="flex h-full w-full flex-col">
         {/* With the bar floating (fullscreen, a phone held sideways) the
@@ -3111,6 +3126,16 @@ function ActiveCall({
       {/* --- overlays -------------------------------------------------------- */}
 
       {dockComposer && composerDock}
+      {hiddenStageNotices &&
+        createPortal(
+          <>
+            {errorStrip}
+            <div className="flex flex-col items-center gap-2 px-3 py-2 empty:hidden">
+              {barNotices}
+            </div>
+          </>,
+          hiddenStageNotices,
+        )}
       {dockComposer && (
         <div
           data-stage-notices=""
@@ -3120,7 +3145,7 @@ function ActiveCall({
           )}
           style={{ pointerEvents: "none" }}
         >
-          {barNotices}
+          {!hiddenStageNotices && barNotices}
         </div>
       )}
       {(
@@ -3365,7 +3390,7 @@ function ActiveCall({
           className="absolute inset-x-0 bottom-full flex flex-col items-center gap-2 pb-2 [&>*]:pointer-events-auto"
           style={{ pointerEvents: "none" }}
         >
-          {barNotices}
+          {!hiddenStageNotices && barNotices}
         </div>
         {watchPartyChrome ? null : controls}
         {/* With the room's name in the list, the clock is the one thing left

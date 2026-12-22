@@ -244,6 +244,12 @@ function useStageBarFloats(paneRef: RefObject<HTMLDivElement | null>): boolean {
  */
 export const ChatMusicContext = createContext(false);
 
+/**
+ * Where the stage draws its errors and notices while the video is put away,
+ * null while the stage is on screen and draws them itself.
+ */
+export const HiddenStageNoticesContext = createContext<HTMLElement | null>(null);
+
 const NO_CHAT_NEED = { need: 0, music: 0, fila: 0 };
 
 /**
@@ -662,6 +668,7 @@ export function CallSplit({
     : null;
   const chatHidden = collapsed === "chat";
   const stageHidden = collapsed === "stage";
+  const [noticesEl, setNoticesEl] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     onSplitStateChange?.({ active: fills, canSideBySide, chatHidden, stageHidden });
   }, [fills, canSideBySide, chatHidden, stageHidden, onSplitStateChange]);
@@ -903,7 +910,11 @@ export function CallSplit({
         <ChatMusicContext.Provider
           value={musicNeed > 0 && (stagePx === null || squeezed)}
         >
-          {stage}
+          <HiddenStageNoticesContext.Provider
+            value={stageHidden ? noticesEl : null}
+          >
+            {stage}
+          </HiddenStageNoticesContext.Provider>
         </ChatMusicContext.Provider>
         {/* THE WAY BACK TO THE CHAT, on the stage's corner where YouTube and
             Twitch put theirs, instead of a full-height strip at the edge. */}
@@ -961,6 +972,9 @@ export function CallSplit({
             onShowVideo={() => setCollapsed("none")}
           />
         )}
+        {/* The call's errors and notices, while the pane that draws them is
+            put away. The stage portals them here. */}
+        {stageHidden && <div ref={setNoticesEl} data-call-split-notices="" />}
         {children}
       </div>
       {/* The rest of a side column holding only the call's pictures: where the
@@ -1185,18 +1199,18 @@ function ChatPaneHeader({
         </Tooltip>
       )}
       {videoHidden ? (
-        <Tooltip label={t("call.split.restoreStage")} side="bottom">
-          <button
-            type="button"
-            data-testid="call-split-restore"
-            data-call-split-restore="stage"
-            aria-label={t("call.split.restoreStage")}
-            className={iconButton}
-            onClick={onShowVideo}
-          >
-            <Video className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </Tooltip>
+        // Labelled, not an icon: with the video away this is the only sign
+        // that there is a picture to get back, a share included.
+        <button
+          type="button"
+          data-testid="call-split-restore"
+          data-call-split-restore="stage"
+          className="flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-2 px-2 text-xs font-semibold text-paper hover:bg-ink-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          onClick={onShowVideo}
+        >
+          <Video className="h-4 w-4" aria-hidden="true" />
+          {t("call.split.restoreStage")}
+        </button>
       ) : (
         canHideChat && (
           <Tooltip
