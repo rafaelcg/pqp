@@ -97,6 +97,10 @@ export function isRedesignOn(): boolean {
 
 /** Puts the attribute on `<html>` to match `isRedesignOn`. */
 export function applyRedesign(): void {
+  if (typeof document === "undefined") {
+    // The look can change with no page to paint (tests without a DOM).
+    return;
+  }
   const root = document.documentElement;
   if (isRedesignOn()) {
     root.dataset.redesign = "";
