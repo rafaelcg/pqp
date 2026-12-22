@@ -129,7 +129,7 @@ brightness value and not a layout clone.
 dark pin, Clerk, emoji-mart, and the Electron window background.
 
 **Why these names.** The default look's id stays `signal` (the old
-`--color-signal` token). The picker label is Classic / Clássico, because
+`--color-signal` token). The picker label is "pqp (classic)" / "pqp (clássico)", because
 "Signal" / "Sinal" is an internal token name and does not describe the look.
 Harmony / Harmonia is the pun on the other big community chat app, without
 using that app's name. Acordo was rejected: in Portuguese it also reads as
@@ -172,8 +172,8 @@ group.
 
 **Why not a two-tone Hearth sidebar.** Channel-list text uses `--color-text`,
 which the message pane also uses. Painting the channel column a saturated wine
-needs an `--color-on-sidebar` token and class changes. That is a later cut.
-v1 only tints `--color-rail`.
+needs an `--color-on-sidebar` token and class changes. That came later, for
+the `pqp` look only (`THEMING.md` stage 5.6). v1 only tints `--color-rail`.
 
 **Implications.**
 - Storage key `pqp-appearance`, same boot-script rule as `pqp-theme`.

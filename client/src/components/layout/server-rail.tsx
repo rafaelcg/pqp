@@ -263,6 +263,7 @@ export function ServerRail({
     <nav
       ref={reorder.navRef}
       data-rail-dragging={reorder.drag ? "" : undefined}
+      data-frame="rail"
       data-immersive-hide=""
       data-rail-phone-hidden={phoneHidden ? "" : undefined}
       className={cn(

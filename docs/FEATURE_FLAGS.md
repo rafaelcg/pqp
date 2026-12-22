@@ -380,6 +380,12 @@ switch for Modo 2005, the hidden look found with `/2005`. Served as `retroLook`
 on `GET /api/fun/config`; a client reads anything but `false` as on. Off, the
 look falls back to the default on the next config refresh.
 
+`PQP_LOOK` (`pqp_look`, default off, global), born as a flag: whether Aparência
+offers the new "pqp (novo)" look. Served as `pqpLook` on `GET /api/fun/config`.
+It is not a kill switch: somebody who already picked the look keeps it with the
+flag off. One browser can unlock the tile without it, with
+`localStorage.setItem("pqp:look-preview", "1")` (`docs/THEMING.md` stage 5.6).
+
 `CLIENT_FORCE_UPDATE` (`client_force_update`, default off, global), born as a flag:
 "announce this build now". A web or desktop client that is not on the latest build
 normally hears about a new build once a day, at 09:00 UTC, through a small indicator;

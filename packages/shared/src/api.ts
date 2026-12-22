@@ -102,6 +102,8 @@ export type ThemePreference = z.infer<typeof themePreferenceSchema>;
  * of MIT palettes (see DECISIONS.md). `retro` is Modo 2005, the hidden look a
  * person finds with `/2005`; it is accepted here before any client can pick
  * it, so the API that stores it ships first.
+ * `pqp` is the new visual identity, offered only while the `pqp_look` flag is
+ * on (docs/THEMING.md, stage 5.6); like `retro` it is accepted here first.
  * `halloween` and `christmas` are dark-only seasonal looks: the client only
  * offers them in their season, but a stored pick keeps working all year, so
  * these values are permanent once shipped.
@@ -120,6 +122,7 @@ export type ThemePreference = z.infer<typeof themePreferenceSchema>;
  */
 export const APPEARANCE_PREFERENCES = [
   "signal",
+  "pqp",
   "harmony",
   "hearth",
   "night",

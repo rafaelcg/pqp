@@ -52,6 +52,22 @@ const CONTRAST_PAIRS = [
   { fg: "--color-text-secondary", bg: "--color-surface-1", floor: 4.5, label: "secondary text on panel" },
   { fg: "--color-text-tertiary", bg: "--color-surface-0", floor: 4.5, label: "tertiary text on app background" },
   { fg: "--color-text-tertiary", bg: "--color-surface-1", floor: 4.5, label: "tertiary text on panel" },
+  // The frame: the sidebar and the rail when a look paints them apart from the
+  // page. Aliases of the page roles everywhere else. `ownFg` measures a pair
+  // only in a look that sets that foreground itself: the others draw icons on
+  // the rail and were never held to a text floor there.
+  { fg: "--color-on-sidebar", bg: "--color-sidebar", floor: 4.5, label: "text on the sidebar" },
+  { fg: "--color-on-sidebar", bg: "--color-sidebar-raised", floor: 4.5, label: "text on a raised sidebar block" },
+  { fg: "--color-on-sidebar", bg: "--color-sidebar-active", floor: 4.5, label: "text on the open channel's row" },
+  { fg: "--color-on-sidebar-secondary", bg: "--color-sidebar", floor: 4.5, label: "secondary text on the sidebar" },
+  { fg: "--color-on-sidebar-muted", bg: "--color-sidebar", floor: 4.5, label: "quiet text on the sidebar" },
+  { fg: "--color-accent", bg: "--color-sidebar", floor: 3.0, label: "accent on the sidebar" },
+  { fg: "--color-danger", bg: "--color-sidebar", floor: 3.0, label: "danger on the sidebar" },
+  { fg: "--color-warning", bg: "--color-sidebar", floor: 3.0, label: "warning on the sidebar" },
+  { fg: "--color-success", bg: "--color-sidebar", floor: 3.0, label: "success on the sidebar" },
+  { fg: "--color-on-rail", bg: "--color-rail", floor: 4.5, label: "text on the rail", ownFg: true },
+  { fg: "--color-on-rail", bg: "--color-rail-raised", floor: 4.5, label: "a server's initials on its tile", ownFg: true },
+  { fg: "--color-on-rail-muted", bg: "--color-rail", floor: 4.5, label: "quiet text on the rail", ownFg: true },
   { fg: "--color-accent", bg: "--color-surface-0", floor: 3.0, label: "accent on app background" },
   { fg: "--color-accent", bg: "--color-surface-1", floor: 3.0, label: "accent on panel" },
   { fg: "--color-on-accent", bg: "--color-accent", floor: 4.5, label: "text on an accent button" },
@@ -206,6 +222,9 @@ function resolve(tokens, name, seen = new Set()) {
 function auditContrast(tokens, themeName) {
   const results = [];
   for (const pair of CONTRAST_PAIRS) {
+    if (pair.ownFg && tokens[pair.fg]?.startsWith("var(")) {
+      continue;
+    }
     const fg = resolve(tokens, pair.fg);
     const bg = resolve(tokens, pair.bg);
     if (!fg || !bg) {
@@ -425,6 +444,7 @@ if (Object.keys(lightBlock).length > 0) {
   themes.light = { ...themes.dark, ...lightBlock };
 }
 for (const appearance of [
+  "pqp",
   "harmony",
   "hearth",
   "night",
@@ -493,7 +513,7 @@ function resolveAccentTokens(tokens, hue) {
   return resolved;
 }
 if (Object.keys(accentBlock).length > 0) {
-  const accentBases = ["dark", "light", "night-dark", "harmony-light", "retro-light"];
+  const accentBases = ["dark", "light", "night-dark", "harmony-light", "retro-light", "pqp-dark", "pqp-light"];
   for (const hue of [0, 90, 125, 210, 255, 330]) {
     for (const name of accentBases) {
       const tokens = themes[name];

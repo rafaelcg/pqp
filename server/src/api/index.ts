@@ -7606,6 +7606,8 @@ router.get("/api/fun/config", async () => ({
   // Modo 2005's kill switch (`retro_look`, default on). A client reads
   // anything but `false` as on.
   retroLook: isEnabled("retro_look"),
+  // Whether Aparência offers the new "pqp" look (`pqp_look`, default off).
+  pqpLook: isEnabled("pqp_look"),
 }));
 
 /**

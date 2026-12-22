@@ -222,6 +222,7 @@ export function ConversationHomeList({
 
   return (
     <aside
+      data-frame="sidebar"
       data-immersive-hide=""
       data-conversations=""
       aria-label={t("conversations.title")}

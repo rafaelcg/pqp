@@ -16,6 +16,7 @@ export const DEFAULT_ACCENT_HUE: AccentHuePreference = "default";
 
 export const APPEARANCE_ACCENT_HUE: Record<AppearancePreference, number> = {
   signal: 125,
+  pqp: 122,
   harmony: 255,
   hearth: 200,
   night: 125,

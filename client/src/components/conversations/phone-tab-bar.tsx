@@ -51,6 +51,7 @@ export function PhoneTabBar({
   const index = tab === "conversas" ? 0 : tab === "servidores" ? 1 : 2;
   return (
     <nav
+      data-frame="sidebar"
       data-phone-tab-bar=""
       aria-label={t("phoneTabs.label")}
       className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-surface-1 pb-[env(safe-area-inset-bottom)] md:hidden"

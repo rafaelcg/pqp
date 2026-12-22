@@ -28,7 +28,10 @@ export function AppLoadingShell({ label }: AppLoadingShellProps) {
       aria-busy="true"
       aria-label={text}
     >
-      <nav className="flex h-full w-[72px] shrink-0 flex-col items-center border-r border-ink-4/40 bg-rail">
+      <nav
+        data-frame="rail"
+        className="flex h-full w-[72px] shrink-0 flex-col items-center border-r border-ink-4/40 bg-rail"
+      >
         <ServerRailSkeleton />
       </nav>
 
@@ -36,6 +39,7 @@ export function AppLoadingShell({ label }: AppLoadingShellProps) {
           already the width it is about to become. Read here rather than in an
           effect: an effect would paint 256 and then jump. */}
       <aside
+        data-frame="sidebar"
         style={
           {
             "--channel-sidebar-width": `${loadChannelSidebarWidth(

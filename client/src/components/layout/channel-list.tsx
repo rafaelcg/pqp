@@ -898,6 +898,7 @@ export const ChannelList = memo(function ChannelList({
 
     return (
       <aside
+        data-frame="sidebar"
         data-immersive-hide=""
         data-channel-rail=""
         className="hidden w-[72px] shrink-0 flex-col border-r border-ink-4/60 bg-channel md:flex"
@@ -2324,6 +2325,7 @@ export const ChannelList = memo(function ChannelList({
 
   return (
     <aside
+      data-frame="sidebar"
       data-immersive-hide=""
       // `md:relative md:left-auto`, and both halves matter. The handle is
       // absolutely positioned and needs a positioned ancestor, which `static`

@@ -137,6 +137,7 @@ function ClassicDmList({
   } = useChannelSidebarWidth();
   return (
     <aside
+      data-frame="sidebar"
       data-immersive-hide=""
       // `md:relative md:left-auto`, and both halves matter. The handle is
       // absolutely positioned and needs a positioned ancestor, which `static`

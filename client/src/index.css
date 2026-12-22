@@ -17,6 +17,23 @@
   --color-surface-3: oklch(0.3 0.018 250);
   --color-rail: oklch(0.13 0.012 250);
   /*
+   * THE FRAME: the channel sidebar and the server rail when a look paints them
+   * apart from the page (two-tone). Every default is the role those columns
+   * already draw with, so a look that sets none of these is unchanged. They
+   * only take effect where a look opts in (the pqp look's frame block below).
+   */
+  --color-sidebar: var(--color-surface-1);
+  --color-sidebar-raised: var(--color-surface-2);
+  --color-sidebar-active: var(--color-surface-2);
+  --color-sidebar-border: var(--color-border);
+  --color-on-sidebar: var(--color-text);
+  --color-on-sidebar-secondary: var(--color-text-secondary);
+  --color-on-sidebar-muted: var(--color-text-tertiary);
+  --color-rail-raised: var(--color-surface-2);
+  --color-rail-border: var(--color-border);
+  --color-on-rail: var(--color-text);
+  --color-on-rail-muted: var(--color-text-tertiary);
+  /*
    * A grouped box of rows on a panel (the settings kit's `SettingsGroup`).
    * A role, not a colour: it is always surface-1 or surface-0, both of which
    * the bench already measures text on. Dark keeps the card on surface-1 and
@@ -536,6 +553,15 @@
   --swatch-signal-list: oklch(0.165 0.013 250);
   --swatch-signal-surface: oklch(0.21 0.014 250);
   --swatch-signal-accent: oklch(0.88 0.19 125);
+  --swatch-pqp-rail: oklch(0.2076 0.0312 169.75);
+  --swatch-pqp-list: oklch(0.2605 0.0422 172.63);
+  --swatch-pqp-surface: oklch(0.2275 0.0049 174.43);
+  --swatch-pqp-accent: oklch(0.8968 0.1866 122.55);
+  /* The one look whose rail stays dark in light, so its light miniature cannot
+     be the dark one mixed toward white. */
+  --swatch-pqp-light-rail: oklch(0.2605 0.0422 172.63);
+  --swatch-pqp-light-list: oklch(0.9245 0.0232 150.39);
+  --swatch-pqp-light-surface: oklch(0.9931 0.0041 121.31);
   --swatch-harmony-rail: oklch(0.14 0.018 265);
   --swatch-harmony-list: oklch(0.18 0.019 265);
   --swatch-harmony-surface: oklch(0.23 0.02 265);
@@ -728,6 +754,150 @@
  * Two-attribute light selectors beat `:root[data-theme="light"]`. Keep
  * unlayered so they outrank `@theme`. Do not copy another product's hex values.
  */
+/* pqp look: begin */
+/*
+ * pqp (novo), the new visual identity, stage 1: colour and type only
+ * (docs/THEMING.md, stage 5.6). Green belongs to the frame (the server rail
+ * and the channel sidebar); what a person reads is neutral. The frame's own
+ * colours are the sidebar and rail roles, and the block after the custom
+ * accent puts them on the frame.
+ */
+:root[data-appearance="pqp"] {
+  --font-sans:
+    "Onest", "Onest Fallback", ui-sans-serif, system-ui, sans-serif;
+  --font-display:
+    "Parkinsans", "Parkinsans Fallback", "Onest", "Onest Fallback", sans-serif;
+
+  --color-surface-0: oklch(0.2272 0.0049 173.95);
+  --color-surface-1: oklch(0.2559 0.0061 179.17);
+  --color-surface-2: oklch(0.2955 0.0079 169.84);
+  --color-surface-3: oklch(0.3498 0.0088 173.84);
+
+  --color-rail: oklch(0.2062 0.031 172.91);
+  --color-rail-raised: oklch(0.3173 0.0478 171.34);
+  --color-rail-border: oklch(0.3603 0.0518 170.05);
+  --color-on-rail: oklch(0.9686 0.0158 130.42);
+  --color-on-rail-muted: oklch(0.8007 0.0377 162.98);
+  --color-sidebar: oklch(0.2587 0.0403 173.56);
+  --color-sidebar-raised: oklch(0.3097 0.0477 171.12);
+  --color-sidebar-active: oklch(0.3689 0.0562 170.3);
+  --color-sidebar-border: oklch(0.3603 0.0518 170.05);
+  --color-on-sidebar: oklch(0.9686 0.0158 130.42);
+  --color-on-sidebar-secondary: oklch(0.8913 0.0236 153.42);
+  --color-on-sidebar-muted: oklch(0.8007 0.0377 162.98);
+
+  --color-border: oklch(0.3498 0.0088 173.84);
+  --color-border-strong: oklch(0.487 0.0128 167.37);
+
+  --color-text: oklch(0.9672 0.0069 124.45);
+  --color-text-secondary: oklch(0.8828 0.0097 140.51);
+  --color-text-tertiary: oklch(0.7851 0.0104 155.04);
+
+  --color-accent: oklch(0.9005 0.1913 123.3);
+  --color-accent-hover: oklch(0.8363 0.1832 123.55);
+  --color-on-accent: oklch(0.24 0.0316 163.36);
+  --color-accent-soft: oklch(0.3507 0.0555 126.7);
+  --color-on-accent-soft: oklch(0.9182 0.1531 121.97);
+
+  --color-danger: oklch(0.7332 0.164 28.73);
+  --color-on-danger: oklch(0.2053 0.0531 31.75);
+  --color-danger-soft: oklch(0.3175 0.0539 29.04);
+  --color-on-danger-soft: oklch(0.8358 0.0908 28.32);
+  --color-danger-soft-hover: oklch(0.3593 0.0641 28.98);
+  --color-warning: oklch(0.8881 0.1369 88.62);
+  --color-warning-soft: oklch(0.3012 0.0308 94.43);
+  --color-on-warning-soft: oklch(0.8881 0.1369 88.62);
+  --color-success: oklch(0.7908 0.1257 156.89);
+  --color-success-soft: oklch(0.3226 0.041 159.42);
+  --color-on-success-soft: oklch(0.8491 0.1015 157.81);
+
+  --color-code-bg: oklch(0.192 0.0051 173.79);
+  --color-code-text: oklch(0.9005 0.1913 123.3);
+
+  --color-focus-ring: oklch(0.9005 0.1913 123.3 / 0.6);
+  --color-selection: oklch(0.9005 0.1913 123.3 / 0.3);
+  --color-indicator: oklch(0.9672 0.0069 124.45);
+
+  --shadow-speaking: 0 0 0 2px oklch(0.9005 0.1913 123.3);
+  --glow-accent: oklch(0.9005 0.1913 123.3 / 0.08);
+  --glow-accent-soft: oklch(0.9005 0.1913 123.3 / 0.05);
+
+  /* Flat: a green wash behind the text would undo the neutral page. */
+  --gradient-app-1: transparent;
+  --gradient-app-2: transparent;
+
+  --rgb-picker-background: 41, 46, 44;
+  --rgb-picker-input: 32, 36, 35;
+  --rgb-picker-color: 243, 245, 240;
+  --rgb-picker-accent: 198, 242, 78;
+  --picker-border: oklch(0.3498 0.0088 173.84);
+}
+
+:root[data-appearance="pqp"][data-theme="light"] {
+  --color-surface-0: oklch(0.9925 0.0041 121.56);
+  --color-surface-1: oklch(0.9742 0.0101 131.36);
+  --color-surface-2: oklch(0.9451 0.0135 134.9);
+  --color-surface-3: oklch(0.9087 0.0188 137.8);
+  /* A dialog or a menu is paper too, not a green-grey sheet. */
+  --elevation-3-surface: var(--color-surface-0);
+
+  /* The rail stays dark green in light; only the sidebar turns pale. */
+  --color-rail: oklch(0.2587 0.0403 173.56);
+  --color-sidebar: oklch(0.925 0.0246 147.28);
+  --color-sidebar-raised: oklch(0.884 0.0314 149.77);
+  --color-sidebar-active: oklch(1 0 89.88);
+  --color-sidebar-border: oklch(0.8446 0.035 151.98);
+  --color-on-sidebar: oklch(0.2518 0.0324 164.58);
+  --color-on-sidebar-secondary: oklch(0.3501 0.0385 163.68);
+  --color-on-sidebar-muted: oklch(0.4505 0.0415 165.81);
+
+  --color-border: oklch(0.8904 0.0188 137.8);
+  --color-border-strong: oklch(0.7472 0.0281 143.55);
+
+  --color-text: oklch(0.2362 0.0172 163.06);
+  --color-text-secondary: oklch(0.3697 0.0197 159.7);
+  --color-text-tertiary: oklch(0.4817 0.0214 160.47);
+
+  /* Lime is unreadable as text on paper, so the accent role is its dark
+     green here. A filled button is still lime: see the fill rule below. */
+  --color-accent: oklch(0.4276 0.1127 128.53);
+  --color-accent-hover: oklch(0.3606 0.0948 128.4);
+  --color-on-accent: oklch(0.9925 0.0041 121.56);
+  --color-accent-soft: oklch(0.9362 0.0836 120.3);
+  --color-on-accent-soft: oklch(0.3951 0.0984 129.35);
+
+  --color-danger: oklch(0.5198 0.1615 29.94);
+  --color-on-danger: oklch(0.9925 0.0041 121.56);
+  --color-danger-soft: oklch(0.9306 0.0354 30.75);
+  --color-on-danger-soft: oklch(0.4229 0.1395 30.73);
+  --color-danger-soft-hover: oklch(0.896 0.0545 29.41);
+  --color-warning: oklch(0.4877 0.1 84.43);
+  --color-warning-soft: oklch(0.9607 0.0573 93.2);
+  --color-on-warning-soft: oklch(0.443 0.091 83.84);
+  --color-success: oklch(0.5255 0.1071 160.33);
+  --color-success-soft: oklch(0.9381 0.0298 157.88);
+  --color-on-success-soft: oklch(0.4328 0.0876 160.53);
+
+  --color-code-bg: oklch(0.9612 0.0118 133.38);
+  --color-code-text: oklch(0.4276 0.1127 128.53);
+
+  --color-focus-ring: oklch(0.4276 0.1127 128.53 / 0.6);
+  --color-selection: oklch(0.9005 0.1913 123.3 / 0.5);
+  --color-indicator: oklch(0.2362 0.0172 163.06);
+
+  --shadow-speaking: 0 0 0 3px oklch(0.6747 0.1627 125.42);
+  --glow-accent: oklch(0.9005 0.1913 123.3 / 0.18);
+  --glow-accent-soft: oklch(0.4276 0.1127 128.53 / 0.05);
+
+  --rgb-picker-background: 252, 253, 250;
+  --rgb-picker-input: 233, 239, 230;
+  --rgb-picker-color: 23, 33, 28;
+  --rgb-picker-accent: 60, 90, 0;
+  --picker-border: oklch(0.8904 0.0188 137.8);
+}
+
+/* pqp look: end */
+
 :root[data-appearance="harmony"] {
   --color-surface-0: oklch(0.18 0.018 265);
   --color-surface-1: oklch(0.22 0.02 265);
@@ -1650,6 +1820,205 @@
   --glow-accent: oklch(0.48 0.1 var(--accent-hue) / 0.14);
   --glow-accent-soft: oklch(0.4 0.13 var(--accent-hue) / 0.06);
 }
+
+/* pqp look: begin */
+/*
+ * THE FRAME of the pqp look. `data-frame="rail"` and `data-frame="sidebar"`
+ * mark the green columns. Components inside them keep asking for the surface
+ * and text roles; here those roles take the frame's own colours, so no
+ * component has to know which column it is in. Another look opts in by
+ * joining these selectors and setting the sidebar and rail roles.
+ *
+ * The colour-named aliases are restated because a custom property that points
+ * at another resolves where it is DECLARED: on `:root` they already hold the
+ * page's colours by the time a column inherits them.
+ */
+:root[data-appearance="pqp"] {
+  /* The page's own colours, for what floats out of the frame (below). */
+  --page-surface-0: var(--color-surface-0);
+  --page-surface-1: var(--color-surface-1);
+  --page-surface-2: var(--color-surface-2);
+  --page-surface-3: var(--color-surface-3);
+  --page-border: var(--color-border);
+  --page-border-strong: var(--color-border-strong);
+  --page-text: var(--color-text);
+  --page-text-secondary: var(--color-text-secondary);
+  --page-text-tertiary: var(--color-text-tertiary);
+  --page-indicator: var(--color-indicator);
+  --page-accent: var(--color-accent);
+  --page-accent-hover: var(--color-accent-hover);
+  --page-on-accent: var(--color-on-accent);
+  --page-danger: var(--color-danger);
+  --page-warning: var(--color-warning);
+  --page-success: var(--color-success);
+  --page-focus-ring: var(--color-focus-ring);
+}
+
+:root[data-appearance="pqp"] [data-frame="sidebar"] {
+  --color-surface-0: var(--color-sidebar-raised);
+  --color-surface-1: var(--color-sidebar);
+  --color-surface-2: var(--color-sidebar-active);
+  --color-surface-3: var(--color-sidebar-active);
+  --color-border: var(--color-sidebar-border);
+  --color-border-strong: var(--color-sidebar-border);
+  --color-text: var(--color-on-sidebar);
+  --color-text-secondary: var(--color-on-sidebar-secondary);
+  --color-text-tertiary: var(--color-on-sidebar-muted);
+  --color-indicator: var(--color-on-sidebar);
+}
+
+/* Dark green in both modes, so it takes the bright status colours in both. */
+:root[data-appearance="pqp"] [data-frame="rail"] {
+  --color-surface-0: var(--color-rail);
+  --color-surface-1: var(--color-rail);
+  --color-surface-2: var(--color-rail-raised);
+  --color-surface-3: var(--color-rail-raised);
+  --color-border: var(--color-rail-border);
+  --color-border-strong: var(--color-rail-border);
+  --color-text: var(--color-on-rail);
+  --color-text-secondary: var(--color-on-rail);
+  --color-text-tertiary: var(--color-on-rail-muted);
+  --color-indicator: var(--color-on-rail);
+  --color-accent: oklch(0.9005 0.1913 123.3);
+  --color-accent-hover: oklch(0.8363 0.1832 123.55);
+  --color-on-accent: oklch(0.24 0.0316 163.36);
+  --color-danger: oklch(0.7332 0.164 28.73);
+  --color-warning: oklch(0.8881 0.1369 88.62);
+  --color-success: oklch(0.7908 0.1257 156.89);
+  --color-focus-ring: oklch(0.9005 0.1913 123.3 / 0.7);
+}
+
+:root[data-appearance="pqp"][data-accent="custom"] [data-frame="rail"] {
+  --color-accent: oklch(0.76 0.14 var(--accent-hue));
+  --color-accent-hover: oklch(0.68 0.13 var(--accent-hue));
+  --color-on-accent: oklch(0.16 0.02 var(--accent-hue));
+  --color-focus-ring: oklch(0.76 0.14 var(--accent-hue) / 0.7);
+}
+
+/* A menu or a dialog drawn inside a green column floats over the page, so it
+   goes back to the page's colours, like the ones that open in a portal. */
+:root[data-appearance="pqp"]
+  [data-frame]
+  :is([role="menu"], [role="dialog"], .elevation-3) {
+  --color-surface-0: var(--page-surface-0);
+  --color-surface-1: var(--page-surface-1);
+  --color-surface-2: var(--page-surface-2);
+  --color-surface-3: var(--page-surface-3);
+  --color-border: var(--page-border);
+  --color-border-strong: var(--page-border-strong);
+  --color-text: var(--page-text);
+  --color-text-secondary: var(--page-text-secondary);
+  --color-text-tertiary: var(--page-text-tertiary);
+  --color-indicator: var(--page-indicator);
+  --color-accent: var(--page-accent);
+  --color-accent-hover: var(--page-accent-hover);
+  --color-on-accent: var(--page-on-accent);
+  --color-danger: var(--page-danger);
+  --color-warning: var(--page-warning);
+  --color-success: var(--page-success);
+  --color-focus-ring: var(--page-focus-ring);
+  color: var(--color-text);
+}
+
+:root[data-appearance="pqp"]
+  :is(
+    [data-frame],
+    [data-frame] :is([role="menu"], [role="dialog"], .elevation-3)
+  ) {
+  --color-surface-card: var(--color-surface-1);
+  --color-ring-offset: var(--color-surface-1);
+  --color-ink: var(--color-surface-0);
+  --color-ink-2: var(--color-surface-1);
+  --color-ink-3: var(--color-surface-2);
+  --color-ink-4: var(--color-border);
+  --color-paper: var(--color-text);
+  --color-paper-muted: var(--color-text-tertiary);
+  --color-signal: var(--color-accent);
+  --color-signal-dim: var(--color-accent-hover);
+  --color-background: var(--color-surface-0);
+  --color-foreground: var(--color-text);
+  --color-muted: var(--color-text-tertiary);
+  --color-text-muted: var(--color-text-tertiary);
+  --color-text-subtle: var(--color-text-secondary);
+  --color-panel: var(--color-surface-1);
+  --color-panel-hover: var(--color-surface-2);
+  --color-channel: var(--color-surface-1);
+}
+
+/* Text in a frame that sets no colour of its own inherits the page's. */
+:root[data-appearance="pqp"] [data-frame] {
+  color: var(--color-text);
+}
+
+/* The member list reads as part of the conversation, not as a third column. */
+:root[data-appearance="pqp"] [data-member-sidebar] {
+  --color-channel: var(--color-surface-0);
+}
+
+/* "You are here" is a plain step of the surface. The accent wash other looks
+   use turns olive over green and over charcoal. */
+:root[data-appearance="pqp"] [data-frame="sidebar"] .bg-signal\/10 {
+  background-color: var(--color-sidebar-active);
+}
+/* `ink-4` is the border role, and high contrast makes borders bright: a button
+   filled with it would lose its icon. */
+:root[data-appearance="pqp"] [data-frame="sidebar"] .bg-ink-4 {
+  background-color: var(--color-sidebar-active);
+}
+:root[data-appearance="pqp"] .bg-accent\/12 {
+  background-color: var(--color-surface-3);
+}
+
+/* Section names in the lists are set as words, not as spaced capitals. */
+:root[data-appearance="pqp"]
+  :is([data-frame="sidebar"], [data-member-sidebar])
+  .uppercase {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/*
+ * A filled button keeps the look's lime and coral with dark ink, also in
+ * light, where the accent and danger ROLES are dark because they are mostly
+ * text. Only a fill that says what sits on it is touched, and it is done with
+ * the roles, so hover and disabled states follow.
+ */
+:root[data-appearance="pqp"][data-theme="light"]:not([data-accent="custom"])
+  :is(.bg-accent, .bg-signal):is(.text-on-accent, .text-ink) {
+  --color-accent: oklch(0.9005 0.1913 123.3);
+  --color-accent-hover: oklch(0.8363 0.1832 123.55);
+  --color-on-accent: oklch(0.24 0.0316 163.36);
+  --color-signal: oklch(0.9005 0.1913 123.3);
+  --color-signal-dim: oklch(0.8363 0.1832 123.55);
+  --color-ink: oklch(0.24 0.0316 163.36);
+}
+
+:root[data-appearance="pqp"]
+  :is(.bg-danger, .bg-danger\/90):is(.text-on-danger, .text-paper, .text-text) {
+  --color-danger: oklch(0.7332 0.164 28.73);
+  --color-on-danger: oklch(0.2053 0.0531 31.75);
+  --color-paper: oklch(0.2053 0.0531 31.75);
+  --color-text: oklch(0.2053 0.0531 31.75);
+}
+
+:root[data-appearance="pqp"][data-contrast="more"] {
+  --color-on-sidebar: oklch(1 0 89.88);
+  --color-on-sidebar-secondary: oklch(0.9686 0.0158 130.42);
+  --color-on-sidebar-muted: oklch(0.925 0.0246 147.28);
+  --color-sidebar-border: oklch(0.6886 0.0493 164.43);
+  --color-on-rail-muted: oklch(0.925 0.0246 147.28);
+  --color-rail-border: oklch(0.6886 0.0493 164.43);
+}
+
+:root[data-appearance="pqp"][data-theme="light"][data-contrast="more"] {
+  --color-on-sidebar: oklch(0.1757 0.0241 165.12);
+  --color-on-sidebar-secondary: oklch(0.24 0.0316 163.36);
+  --color-on-sidebar-muted: oklch(0.3044 0.0383 162.14);
+  --color-sidebar-border: oklch(0.5226 0.0501 162.3);
+}
+/* pqp look: end */
 
 /*
  * THE ELEVATION LEVELS. Three utilities, one per level, each writing the whole

@@ -1234,7 +1234,7 @@ test("appearance", async ({ browser }) => {
     await click(radio("Do visual"), 400);
     await scrollBy(-520);
     await wait(zeca.page, 600);
-    await click(visual("Clássico"), 700);
+    await click(visual("pqp (clássico)"), 700);
     const endAt = rec.now();
     const master = await rec.stop();
     encodeLoop("appearance", master, {
