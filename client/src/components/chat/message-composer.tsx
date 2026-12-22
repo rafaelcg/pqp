@@ -1171,6 +1171,14 @@ export function MessageComposer({
     if (addFiles([textAsFile(body, t("composer.pastedFileName"))]) === 0) {
       return;
     }
+    // The file is the only copy once the box is empty. If its upload fails the
+    // text comes back, ahead of anything typed since. A removed chip does not.
+    const text = body;
+    void [...uploadDoneRef.current.values()].pop()?.catch((error: unknown) => {
+      if (!(error instanceof AttachmentAbortError)) {
+        setBody((now) => (now ? `${text}\n${now}` : text));
+      }
+    });
     setBody("");
     setCaret(0);
     setPasteOffer(null);

@@ -1,22 +1,17 @@
 import { useEffect, useState } from "react";
-import {
-  getDesktop,
-  type DesktopUpdateBridge,
-  type DesktopUpdateState,
-} from "@/lib/desktop";
+import type { DesktopUpdateBridge, DesktopUpdateState } from "@/lib/desktop";
 
 /**
  * The desktop shell's updater, as the rail's update button reads it.
  *
- * Null on the web, in a shell built before the bridge, and wherever the shell
- * says its updater is `disabled` (development, Flatpak): the button then only
- * knows about the web build. Reading the state is also how the shell learns
- * the page draws the button, which retires its native "restart" box
- * (`electron/lib/updater.js`).
+ * Always null today: the shell half of the redesign was not merged, so no
+ * preload exposes an updater and the button only knows about the web build.
+ * When the shell gains one, add `update` to `PqpDesktop` and `preload.js`
+ * together (`electron/lib/desktop-contract.test.mjs` holds them equal) and
+ * read it here.
  */
 export function desktopUpdateBridge(): DesktopUpdateBridge | null {
-  const update = getDesktop()?.update;
-  return update && typeof update.getState === "function" ? update : null;
+  return null;
 }
 
 export function useDesktopUpdate(

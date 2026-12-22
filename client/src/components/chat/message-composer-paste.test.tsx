@@ -10,6 +10,7 @@ vi.mock("@/lib/attachments", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/attachments")>();
   return {
     ...actual,
+    uploadAttachment: () => Promise.reject(new Error("offline")),
     loadAttachmentConfig: () => Promise.resolve({ enabled: true, maxBytes: 10 * 1024 * 1024 }),
   };
 });
@@ -73,5 +74,32 @@ describe("composer paste undo", () => {
       type(input, input.value + "y");
     });
     expect(host.querySelector("[data-composer-paste-offer]")).toBeNull();
+  });
+
+  it("puts the text back when its upload as a file fails", async () => {
+    URL.createObjectURL ??= () => "blob:x";
+    URL.revokeObjectURL ??= () => {};
+    setRedesignChoice(true);
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <TooltipProvider>
+          <MessageComposer onSend={() => {}} channelId="11111111-1111-4111-8111-111111111111" />
+        </TooltipProvider>,
+      );
+    });
+    const input = host.querySelector("textarea")!;
+    const long = "x".repeat(MESSAGE_MAX_LENGTH + 10);
+    await act(async () => {
+      type(input, long);
+    });
+    const send = host.querySelector<HTMLButtonElement>("[data-composer-status] button")!;
+    await act(async () => {
+      send.click();
+    });
+    expect(input.value).toBe(long);
+    expect(host.textContent).toContain("offline");
   });
 });

@@ -98,7 +98,8 @@ export function parseColour(input) {
   const x = mixed("a");
   const y = mixed("b");
   const h = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
-  return { l, c: Math.hypot(x, y), h, alpha };
+  // Weights that add up to less than 100% leave the rest transparent.
+  return { l, c: Math.hypot(x, y), h, alpha: alpha * Math.min(total, 1) };
 }
 
 /** Distance between two colours in OKLab. 0 is identical. */

@@ -257,11 +257,6 @@ export interface PqpDesktop {
   setSignedIn?(signedIn: boolean): void;
   /** Mute, deafen and leave requested from the tray menu. */
   onVoiceCommand?(cb: (command: DesktopVoiceCommand) => void): () => void;
-  /**
-   * The shell's own updater, for the rail's update button
-   * (`lib/desktop-update.ts`). Absent in shells built before it.
-   */
-  update?: DesktopUpdateBridge;
 }
 
 /** What the shell's updater is doing (`electron/lib/update-state.js`). */
