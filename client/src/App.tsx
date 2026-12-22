@@ -12109,9 +12109,16 @@ function MainAppContent({
     connection,
     onRetryConnection: () => transport.retryNow(),
     // The old share comes down first, then the picker, as the watch party's
-    // "Trocar" does. Closing the picker leaves the share stopped.
+    // "Trocar" does. Closing the picker leaves the share stopped. The capture
+    // is let go before anything there can fail, so a failure telling the
+    // others is no reason to withhold the picker the button promised.
     onShareAgain: () => {
-      void voice.stopScreenShare().then(() => requestScreenShare());
+      void voice
+        .stopScreenShare()
+        .catch((error: unknown) => {
+          console.warn("[voice] stopping the share before a new one", error);
+        })
+        .then(() => requestScreenShare());
     },
   };
   // The stage draws the reconnecting message itself, beside the picture it is
