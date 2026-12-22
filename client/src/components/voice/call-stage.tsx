@@ -1607,9 +1607,23 @@ function ActiveCall({
       ? { voice, share, soundboardUserId }
       : undefined;
   }
-  const receivedShareHasAudio = useReceivedShareAudio(
+  // THE STAGE SAYS WHAT IS HAPPENING TO THE CALL (`stage-status.tsx`), under
+  // the redesign. A watch party has its own words for all of it.
+  const statusOn = redesign && !watchPartyChrome && !isWatchPartyChannel;
+  const pictureCarriesAudio = useReceivedShareAudio(
     focusedIsLocal ? null : screenStream,
   );
+  // On the media server the sound of a share is a stream of its own, so the
+  // picture's stream alone called every such share silent.
+  const shareAudioApart = useReceivedShareAudio(
+    focusedIsLocal
+      ? null
+      : (voiceState.remotePeers.find(
+          (peer) => peer.peerId === focusedTile?.peerId,
+        )?.screenAudioStream ?? null),
+  );
+  const receivedShareHasAudio =
+    pictureCarriesAudio || (statusOn && shareAudioApart);
   const focusedShareHasAudio = focusedIsLocal
     ? voiceState.isSharingScreenAudio
     : receivedShareHasAudio;
@@ -1873,9 +1887,6 @@ function ActiveCall({
     roomListOnScreen && shape !== "fullscreen" && !immersive.immersive;
   // Not counted while the red error strip covers the notice: its 12 seconds
   // start when it can actually be seen.
-  // THE STAGE SAYS WHAT IS HAPPENING TO THE CALL (`stage-status.tsx`), under
-  // the redesign. A watch party has its own words for all of it.
-  const statusOn = redesign && !watchPartyChrome && !isWatchPartyChannel;
   const reconnect = useCallReconnect(
     voiceState,
     statusOn ? stageStatus?.connection : undefined,

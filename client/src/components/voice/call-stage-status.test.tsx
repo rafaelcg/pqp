@@ -112,7 +112,7 @@ const loud = {
   getAudioTracks: () => [soundTrack],
 } as unknown as MediaStream;
 
-function state(over: Partial<VoiceState> & { peerShare?: "silent" | "loud"; peer?: string } = {}): VoiceState {
+function state(over: Partial<VoiceState> & { peerShare?: "silent" | "loud" | "apart"; peer?: string } = {}): VoiceState {
   const { peerShare, peer = "connected", ...rest } = over;
   return {
     ...base,
@@ -129,7 +129,7 @@ function state(over: Partial<VoiceState> & { peerShare?: "silent" | "loud"; peer
         connectionState: peer,
         cameraStream: null,
         screenStream: peerShare ? (peerShare === "loud" ? loud : silent) : null,
-        screenAudioStream: null,
+        screenAudioStream: peerShare === "apart" ? loud : null,
       },
     ] as unknown as VoiceState["remotePeers"],
     ...rest,
@@ -241,6 +241,12 @@ describe("a share with no sound", () => {
     expect(get("stage-peer-share-no-sound")!.textContent).toContain("Bia");
     expect(get("stage-own-share-no-sound")).toBeNull();
     render(state({ peerShare: "loud" }));
+    expect(get("stage-peer-share-no-sound")).toBeNull();
+  });
+
+  it("hears a share whose sound is a stream of its own, as on LiveKit", () => {
+    render(state({ peerShare: "apart", usingSfu: true }));
+    act(() => void vi.advanceTimersByTime(3100));
     expect(get("stage-peer-share-no-sound")).toBeNull();
   });
 });
