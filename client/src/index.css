@@ -1170,6 +1170,15 @@
   --call-bar-shadow: var(--popover-shadow);
   --call-stage-bg: var(--color-surface-0);
   --call-tile-bg: var(--color-surface-2);
+  /* An edge for a raised surface on the stage; light needs one, dark does not. */
+  --call-tile-edge: transparent;
+  /* The well a shared picture sits in. Near black in both modes: the picture
+     is the light thing, and its bands should not read as page. */
+  --call-picture-bg: oklch(0.155 0.004 174);
+  /* The one alert on the stage: a share with no sound. */
+  --call-alert-bg: var(--color-danger-soft);
+  --call-alert-ink: var(--color-on-danger-soft);
+  --call-alert-hover: color-mix(in oklab, var(--call-alert-ink) 16%, transparent);
   /* Muted by a moderator: the soft warning, with a hover step. */
   --call-control-warn-bg: color-mix(in oklab, var(--color-warning) 18%, transparent);
   /* A dot on a docked control is ringed in the composer's own fill, made solid. */
@@ -2811,6 +2820,8 @@
   --composer-bg: var(--color-surface-2);
   --composer-border: var(--color-border);
   --call-dock-pip-ring: var(--color-surface-2);
+  --call-alert-bg: var(--color-danger);
+  --call-alert-ink: var(--color-on-danger);
 }
 :root[data-redesign][data-theme="light"]:where([data-appearance="pqp"]) {
   --color-canvas: var(--color-rail);
@@ -2824,8 +2835,14 @@
   --composer-bg: var(--color-surface-2);
   --composer-border: var(--color-border);
   --call-dock-pip-ring: var(--color-surface-2);
-  /* The canvas is dark green here; a stage behind white tiles is not. */
-  --call-stage-bg: var(--color-surface-2);
+  /* The canvas is dark green here, and a grey-green sheet read as unfinished.
+     The stage is the same paper as the chat beside it; the picture's dark
+     well and the tinted tiles are what stand on it. */
+  --call-stage-bg: var(--color-pane-main);
+  --call-tile-bg: var(--color-surface-2);
+  --call-tile-edge: var(--color-border);
+  --call-alert-bg: var(--color-danger);
+  --call-alert-ink: var(--color-on-danger);
 }
 
 /* Everforest and Catppuccin light set their quietest text right at 4.5:1 on
@@ -2900,6 +2917,7 @@
 :where(:root[data-redesign][data-appearance="pqp"][data-contrast="more"])
   :is([data-frame], [data-frame] :is([role="menu"], [role="dialog"], .elevation-3)),
 :root[data-redesign][data-contrast="more"] {
+  --call-tile-edge: var(--color-border-strong);
   --card-border: var(--color-border-strong);
   --popover-border: var(--color-border-strong);
   --dialog-border: var(--color-border-strong);

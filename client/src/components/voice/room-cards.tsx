@@ -113,6 +113,7 @@ export function RoomCards({
   people,
   youLabel,
   stage,
+  below,
   renderCamera,
   menuFor,
 }: {
@@ -123,6 +124,8 @@ export function RoomCards({
    * and every card shrinks into one row under it.
    */
   stage?: ReactNode;
+  /** Rows between the stage and the people: what the stage says about itself. */
+  below?: ReactNode;
   /**
    * The picture tile for a card whose `camera` is set, drawn at the card's
    * size in the card's place. `first` is the first picture in the list, which
@@ -337,6 +340,7 @@ export function RoomCards({
           {stage}
         </div>
       )}
+      {strip && below}
       {cards}
     </div>
   );
@@ -404,7 +408,7 @@ function RoomCard({
   );
   const cardClass = cn(
     // select-none: a right-click on the initials selected them.
-    "@container relative flex select-none h-full w-full flex-col items-center justify-center overflow-hidden rounded-[var(--call-tile-radius)] bg-[color:var(--call-tile-bg)] ring-2 ring-inset ring-transparent transition-shadow duration-[var(--duration-fast)] motion-reduce:transition-none",
+    "@container relative flex select-none h-full w-full flex-col items-center justify-center overflow-hidden rounded-[var(--call-tile-radius)] bg-[color:var(--call-tile-bg)] ring-2 ring-inset ring-[color:var(--call-tile-edge)] transition-shadow duration-[var(--duration-fast)] motion-reduce:transition-none",
     person.speaking && "ring-[color:var(--call-speaking)]",
   );
   return (
