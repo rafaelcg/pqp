@@ -60,7 +60,12 @@ export function PhoneServersScreen({
 }) {
   const { t } = useTranslation();
   return (
-    <section data-phone-screen="servidores" aria-label={t("phoneTabs.servidores")} className={SCREEN}>
+    <section
+      data-phone-screen="servidores"
+      data-frame="sidebar"
+      aria-label={t("phoneTabs.servidores")}
+      className={SCREEN}
+    >
       <ScreenHeader
         title={t("phoneTabs.servidores")}
         actions={

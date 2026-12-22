@@ -109,7 +109,7 @@ export const cookiesEn: LegalDocument = {
               <code>pqp-theme</code>: light, dark, or follow the system.
             </li>
             <li>
-              <code>pqp-appearance</code>: Classic, Harmony, Hearth, Night,
+              <code>pqp-appearance</code>: pqp (classic), pqp (new), Harmony, Hearth, Night,
               Halloween, or Christmas. The named look, separate from light and
               dark.
             </li>

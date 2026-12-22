@@ -36,6 +36,22 @@ export const COLOR_TOKEN_GROUPS: readonly TokenGroup[] = [
       "--color-surface-card",
     ],
   },
+  {
+    id: "frame",
+    tokens: [
+      "--color-sidebar",
+      "--color-sidebar-raised",
+      "--color-sidebar-active",
+      "--color-sidebar-border",
+      "--color-on-sidebar",
+      "--color-on-sidebar-secondary",
+      "--color-on-sidebar-muted",
+      "--color-rail-raised",
+      "--color-rail-border",
+      "--color-on-rail",
+      "--color-on-rail-muted",
+    ],
+  },
   { id: "borders", tokens: ["--color-border", "--color-border-strong"] },
   {
     id: "text",

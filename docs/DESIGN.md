@@ -122,7 +122,8 @@ does not see, and role tokens are read at runtime by the override blocks.
 Four families. `--font-sans` (Instrument Sans) is everything. `--font-display`
 (Gabarito) is headings and dialog titles. `--font-handle` (Bricolage Grotesque)
 is used for exactly one thing, somebody's `@`. `--font-brand` (Dela Gothic One)
-is the wordmark.
+is the wordmark. The `pqp` look swaps the first two for Onest and Parkinsans
+(`docs/THEMING.md` stage 5.6), so write the token and never the family name.
 
 Five type roles. Each has a size and a line height, and each size matches the
 Tailwind utility the components already use, so a primitive may keep writing

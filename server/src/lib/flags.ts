@@ -975,6 +975,18 @@ export const FEATURE_FLAGS = {
     // look; a `false` paints the look underneath and hides tile and command.
     clientVia: "GET /api/fun/config (retroLook)",
   },
+  pqp_look: {
+    description:
+      "Visual \"pqp (novo)\": mostra a opção em Configurações > Aparência. Desligado por padrão. Só decide quem VÊ a opção: quem já escolheu continua com o visual, ligado ou desligado.",
+    env: "PQP_LOOK",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    // A look belongs to a person, not a server.
+    perServer: false,
+    // Read by `client/src/lib/pqp-look.ts` when the picker opens. Anything but
+    // `true` hides the tile, an older API that lacks the field included.
+    clientVia: "GET /api/fun/config (pqpLook)",
+  },
   stories: {
     description:
       "Stories nos servidores: fotos, vídeos de até 30 s e textos que somem em 24 h, com o anel no topo da lista de canais.",

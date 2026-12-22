@@ -106,7 +106,7 @@ export const cookiesPtBr: LegalDocument = {
     },
     {
       id: "local-storage",
-      sourceRev: "a7ebc3fb",
+      sourceRev: "c951059f",
       heading: "Armazenamento local",
       body: (
         <>
@@ -125,7 +125,7 @@ export const cookiesPtBr: LegalDocument = {
               <code>pqp-theme</code>: claro, escuro ou seguir o sistema.
             </li>
             <li>
-              <code>pqp-appearance</code>: Clássico, Harmonia, Lareira, Noite,
+              <code>pqp-appearance</code>: pqp (clássico), pqp (novo), Harmonia, Lareira, Noite,
               Halloween ou Natal. O visual escolhido, separado do claro e do
               escuro.
             </li>

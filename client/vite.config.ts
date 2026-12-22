@@ -528,6 +528,9 @@ export default defineConfig(({ command }) => ({
           // engine, which nothing in the shell imports yet.
           "**/capture-worklet-*.js",
           "**/sw-build-*.js",
+          // The new pqp look's faces: only somebody who picked it fetches them.
+          "**/onest-*.woff2",
+          "**/parkinsans-*.woff2",
           "**/*-vietnamese-*.woff2",
           "**/*-cyrillic-*.woff2",
           "**/*-greek-*.woff2",

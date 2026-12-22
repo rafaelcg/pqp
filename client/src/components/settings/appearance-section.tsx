@@ -36,6 +36,7 @@ import {
   setRetroToasts,
   useRetroState,
 } from "@/lib/retro-look";
+import { usePqpLookOffered } from "@/lib/pqp-look";
 import { currentSeason, isLookOffered } from "@/lib/seasonal-looks";
 import type { ContrastPreference } from "@/lib/contrast";
 import type { ThemePreference } from "@/lib/theme";
@@ -325,6 +326,7 @@ const PQP_LOOKS: LookOption[] = [
     label: "settings.appearance.preset.signal",
     badge: "settings.appearance.preset.signalDefault",
   },
+  { value: "pqp", label: "settings.appearance.preset.pqp" },
   { value: "harmony", label: "settings.appearance.preset.harmony" },
   { value: "hearth", label: "settings.appearance.preset.hearth" },
   {
@@ -365,6 +367,7 @@ function LookRow() {
   // Read once per mount: a season does not start while the tab is open often
   // enough to be worth a timer.
   const [season] = useState(() => currentSeason());
+  const pqpLookOffered = usePqpLookOffered();
 
   function choose(next: Look) {
     if (next === look) {
@@ -390,7 +393,9 @@ function LookRow() {
     ),
   });
   const pqpOptions = PQP_LOOKS.filter((option) =>
-    isLookOffered(option.value, appearance, season),
+    option.value === "pqp"
+      ? pqpLookOffered || appearance === "pqp"
+      : isLookOffered(option.value, appearance, season),
   ).map(toOption);
   // Modo 2005 only once this browser found it, and never while the operator
   // has it switched off.
