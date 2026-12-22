@@ -479,11 +479,9 @@ export function loadCallSplit(): CallSplitPreference {
       // Anything this reader does not recognise, including a preference
       // written before the field existed, is "neither pane put away". Failing
       // towards two visible panes is the only safe direction: the opposite is
-      // somebody staring at a layout they never asked for.
-      collapsed:
-        value.collapsed === "stage" || value.collapsed === "chat"
-          ? value.collapsed
-          : "none",
+      // somebody staring at a layout they never asked for. A stored "stage"
+      // is one of those: older builds saved it, see `storedCollapsed`.
+      collapsed: storedCollapsed(value.collapsed),
     };
   } catch {
     // Denied storage, or somebody's half-written JSON. The default split is a
@@ -492,9 +490,25 @@ export function loadCallSplit(): CallSplitPreference {
   }
 }
 
+/**
+ * HIDING THE VIDEO IS FOR THE CALL IN FRONT OF YOU, never for the next one.
+ * Stored, it hid every friend's share and your own preview in every later
+ * call. It lives in memory only (`useShowVideoEachCall` ends it with the
+ * call); putting the chat away is still a layout preference.
+ */
+function storedCollapsed(value: unknown): CallSplitCollapsed {
+  return value === "chat" ? "chat" : "none";
+}
+
 export function saveCallSplit(preference: CallSplitPreference): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(preference));
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        ...preference,
+        collapsed: storedCollapsed(preference.collapsed),
+      }),
+    );
   } catch {
     // The drag still works for this session; only the memory of it is lost.
   }

@@ -743,6 +743,7 @@ import {
   createChannelListTickets,
   vanishedChannelDecision,
 } from "@/lib/channel-list-refresh";
+import { useShowVideoEachCall } from "@/hooks/use-show-video-each-call";
 import { useCollapsedCategories } from "@/lib/collapsed-categories";
 import {
   onConnectionCheckRequest,
@@ -2827,6 +2828,10 @@ function MainAppContent({
     // Only the rising edge matters; the split is read at that instant.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [presentingAParty]);
+  useShowVideoEachCall(
+    voiceState.voiceChannelId ?? `view:${selectedChannelId}`,
+    setCallSplit,
+  );
   /**
    * "ATIVAR O MIC?" ONCE, AT GO-LIVE. The host always joins muted (see
    * `handleWatchPartyGoLive`), which used to leave a permanent red strip
