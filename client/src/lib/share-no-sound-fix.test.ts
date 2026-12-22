@@ -32,8 +32,12 @@ const fix = (over: Partial<ShareNoSoundFixInput>) =>
 describe("the fix for a share with no sound", () => {
   it("in a browser, names what that browser can really send", () => {
     expect(fix({})).toBe("screenOrTab");
-    // Windows 10 cannot leave the call out of the computer's sound.
-    expect(fix({ env: { ...browser, osCanExcludeCallAudio: false } })).toBe("tab");
+    // An engine that cannot leave the call out is never offered the computer's
+    // sound. The OS guess does not decide it (`canExcludeCallFromSystemAudio`):
+    // where Windows strips the track after all, the notice that says so is the
+    // strip's text instead.
+    expect(fix({ env: { ...browser, supportsRestrictOwnAudio: false } })).toBe("tab");
+    expect(fix({ env: { ...browser, osCanExcludeCallAudio: false } })).toBe("screenOrTab");
     expect(fix({ platform: "mac" })).toBe("tab");
     expect(fix({ platform: "linux" })).toBe("tab");
     expect(fix({ chromium: false })).toBe("otherBrowser");
