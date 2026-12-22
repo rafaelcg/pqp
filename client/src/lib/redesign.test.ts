@@ -1,5 +1,15 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("./preferences", () => ({
+  queuePreferenceSync: vi.fn(),
+  isPreferencePending: vi.fn(() => false),
+  preferenceWrittenSince: vi.fn(() => false),
+}));
+
+import { adoptAppearancePreference, setRetroLook } from "./appearance";
+import { chooseLook } from "./choose-look";
 import {
   REDESIGN_STORAGE_KEY,
   isRedesignOffered,
@@ -91,6 +101,75 @@ describe("the redesign toggle", () => {
     expect(isRedesignOffered()).toBe(true);
     setRedesignChoice(false);
     expect(isRedesignOffered()).toBe(true);
+  });
+
+  describe("with the pqp look", () => {
+    afterEach(() => {
+      setRetroLook(false);
+      adoptAppearancePreference("signal");
+    });
+
+    it("comes on with the look and goes back with any other", () => {
+      chooseLook("pqp");
+      expect(attr()).toBe(true);
+      expect(isRedesignOffered()).toBe(true);
+      expect(localStorage.getItem(REDESIGN_STORAGE_KEY)).toBeNull();
+      chooseLook("ocean");
+      expect(attr()).toBe(false);
+      expect(isRedesignOffered()).toBe(false);
+    });
+
+    it("leaves the redesign on for somebody who had it before", () => {
+      setRedesignChoice(true);
+      chooseLook("pqp");
+      chooseLook("signal");
+      expect(attr()).toBe(true);
+    });
+
+    it("lets the switch win over the look", () => {
+      chooseLook("pqp");
+      setRedesignChoice(false);
+      expect(attr()).toBe(false);
+      chooseLook("signal");
+      chooseLook("pqp");
+      expect(attr()).toBe(false);
+    });
+
+    it("follows the look the account brings to another device", () => {
+      adoptAppearancePreference("pqp");
+      expect(attr()).toBe(true);
+    });
+
+    it("goes with the look that is painted, not the one under Modo 2005", () => {
+      chooseLook("pqp");
+      setRetroLook(true);
+      expect(attr()).toBe(false);
+      setRetroLook(false);
+      expect(attr()).toBe(true);
+    });
+
+    // The boot script cannot import the rule, so run the copy it carries.
+    it.each([
+      ["pqp", null, "", true],
+      ["pqp", "off", "", false],
+      ["pqp", "on", "", true],
+      ["pqp", null, "?redesign=0", false],
+      ["signal", null, "", false],
+      ["signal", "on", "", true],
+    ])("boots %s with choice %s and %s the same way", (look, choice, search, on) => {
+      const html = readFileSync("index.html", "utf8");
+      const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+        .map((match) => match[1])
+        .find((body) => body.includes("pqp-redesign"));
+      expect(script).toBeTruthy();
+      localStorage.clear();
+      if (choice) localStorage.setItem(REDESIGN_STORAGE_KEY, choice);
+      setUrl(search);
+      document.documentElement.dataset.appearance = look;
+      delete document.documentElement.dataset.redesign;
+      new Function(script ?? "")();
+      expect(attr()).toBe(on);
+    });
   });
 
   it("reads only an explicit true from the config", () => {

@@ -19,7 +19,7 @@ import {
   UserPen,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   TIMEOUT_PRESET_MINUTES,
   TIMEOUT_REASON_MAX_LENGTH,
@@ -288,7 +288,7 @@ function MemberRow({
                   "truncate text-sm font-medium",
                   !nameColor && "text-paper",
                 )}
-                style={nameColor ? { color: nameColor } : undefined}
+                style={nameColor ? ({ color: nameColor, "--role-color": nameColor } as CSSProperties) : undefined}
               >
                 {shown}
               </span>

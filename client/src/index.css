@@ -759,8 +759,16 @@
  *
  * SHAPE, TYPE, SPACING, ICONS, MOTION: every look. A look is a palette; the
  * redesign is the structure underneath all of them.
+ *
+ * The second selector here, on the light block and on the high contrast block
+ * is the pqp look's green frame ("THE FRAME", below). These tokens are mixes
+ * of the surface and text roles, and a mix resolves where it is DECLARED, so a
+ * green column has to declare them again to get green ones. A token added to
+ * one of these blocks reaches the frame with nothing else to do.
  */
-:root[data-redesign] {
+:root[data-redesign],
+:where(:root[data-redesign][data-appearance="pqp"])
+  :is([data-frame], [data-frame] :is([role="menu"], [role="dialog"], .elevation-3)) {
   /* Softer and larger. A row is a pill; a pane is a 20px panel. */
   --radius-tick: 0.25rem;
   --radius-control: 0.625rem;
@@ -1334,7 +1342,9 @@
  */
 /* lib/breakpoints.ts BELOW_MD */
 @media (max-width: 47.999rem) {
-  :root[data-redesign] {
+  :root[data-redesign],
+  :where(:root[data-redesign][data-appearance="pqp"])
+    :is([data-frame], [data-frame] :is([role="menu"], [role="dialog"], .elevation-3)) {
     --space-gutter: 0rem;
   }
 }
@@ -1534,8 +1544,11 @@
   --live-badge-bg: var(--color-danger);
 }
 
-/* The redesign's shadows on a light page: tinted, never black. Every look. */
-:root[data-redesign][data-theme="light"] {
+/* The redesign's shadows on a light page: tinted, never black. Every look.
+   The pqp rail stays dark green in light, so it is not in this list. */
+:root[data-redesign][data-theme="light"],
+:where(:root[data-redesign][data-appearance="pqp"][data-theme="light"])
+  :is([data-frame="sidebar"], [data-frame] :is([role="menu"], [role="dialog"], .elevation-3)) {
   --forum-row-open-bg: color-mix(in oklab, var(--color-accent) 22%, transparent);
   /* 3% reads in light; dark needs 4.5%. */
   --message-hover: color-mix(in oklab, var(--color-text) 3%, transparent);
@@ -1764,7 +1777,9 @@
   --color-accent: oklch(0.9005 0.1913 123.3);
   --color-accent-hover: oklch(0.8363 0.1832 123.55);
   --color-on-accent: oklch(0.24 0.0316 163.36);
-  --color-accent-soft: oklch(0.3507 0.0555 126.7);
+  /* Neutral on purpose: a soft lime over charcoal is olive. The ink on it
+     carries the colour. */
+  --color-accent-soft: var(--color-surface-3);
   --color-on-accent-soft: oklch(0.9182 0.1531 121.97);
 
   --color-danger: oklch(0.7332 0.164 28.73);
@@ -1778,6 +1793,12 @@
   --color-success: oklch(0.7908 0.1257 156.89);
   --color-success-soft: oklch(0.3226 0.041 159.42);
   --color-on-success-soft: oklch(0.8491 0.1015 157.81);
+
+  /* Naming you is the warm yellow, never the accent. */
+  --color-mention-row: var(--color-warning-soft);
+  --color-mention-bar: var(--color-warning);
+  --color-mention-chip: color-mix(in oklab, var(--color-warning) 20%, var(--color-warning-soft));
+  --color-on-mention-chip: var(--color-on-warning-soft);
 
   --color-code-bg: oklch(0.192 0.0051 173.79);
   --color-code-text: oklch(0.9005 0.1913 123.3);
@@ -1831,7 +1852,7 @@
   --color-accent: oklch(0.4276 0.1127 128.53);
   --color-accent-hover: oklch(0.3606 0.0948 128.4);
   --color-on-accent: oklch(0.9925 0.0041 121.56);
-  --color-accent-soft: oklch(0.9362 0.0836 120.3);
+  --color-accent-soft: var(--color-surface-3);
   --color-on-accent-soft: oklch(0.3951 0.0984 129.35);
 
   --color-danger: oklch(0.5198 0.1615 29.94);
@@ -1845,6 +1866,16 @@
   --color-success: oklch(0.5255 0.1071 160.33);
   --color-success-soft: oklch(0.9381 0.0298 157.88);
   --color-on-success-soft: oklch(0.4328 0.0876 160.53);
+
+  --color-mention-row: var(--color-warning-soft);
+  --color-mention-bar: var(--color-warning);
+  --color-mention-chip: color-mix(in oklab, var(--color-warning) 14%, var(--color-warning-soft));
+  --color-on-mention-chip: var(--color-on-warning-soft);
+  /* The darkest and strongest a role colour is drawn as a name here (below).
+     At these two caps every hue clears 4.5:1 on the page, on a hovered row
+     and on a mention row; the token bench sweeps the wheel. */
+  --role-ink-l: 0.48;
+  --role-ink-c: 0.16;
 
   --color-code-bg: oklch(0.9612 0.0118 133.38);
   --color-code-text: oklch(0.4276 0.1127 128.53);
@@ -2764,6 +2795,39 @@
   --color-pane-main: var(--color-surface-1);
 }
 
+/* pqp: the canvas is the rail's green in both brightnesses, so the green
+   frame runs around the neutral panes. The conversation and the panes beside
+   it (members, a thread) are one neutral tone, as in the approved design.
+   "You are here" is a plain step of the surface; naming you is yellow. */
+:root[data-redesign]:where([data-appearance="pqp"]:not([data-theme="light"])) {
+  --color-canvas: var(--color-rail);
+  --color-pane-main: oklch(0.2402 0.0055 176);
+  --color-pane-side: var(--color-pane-main);
+  --color-row-selected: var(--color-surface-3);
+  --color-on-row-selected: var(--color-text);
+  /* A dialog keeps its two tones: the page inside sits above its frame. */
+  --settings-surface: var(--color-surface-0);
+  --settings-pane-bg: var(--color-surface-1);
+  --composer-bg: var(--color-surface-2);
+  --composer-border: var(--color-border);
+  --call-dock-pip-ring: var(--color-surface-2);
+}
+:root[data-redesign][data-theme="light"]:where([data-appearance="pqp"]) {
+  --color-canvas: var(--color-rail);
+  --color-pane-main: var(--color-surface-0);
+  --color-pane-side: var(--color-pane-main);
+  --color-row-selected: var(--color-surface-3);
+  --color-on-row-selected: var(--color-text);
+  --message-mention-bg: var(--color-warning-soft);
+  --settings-surface: var(--color-surface-1);
+  --settings-pane-bg: var(--color-surface-0);
+  --composer-bg: var(--color-surface-2);
+  --composer-border: var(--color-border);
+  --call-dock-pip-ring: var(--color-surface-2);
+  /* The canvas is dark green here; a stage behind white tiles is not. */
+  --call-stage-bg: var(--color-surface-2);
+}
+
 /* Everforest and Catppuccin light set their quietest text right at 4.5:1 on
    the panel, which leaves nothing for a hovered row or a mention to take.
    Raised just enough for a timestamp to stay readable on both. Everforest
@@ -2815,6 +2879,14 @@
   --color-indicator: oklch(0.12 0.02 250);
 }
 
+/* A card or the search pill on the green sidebar is told apart by its step, not by an edge. Here
+   and not with the other frame tokens below, so high contrast (next block, same
+   specificity) still gives them one. */
+:where(:root[data-redesign])[data-appearance="pqp"] [data-frame="sidebar"] {
+  --card-border: transparent;
+  --sidebar-search-border: transparent;
+}
+
 /*
  * The new look draws its edges from tokens that are an alpha of the text
  * colour (8 to 28 percent), not from `--color-border`, so the block above never
@@ -2825,6 +2897,8 @@
  * the edge of a surface that floats or holds a field takes the strong one.
  * Placed after the redesign token blocks, at the same specificity, so it wins.
  */
+:where(:root[data-redesign][data-appearance="pqp"][data-contrast="more"])
+  :is([data-frame], [data-frame] :is([role="menu"], [role="dialog"], .elevation-3)),
 :root[data-redesign][data-contrast="more"] {
   --card-border: var(--color-border-strong);
   --popover-border: var(--color-border-strong);
@@ -2931,9 +3005,22 @@
   --page-accent-hover: var(--color-accent-hover);
   --page-on-accent: var(--color-on-accent);
   --page-danger: var(--color-danger);
+  --page-on-danger: var(--color-on-danger);
   --page-warning: var(--color-warning);
   --page-success: var(--color-success);
   --page-focus-ring: var(--color-focus-ring);
+  --page-accent-soft: var(--color-accent-soft);
+  --page-on-accent-soft: var(--color-on-accent-soft);
+  --page-canvas: var(--color-canvas);
+  --page-pane-side: var(--color-pane-side);
+  --page-pane-main: var(--color-pane-main);
+  --page-row-hover: var(--color-row-hover);
+  --page-row-selected: var(--color-row-selected);
+  --page-on-row-selected: var(--color-on-row-selected);
+  --page-accent-text: var(--color-accent-text);
+  --page-success-text: var(--color-success-text);
+  --page-field: var(--color-field);
+  --page-field-border: var(--color-field-border);
 }
 
 :root[data-appearance="pqp"] [data-frame="sidebar"] {
@@ -2947,6 +3034,39 @@
   --color-text-secondary: var(--color-on-sidebar-secondary);
   --color-text-tertiary: var(--color-on-sidebar-muted);
   --color-indicator: var(--color-on-sidebar);
+  --color-accent-soft: var(--color-sidebar-active);
+  /* The Baú's plate has no picture yet: a step of the green, not a rainbow. */
+  --hero-tint-near: var(--color-sidebar-active);
+  --hero-tint-far: var(--color-sidebar-active);
+  /* The redesign's roles, for the same column drawn as a rounded pane. */
+  --color-canvas: var(--color-sidebar);
+  --color-pane-side: var(--color-sidebar);
+  --color-pane-main: var(--color-sidebar);
+  --color-row-hover: var(--color-sidebar-raised);
+  --color-row-selected: var(--color-sidebar-active);
+  --color-on-row-selected: var(--color-on-sidebar);
+  --color-accent-text: var(--color-on-accent-soft);
+  --color-success-text: var(--color-on-success-soft);
+  --color-field: var(--color-sidebar-raised);
+  --color-field-border: color-mix(in oklab, var(--color-sidebar-border) 50%, var(--color-on-sidebar));
+}
+
+/* The component tokens the redesign mixes for a neutral pane, set to the
+   sidebar's own steps: cards, the search pill and the footer cards are the
+   raised green, and an idle channel is the quiet text, as in the design. */
+:root[data-redesign][data-appearance="pqp"] [data-frame="sidebar"] {
+  --card-bg: var(--color-sidebar-raised);
+  --card-bg-solid: var(--color-sidebar-raised);
+  --card-row-hover: var(--color-sidebar-active);
+  --card-hover: var(--color-sidebar-active);
+  --footer-card-solid: var(--color-sidebar-raised);
+  --footer-card-solid-hover: var(--color-sidebar-active);
+  --sidebar-search-bg: var(--color-sidebar-raised);
+  --sidebar-search-hover: var(--color-sidebar-active);
+  --phone-server-tile: var(--color-sidebar-raised);
+  --phone-server-tile-hover: var(--color-sidebar-active);
+  --list-row-text: var(--color-on-sidebar-muted);
+  --list-row-selected-tall: var(--color-sidebar-active);
 }
 
 /* Dark green in both modes, so it takes the bright status colours in both. */
@@ -2965,9 +3085,25 @@
   --color-accent-hover: oklch(0.8363 0.1832 123.55);
   --color-on-accent: oklch(0.24 0.0316 163.36);
   --color-danger: oklch(0.7332 0.164 28.73);
+  --color-on-danger: oklch(0.2053 0.0531 31.75);
   --color-warning: oklch(0.8881 0.1369 88.62);
   --color-success: oklch(0.7908 0.1257 156.89);
   --color-focus-ring: oklch(0.9005 0.1913 123.3 / 0.7);
+  --color-accent-soft: var(--color-rail-raised);
+  --color-on-accent-soft: var(--color-accent);
+  --color-canvas: var(--color-rail);
+  --color-pane-side: var(--color-rail);
+  --color-pane-main: var(--color-rail);
+  --color-row-hover: var(--color-rail-raised);
+  --color-row-selected: var(--color-rail-raised);
+  --color-on-row-selected: var(--color-on-rail);
+  --color-accent-text: var(--color-accent);
+  --color-success-text: var(--color-success);
+}
+
+:root[data-redesign][data-appearance="pqp"] [data-frame="rail"] {
+  --rail-tile-bg: var(--color-rail-raised);
+  --rail-tile-hover: color-mix(in oklab, var(--color-on-rail) 12%, var(--color-rail-raised));
 }
 
 :root[data-appearance="pqp"][data-accent="custom"] [data-frame="rail"] {
@@ -2996,9 +3132,22 @@
   --color-accent-hover: var(--page-accent-hover);
   --color-on-accent: var(--page-on-accent);
   --color-danger: var(--page-danger);
+  --color-on-danger: var(--page-on-danger);
   --color-warning: var(--page-warning);
   --color-success: var(--page-success);
   --color-focus-ring: var(--page-focus-ring);
+  --color-accent-soft: var(--page-accent-soft);
+  --color-on-accent-soft: var(--page-on-accent-soft);
+  --color-canvas: var(--page-canvas);
+  --color-pane-side: var(--page-pane-side);
+  --color-pane-main: var(--page-pane-main);
+  --color-row-hover: var(--page-row-hover);
+  --color-row-selected: var(--page-row-selected);
+  --color-on-row-selected: var(--page-on-row-selected);
+  --color-accent-text: var(--page-accent-text);
+  --color-success-text: var(--page-success-text);
+  --color-field: var(--page-field);
+  --color-field-border: var(--page-field-border);
   color: var(--color-text);
 }
 
@@ -3032,6 +3181,19 @@
   color: var(--color-text);
 }
 
+/* A name in its role's colour. People pick role colours on a dark page, so on
+   paper most of them wash out. The stored colour does not change: the name is
+   drawn no lighter and no stronger than the two caps, same hue. In a layer
+   before the utilities because the redesign's own clamp is `!important`, and
+   between two important rules the earlier layer wins. */
+@layer base {
+  :root[data-appearance="pqp"][data-theme="light"] [style*="--role-color"] {
+    color: oklch(
+      from var(--role-color) min(l, var(--role-ink-l)) min(c, var(--role-ink-c)) h
+    ) !important;
+  }
+}
+
 /* The member list reads as part of the conversation, not as a third column. */
 :root[data-appearance="pqp"] [data-member-sidebar] {
   --color-channel: var(--color-surface-0);
@@ -3039,7 +3201,9 @@
 
 /* "You are here" is a plain step of the surface. The accent wash other looks
    use turns olive over green and over charcoal. */
-:root[data-appearance="pqp"] [data-frame="sidebar"] .bg-signal\/10 {
+:root[data-appearance="pqp"]
+  [data-frame="sidebar"]
+  :is(.bg-signal\/10, .bg-signal\/15, .bg-accent\/10, .bg-accent\/15) {
   background-color: var(--color-sidebar-active);
 }
 /* `ink-4` is the border role, and high contrast makes borders bright: a button
@@ -4051,6 +4215,26 @@ h2,
   font-weight: 600;
   background: color-mix(in oklch, var(--color-accent) 18%, transparent);
   color: var(--color-accent-text);
+}
+
+/* The pqp look's mentions, with and without the redesign: a yellow row, and
+   yellow chips on it. After every rule above so equal selectors lose to it. */
+:root[data-appearance="pqp"] .pqp-mention,
+:root[data-appearance="pqp"] .pqp-message-mention .pqp-mention:not(.pqp-mention-self) {
+  background: color-mix(in oklab, var(--color-warning) 14%, transparent);
+  color: var(--color-on-warning-soft);
+}
+:root[data-appearance="pqp"] .pqp-mention.pqp-mention-self,
+:root[data-appearance="pqp"] .pqp-message-mention .pqp-mention.pqp-mention-self {
+  background: var(--color-mention-chip);
+  color: var(--color-on-mention-chip);
+  box-shadow: none;
+}
+:root[data-appearance="pqp"] .pqp-message-mention {
+  background: var(--color-mention-row);
+}
+:root[data-appearance="pqp"] .pqp-message-mention:hover {
+  background: color-mix(in oklab, var(--color-mention-row) 95%, var(--color-text));
 }
 
 @keyframes rise-in {

@@ -169,6 +169,52 @@ const STEP_PAIRS = [
 ];
 
 /**
+ * The pqp look's green frame: the server rail and the sidebar repaint the
+ * roles inside themselves (`[data-frame]` in index.css), so what is measured on
+ * `:root` says nothing about them. These pairs run on each frame's own tokens,
+ * with the redesign on, in both brightnesses, high contrast and custom accents.
+ */
+const FRAME_PAIRS = {
+  sidebar: [
+    { fg: "--color-text", bg: "--color-pane-side", floor: 4.5, label: "text on the sidebar pane" },
+    { fg: "--color-text-secondary", bg: "--color-pane-side", floor: 4.5, label: "secondary text on the sidebar pane" },
+    { fg: "--list-row-text", bg: "--color-pane-side", floor: 4.5, label: "an idle channel" },
+    { fg: "--list-row-text", bg: "--color-row-hover", floor: 4.5, label: "an idle channel under the pointer" },
+    { fg: "--color-on-row-selected", bg: "--color-row-selected", floor: 4.5, label: "the open channel" },
+    { fg: "--color-text-tertiary", bg: "--color-row-selected", floor: 4.5, label: "second line of the open conversation" },
+    { fg: "--color-text-tertiary", bg: "--card-bg", floor: 4.5, label: "tag on the user card" },
+    { fg: "--color-text-tertiary", bg: "--sidebar-search-bg", floor: 4.5, label: "the search pill" },
+    { fg: "--color-text", bg: "--card-row-hover", floor: 4.5, label: "a hovered row inside a card" },
+    { fg: "--color-on-accent-soft", bg: "--color-accent-soft", floor: 4.5, label: "a chip or the open phone tab" },
+    { fg: "--color-accent-text", bg: "--color-pane-side", floor: 4.5, label: "accent text on the sidebar pane" },
+    { fg: "--color-success-text", bg: "--card-bg", floor: 4.5, label: "Na call on its card" },
+    { fg: "--color-danger", bg: "--card-bg", floor: 3.0, label: "hang up on the call card" },
+    { fg: "--color-accent", bg: "--color-row-selected", floor: 3.0, label: "focus ring on the open channel" },
+    { fg: "--color-field-border", bg: "--color-field", floor: 3.0, label: "a field's edge in the sidebar" },
+  ],
+  rail: [
+    { fg: "--color-text", bg: "--color-canvas", floor: 4.5, label: "text on the rail" },
+    { fg: "--color-text-secondary", bg: "--rail-tile-bg", floor: 4.5, label: "an icon or initials on a tile" },
+    { fg: "--color-text", bg: "--rail-tile-hover", floor: 4.5, label: "initials on a hovered tile" },
+    { fg: "--color-on-accent", bg: "--color-accent", floor: 4.5, label: "initials on the open server" },
+    { fg: "--color-accent", bg: "--color-canvas", floor: 3.0, label: "accent on the rail" },
+    { fg: "--color-on-danger", bg: "--color-danger", floor: 3.0, label: "count on the rail" },
+  ],
+};
+
+const FRAME_STEPS = {
+  sidebar: [
+    { a: "--color-row-hover", b: "--color-pane-side", floor: 0.02, label: "hovered row on the sidebar" },
+    { a: "--color-row-selected", b: "--color-row-hover", floor: 0.03, label: "open channel against a hovered one" },
+    { a: "--card-bg", b: "--color-pane-side", floor: 0.03, label: "a card on the sidebar" },
+  ],
+  rail: [
+    { a: "--rail-tile-bg", b: "--color-canvas", floor: 0.04, label: "a tile on the rail" },
+    { a: "--rail-tile-hover", b: "--rail-tile-bg", floor: 0.03, label: "a hovered tile" },
+  ],
+};
+
+/**
  * Colour literals anywhere but the token definitions. The lookbehind keeps
  * prose like the `name#1234` handle format from reading as a hex colour.
  */
@@ -287,14 +333,21 @@ function resolve(tokens, name, seen = new Set()) {
 }
 
 const isRedesignTheme = (name) => name.startsWith("redesign-");
+/** `frame-sidebar:redesign-pqp-light` is the sidebar column of that theme. */
+const frameOf = (name) => /^frame-(\w+):/.exec(name)?.[1] ?? null;
 
 function auditContrast(tokens, themeName) {
   const results = [];
-  for (const pair of CONTRAST_PAIRS) {
+  const frame = frameOf(themeName);
+  for (const pair of frame ? FRAME_PAIRS[frame] : CONTRAST_PAIRS) {
     if (pair.ownFg && tokens[pair.fg]?.startsWith("var(")) {
       continue;
     }
     if (pair.redesign && !isRedesignTheme(themeName)) {
+      continue;
+    }
+    // The pqp rail repaints its own icons and accent: FRAME_PAIRS has them.
+    if (pair.bg === "--color-canvas" && themeName.startsWith("redesign-pqp-")) {
       continue;
     }
     const fg = resolve(tokens, pair.fg);
@@ -318,10 +371,11 @@ function auditContrast(tokens, themeName) {
 }
 
 function auditSteps(tokens, themeName) {
-  if (!isRedesignTheme(themeName)) {
+  const frame = frameOf(themeName);
+  if (!frame && !isRedesignTheme(themeName)) {
     return [];
   }
-  return STEP_PAIRS.map((pair) => {
+  return (frame ? FRAME_STEPS[frame] : STEP_PAIRS).map((pair) => {
     const a = resolve(tokens, pair.a);
     const b = resolve(tokens, pair.b);
     const distance = a && b ? deltaE(a, b) : null;
@@ -682,6 +736,8 @@ if (Object.keys(accentBlock).length > 0) {
     "pqp-light",
     "redesign-dark",
     "redesign-light",
+    "redesign-pqp-dark",
+    "redesign-pqp-light",
   ];
   for (const hue of [0, 90, 125, 210, 255, 330]) {
     for (const name of accentBases) {
@@ -698,6 +754,83 @@ if (Object.keys(accentBlock).length > 0) {
     }
   }
 }
+
+/*
+ * The green frame, for every pqp theme with the redesign on. A column's tokens
+ * are the page's as `:root` resolved them, then the look's frame blocks. The
+ * page is resolved FIRST because that is how a custom property inherits, and
+ * it is how a derived token missing from the frame showed up as page grey.
+ */
+const PQP = ':root\\[data-appearance="pqp"\\]';
+const PQP_REDESIGN = ':root\\[data-redesign\\]\\[data-appearance="pqp"\\]';
+const LIGHT_ATTR = '\\[data-theme="light"\\]';
+const MORE_ATTR = '\\[data-contrast="more"\\]';
+const CUSTOM_ATTR = '\\[data-accent="custom"\\]';
+const readBlock = (selector, required = true) => {
+  const tokens = readTokens(css, new RegExp(`(?:^|\\n)${selector}\\s*\\{([\\s\\S]*?)\\n\\}`));
+  if (required && Object.keys(tokens).length === 0) {
+    throw new Error(`theme-tokens: no block for ${selector}`);
+  }
+  return tokens;
+};
+for (const [name, page] of Object.entries({ ...themes })) {
+  if (!name.startsWith("redesign-pqp-")) {
+    continue;
+  }
+  const isLight = name.includes("light");
+  const isMore = name.endsWith("-contrast");
+  const hue = /-accent-(\d+)$/.exec(name)?.[1];
+  // The look's own high contrast frame colours, which sit after the shared
+  // contrast blocks merged above.
+  const root = {
+    ...page,
+    ...(isMore ? readBlock(`${PQP}${MORE_ATTR}`) : {}),
+    ...(isMore && isLight ? readBlock(`${PQP}${LIGHT_ATTR}${MORE_ATTR}`) : {}),
+  };
+  const inherited = Object.fromEntries(
+    Object.keys(root).flatMap((token) => {
+      const value = resolve(root, token);
+      return value === null ? [] : [[token, value]];
+    }),
+  );
+  for (const frame of Object.keys(FRAME_PAIRS)) {
+    const column = `\\s*\\[data-frame="${frame}"\\]`;
+    themes[`frame-${frame}:${name}`] = {
+      ...inherited,
+      ...readBlock(`${PQP}${column}`),
+      ...(hue && frame === "rail"
+        ? resolveAccentTokens(readBlock(`${PQP}${CUSTOM_ATTR}${column}`), hue)
+        : {}),
+      ...readBlock(`${PQP_REDESIGN}${column}`),
+    };
+  }
+}
+
+/*
+ * A role's colour is whatever somebody picked, so no pair can hold it. On the
+ * light pqp page a name is drawn no lighter than `--role-ink-l` and no stronger
+ * than `--role-ink-c`; this sweeps the hue wheel at those caps, on every ground
+ * a name sits on.
+ */
+const ROLE_GROUNDS = ["--color-surface-0", "--color-surface-1", "--color-row-hover", "--color-mention-row"];
+const roleInk = [];
+for (const name of ["pqp-light", "redesign-pqp-light"]) {
+  const l = themes[name]["--role-ink-l"];
+  const maxC = Number(themes[name]["--role-ink-c"]);
+  for (const bg of ROLE_GROUNDS) {
+    let worst = null;
+    for (let hue = 0; hue < 360; hue += 5) {
+      for (const share of [0, 0.5, 1]) {
+        const ratio = contrastRatio(`oklch(${l} ${maxC * share} ${hue})`, resolve(themes[name], bg));
+        if (worst === null || ratio < worst.ratio) {
+          worst = { ratio, hue };
+        }
+      }
+    }
+    roleInk.push({ theme: name, bg, hue: worst.hue, ratio: round(worst.ratio), pass: worst.ratio >= 4.5 });
+  }
+}
+const roleInkFailures = roleInk.filter((r) => !r.pass);
 
 const contrast = Object.entries(themes).flatMap(([name, tokens]) =>
   auditContrast(tokens, name),
@@ -745,6 +878,7 @@ const report = {
     failing: orderFailures.length,
     results: paneOrder,
   },
+  roleInk: { checked: roleInk.length, failing: roleInkFailures.length, results: roleInk },
   leaks: {
     count: leaks.length,
     byFile: Object.entries(
@@ -801,6 +935,13 @@ console.log(`order:    ${paneOrder.length - orderFailures.length}/${paneOrder.le
 for (const failure of orderFailures) {
   console.log(`  FAIL    ${failure.theme}, ${failure.label} ${JSON.stringify(failure.values ?? [])}`);
 }
+console.log(
+  `roles:    ${roleInk.length - roleInkFailures.length}/${roleInk.length} pass, ` +
+    `worst ${Math.min(...roleInk.map((r) => r.ratio))}:1 over every hue`,
+);
+for (const failure of roleInkFailures) {
+  console.log(`  FAIL    ${failure.ratio}:1 < 4.5 — ${failure.theme}, a role's name on ${failure.bg}, hue ${failure.hue}`);
+}
 console.log(`leaks:    ${leaks.length} colour literal(s) outside the token layer`);
 for (const entry of report.leaks.byFile.slice(0, 10)) {
   console.log(`  ${String(entry.count).padStart(3)}  ${entry.file}`);
@@ -841,7 +982,9 @@ if (
   failures.length > 0 ||
   stepFailures.length > 0 ||
   stepMissing.length > 0 ||
-  orderFailures.length > 0
+  orderFailures.length > 0 ||
+  roleInkFailures.length > 0 ||
+  missing.some((r) => frameOf(r.theme))
 ) {
   process.exitCode = 1;
 } else if (maxLeaks !== undefined && leaks.length > Number(maxLeaks)) {

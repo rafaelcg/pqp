@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { getLook, subscribeAppearance } from "@/lib/appearance";
 import { isPqpLookUnlocked } from "@/lib/pqp-look";
 
 /**
@@ -17,15 +18,21 @@ import { isPqpLookUnlocked } from "@/lib/pqp-look";
  *    device under `pqp-redesign` ("on" or "off"). The boot script in
  *    `index.html` reads the same key, so a chosen look paints on the first
  *    frame with no flash.
- * 3. The runtime flag `redesign` (global, default off), served as `redesign`
+ * 3. The look on screen. `pqp` (novo) and the redesign are one visual, so
+ *    painting that look turns the redesign on. Nothing is stored: it is read
+ *    off the look, so leaving the look gives back whatever the person had, and
+ *    it follows the account to another device with the look itself. The boot
+ *    script in `index.html` repeats this rule.
+ * 4. The runtime flag `redesign` (global, default off), served as `redesign`
  *    on `GET /api/onboarding/config` and applied by `lib/hint-config.ts` with
  *    the other switches that route carries. It is the default for people who
  *    never chose, which is how the new look is eventually rolled out.
  *
  * WHO SEES THE SWITCH (`useRedesignOffered`). Not everybody yet: only with the
  * flag on, after a choice on this device (so whoever opted in can always go
- * back), on a page opened with `?redesign=1`, or in a browser unlocked by hand
- * with the same key as the `pqp` look (`lib/pqp-look.ts`):
+ * back), while the `pqp` look is on, on a page opened with `?redesign=1`, or in
+ * a browser unlocked by hand with the same key as the `pqp` look
+ * (`lib/pqp-look.ts`):
  *
  *   localStorage.setItem("pqp:look-preview", "1")   // then reopen Settings
  */
@@ -37,6 +44,11 @@ type Choice = "on" | "off" | null;
 
 let flagDefault = false;
 const listeners = new Set<() => void>();
+
+/** The look that brings the redesign with it (rule 3 above). */
+function lookBringsRedesign(): boolean {
+  return getLook() === "pqp";
+}
 
 /** The last `?redesign=` seen on this page load, kept across navigation. */
 let urlOverride: Choice = null;
@@ -80,7 +92,7 @@ export function isRedesignOn(): boolean {
   if (choice) {
     return choice === "on";
   }
-  return flagDefault;
+  return flagDefault || lookBringsRedesign();
 }
 
 /** Puts the attribute on `<html>` to match `isRedesignOn`. */
@@ -99,6 +111,10 @@ function changed(): void {
     listener();
   }
 }
+
+// The look can change from Aparência or from the account's answer, so this
+// listens instead of asking every caller to remember.
+subscribeAppearance(changed);
 
 /** The person's switch in Settings > Beta. */
 export function setRedesignChoice(on: boolean): void {
@@ -157,6 +173,7 @@ export function isRedesignOffered(): boolean {
     flagDefault ||
     readRedesignChoice() !== null ||
     readUrlOverride() === "on" ||
+    lookBringsRedesign() ||
     isPqpLookUnlocked()
   );
 }
