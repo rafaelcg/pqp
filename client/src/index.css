@@ -760,15 +760,15 @@
  * SHAPE, TYPE, SPACING, ICONS, MOTION: every look. A look is a palette; the
  * redesign is the structure underneath all of them.
  *
- * The second selector here, on the light block and on the high contrast block
+ * The first selector here, on the light block and on the high contrast block
  * is the pqp look's green frame ("THE FRAME", below). These tokens are mixes
  * of the surface and text roles, and a mix resolves where it is DECLARED, so a
  * green column has to declare them again to get green ones. A token added to
  * one of these blocks reaches the frame with nothing else to do.
  */
-:root[data-redesign],
 :where(:root[data-redesign][data-appearance="pqp"])
-  :is([data-frame], [data-frame] :is([role="menu"], [role="dialog"], .elevation-3)) {
+  :is([data-frame], [data-frame] :is([role="menu"], [role="dialog"], .elevation-3)),
+:root[data-redesign] {
   /* Softer and larger. A row is a pill; a pane is a 20px panel. */
   --radius-tick: 0.25rem;
   --radius-control: 0.625rem;
@@ -1342,9 +1342,9 @@
  */
 /* lib/breakpoints.ts BELOW_MD */
 @media (max-width: 47.999rem) {
-  :root[data-redesign],
   :where(:root[data-redesign][data-appearance="pqp"])
-    :is([data-frame], [data-frame] :is([role="menu"], [role="dialog"], .elevation-3)) {
+    :is([data-frame], [data-frame] :is([role="menu"], [role="dialog"], .elevation-3)),
+  :root[data-redesign] {
     --space-gutter: 0rem;
   }
 }
@@ -1546,9 +1546,9 @@
 
 /* The redesign's shadows on a light page: tinted, never black. Every look.
    The pqp rail stays dark green in light, so it is not in this list. */
-:root[data-redesign][data-theme="light"],
 :where(:root[data-redesign][data-appearance="pqp"][data-theme="light"])
-  :is([data-frame="sidebar"], [data-frame] :is([role="menu"], [role="dialog"], .elevation-3)) {
+  :is([data-frame="sidebar"], [data-frame] :is([role="menu"], [role="dialog"], .elevation-3)),
+:root[data-redesign][data-theme="light"] {
   --forum-row-open-bg: color-mix(in oklab, var(--color-accent) 22%, transparent);
   /* 3% reads in light; dark needs 4.5%. */
   --message-hover: color-mix(in oklab, var(--color-text) 3%, transparent);

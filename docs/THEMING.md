@@ -246,7 +246,7 @@ the rule, and the boot script in `index.html` repeats it.
 A custom property is resolved where it is declared. A redesign token derived
 from a role on `:root` (`--card-bg`, `--button-*`, `--menu-*`) would carry the
 page's colour into a green column. So the redesign's own token blocks list the
-frame as a second selector, and are declared again inside it. A new redesign
+frame as an extra selector (first, tests look for the plain one last), and are declared again inside it. A new redesign
 token block needs that selector too. The bench measures both columns
 (`FRAME_PAIRS` in `client/bench/theme-tokens.mjs`).
 
