@@ -2174,7 +2174,7 @@ function MainAppContent({
           ? { ...previous, watchOrientation: flipped }
           : kind === "room"
             ? { ...previous, roomOrientation: flipped }
-            : { ...previous, orientation: flipped };
+            : { ...previous, orientation: flipped, orientationChosen: true };
       saveCallSplit(next);
       return next;
     });
@@ -2887,11 +2887,40 @@ function MainAppContent({
     watchParties.byChannel[selectedChannelId]?.state === "live" &&
     voiceState.voiceChannelId === selectedChannelId &&
     voiceState.isSharingScreen;
+  /**
+   * THE SAME FOR A PICTURE IN A VOICE CALL, under the redesign: the chat is a
+   * column beside it there, and a second column of people the call already
+   * shows cost the picture 250 px. Only for somebody who never touched the
+   * roster's toggle; an answer they gave wins, in a call or out of one.
+   */
+  const callPictureLive =
+    voiceState.status === "connected" &&
+    (voiceState.screenSharePeerIds.length > 0 ||
+      voiceState.isSharingScreen ||
+      voiceState.isCameraOn ||
+      voiceState.remotePeers.some((peer) => peer.cameraStream !== null));
+  // A dropped call goes back to "joining" with nobody in it. The column would
+  // come back for those seconds and push everything about, so the last answer
+  // of the live call stands until it is back or over.
+  const [callHadPicture, setCallHadPicture] = useState(false);
   useEffect(() => {
-    memberSidebar.suspend(watchingAParty || presentingAParty);
+    if (voiceState.status !== "joining") {
+      setCallHadPicture(callPictureLive);
+    }
+  }, [voiceState.status, callPictureLive]);
+  const callPictureWantsRoom =
+    redesign &&
+    !memberSidebar.chosen &&
+    selectedChannelId !== null &&
+    voiceState.voiceChannelId === selectedChannelId &&
+    (callPictureLive || (voiceState.status === "joining" && callHadPicture));
+  const suspendMembers =
+    watchingAParty || presentingAParty || callPictureWantsRoom;
+  useEffect(() => {
+    memberSidebar.suspend(suspendMembers);
     // `memberSidebar.suspend` is a stable callback from the hook.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watchingAParty, presentingAParty]);
+  }, [suspendMembers]);
   const wasPresenting = useRef(false);
   useEffect(() => {
     const rose = presentingAParty && !wasPresenting.current;
@@ -12072,7 +12101,35 @@ function MainAppContent({
           voiceState.voiceChannelId === selectedChannel.id &&
           voiceState.status !== "idle"
         ? "room"
-        : "call";
+        : redesign && selectedChannel && selectedChannel.kind !== "server"
+          ? "dm"
+          : "call";
+  /** What the redesign's stage needs to talk about the call itself. */
+  const callStageStatus = {
+    connection,
+    onRetryConnection: () => transport.retryNow(),
+    // The old share comes down first, then the picker, as the watch party's
+    // "Trocar" does. Closing the picker leaves the share stopped. The capture
+    // is let go before anything there can fail, so a failure telling the
+    // others is no reason to withhold the picker the button promised.
+    onShareAgain: () => {
+      void voice
+        .stopScreenShare()
+        .catch((error: unknown) => {
+          console.warn("[voice] stopping the share before a new one", error);
+        })
+        .then(() => requestScreenShare());
+    },
+  };
+  // The stage draws the reconnecting message itself, beside the picture it is
+  // about. Not hidden, and not a watch party's, where the banner still says it.
+  const stageSaysReconnecting =
+    connection === "reconnecting" &&
+    (splitKind === "room" || splitKind === "dm") &&
+    voiceState.voiceChannelId === selectedChannelId &&
+    voiceState.status !== "idle" &&
+    (stageShape === "expanded" || stageShape === "fullscreen") &&
+    !splitState.stageHidden;
   /** Either watch-party pane kind — the one distinction most of the chrome
    * around the split actually cares about is "is this a watch party room at
    * all", not which of its two surfaces is currently up. */
@@ -13837,7 +13894,13 @@ function MainAppContent({
         // chat under it gets its header after all: it is what says where the
         // call ends and the conversation starts.
         chatHeader={stageShape === "compact" && !appPaneOnScreen ? undefined : {
-          title: t("chat.paneTitle"),
+          title: t(
+            // Beside the channel's own tools there is room for one word.
+            (splitKind === "room" && !voiceStageOwnsHeader) ||
+              splitKind === "dm"
+              ? "call.split.chatTitle"
+              : "chat.paneTitle",
+          ),
           actions: voiceStageOwnsHeader ? channelHeaderTools : undefined,
           tabs: partyOwnsHeader
             ? {
@@ -14136,6 +14199,7 @@ function MainAppContent({
             onShareWithoutSound={() => {
               startScreenShareGated(false);
             }}
+            stageStatus={callStageStatus}
             onStopScreenShare={() => void voice.stopScreenShare()}
             onFocusScreenShare={(peerId) => voice.focusScreenShare(peerId)}
             inputMode={voiceState.inputMode}
@@ -14211,6 +14275,7 @@ function MainAppContent({
           onShareWithoutSound={() => {
             startScreenShareGated(false);
           }}
+          stageStatus={callStageStatus}
           onStopScreenShare={() => void voice.stopScreenShare()}
           onFocusScreenShare={(peerId) => voice.focusScreenShare(peerId)}
           onToggleRaisedHand={() => voice.toggleRaisedHand()}
@@ -15294,6 +15359,7 @@ function MainAppContent({
           </Banner>
         )}
 
+        {!stageSaysReconnecting && (
         <ConnectionBanner
           status={connection}
           refusedRepeatedly={transport.getUnauthorizedStreak() >= 2}
@@ -15301,6 +15367,7 @@ function MainAppContent({
           onCheck={() => setDoctorOpen(true)}
           onSignInAgain={signInAgain}
         />
+        )}
 
         {appError && (
           <Banner tone="danger" icon={BannerErrorIcon} role={redesign ? "status" : null}>

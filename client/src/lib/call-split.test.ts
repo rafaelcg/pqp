@@ -21,7 +21,9 @@ const {
   CALL_SPLIT_DIVIDER_PX,
   MIN_CHAT_HEIGHT_PX,
   MIN_CHAT_WIDTH_PX,
+  MIN_DM_CHAT_WIDTH_PX,
   MIN_ROOM_CHAT_WIDTH_PX,
+  redesignCallSide,
   MIN_STAGE_HEIGHT_PX,
   MIN_STAGE_WIDTH_PX,
   clampSplit,
@@ -277,6 +279,7 @@ describe("stored preference", () => {
   it("survives a reload", () => {
     saveCallSplit({
       orientation: "side-by-side",
+      orientationChosen: true,
       watchOrientation: "stacked",
       roomOrientation: null,
       stacked: 0.4,
@@ -286,6 +289,7 @@ describe("stored preference", () => {
     });
     expect(loadCallSplit()).toEqual({
       orientation: "side-by-side",
+      orientationChosen: true,
       watchOrientation: "stacked",
       roomOrientation: null,
       stacked: 0.4,
@@ -298,6 +302,7 @@ describe("stored preference", () => {
   it("keeps the two orientations' fractions apart", () => {
     saveCallSplit({
       orientation: "stacked",
+      orientationChosen: true,
       watchOrientation: null,
       roomOrientation: null,
       stacked: 0.3,
@@ -316,6 +321,7 @@ describe("stored preference", () => {
     // three answers.
     saveCallSplit({
       orientation: "stacked",
+      orientationChosen: true,
       watchOrientation: "side-by-side",
       roomOrientation: null,
       stacked: 0.3,
@@ -339,6 +345,7 @@ describe("stored preference", () => {
     );
     expect(loadCallSplit()).toEqual({
       orientation: "stacked",
+      orientationChosen: false,
       watchOrientation: null,
       roomOrientation: null,
       stacked: CALL_SPLIT_DEFAULT.stacked,
@@ -360,6 +367,7 @@ describe("collapsing a pane", () => {
     // as the app forgetting.
     saveCallSplit({
       orientation: "stacked",
+      orientationChosen: true,
       watchOrientation: null,
       roomOrientation: null,
       stacked: 0.5,
@@ -468,6 +476,7 @@ describe("collapsing a pane", () => {
     // as the app forgetting.
     saveCallSplit({
       orientation: "stacked",
+      orientationChosen: true,
       watchOrientation: null,
       roomOrientation: null,
       stacked: 0.5,
@@ -726,5 +735,32 @@ describe("a voice room's own layout", () => {
       JSON.stringify({ orientation: "side-by-side" }),
     );
     expect(loadCallSplit().roomOrientation).toBeNull();
+  });
+});
+
+/** The redesign's defaults for people who never chose (`docs/DESIGN.md`). */
+describe("chat beside the picture by default", () => {
+  it("puts a conversation's chat beside the call until somebody says otherwise", () => {
+    expect(effectiveOrientation(CALL_SPLIT_DEFAULT, "dm")).toBe("side-by-side");
+    // The old look, same preference: exactly what it always was.
+    expect(effectiveOrientation(CALL_SPLIT_DEFAULT, "call")).toBe("stacked");
+    expect(
+      effectiveOrientation({ ...CALL_SPLIT_DEFAULT, orientationChosen: true }, "dm"),
+    ).toBe("stacked");
+  });
+
+  it("never moves a layout stored before the choice was recorded", () => {
+    store.set("pqp:call-split", JSON.stringify({ orientation: "stacked" }));
+    expect(effectiveOrientation(loadCallSplit(), "dm")).toBe("stacked");
+  });
+
+  it("gives the picture all but the chat's minimum, and lets a drag win", () => {
+    const width = 1272;
+    const usable = width - CALL_SPLIT_DIVIDER_PX;
+    const room = redesignCallSide(CALL_SPLIT_DEFAULT.side, width, "room");
+    expect(usable - room * usable).toBeCloseTo(MIN_ROOM_CHAT_WIDTH_PX);
+    const dm = redesignCallSide(CALL_SPLIT_DEFAULT.side, width, "dm");
+    expect(usable - dm * usable).toBeCloseTo(MIN_DM_CHAT_WIDTH_PX);
+    expect(redesignCallSide(0.5, width, "room")).toBe(0.5);
   });
 });

@@ -4,7 +4,7 @@ import type { VoiceInputMode, VoiceState } from "@/hooks/use-voice";
 import type { CallStageShape } from "@/lib/call-split";
 import type { VideoQuality } from "@/lib/video-quality";
 import type { ScreenFrameRate } from "@/lib/hls-capture-rate";
-import { CallStage } from "@/components/voice/call-stage";
+import { CallStage, type CallStageStatus } from "@/components/voice/call-stage";
 import type { StageOccupantModeration } from "@/components/voice/room-card-menu";
 
 /**
@@ -33,6 +33,7 @@ export function VoiceChannelStage({
   onScreenFrameRateChange,
   onStartScreenShare,
   onShareWithoutSound,
+  stageStatus,
   onDismissError,
   composerHidden,
   stageHidden,
@@ -89,6 +90,8 @@ export function VoiceChannelStage({
     intent?: { preferBrowserTab?: boolean },
   ) => void | Promise<void>;
   onShareWithoutSound?: () => void;
+  /** See `CallStage`'s prop of the same name. */
+  stageStatus?: CallStageStatus;
   onDismissError?: () => void;
   /** See `CallStage`\'s prop of the same name. */
   composerHidden?: boolean;
@@ -157,6 +160,7 @@ export function VoiceChannelStage({
       onScreenFrameRateChange={onScreenFrameRateChange}
       onStartScreenShare={onStartScreenShare}
       onShareWithoutSound={onShareWithoutSound}
+      stageStatus={stageStatus}
       onDismissError={onDismissError}
       composerHidden={composerHidden}
       stageHidden={stageHidden}

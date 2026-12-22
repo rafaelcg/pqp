@@ -671,7 +671,7 @@ describe("the room's cards", () => {
   });
 
   it("shrinks the row's cards before it hides anybody behind +N", () => {
-    const box = { width: 900, height: 525 };
+    const box = { width: 900, height: 700 };
     const tall = roomStripFit(box, 12, 3);
     const six = roomStripFit(box, 12, 6);
     expect(six.perRow).toBeGreaterThanOrEqual(6);

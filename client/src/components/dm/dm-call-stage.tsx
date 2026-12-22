@@ -11,6 +11,7 @@ import { conversationTitle } from "@/lib/conversations";
 import {
   CallStage,
   OccupantFaces,
+  type CallStageStatus,
 } from "@/components/voice/call-stage";
 
 /**
@@ -39,6 +40,7 @@ export function DmCallStage({
   onScreenFrameRateChange,
   onStartScreenShare,
   onShareWithoutSound,
+  stageStatus,
   onDismissError,
   onSetPeerVolume,
   onSetScreenVolume,
@@ -74,6 +76,8 @@ export function DmCallStage({
     intent?: { preferBrowserTab?: boolean },
   ) => void | Promise<void>;
   onShareWithoutSound?: () => void;
+  /** See `CallStage`'s prop of the same name. */
+  stageStatus?: CallStageStatus;
   onDismissError?: () => void;
   /** Turn one person's voice, or their share's sound, up or down here. */
   onSetPeerVolume?: (userId: string, volume: number) => void;
@@ -162,6 +166,7 @@ export function DmCallStage({
       onScreenFrameRateChange={onScreenFrameRateChange}
       onStartScreenShare={onStartScreenShare}
       onShareWithoutSound={onShareWithoutSound}
+      stageStatus={stageStatus}
       onDismissError={onDismissError}
       onSetPeerVolume={onSetPeerVolume}
       onSetScreenVolume={onSetScreenVolume}

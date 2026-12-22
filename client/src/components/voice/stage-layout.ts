@@ -623,11 +623,12 @@ export function planRoomFocus(input: {
 
 /** The row of cards under a share: never shorter or taller than this. */
 export const ROOM_STRIP_MIN_PX = 72;
-export const ROOM_STRIP_MAX_PX = 132;
+export const ROOM_STRIP_MAX_PX = 104;
 
 /**
- * The card row under a share. The tallest card (a fifth of the stage, inside
- * the bounds above) that still fits everybody in one row; when even the
+ * The card row under a share. The tallest card (a seventh of the stage,
+ * inside the bounds above: beside the chat the picture runs out of height
+ * before width, and a tall row of faces came straight off it) that still fits everybody in one row; when even the
  * shortest card cannot, the shortest card and as many as fit, and the room
  * shows `perRow - 1` of them beside the "+N" card, the same rule as the grid.
  */
@@ -638,7 +639,7 @@ export function roomStripFit(
   ratio = ROOM_CARD_RATIO,
 ): { height: number; width: number; perRow: number } {
   const tallest = Math.round(
-    Math.min(ROOM_STRIP_MAX_PX, Math.max(ROOM_STRIP_MIN_PX, box.height * 0.2)),
+    Math.min(ROOM_STRIP_MAX_PX, Math.max(ROOM_STRIP_MIN_PX, box.height / 7)),
   );
   const at = (height: number) => {
     const width = Math.floor(height * ratio);

@@ -61,6 +61,14 @@ export type CallStageShape = "none" | "compact" | "expanded" | "fullscreen";
 export interface CallSplitPreference {
   orientation: CallSplitOrientation;
   /**
+   * Somebody pressed the orientation toggle in an ordinary call, so
+   * `orientation` is an answer and not the default it started as. Every save
+   * writes `orientation`, chosen or not, which is why it needs saying apart.
+   * Read only by a DM call under the redesign (`"dm"`), whose default is the
+   * chat beside the picture; the old look keeps reading `orientation` alone.
+   */
+  orientationChosen: boolean;
+  /**
    * The watch party's own orientation, or NULL for "side by side, unless the
    * pane cannot": a film wants the chat beside it, an ordinary call does not,
    * and one stored choice for both would have the film night undoing the
@@ -136,6 +144,7 @@ export interface CallSplitPreference {
 
 export const CALL_SPLIT_DEFAULT: CallSplitPreference = {
   orientation: "stacked",
+  orientationChosen: false,
   watchOrientation: null,
   roomOrientation: null,
   stacked: null,
@@ -153,7 +162,14 @@ export const CALL_SPLIT_DEFAULT: CallSplitPreference = {
  * The two want different defaults and different minimums, and the kind is
  * how the same component tells them apart.
  */
-export type CallSplitKind = "call" | "room" | "watch" | "watch-audience";
+export type CallSplitKind =
+  | "call"
+  /** A server voice call you are seated in, under the redesign. */
+  | "room"
+  /** A conversation's call under the redesign. */
+  | "dm"
+  | "watch"
+  | "watch-audience";
 
 /**
  * `"watch"` and `"watch-audience"` share the same width minimums and the
@@ -171,7 +187,8 @@ export function effectiveOrientation(
   preference: Pick<
     CallSplitPreference,
     "orientation" | "watchOrientation" | "roomOrientation"
-  >,
+  > &
+    Partial<Pick<CallSplitPreference, "orientationChosen">>,
   kind: CallSplitKind,
 ): CallSplitOrientation {
   if (isWatchKind(kind)) {
@@ -179,6 +196,11 @@ export function effectiveOrientation(
   }
   if (kind === "room") {
     return preference.roomOrientation ?? "side-by-side";
+  }
+  if (kind === "dm") {
+    return preference.orientationChosen
+      ? preference.orientation
+      : "side-by-side";
   }
   return preference.orientation;
 }
@@ -231,6 +253,13 @@ export const MIN_WATCH_CHAT_WIDTH_PX = 340;
 export const MIN_ROOM_CHAT_WIDTH_PX = 360;
 
 /**
+ * The chat beside a conversation's call under the redesign (`kind: "dm"`).
+ * Wider than the room's: there the composer carries the call's controls, and
+ * the row of them folds onto a second line below about 400.
+ */
+export const MIN_DM_CHAT_WIDTH_PX = 400;
+
+/**
  * The divider's own thickness, counted against the pane before splitting.
  *
  * 20, up from 8. The 8px bar was a fine line and a poor control: the grip was
@@ -261,7 +290,9 @@ export function splitBounds(
           ? MIN_WATCH_CHAT_WIDTH_PX
           : kind === "room"
             ? MIN_ROOM_CHAT_WIDTH_PX
-            : MIN_CHAT_WIDTH_PX,
+            : kind === "dm"
+              ? MIN_DM_CHAT_WIDTH_PX
+              : MIN_CHAT_WIDTH_PX,
       }
     : { minStage: MIN_STAGE_HEIGHT_PX, minChat: MIN_CHAT_HEIGHT_PX };
 }
@@ -308,6 +339,28 @@ function clamp01(value: number): number {
 export function watchAudienceDefaultSide(container: number): number {
   const usable = Math.max(1, container - CALL_SPLIT_DIVIDER_PX);
   return clamp01((usable - MIN_WATCH_CHAT_WIDTH_PX) / usable);
+}
+
+/**
+ * The side-by-side share for a call under the redesign (`"room"`, `"dm"`).
+ *
+ * Nobody has dragged: the chat takes its minimum and the picture everything
+ * else, so the default costs the picture as little as it can. `side` is
+ * written on every save, so a value still equal to the default is "never
+ * moved"; anything else is a drag, and a drag wins.
+ */
+export function redesignCallSide(
+  side: number,
+  container: number,
+  kind: "room" | "dm",
+): number {
+  if (side !== CALL_SPLIT_DEFAULT.side) {
+    return side;
+  }
+  const usable = Math.max(1, container - CALL_SPLIT_DIVIDER_PX);
+  return clamp01(
+    (usable - splitBounds("side-by-side", kind).minChat) / usable,
+  );
 }
 
 /**
@@ -495,6 +548,13 @@ export function loadCallSplit(): CallSplitPreference {
     return {
       orientation:
         value.orientation === "side-by-side" ? "side-by-side" : "stacked",
+      // Written by a build that never said: it may be a choice, so it counts
+      // as one. A layout somebody picked is never changed under them.
+      orientationChosen:
+        typeof value.orientationChosen === "boolean"
+          ? value.orientationChosen
+          : value.orientation === "side-by-side" ||
+            value.orientation === "stacked",
       watchOrientation:
         value.watchOrientation === "side-by-side" ||
         value.watchOrientation === "stacked"

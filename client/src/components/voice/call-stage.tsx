@@ -72,8 +72,15 @@ import {
   hlsPartTargetMs,
   watchPlayerMode,
 } from "@/lib/hls-live-edge";
-import type { VideoQuality } from "@/lib/video-quality";
-import type { ScreenFrameRate } from "@/lib/hls-capture-rate";
+import {
+  availableVideoQualities,
+  coerceVideoQuality,
+  type VideoQuality,
+} from "@/lib/video-quality";
+import {
+  DEFAULT_SCREEN_FRAME_RATE,
+  type ScreenFrameRate,
+} from "@/lib/hls-capture-rate";
 import { desktopContext, isDesktopApp } from "@/lib/desktop";
 import {
   readShareSurfaceHints,
@@ -197,6 +204,26 @@ import {
   type ScreenShareTile,
 } from "@/components/voice/screen-stage";
 import { OwnShareStrip } from "@/components/voice/own-share-strip";
+import {
+  HiddenPreviewCard,
+  HiddenPreviewStrip,
+  OwnShareNoSoundStrip,
+  PeerShareNoSoundStrip,
+  ReconnectCard,
+  ReconnectStrip,
+  ShareQualityRow,
+  StillSharingStrip,
+} from "@/components/voice/stage-status";
+import {
+  useCallReconnect,
+  useSettled,
+} from "@/components/voice/use-stage-status";
+import {
+  SHARE_SOUND_NOTICES_CARRIED,
+  SHARE_SOUND_NOTICES_REPLACED,
+} from "@/lib/share-no-sound-fix";
+import type { RealtimeStatus } from "@/lib/realtime";
+import { socketIsDown } from "@/lib/call-reconnect";
 import {
   listenersOf,
   listenerStripSlots,
@@ -800,6 +827,20 @@ export interface CallStagePerson {
   avatarUrl: string | null;
 }
 
+/**
+ * How long somebody's share may be silent before the stage says so. The mesh
+ * brings a share's sound on a renegotiation after its picture.
+ */
+const PEER_SILENT_SETTLE_MS = 3000;
+
+export interface CallStageStatus {
+  /** The app's own socket (`RealtimeStatus`), which the media outlives. */
+  connection: RealtimeStatus;
+  onRetryConnection: () => void;
+  /** Stop our share and open the picker again. */
+  onShareAgain: () => void;
+}
+
 export interface CallStageProps {
   channelId: string;
   /** Set on a server voice channel. A DM has no soundboard. */
@@ -846,6 +887,8 @@ export interface CallStageProps {
    * what killed the last attempt.
    */
   onShareWithoutSound?: () => void;
+  /** What the redesign's stage says about a call coming back, and sharing again. */
+  stageStatus?: CallStageStatus;
   /** The close (x) on the red error strip (`use-voice.ts` `dismissError`). */
   onDismissError?: () => void;
   /**
@@ -992,6 +1035,7 @@ export function CallStage({
   onScreenFrameRateChange,
   onStartScreenShare,
   onShareWithoutSound,
+  stageStatus,
   onDismissError,
   roomListOnScreen = false,
   composerHidden = false,
@@ -1103,6 +1147,7 @@ export function CallStage({
       onScreenFrameRateChange={onScreenFrameRateChange}
       onStartScreenShare={onStartScreenShare}
       onShareWithoutSound={onShareWithoutSound}
+      stageStatus={stageStatus}
       onDismissError={onDismissError}
       roomListOnScreen={roomListOnScreen}
       composerHidden={composerHidden}
@@ -1163,6 +1208,7 @@ function ActiveCall({
   onScreenFrameRateChange,
   onStartScreenShare,
   onShareWithoutSound,
+  stageStatus,
   onDismissError,
   roomListOnScreen = false,
   composerHidden = false,
@@ -1229,6 +1275,8 @@ function ActiveCall({
    * what killed the last attempt.
    */
   onShareWithoutSound?: () => void;
+  /** What the redesign's stage says about a call coming back, and sharing again. */
+  stageStatus?: CallStageStatus;
   /** The close (x) on the red error strip (`use-voice.ts` `dismissError`). */
   onDismissError?: () => void;
   /**
@@ -1559,9 +1607,23 @@ function ActiveCall({
       ? { voice, share, soundboardUserId }
       : undefined;
   }
-  const receivedShareHasAudio = useReceivedShareAudio(
+  // THE STAGE SAYS WHAT IS HAPPENING TO THE CALL (`stage-status.tsx`), under
+  // the redesign. A watch party has its own words for all of it.
+  const statusOn = redesign && !watchPartyChrome && !isWatchPartyChannel;
+  const pictureCarriesAudio = useReceivedShareAudio(
     focusedIsLocal ? null : screenStream,
   );
+  // On the media server the sound of a share is a stream of its own, so the
+  // picture's stream alone called every such share silent.
+  const shareAudioApart = useReceivedShareAudio(
+    focusedIsLocal
+      ? null
+      : (voiceState.remotePeers.find(
+          (peer) => peer.peerId === focusedTile?.peerId,
+        )?.screenAudioStream ?? null),
+  );
+  const receivedShareHasAudio =
+    pictureCarriesAudio || (statusOn && shareAudioApart);
   const focusedShareHasAudio = focusedIsLocal
     ? voiceState.isSharingScreenAudio
     : receivedShareHasAudio;
@@ -1825,7 +1887,57 @@ function ActiveCall({
     roomListOnScreen && shape !== "fullscreen" && !immersive.immersive;
   // Not counted while the red error strip covers the notice: its 12 seconds
   // start when it can actually be seen.
-  const notice = useVoiceNotice(voiceState.error ? null : voiceState.notice);
+  const reconnect = useCallReconnect(
+    voiceState,
+    statusOn ? stageStatus?.connection : undefined,
+  );
+  // Closed for this one share, by its stream: the next share says it again.
+  const [soundStripClosedFor, setSoundStripClosedFor] =
+    useState<MediaStream | null>(null);
+  const ownShareSilent =
+    statusOn &&
+    voiceState.isSharingScreen &&
+    voiceState.localScreenStream !== null &&
+    !voiceState.isSharingScreenAudio;
+  const ownSilentStrip =
+    ownShareSilent && soundStripClosedFor !== voiceState.localScreenStream;
+  // Settled, because in the mesh the sound of a healthy share lands on a
+  // later renegotiation than its picture.
+  const peerShareSilent = useSettled(
+    statusOn &&
+      !focusedIsLocal &&
+      focusedTile !== undefined &&
+      !focusedTile.hlsUrl &&
+      screenStream !== null &&
+      !receivedShareHasAudio &&
+      !voiceState.dismissedSharePeerIds.includes(focusedTile.peerId),
+    PEER_SILENT_SETTLE_MS,
+  );
+  const peerSilentStrip =
+    peerShareSilent &&
+    !ownSilentStrip &&
+    // One thing at a time: a call on its way back has nothing to fix yet.
+    reconnect === null &&
+    soundStripClosedFor !== screenStream;
+  const shareSoundReason =
+    ownShareSilent &&
+    SHARE_SOUND_NOTICES_CARRIED.some((key) => t(key) === voiceState.notice)
+      ? voiceState.notice
+      : null;
+  // The strip answers for these from here on, and it reads the live share: the
+  // notice is written once, so it outlives a second share that has sound.
+  const noticeSaidByStrip =
+    statusOn &&
+    (SHARE_SOUND_NOTICES_REPLACED.some(
+      (key) => t(key) === voiceState.notice,
+    ) ||
+      (voiceState.isSharingScreen &&
+        SHARE_SOUND_NOTICES_CARRIED.some(
+          (key) => t(key) === voiceState.notice,
+        )));
+  const notice = useVoiceNotice(
+    voiceState.error || noticeSaidByStrip ? null : voiceState.notice,
+  );
   const [bannerColumn, setBannerColumn] = useState<HTMLDivElement | null>(null);
   const [barEl, setBarEl] = useState<HTMLDivElement | null>(null);
   const [barPx, setBarPx] = useState(0);
@@ -2106,9 +2218,49 @@ function ActiveCall({
   // on it): that placeholder carries its own menu. It is a row of the stage's
   // flow, so a floating bar keeps its band under it exactly as under the
   // listener strip.
-  const ownShareStripDrawn = ownShareHidden && !soloTile?.isSelf;
+  const ownShareStripDrawn = ownShareHidden && !soloTile?.isSelf && !statusOn;
+  // The rows under the picture (`stage-status.tsx`). Not while one picture is
+  // blown up, nor where there is no height to spare for them.
+  const stageRowsFit =
+    statusOn &&
+    !stageHidden &&
+    !soloPerson &&
+    !soloTile &&
+    !soloMusic &&
+    !fullscreen.isFullscreen &&
+    !smallLandscape &&
+    !appColumn.active;
+  // Our hidden preview takes the picture's place when nothing else would.
+  const hiddenPreviewOnStage =
+    stageRowsFit &&
+    roomStage &&
+    ownShareHidden &&
+    !musicPanel &&
+    !focusedCamera &&
+    stageShares.length === 0;
+  const callStillUp =
+    reconnect === "held" || reconnect === "alone" || reconnect === "unsure";
+  // With faces only the cards fill the room stage and there is no "under the
+  // picture"; the cards already make way for the banners instead.
+  const roomPicture =
+    hiddenPreviewOnStage ||
+    Boolean(musicPanel) ||
+    Boolean(focusedCamera) ||
+    stageShares.length > 0;
+  const stageRows =
+    stageRowsFit &&
+    (!roomStage || roomPicture) &&
+    (callStillUp ||
+      ownSilentStrip ||
+      peerSilentStrip ||
+      voiceState.isSharingScreen ||
+      ownShareHidden);
   const barReserve =
-    barOverlay && (!barFloats || stripDrawn || ownShareStripDrawn);
+    barOverlay &&
+    (!barFloats ||
+      stripDrawn ||
+      ownShareStripDrawn ||
+      (stageRows && !roomStage));
   // EVERY share carries its own control, including the only one in the call.
   //
   // This used to be `screenTiles.length > 1`, on the reasoning that a single
@@ -2660,7 +2812,12 @@ function ActiveCall({
         hint={voiceState.shareCaptureHint}
         visible={!chrome.hidden}
       />
-      <MacShareAudioPermissionNotice visible={!chrome.hidden} />
+      {/* The strip under the picture carries the same words and button. */}
+      <MacShareAudioPermissionNotice
+        visible={
+          !chrome.hidden && !(ownSilentStrip && (stageRows || stageHidden))
+        }
+      />
       <CapacityNotice
         voiceChannelId={voiceState.voiceChannelId}
         transport={voiceState.roomTransport}
@@ -2683,6 +2840,81 @@ function ActiveCall({
       />
     </>
   );
+
+  const ownSilentRow = ownSilentStrip ? (
+    <OwnShareNoSoundStrip
+      serverId={serverId}
+      reason={shareSoundReason}
+      onShareAgain={stageStatus?.onShareAgain}
+      onDismiss={() => setSoundStripClosedFor(voiceState.localScreenStream)}
+    />
+  ) : null;
+  const shareQualities = availableVideoQualities({
+    participantCount: voiceState.remotePeers.length + 1,
+    hlsLive: voiceState.liveStream !== null,
+  });
+  // Among the rows where there are any, so it never covers the picture. In
+  // fullscreen and the other stages without rows it goes with the banners.
+  const reconnectRow = callStillUp ? (
+    <ReconnectStrip
+      state={reconnect}
+      onRetry={stageStatus?.onRetryConnection}
+      onCheck={requestConnectionCheck}
+    />
+  ) : null;
+  const reconnectOnPicture = reconnect === "lost" && roomStage && roomPicture;
+  const reconnectCard =
+    reconnect === "lost" || reconnect === "away" ? (
+      <ReconnectCard
+        state={reconnect}
+        over={
+          reconnectOnPicture
+            ? "picture"
+            : reconnect === "lost" && !roomStage && drawnScreenTiles.length > 0
+              ? "inset"
+              : "stage"
+        }
+        onRetry={
+          stageStatus && socketIsDown(stageStatus.connection)
+            ? stageStatus.onRetryConnection
+            : undefined
+        }
+        onCheck={requestConnectionCheck}
+      />
+    ) : null;
+  const stageRowsNode = stageRows ? (
+    <div
+      data-stage-rows=""
+      className={cn(
+        "flex shrink-0 flex-col gap-2",
+        !roomStage && "px-3 pb-2",
+        STAGE_LAYER.menus,
+      )}
+    >
+      {reconnectRow}
+      {ownSilentRow}
+      {peerSilentStrip && presenterName && (
+        <PeerShareNoSoundStrip
+          name={presenterName}
+          onDismiss={() => setSoundStripClosedFor(screenStream)}
+        />
+      )}
+      {ownShareHidden && !hiddenPreviewOnStage && (
+        <HiddenPreviewStrip onShow={() => setHideScreenPreview(false)} />
+      )}
+      {voiceState.isSharingScreen && (
+        <ShareQualityRow
+          quality={coerceVideoQuality(videoQuality, shareQualities)}
+          qualities={shareQualities}
+          onQualityChange={onVideoQualityChange}
+          frameRate={screenFrameRate ?? DEFAULT_SCREEN_FRAME_RATE}
+          onFrameRateChange={onScreenFrameRateChange}
+          onOpenMenu={() => setQualityMenuRequested(true)}
+          onStop={onStopScreenShare}
+        />
+      )}
+    </div>
+  ) : null;
 
   const controls = (
     <CallControls
@@ -2886,6 +3118,10 @@ function ActiveCall({
           // other, so with nothing to separate it is only a border of
           // wasted picture.
           gridTiles.length > 1 && "gap-2 p-2",
+          // The redesign's picture is a rounded well with the page round it.
+          // The room stage already keeps that margin (`RoomCards`).
+          gridTiles.length === 1 && statusOn && !roomPins && "p-3",
+          gridTiles.length > 1 && roomPins && "redesign:p-0",
         )}
         style={{
           gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
@@ -2940,6 +3176,11 @@ function ActiveCall({
                 className={cn(
                   "relative min-h-0 overflow-hidden bg-black",
                   gridTiles.length > 1 && cn("rounded-xl", CALL_TILE_REDESIGN.rounded),
+                  statusOn &&
+                    cn(
+                      "bg-[color:var(--call-picture-bg)]",
+                      CALL_TILE_REDESIGN.rounded,
+                    ),
                   wideRow && "col-span-full",
                 )}
               >
@@ -3154,6 +3395,9 @@ function ActiveCall({
           </p>
         )}
       {!hiddenStageNotices && errorStrip}
+        {reconnectRow && !stageRows && (
+          <div className="pointer-events-auto px-3 pt-3">{reconnectRow}</div>
+        )}
       </div>
       <div className="flex h-full w-full flex-col">
         {/* With the bar floating (fullscreen, a phone held sideways) the
@@ -3214,8 +3458,12 @@ function ActiveCall({
             <RoomCards
               youLabel={t("voice.tile.you")}
               menuFor={roomCardMenuFor}
+              below={stageRowsNode}
+              stageOverlay={reconnectOnPicture ? reconnectCard : undefined}
               stage={
-                musicPanel ? (
+                hiddenPreviewOnStage ? (
+                  <HiddenPreviewCard onShow={() => setHideScreenPreview(false)} />
+                ) : musicPanel ? (
                   <MusicStagePanel
                     channelId={channelId}
                     voiceState={voiceState}
@@ -3402,7 +3650,9 @@ function ActiveCall({
               {t("voice.stage.showAllStreams")}
             </button>
           )}
+          {!reconnectOnPicture && reconnectCard}
         </div>
+        {!roomStage && stageRowsNode}
         {ownShareStripDrawn && (
           <OwnShareStrip
             onShowPreview={() => setHideScreenPreview(false)}
@@ -3528,6 +3778,10 @@ function ActiveCall({
         createPortal(
           <>
             {errorStrip}
+            {statusOn && voiceState.isSharingScreen && (
+              <StillSharingStrip onStop={onStopScreenShare} />
+            )}
+            {ownSilentRow && <div className="px-3 pt-2">{ownSilentRow}</div>}
             <div className="flex flex-col items-center gap-2 px-3 py-2 empty:hidden">
               {barNotices}
             </div>
@@ -3555,7 +3809,11 @@ function ActiveCall({
           STAGE_LAYER.chrome,
           "pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 on-media-scope pb-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))]",
           chromeClass,
-          "mt-[var(--stage-banners,0px)]",
+          // The redesign's picture sits inside a margin: its pills go on the
+          // picture, not across its edge.
+          statusOn
+            ? "mt-[calc(var(--stage-banners,0px)+0.75rem)] pl-6 pr-6"
+            : "mt-[var(--stage-banners,0px)]",
           // THE PRESENTER'S OWN SHARE IN A WATCH PARTY carries no overlay
           // (2026-09-13): the party header one row up already says the name,
           // the count and the uptime, and "watch-party · 1 na chamada" over
@@ -3626,7 +3884,7 @@ function ActiveCall({
                       for somebody else's we know what arrived on this machine,
                       which is the same question the person asking "why can't I
                       hear it" is trying to answer. */}
-                  {!focusedIsLocal && !focusedShareHasAudio && (
+                  {!focusedIsLocal && !focusedShareHasAudio && !peerSilentStrip && (
                     <span className="inline-flex items-center gap-1 text-paper-muted">
                       <span>({t("voice.share.noAudioShort")})</span>
                       {/* A one-line "not a bug" for whoever is watching, so
@@ -3654,7 +3912,7 @@ function ActiveCall({
                     output is what is going out (the call itself is kept out
                     of that tap, `restrictOwnAudio`). It brings its own pill,
                     dark here whatever the theme. */}
-                {focusedIsLocal && (
+                {focusedIsLocal && !(ownSilentStrip && stageRows) && (
                   <ShareSoundIndicator on={focusedShareHasAudio} className="ml-0 bg-black/70" />
                 )}
                 {focusedIsLocal &&
@@ -6427,7 +6685,7 @@ export function ScreenTileFrame({
   const nameChip = showName ? (
     // Steps aside on a very narrow picture (a third tile on a phone), where
     // its floor pushed the mute button under "⋯".
-    <span className="min-w-[4.5rem] truncate rounded-md bg-ink/70 px-1.5 py-0.5 text-[10px] text-paper @max-[12rem]/picture:hidden">
+    <span className="min-w-[4.5rem] truncate rounded-md bg-ink/70 px-1.5 py-0.5 text-[10px] text-paper @max-[12rem]/picture:hidden redesign:min-w-0 redesign:rounded-full redesign:bg-[color:var(--call-badge-bg)] redesign:px-2 redesign:text-xs redesign:text-[color:var(--call-badge-text)]">
       {tile.isSelf ? t("voice.share.yourScreen") : tile.presenterName}
     </span>
   ) : null;

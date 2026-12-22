@@ -21,7 +21,7 @@ import {
   Video,
   VideoOff,
 } from "lucide-react";
-import { ChatCircle } from "@phosphor-icons/react";
+import { ChatCircle, X as XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { IconSwap } from "@/components/ui/icon";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -35,6 +35,7 @@ import {
   clampSplit,
   fitToPictureDelta,
   nudgeSplit,
+  redesignCallSide,
   effectiveOrientation,
   resolveCollapsed,
   resolveOrientation,
@@ -470,7 +471,9 @@ export function CallSplit({
   const fraction = sideBySide
     ? isWatchAudience
       ? (preference.watchAudienceSide ?? watchAudienceDefaultSide(width))
-      : preference.side
+      : kind === "room" || kind === "dm"
+        ? redesignCallSide(preference.side, width, kind)
+        : preference.side
     : preference.stacked;
   const container = sideBySide ? width : height;
   const {
@@ -940,7 +943,7 @@ export function CallSplit({
             aria-label={t("call.split.restoreChat")}
             className={cn(
               "absolute right-2 top-10 z-20 flex items-center gap-1 rounded-full bg-ink/80 px-2.5 py-1 text-xs text-paper shadow backdrop-blur-sm hover:bg-ink-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-              "redesign:right-0 redesign:top-1/2 redesign:z-[55] redesign:-translate-y-1/2 redesign:flex-col redesign:gap-2 redesign:rounded-l-xl redesign:rounded-r-none redesign:bg-surface-2 redesign:px-1.5 redesign:py-3 redesign:text-xs redesign:font-medium redesign:text-text-secondary redesign:shadow-[inset_0_0_0_1px_var(--card-border)] redesign:backdrop-blur-none redesign:hover:bg-surface-3 redesign:hover:text-text redesign:focus-visible:ring-inset redesign:focus-visible:ring-focus-ring",
+              "redesign:right-0 redesign:top-1/2 redesign:z-[55] redesign:-translate-y-1/2 redesign:flex-col redesign:gap-2 redesign:rounded-l-xl redesign:rounded-r-none redesign:bg-accent redesign:px-2 redesign:py-3.5 redesign:text-sm redesign:font-semibold redesign:text-on-accent redesign:shadow-[var(--popover-shadow)] redesign:backdrop-blur-none redesign:hover:bg-accent-hover redesign:hover:text-on-accent redesign:focus-visible:ring-inset redesign:focus-visible:ring-focus-ring",
             )}
             onClick={() => setCollapsed("none")}
           >
@@ -1291,10 +1294,21 @@ function ChatPaneHeader({
             type="button"
             data-testid="call-split-collapse-chat"
             aria-label={t("call.split.collapseChat")}
-            className={iconButton}
+            className={cn(
+              iconButton,
+              // An X in a filled circle, set off from the row of tools: the
+              // panel glyph read as one more of them.
+              "redesign:ml-1.5 redesign:h-8 redesign:w-8 redesign:rounded-full redesign:bg-[color:var(--call-control-bg)] redesign:text-text redesign:hover:bg-[color:var(--call-control-hover)]",
+            )}
             onClick={onHideChat}
           >
-            <PanelRightClose className="h-4 w-4" aria-hidden="true" />
+            <IconSwap
+              off={PanelRightClose}
+              on={XIcon}
+              kind="symbol"
+              offClassName="h-4 w-4"
+              className="h-4 w-4"
+            />
           </button>
         </Tooltip>
       )}

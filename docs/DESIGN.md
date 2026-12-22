@@ -759,7 +759,9 @@ redesign it uses the merged primitives' tokens:
 redesign:
 
 - The open stage sits on `--call-stage-bg`: the canvas grey in light, surface-0
-  in dark. Its floating bar is a
+  in dark, and in `pqp` light the chat's own paper. A shared picture sits in a
+  near-black rounded well (`--call-picture-bg`), the same in both modes. Its
+  floating bar is a
   popover: `--call-bar-bg`, `--call-bar-border`, `--call-bar-shadow`.
 - A control on the open stage is a 44px round well (`--call-control-bg`,
   hover `--call-control-hover`). Docked in the composer the controls rest as
@@ -785,6 +787,31 @@ redesign:
   (motion-safe only). The caller's ring breathes in `--call-speaking` with
   a 3px gap; the face never fades. The join strip over a conversation is a
   pill card and its join button shares `--call-answer-hover`.
+- **Chat beside the picture** is the default on a wide window, for a voice room
+  (360px of chat) and a conversation's call (400px, its composer carries the
+  controls). The picture takes the rest until somebody drags
+  (`redesignCallSide`). A stored choice wins. The chat closes from a filled X
+  and comes back from the solid accent tab on the stage's edge. While there is
+  a picture the member list steps aside, only for somebody who never touched
+  its toggle.
+- **The stage says what is happening** (`voice/stage-status.tsx`). Rows sit
+  between the picture and the people, never over the picture; fullscreen and
+  other stages with no such place show the reconnecting row with the banners.
+  Each row is a title, what the others get, and one action. None of it draws in
+  a watch party.
+  - Your share has no sound: `--call-alert-bg`, the only solid row, with the fix
+    for this machine (`lib/share-no-sound-fix.ts`). The "share again" button
+    exists only where sharing again can carry sound. A viewer gets a quiet row.
+  - Reconnecting (`lib/call-reconnect.ts`): a quiet row while the media holds, a
+    card over the dimmed picture when it does not, a card alone once the call
+    was taken down. It says "they still hear you" only with a peer connected
+    directly. A LiveKit room gets no such claim.
+  - A hidden preview: a card in the picture's place, or a row while somebody
+    else's picture is up. With the whole call hidden, a row at the top of the
+    chat says you are still sharing and stops it.
+  - What your share goes out at, while you share: two segmented rows with
+    manual activation, or one button that opens the bar's menu on a narrow
+    stage.
 - The rating prompt after a call is a popover card with round scores. While
   a score sends, the chosen one stays solid and only the others dim.
 
