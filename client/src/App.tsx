@@ -18,7 +18,8 @@ import {
   Users,
   Video,
 } from "lucide-react";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 // Second-screen surfaces: each is its own chunk, fetched when first drawn.
 import {
   BotWizard,
@@ -53,6 +54,8 @@ import {
   WhatsNewView,
 } from "@/components/deferred-panels";
 import { Menu as ActionMenu } from "@/components/ui/menu";
+import { ChannelBellButton, ChannelMoreButton, ChannelPinsButton } from "@/components/chat/channel-header-tools";
+import { TypingLine } from "@/components/chat/typing-line";
 import { WatchPartyBarSlot } from "@/components/watch-party/watch-party-bar";
 import type { ContextMenuItemDef } from "@/components/ui/context-menu";
 import { createPortal } from "react-dom";
@@ -129,7 +132,7 @@ import {
 import type { ReportTarget } from "@/components/chat/report-dialog";
 import {
   AppBootstrapError,
-  AppLoadingShell,
+  BootShellHold,
 } from "@/components/layout/app-loading-shell";
 import { ChannelIcon } from "@/components/layout/channel-icon";
 import { dispatchForumFrame, dispatchForumReconnected } from "@/lib/forum-frames";
@@ -177,6 +180,7 @@ import {
   type ProfileWatchPartyContext,
 } from "@/components/user/user-profile-popover";
 import type { ProfileModerationContext } from "@/components/user/profile-relations";
+import { HeaderSearch } from "@/components/search/header-search";
 import { ServerRail } from "@/components/layout/server-rail";
 import { AgeGateDialog } from "@/components/user/age-gate-dialog";
 import { CargosHint } from "@/components/layout/cargos-hint";
@@ -326,6 +330,7 @@ import {
 } from "@/lib/watch-party-history-access";
 import { useWatchPartyHistoryAvailability } from "@/lib/use-watch-party-history-availability";
 import { useWatchParties } from "@/hooks/use-watch-parties";
+import { FRAME_REDESIGN, PANE_MAIN_REDESIGN, PANE_ROW_REDESIGN } from "@/components/ui/pane";
 import {
   claimWatchPartyHost as apiClaimWatchPartyHost,
   createServerWatchParty as apiCreateServerWatchParty,
@@ -392,6 +397,10 @@ import { useVoiceStateSync } from "@/components/voice/voice-state-sync";
 import { VoiceStatusBar } from "@/components/voice/voice-status-bar";
 import { MusicMiniPlayer } from "@/components/voice/music-mini-player";
 import { MusicComposer } from "@/components/voice/music-composer";
+import {
+  composerDrawsMusic,
+  useStageMusicPanel,
+} from "@/components/voice/music-stage-panel-store";
 import { setMusicOpen, useMusicDock } from "@/lib/music-store";
 import {
   isCameraAtCap,
@@ -403,8 +412,35 @@ import { CallRatingPrompt } from "@/components/voice/call-rating-prompt";
 import { useCallRating } from "@/hooks/use-call-rating";
 import { usePermissions } from "@/hooks/use-permissions";
 import { ShareHandleButton } from "@/components/handle/share-handle-button";
+import { BANNER_FILL_REDESIGN, Banner, BannerAction, BannerText } from "@/components/ui/banner";
+import {
+  CalendarPlus as HeaderCalendarIcon,
+  CaretLeft as HeaderBackIcon,
+  ClockCounterClockwise as HeaderHistoryIcon,
+  DotsThree as HeaderMoreIcon,
+  GearSix as HeaderSettingsIcon,
+  List as HeaderMenuIcon,
+  Lock as HeaderLockIcon,
+  Phone as HeaderPhoneIcon,
+  PushPin as HeaderPinIcon,
+  Users as HeaderMembersIcon,
+  VideoCamera as HeaderVideoIcon,
+  CheckCircle as BannerCheckIcon,
+  Code as BannerCodeIcon,
+  HourglassMedium as BannerIdleIcon,
+  WarningCircle as BannerErrorIcon,
+} from "@phosphor-icons/react";
 import { BetaTag } from "@/components/ui/beta-tag";
+import { Icon } from "@/components/ui/icon";
+import {
+  PANE_HEADER_ACTION_ON_REDESIGN,
+  PANE_HEADER_ACTION_REDESIGN,
+  PANE_HEADER_DETAIL_REDESIGN,
+  PANE_HEADER_REDESIGN,
+  PANE_HEADER_TITLE_REDESIGN,
+} from "@/components/ui/pane-header";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { deleteDialogCopy } from "@/lib/channel-delete-copy";
 import { PromptDialog } from "@/components/ui/prompt-dialog";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { Seo } from "@/components/marketing/seo";
@@ -716,6 +752,7 @@ import {
   conversationUnreadTotals,
   sortConversations,
   touchConversation,
+  unknownRingingConversationIds,
   unreadFromConversations,
   upsertConversation,
 } from "@/lib/conversations";
@@ -850,6 +887,8 @@ import { adoptThemePreference, themeToAdopt } from "@/lib/theme";
 import { isMeshForced } from "@/lib/voice-backend";
 import type { VideoQuality } from "@/lib/video-quality";
 import { cn } from "@/lib/utils";
+import { useRedesign } from "@/lib/redesign";
+import { useThreadTakesOver } from "@/lib/thread-layout";
 import { shouldJoinMuted } from "@/lib/join-muted";
 import { setInCall, setWatchingParty } from "@/lib/in-call-state";
 import { useUpdateOffered } from "@/lib/update-prompt-state";
@@ -925,14 +964,43 @@ import { openStoryComposer } from "@/lib/stories/ui-store";
 import { useStoriesEnabledFor } from "@/lib/stories/use-story-strip";
 import { EmulatorRoom } from "@/components/emulator/emulator-room";
 import { useEmulatorEnabledFor } from "@/lib/emulator/use-emulator-enabled";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export type TokenResolver = (options?: {
   forceRefresh?: boolean;
 }) => Promise<string | null>;
 
 /** Equal-width icon tiles in the chat header (pins, channel settings, call, roster). */
-const HEADER_ACTION_TILE =
-  "flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-paper-muted hover:bg-ink-3 hover:text-paper";
+/** Apple keyboards label the same chord differently. */
+const IS_APPLE_KEYBOARD =
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.userAgent);
+
+const HEADER_ACTION_TILE = cn(
+  "flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-paper-muted hover:bg-ink-3 hover:text-paper",
+  PANE_HEADER_ACTION_REDESIGN,
+);
+
+/** A header tile's glyph: the Lucide one with the toggle off, Phosphor under the redesign. */
+function HeaderGlyph({ off, on, kind = "object" }: { off: ReactNode; on: PhosphorIcon; kind?: "object" | "symbol" }) {
+  return (
+    <>
+      <span className="contents redesign:hidden">{off}</span>
+      <Icon icon={on} kind={kind} size="sm" className="hidden h-[1.125rem] w-[1.125rem] redesign:block" />
+    </>
+  );
+}
+
+/** A green "join the call" pill in a header. */
+/**
+ * On a phone the join pill is its glyph alone (the button keeps its
+ * `aria-label`): the pill's words took the width the channel name needed, and
+ * the hamburger was crushed to 18px beside it.
+ */
+const HEADER_JOIN_PHONE_REDESIGN =
+  "redesign:max-sm:w-8 redesign:max-sm:justify-center redesign:max-sm:gap-0 redesign:max-sm:px-0";
+
+const HEADER_JOIN_REDESIGN =
+  "redesign:mr-1.5 redesign:h-8 redesign:rounded-full redesign:px-3.5 redesign:py-0 redesign:text-[13px] redesign:focus-visible:outline-none redesign:focus-visible:ring-2 redesign:focus-visible:ring-accent redesign:focus-visible:ring-offset-2 redesign:focus-visible:ring-offset-pane-main";
 
 /**
  * A reconnect's message refetch (`transport.onReady`, `reconnected` branch)
@@ -1274,7 +1342,7 @@ function ClerkAppGate() {
     return jamArrivalAtGate ? (
       <JamHoldingScreen handover={jamArrivalAtGate} />
     ) : (
-      <AppLoadingShell label={t("app.loading.signingIn")} />
+      <BootShellHold label={t("app.loading.signingIn")} />
     );
   }
 
@@ -1591,6 +1659,7 @@ function MainAppContent({
   clerkAccount = null,
 }: MainAppContentProps) {
   const { t, locale } = useTranslation();
+  const redesign = useRedesign();
   const [user, setUser] = useState<User | null>(null);
   // The voice note player remembers its speed per account.
   useEffect(() => {
@@ -1939,11 +2008,11 @@ function MainAppContent({
     () => !isAutomatedBrowser() && !isNotifyOfferSeen(),
   );
   const notifyOfferReady = useNotifyOfferReady();
+  const [wantsJamWallHint] = useState(() => featureHintEligible("jamWall"));
   const [wantsChannelPinHint] = useState(() =>
     featureHintEligible("channelPin"),
   );
   const [wantsForumHint] = useState(() => featureHintEligible("forum"));
-  const [wantsJamWallHint] = useState(() => featureHintEligible("jamWall"));
   const [wantsShortcutsHint, setWantsShortcutsHint] = useState(() =>
     featureHintEligible("shortcuts") && supportsKeyBinding(),
   );
@@ -2098,10 +2167,14 @@ function MainAppContent({
       // The seated surface and the audience surface share that one answer
       // (see `isWatchPartySplit`): a person who flips it while watching
       // should not have it flip back the moment they take a seat.
+      // A server voice call under the redesign keeps its own answer too: its
+      // default is the chat beside the cards, a DM call's is stacked.
       const next: CallSplitPreference =
         kind === "watch" || kind === "watch-audience"
           ? { ...previous, watchOrientation: flipped }
-          : { ...previous, orientation: flipped };
+          : kind === "room"
+            ? { ...previous, roomOrientation: flipped }
+            : { ...previous, orientation: flipped };
       saveCallSplit(next);
       return next;
     });
@@ -2315,6 +2388,7 @@ function MainAppContent({
       kind: "message",
       messageId: message.id,
       subjectName: message.authorName,
+      authorId: message.authorId,
     });
   }, []);
   const [pinsOpen, setPinsOpen] = useState(false);
@@ -4277,6 +4351,20 @@ function MainAppContent({
   const loadConversationsRef = useRef(loadConversations);
   loadConversationsRef.current = loadConversations;
 
+  // A first call from somebody this account has never talked to rings before
+  // the conversation is in this device's list: the server created it for the
+  // caller, and nothing told us. Fetch it as the ring arrives, so Atender lands
+  // on a thread that exists and the sidebar already lists it.
+  const ringingUnknownConversations = unknownRingingConversationIds(
+    voiceState.incomingCalls,
+    conversations,
+  ).join(",");
+  useEffect(() => {
+    if (ringingUnknownConversations) {
+      void loadConversationsRef.current();
+    }
+  }, [ringingUnknownConversations]);
+
   /**
    * The people the open channel can name. A conversation is closed: everyone
    * who could be mentioned in one is already in it, so there is nobody to fetch
@@ -4381,6 +4469,24 @@ function MainAppContent({
     }
     const extra: MentionCandidate[] = [];
     const canMass = perms.can(Permission.MENTION_EVERYONE);
+    // How many each mass or role mention reaches, not counting the sender:
+    // the @ list says so under the redesign.
+    // One pass for every count, not one per role.
+    let total = 0;
+    let online = 0;
+    const roleReach = new Map<string, number>();
+    for (const member of serverMembers) {
+      if (member.id === user?.id) {
+        continue;
+      }
+      total += 1;
+      if (member.status && member.status !== "offline") {
+        online += 1;
+      }
+      for (const roleId of member.roleIds ?? []) {
+        roleReach.set(roleId, (roleReach.get(roleId) ?? 0) + 1);
+      }
+    }
     if (canMass) {
       extra.push({
         id: "mention:everyone",
@@ -4388,6 +4494,7 @@ function MainAppContent({
         displayName: t("composer.mentionEveryone"),
         avatarUrl: null,
         mentionKind: "mass",
+        reach: total,
       });
       extra.push({
         id: "mention:here",
@@ -4395,6 +4502,7 @@ function MainAppContent({
         displayName: t("composer.mentionHere"),
         avatarUrl: null,
         mentionKind: "mass",
+        reach: online,
       });
     }
     for (const role of mentionableRoles) {
@@ -4408,6 +4516,7 @@ function MainAppContent({
           displayName: role.name,
           avatarUrl: null,
           mentionKind: "role",
+          reach: roleReach.get(role.id) ?? 0,
         });
       }
     }
@@ -4424,6 +4533,7 @@ function MainAppContent({
     mentionableRoles,
     perms,
     t,
+    user?.id,
   ]);
 
   // The roster above is the whole server once it has loaded, so a message
@@ -4452,11 +4562,12 @@ function MainAppContent({
       }
       map.set(person.id, {
         username: person.username,
+        handle: redesign ? (person.handle ?? null) : undefined,
         customStatus: person.customStatus ?? null,
       });
     }
     return map;
-  }, [conversationParticipants, serverMembers]);
+  }, [conversationParticipants, redesign, serverMembers]);
 
   const authorGoneCheck = useConfirmedGoneAuthors(
     conversationParticipants ? null : selectedServerId,
@@ -4979,13 +5090,24 @@ function MainAppContent({
   openThreadChannelIdRef.current = openThread?.thread.channelId ?? null;
   const openThreadRef = useRef<typeof openThread>(null);
   openThreadRef.current = openThread;
+  // Under the redesign, between md and xl, an open thread takes the chat
+  // column's place instead of squeezing it (`lib/thread-layout.ts`). `<main>`
+  // stays mounted and hidden, so a draft, the scroll and a call survive.
+  const threadLayoutTakesOver = useThreadTakesOver({
+    redesign,
+    voiceRoom: isVoiceRoomChannelType(
+      channels.find((one) => one.id === selectedChannelId)?.type ?? "",
+    ),
+  });
+  const threadTakeover = openThread !== null && threadLayoutTakesOver;
   // Anything that covers the chat pane while it stays mounted: What's New,
   // the Communities directory (an opaque full-screen overlay), and the thread
-  // panel where it sits on top of the transcript instead of beside it.
+  // panel where it sits on top of the transcript instead of beside it, or
+  // has taken the transcript's place.
   const transcriptObscured =
     whatsNewOpen ||
     (directoryOpen && communitiesEnabled) ||
-    (openThread !== null && !columnLayout);
+    (openThread !== null && (!columnLayout || threadTakeover));
   transcriptObscuredRef.current = transcriptObscured;
   useEffect(() => {
     if (!transcriptObscured) {
@@ -9288,6 +9410,12 @@ function MainAppContent({
   ) {
     voiceServerIdRef.current = null;
     pendingVideoCallRef.current = withVideo ? channelId : null;
+    // Answering a first call from a stranger: the conversation may not be in the
+    // list yet (the ring can beat the fetch above). The thread opens only once
+    // the list has it; selecting an unknown id lands on Amigos instead.
+    if (!conversationsRef.current.some((one) => one.channelId === channelId)) {
+      await loadConversations();
+    }
     void selectConversation(channelId);
     refreshIceServers();
     const options = {
@@ -10627,32 +10755,74 @@ function MainAppContent({
     setMembersOpen(true);
   }
 
+  // After a block: re-read blocks, conversations and friends. One run at a
+  // time; a block during a run asks for one more pass after it, so an older
+  // read can never land after a newer one.
+  const blockRefreshRef = useRef({ running: false, again: false });
+  const refreshAfterBlock = useCallback(async () => {
+    const state = blockRefreshRef.current;
+    if (state.running) {
+      state.again = true;
+      return;
+    }
+    state.running = true;
+    try {
+      do {
+        state.again = false;
+        try {
+          await loadBlocks();
+          // A blocked author's messages stop counting towards unread on the
+          // server, so the conversation's badge is now wrong by however much
+          // they had said. Refetching is what settles it. The row itself
+          // stays, since blocking somebody does not erase what was said.
+          await loadConversations({ trustSnapshot: true });
+          // A block also ended a friendship, if there was one: the schema's
+          // trigger deletes the pair's row in both directions, a pending
+          // request included. Nothing tells us, so re-read the friends list
+          // to make that visible on every surface at once.
+          await friendsRef.current.refresh();
+        } catch {
+          // The block itself landed; only the re-read failed.
+          setAppError(translateMessage("report.blockedRefreshFailed"));
+        }
+      } while (state.again);
+    } finally {
+      state.running = false;
+    }
+  }, [loadBlocks, loadConversations]);
   const handleBlockUser = useCallback(
-    async (userId: string) => {
+    async (userId: string): Promise<boolean> => {
       try {
         await blockUser(userId);
-        await loadBlocks();
-        // A blocked author's messages stop counting towards unread on the
-        // server, so the conversation's badge is now wrong by however much they
-        // had said. Refetching is what settles it — the row itself stays, since
-        // blocking somebody does not erase what was already said to you.
-        await loadConversations({ trustSnapshot: true });
-        // A BLOCK ALSO ENDED A FRIENDSHIP, if there was one: the schema's
-        // trigger deletes the pair's row the moment the block lands, in both
-        // directions and including a pending request. Nothing tells us that
-        // happened, so every surface drawing the friends list — the badge, the
-        // list itself, any open profile card — kept showing a friendship the
-        // database no longer has. Re-reading here is what makes the trigger's
-        // effect visible everywhere at once.
-        await friendsRef.current.refresh();
       } catch (error) {
         setAppError(
           error instanceof Error ? error.message : "Failed to block that person",
         );
+        return false;
       }
+      // The block landed: say so now. A slow refresh never holds the report
+      // dialog's confirmation.
+      void refreshAfterBlock();
+      return true;
     },
-    [loadBlocks, loadConversations],
+    [refreshAfterBlock],
   );
+  // Stable, so the memoized message list keeps its memo: the channel
+  // intro's two buttons (`channel-intro.tsx`).
+  const introCopyInvite = useStableCallback(() =>
+    selectedServerId
+      ? copyInvitePaste({ serverId: selectedServerId, locale }).then(() => undefined)
+      : Promise.resolve(),
+  );
+  const introEditChannel = useStableCallback(() => {
+    if (selectedChannelId) {
+      setChannelSettings({
+        channelId: selectedChannelId,
+        section: "overview",
+        forceAdvanced: false,
+      });
+    }
+  });
 
   const handleUnblockUser = useCallback(
     async (userId: string) => {
@@ -11370,6 +11540,9 @@ function MainAppContent({
       }
     : null;
 
+  // Read before the early returns below, for `musicBarInComposer`.
+  const stageDrawsMusic = useStageMusicPanel(voiceState.voiceChannelId);
+
   if (jamSignOutRequested) {
     // Leaving: nothing of the app is drawn on the way out.
     return <div data-jam-signing-out="" aria-busy="true" className="h-full min-h-dvh bg-surface-0" />;
@@ -11463,7 +11636,7 @@ function MainAppContent({
     return jamArrival ? (
       <JamHoldingScreen handover={jamArrival} />
     ) : (
-      <AppLoadingShell label={t("app.loading.servers")} />
+      <BootShellHold label={t("app.loading.servers")} />
     );
   }
 
@@ -11822,7 +11995,8 @@ function MainAppContent({
     }
     // A newcomer alone in a public community: the one thing that changes that
     // is bringing somebody, so this strip takes the arrival strip's place.
-    if (surface !== "party" && newcomerInvite) {
+    // The old look's: the redesign draws no unsolicited strip.
+    if (surface !== "party" && newcomerInvite && !redesign) {
       return (
         <NewcomerInviteStrip
           onInvite={openNewcomerInviteCreate}
@@ -11893,7 +12067,12 @@ function MainAppContent({
       ? inSelectedWatchPartyCall
         ? "watch"
         : "watch-audience"
-      : "call";
+      : redesign &&
+          selectedChannel?.kind === "server" &&
+          voiceState.voiceChannelId === selectedChannel.id &&
+          voiceState.status !== "idle"
+        ? "room"
+        : "call";
   /** Either watch-party pane kind — the one distinction most of the chrome
    * around the split actually cares about is "is this a watch party room at
    * all", not which of its two surfaces is currently up. */
@@ -11935,7 +12114,9 @@ function MainAppContent({
       (phoneTab === "servidores" && (phoneServersOpen || mobileNavOpen)) ||
       (phoneTab === "conversas" && mobileNavOpen));
 
-  const partyNewcomerStrip = partyNewcomerStripVisible(partyNewcomerFacts);
+  // The old look's: the redesign draws no unsolicited strip.
+  const partyNewcomerStrip =
+    !redesign && partyNewcomerStripVisible(partyNewcomerFacts);
   const hideDownloadHintForNewcomer =
     suppressAppInviteForNewcomer(partyNewcomerFacts);
   /**
@@ -12032,6 +12213,12 @@ function MainAppContent({
   );
   const musicInComposer =
     voiceState.status === "connected" && viewingThisCall;
+  // The room stage draws the player itself under the redesign (call-stage's
+  // `musicPanel`), and then the composer leaves its bar out.
+  const musicBarInComposer = composerDrawsMusic(
+    musicInComposer,
+    stageDrawsMusic,
+  );
   // The two things the apps launcher offers as shortcuts rather than apps: the
   // music queue (it lives in the call this person is in) and the server's
   // watch party channel (open the one there is, or create it where allowed).
@@ -12087,6 +12274,9 @@ function MainAppContent({
     justOnboarded ||
     isNewcomerAccount(user?.preferences?.onboardedAt);
   const attachedFeatureHint = winningFeatureHint({
+    // Every entry in this spread is the old look's: the redesign shows no unsolicited
+    // hints (docs/redesign/LOG.md, Brand delta item 6).
+    ...(redesign ? {} : {
     // Under the watch-now strip, once ever, for somebody who just arrived.
     watchNow: shouldOfferWatchNowHint({
       seen: !wantsWatchNowHint,
@@ -12141,6 +12331,7 @@ function MainAppContent({
       Boolean(selectedServerId),
     // The pane gates it further (posts on screen, may post, not paused).
     forum: wantsForumHint && selectedChannel?.type === "forum",
+    }),
     // The wall and the studio say when they are on screen (`lib/jam-hint-context.ts`).
     jamWall: wantsJamWallHint && jamHintContext.wall && !jamHintContext.studio,
   });
@@ -12460,6 +12651,7 @@ function MainAppContent({
     },
     {
       quiet: hintsQuiet,
+      redesign,
       // A new account is invited to the QG before it is told "A Jam abriu"; a
       // member is told the news first (`cornerOrder`, `lib/corner-hints.ts`).
       // `justOnboarded` for the session the wizard finishes in, whose local
@@ -12598,6 +12790,14 @@ function MainAppContent({
         compact={compact}
         chrome={!musicInComposer}
         embed={false}
+        onOpenRadio={
+          redesign
+            ? () => {
+                setMusicOpen(true);
+                void openVoiceChannel();
+              }
+            : undefined
+        }
       />
       {voiceState.status !== "idle" && !seatedInLiveParty && (
         <VoiceStatusBar
@@ -12802,12 +13002,32 @@ function MainAppContent({
       !appPaneOnScreen,
   );
 
+  // Under the redesign, below `sm`, a server channel's tools fold into one
+  // tile (`ChannelMoreButton`): beside the title there is room for three
+  // tiles, and with five the last two were off the right edge.
+  const foldHeaderTools = redesign && selectedChannel?.kind === "server";
+  const foldOnPhone = (node: ReactNode) =>
+    foldHeaderTools ? <span className="contents max-sm:hidden">{node}</span> : node;
+  const canScheduleSession =
+    isChannelSessionScheduleEnabled() &&
+    canManageChannels &&
+    selectedChannel?.kind === "server" &&
+    selectedChannel.type === "voice";
+  const canOpenChannelSettings =
+    (canManageChannels || canManageRoles) && selectedChannel?.kind === "server";
+  const openChannelSettings = () => {
+    if (selectedChannel) {
+      setChannelSettings({
+        channelId: selectedChannel.id,
+        section: canManageChannels ? "overview" : "permissions",
+        forceAdvanced: false,
+      });
+    }
+  };
+
   const channelHeaderTools = selectedChannel ? (
     <>
-          {isChannelSessionScheduleEnabled() &&
-            canManageChannels &&
-            selectedChannel.kind === "server" &&
-            selectedChannel.type === "voice" && (
+          {canScheduleSession && foldOnPhone(
             <Tooltip label={t("watchPartySchedule.header.schedule")}>
               <button
                 type="button"
@@ -12816,20 +13036,60 @@ function MainAppContent({
                 aria-label={t("watchPartySchedule.header.schedule")}
                 onClick={() => setScheduleSheetOpen(true)}
               >
-                <CalendarClock className="h-4 w-4" />
+                <HeaderGlyph off={<CalendarClock className="h-4 w-4" />} on={HeaderCalendarIcon} />
               </button>
-            </Tooltip>
+            </Tooltip>,
           )}
-          <Tooltip label={t("chrome.pins")}>
-            <button
-              type="button"
-              className={HEADER_ACTION_TILE}
-              onClick={() => setPinsOpen(true)}
-            >
-              <Pin className="h-4 w-4" />
-            </button>
-          </Tooltip>
-          {canViewWatchPartyHistory && selectedChannel.kind === "server" && (
+          {(() => {
+            const pinTile = (
+              <Tooltip label={t("chrome.pins")}>
+                <button
+                  type="button"
+                  data-channel-header-pins=""
+                  className={HEADER_ACTION_TILE}
+                  onClick={() => setPinsOpen(true)}
+                >
+                  <HeaderGlyph off={<Pin className="h-4 w-4" />} on={HeaderPinIcon} />
+                </button>
+              </Tooltip>
+            );
+            // Under the redesign a channel with pins says so in words,
+            // "Fixadas 2", and the bell sits beside it.
+            return redesign ? (
+              <>
+                {selectedChannel.kind === "server" && selectedServer && selectedChannel.type === "text" && (
+                  <HeaderSearch
+                    serverId={selectedServer.id}
+                    serverName={selectedServer.name}
+                    channel={selectedChannel}
+                    members={serverMembers}
+                    channels={channels.filter((c) => c.type === "text" || c.type === "forum")}
+                    shortcutKey={conversationsHome ? "f" : "k"}
+                    shortcut={`${IS_APPLE_KEYBOARD ? "⌘" : "Ctrl "}${conversationsHome ? "F" : "K"}`}
+                    tileClassName={HEADER_ACTION_TILE}
+                  />
+                )}
+                {foldOnPhone(
+                  <ChannelPinsButton
+                    channelId={selectedChannel.id}
+                    messages={chat.getMessages()}
+                    onOpen={() => setPinsOpen(true)}
+                    fallback={pinTile}
+                  />,
+                )}
+                {selectedChannel.kind === "server" && foldOnPhone(
+                  <ChannelBellButton
+                    channel={selectedChannel}
+                    inherits={selectedServer?.name ?? null}
+                    className={HEADER_ACTION_TILE}
+                  />,
+                )}
+              </>
+            ) : (
+              pinTile
+            );
+          })()}
+          {canViewWatchPartyHistory && selectedChannel.kind === "server" && foldOnPhone(
             <Tooltip label={t("chrome.watchPartyHistory")}>
               <button
                 type="button"
@@ -12840,29 +13100,43 @@ function MainAppContent({
                   setWatchPartyHistoryChannelId(selectedChannel.id)
                 }
               >
-                <History className="h-4 w-4" />
+                <HeaderGlyph off={<History className="h-4 w-4" />} on={HeaderHistoryIcon} />
               </button>
-            </Tooltip>
+            </Tooltip>,
           )}
-          {(canManageChannels || canManageRoles) &&
-            selectedChannel.kind === "server" && (
+          {canOpenChannelSettings && foldOnPhone(
             <Tooltip label={t("chrome.channelSettings")}>
               <button
                 type="button"
                 className={HEADER_ACTION_TILE}
                 data-channel-header-settings=""
                 aria-label={t("chrome.channelSettings")}
-                onClick={() =>
-                  setChannelSettings({
-                    channelId: selectedChannel.id,
-                    section: canManageChannels ? "overview" : "permissions",
-                    forceAdvanced: false,
-                  })
-                }
+                onClick={openChannelSettings}
               >
-                <Settings className="h-4 w-4" />
+                <HeaderGlyph off={<Settings className="h-4 w-4" />} on={HeaderSettingsIcon} />
               </button>
-            </Tooltip>
+            </Tooltip>,
+          )}
+          {foldHeaderTools && selectedChannel.kind === "server" && (
+            <span className="contents sm:hidden">
+              <ChannelMoreButton
+                channel={selectedChannel}
+                inherits={selectedServer?.name ?? null}
+                onOpenPins={() => setPinsOpen(true)}
+                actions={[
+                  ...(canOpenChannelSettings
+                    ? [{ id: "channel-more-settings", label: t("chrome.channelSettings"), icon: Settings, glyph: HeaderSettingsIcon, onSelect: openChannelSettings }]
+                    : []),
+                  ...(canViewWatchPartyHistory
+                    ? [{ id: "channel-more-history", label: t("chrome.watchPartyHistory"), icon: History, glyph: HeaderHistoryIcon, onSelect: () => setWatchPartyHistoryChannelId(selectedChannel.id) }]
+                    : []),
+                  ...(canScheduleSession
+                    ? [{ id: "channel-more-schedule", label: t("watchPartySchedule.header.schedule"), icon: CalendarClock, glyph: HeaderCalendarIcon, onSelect: () => setScheduleSheetOpen(true) }]
+                    : []),
+                ]}
+                className={HEADER_ACTION_TILE}
+              />
+            </span>
           )}
           {/* The roster toggle, last in the row — the same position and the
               same icon Discord puts it in, because that is where the muscle
@@ -12878,6 +13152,7 @@ function MainAppContent({
                 className={cn(
                   HEADER_ACTION_TILE,
                   memberSidebar.open && !openThread && "text-paper",
+                  memberSidebar.open && !openThread && PANE_HEADER_ACTION_ON_REDESIGN,
                 )}
                 onClick={() => {
                   // A thread occupies the same right column as the roster. The
@@ -12893,7 +13168,7 @@ function MainAppContent({
                   memberSidebar.toggle();
                 }}
               >
-                <Users className="h-4 w-4" />
+                <HeaderGlyph off={<Users className="h-4 w-4" />} on={HeaderMembersIcon} />
               </button>
             </Tooltip>
           )}
@@ -12905,6 +13180,9 @@ function MainAppContent({
       {...nudgeShake}
       className={cn("flex min-h-0 min-w-0 flex-1 flex-col", nudgeShake.className)}
       data-retro-window={retroWindow ? "" : undefined}
+      // A voice room's chat is the call's chat: the smallest avatar
+      // (index.css, `data-message-surface`).
+      data-message-surface={isVoiceRoomChannelType(selectedChannel.type) ? "call" : undefined}
       // The whole conversation is the drop target, not the textarea: dragging a
       // screenshot onto the messages is what people actually do, and a target
       // the size of one input is a target you miss.
@@ -12937,15 +13215,19 @@ function MainAppContent({
         </Suspense>
       )}
       {!partyOwnsHeader && !voiceStageOwnsHeader && !retroWindow && (
-      <header className="flex h-14 shrink-0 items-center border-b border-ink-4/60 px-3 sm:px-4">
+      <header data-chat-header="" className={cn("flex h-14 shrink-0 items-center border-b border-ink-4/60 px-3 sm:px-4", PANE_HEADER_REDESIGN, "redesign:max-sm:px-2")}>
         <button
           type="button"
-          className="relative mr-2 rounded-md p-1.5 hover:bg-ink-3 md:hidden"
+          className={cn("relative mr-2 shrink-0 rounded-md p-1.5 hover:bg-ink-3 md:hidden", PANE_HEADER_ACTION_REDESIGN, "redesign:mr-0 redesign:flex redesign:items-center redesign:justify-center redesign:p-0 redesign:md:hidden")}
           aria-label={phoneShell ? t("phoneTabs.back") : t("chrome.openNav")}
           data-phone-back={phoneShell ? "" : undefined}
           onClick={() => setMobileNavOpen(true)}
         >
-          {phoneShell ? <ChevronLeft className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          {phoneShell ? (
+            <HeaderGlyph off={<ChevronLeft className="h-5 w-5" />} on={HeaderBackIcon} kind="symbol" />
+          ) : (
+            <HeaderGlyph off={<Menu className="h-5 w-5" />} on={HeaderMenuIcon} kind="symbol" />
+          )}
           {/* On a narrow window without the phone tabs the rail (and the
               update indicator at its foot) is behind this button: a dot says
               there is something in there. */}
@@ -12953,48 +13235,99 @@ function MainAppContent({
             <span
               aria-hidden="true"
               data-update-menu-dot=""
-              className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-signal ring-2 ring-ink"
+              className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-signal ring-2 ring-ink redesign:right-1 redesign:top-1 redesign:bg-accent redesign:ring-pane-main"
             />
           )}
         </button>
         {/* The channel list's own fold control lives in ITS header now,
             beside settings, members and invite (see `channelSidebarToggle`
             on `ChannelList`). */}
-        <div className="min-w-0">
-          <p className="flex items-center gap-1.5 truncate font-display text-base font-bold">
+        {/* Under the redesign, from `md` up, the topic sits beside the name
+            after a rule, as in the mockup; on a phone it stays under it. */}
+        <div className="min-w-0 redesign:max-sm:min-w-[4.5rem] redesign:flex-1 redesign:md:flex redesign:md:items-center redesign:md:gap-3">
+          <p className={cn("flex items-center gap-1.5 truncate font-display text-base font-bold", PANE_HEADER_TITLE_REDESIGN, "redesign:gap-2 redesign:md:shrink-0 redesign:md:max-w-[60%]")}>
             {selectedChannel.imageUrl ? (
               <ChannelIcon channel={selectedChannel} className="h-4 w-4" />
             ) : (
               selectedChannel.isPrivate && (
-                <Lock className="h-3.5 w-3.5 shrink-0 text-warning" />
+                <>
+                  <Lock className="h-3.5 w-3.5 shrink-0 text-warning redesign:hidden" />
+                  <Icon icon={HeaderLockIcon} size="sm" className="hidden shrink-0 text-warning redesign:block" />
+                </>
               )
             )}
             {/* `#` names a channel inside a server. A conversation's title is a
                 person, and hashing it renames them. Skipped once the channel
                 has its own image/emoji — `ChannelIcon` above already carries
                 that identity, and stacking `#` in front of it doubles up. */}
-            {!selectedChannel.imageUrl &&
-            selectedChannel.kind === "server" &&
-            selectedChannel.type === "text" &&
-            !selectedChannel.isPrivate
-              ? "#"
-              : ""}
-            {selectedChannel.name}
+            {redesign ? (
+              <>
+                {!selectedChannel.imageUrl &&
+                selectedChannel.kind === "server" &&
+                selectedChannel.type === "text" &&
+                !selectedChannel.isPrivate ? (
+                  <span className="text-[18px] leading-none font-normal text-text-tertiary">#</span>
+                ) : !selectedChannel.imageUrl &&
+                  selectedChannel.kind === "server" &&
+                  isVoiceRoomChannelType(selectedChannel.type) &&
+                  !selectedChannel.isPrivate ? (
+                  // A voice room's chat carries the room's glyph, as `#`
+                  // marks a text channel.
+                  <span className="inline-flex text-text-tertiary">
+                    <ChannelIcon channel={selectedChannel} className="h-4 w-4" />
+                  </span>
+                ) : null}
+                <span className="truncate">{selectedChannel.name}</span>
+              </>
+            ) : (
+              // With the toggle off, `#` and the name stay one text run.
+              <>
+                {!selectedChannel.imageUrl &&
+                selectedChannel.kind === "server" &&
+                selectedChannel.type === "text" &&
+                !selectedChannel.isPrivate
+                  ? "#"
+                  : ""}
+                {selectedChannel.name}
+              </>
+            )}
           </p>
           {/* A watch party channel with a party on it has its own count on
               the bar ("N assistindo"); a second one here, of the seated
               room, says a different number about the same show. */}
-          {!(isWatchPartySplit && watchParties.byChannel[selectedChannel.id]) && (
-            <p className="truncate text-[11px] text-paper-muted">
+          {!(isWatchPartySplit && watchParties.byChannel[selectedChannel.id]) &&
+            // Under the redesign "N aqui" is dropped while the member list
+            // beside it shows the same people; a topic always shows.
+            !(
+              redesign &&
+              !activeConversation &&
+              !selectedChannel.topic &&
+              memberSidebarAvailable &&
+              memberSidebar.open &&
+              !openThread
+            ) && (
+            <p className={cn("truncate text-[11px] text-paper-muted", PANE_HEADER_DETAIL_REDESIGN, "redesign:max-md:text-xs redesign:md:min-w-0 redesign:md:border-l redesign:md:border-[color:var(--pane-header-rule)] redesign:md:pl-3")}>
               {activeConversation
                 ? conversationSubtitle(activeConversation)
-                : selectedChannel.topic
-                  ? selectedChannel.topic
-                  : `${selectedChannel.isPrivate ? t("chrome.privatePrefix") : ""}${t("chrome.peopleHere", { count: chat.getPresence().length })}`}
+                : redesign
+                  ? // "4 online · Papo geral do Sandbox": the count only while
+                    // the member list is closed, since the list shows the same
+                    // people, then the topic.
+                    [
+                      memberSidebarAvailable && memberSidebar.open && !openThread
+                        ? null
+                        : `${selectedChannel.isPrivate ? t("chrome.privatePrefix") : ""}${t("chrome.peopleOnline", { count: chat.getPresence().length })}`,
+                      selectedChannel.topic || null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : selectedChannel.topic
+                    ? selectedChannel.topic
+                    : `${selectedChannel.isPrivate ? t("chrome.privatePrefix") : ""}${t("chrome.peopleHere", { count: chat.getPresence().length })}`}
             </p>
           )}
         </div>
-        <div className="ml-auto flex items-center gap-0.5 sm:gap-1">
+        <div className="ml-auto flex items-center gap-0.5 sm:gap-1 redesign:shrink-0 redesign:gap-0.5">
           {/* The call entry points live here, always visible — the sidebar's
               hover affordance does not exist on touch, and a call you cannot
               start from your phone is a call that does not happen. */}
@@ -13022,15 +13355,16 @@ function MainAppContent({
                 <button
                   type="button"
                   aria-label={t("voice.join")}
-                  className="flex shrink-0 items-center gap-1.5 rounded-md bg-success/90 px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-success"
+                  className={cn("flex shrink-0 items-center gap-1.5 rounded-md bg-success/90 px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-success", HEADER_JOIN_REDESIGN, HEADER_JOIN_PHONE_REDESIGN)}
                   onClick={() =>
                     guardVoiceJoin(selectedChannel.id, () =>
                       handleJoinVoice(selectedChannel.id),
                     )
                   }
                 >
-                  <Phone className="h-3.5 w-3.5" />
-                  {t("voice.join")}
+                  <Phone className="h-3.5 w-3.5 redesign:hidden" />
+                  <Icon icon={HeaderPhoneIcon} size="sm" className="hidden redesign:block" />
+                  <span className="redesign:max-sm:sr-only">{t("voice.join")}</span>
                 </button>
               </Tooltip>
             )}
@@ -13062,12 +13396,13 @@ function MainAppContent({
                 return (
                   <button
                     type="button"
-                    className="flex shrink-0 items-center gap-1.5 rounded-md bg-success/90 px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-success"
+                    className={cn("flex shrink-0 items-center gap-1.5 rounded-md bg-success/90 px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-success", HEADER_JOIN_REDESIGN)}
                     onClick={() =>
                       void handleConversationCall(callChannelId, false)
                     }
                   >
-                    <Phone className="h-3.5 w-3.5" />
+                    <Phone className="h-3.5 w-3.5 redesign:hidden" />
+                    <Icon icon={HeaderPhoneIcon} size="sm" className="hidden redesign:block" />
                     {t("call.header.joinCount", { count: liveCount })}
                   </button>
                 );
@@ -13082,7 +13417,7 @@ function MainAppContent({
                         void handleConversationCall(callChannelId, true)
                       }
                     >
-                      <Phone className="h-4 w-4" />
+                      <HeaderGlyph off={<Phone className="h-4 w-4" />} on={HeaderPhoneIcon} />
                     </button>
                   </Tooltip>
                   <Tooltip label={t("call.startVideo")}>
@@ -13093,7 +13428,7 @@ function MainAppContent({
                         void handleConversationCall(callChannelId, true, true)
                       }
                     >
-                      <Video className="h-4 w-4" />
+                      <HeaderGlyph off={<Video className="h-4 w-4" />} on={HeaderVideoIcon} />
                     </button>
                   </Tooltip>
                 </>
@@ -13365,7 +13700,7 @@ function MainAppContent({
                     title={t("chrome.moreActions")}
                     data-channel-header-more=""
                   >
-                    <MoreHorizontal className="h-4 w-4" aria-hidden />
+                    <HeaderGlyph off={<MoreHorizontal className="h-4 w-4" aria-hidden />} on={HeaderMoreIcon} kind="symbol" />
                   </button>
                 </ActionMenu>
               ) : undefined
@@ -13832,6 +14167,14 @@ function MainAppContent({
             onLowerHand={(userId) => void handleLowerOccupantHand(userId)}
             onLowerAllHands={() => void handleLowerAllHands(selectedChannel.id)}
             audienceHost={audienceHostFor(selectedChannel)}
+            occupantModeration={{
+              canServerMute: stableCanMuteIn(selectedChannel.id),
+              canDisconnect: stableCanMoveIn(selectedChannel.id),
+              canKick: stableCanKickUser,
+              onServerMute: stableOnServerMuteOccupant,
+              onDisconnect: stableOnDisconnectVoiceOccupant,
+              onKick: stableOnKickOccupant,
+            }}
             compactPeers={localSettings.compactPeers}
           />
         )}
@@ -13932,6 +14275,17 @@ function MainAppContent({
         }
         messages={chat.getMessages()}
         participants={activeConversation?.participants}
+        moderation={cardModeration}
+        introName={
+          selectedChannel.kind === "server" && selectedChannel.type === "text"
+            ? selectedChannel.name
+            : null
+        }
+        introTopic={selectedChannel.topic ?? null}
+        onIntroCopyInvite={
+          perms.can(Permission.CREATE_INVITE) ? introCopyInvite : undefined
+        }
+        onIntroEdit={canManageChannels ? introEditChannel : undefined}
         currentUserId={user?.id ?? null}
         currentUsername={user?.username ?? null}
         serverId={selectedServerId}
@@ -13946,6 +14300,7 @@ function MainAppContent({
         isLoadingOlder={chat.isLoadingOlder()}
         isLoadingNewer={chat.isLoadingNewer()}
         typingUsers={chat.getTypingUsers()}
+        typingInComposer={redesign && !isWatchPartySplit && canSendHere}
         botNotice={chat.getBotNotice()}
         onDismissBotNotice={chat.dismissBotNotice}
         canModerate={canManageMessages}
@@ -13962,6 +14317,7 @@ function MainAppContent({
         onJumpToPresent={jumpToPresent}
         onEditMessage={chat.editMessage}
         onDeleteMessage={chat.deleteMessage}
+        onActionError={setAppError}
         // Server channels only: a conversation has no moderators, and the
         // endpoint refuses one. Offering the mode there would be a menu entry
         // whose confirm ends in a 404.
@@ -14052,7 +14408,7 @@ function MainAppContent({
         // The call dock and music bar still live in this well, so they are
         // drawn here while the composer, which normally holds them, is hidden.
         <div>
-          {musicInComposer ? <MusicComposer voiceState={voiceState} /> : null}
+          {musicBarInComposer ? <MusicComposer voiceState={voiceState} /> : null}
           <CallDockOutlet channelId={selectedChannel.id} />
           <ComposerReadOnlyNotice />
         </div>
@@ -14062,6 +14418,7 @@ function MainAppContent({
       <div hidden={!canSendHere}>
       <MessageComposer
         variant={isWatchPartySplit ? "stream" : "default"}
+        typingLine={redesign ? <TypingLine users={chat.getTypingUsers()} /> : null}
         // Remount per channel: the draft is component state, so without this a
         // half-typed message follows you into the next channel, one Enter away
         // from the wrong audience.
@@ -14140,16 +14497,17 @@ function MainAppContent({
         // Keyed by channel so the composer of any other channel stays plain.
         dock={canSendHere ? <CallDockOutlet channelId={selectedChannel.id} /> : undefined}
         music={
-          musicInComposer && canSendHere ? <MusicComposer voiceState={voiceState} /> : undefined
+          musicBarInComposer && canSendHere ? <MusicComposer voiceState={voiceState} /> : undefined
         }
         appsLauncher={
           selectedChannel.kind === "server" &&
           selectedServerId &&
           (selectedChannel.type === "text" || selectedChannel.type === "voice") &&
           !isWatchPartySplit
-            ? (buttonClassName) => (
+            ? (buttonClassName, menu) => (
                 <AppLauncher
                   key={selectedChannel.id}
+                  menuTrigger={menu}
                   serverId={selectedServerId}
                   channelId={selectedChannel.id}
                   channelName={selectedChannel.name}
@@ -14260,7 +14618,7 @@ function MainAppContent({
     {/* `app-shell`, not `overflow-hidden`: see index.css. A hidden box is
         still a scroll container that script can move, and it was moved. */}
     <div
-      className="app-shell animate-fade-in relative flex h-full"
+      className={cn("app-shell animate-fade-in relative flex h-full", FRAME_REDESIGN)}
       data-phone-tabs={phoneShell ? "" : undefined}
       data-phone-bar={phoneBarVisible ? "" : undefined}
     >
@@ -14663,11 +15021,16 @@ function MainAppContent({
       <MusicMiniPlayer voiceState={voiceState} chrome={false} />
 
       {/* Stay mounted under Novidades so a half-typed message is still there
-          when Escape puts the app back. `hidden` takes it out of layout. */}
+          when Escape puts the app back. `hidden` takes it out of layout.
+          When a thread takes the chat's place (`threadTakeover`), `<main>`
+          is hidden the same way and this row shrinks to the channel list,
+          so the thread beside it gets the width. */}
       <div
         className={cn(
           "flex min-h-0 min-w-0 flex-1",
+          PANE_ROW_REDESIGN,
           whatsNewOpen && "hidden",
+          threadTakeover && "flex-none",
         )}
       >
       {selection.kind === "dm" && retroOn ? (
@@ -14857,6 +15220,14 @@ function MainAppContent({
           onInvite={stableOnInvite}
           onOpenMembers={stableOnOpenMembers}
           onOpenServerSettings={stableOnOpenServerSettings}
+          onLeaveServer={
+            selectedServerId
+              ? () => void handleLeaveServer(selectedServerId)
+              : undefined
+          }
+          streamAlertInfo={
+            selectedServerId ? streamAlerts.byServer[selectedServerId] : undefined
+          }
           iconsOnly={sidebarIconsOnly}
           onExpand={stableOnExpand}
           footer={sidebarFooter(sidebarIconsOnly, { userPanel: !phoneShell })}
@@ -14904,11 +15275,23 @@ function MainAppContent({
         />
       )}
 
-      <main className="flex min-w-0 flex-1 flex-col bg-transparent">
+      <main
+        className={cn(
+          "flex min-w-0 flex-1 flex-col bg-transparent",
+          PANE_MAIN_REDESIGN,
+          threadTakeover && "hidden",
+        )}
+      >
         {isDevAuthBypassEnabled() && (
-          <div className="border-b border-warning/30 bg-warning/10 px-3 py-1 text-center text-xs text-warning">
-            {t("chrome.devBypass")}
-          </div>
+          <Banner
+            tone="warning"
+            icon={BannerCodeIcon}
+            // The old strips had no role; the new look announces them.
+            role={redesign ? "note" : null}
+            className="block border-warning/30 px-3 py-1 text-center text-xs"
+          >
+            <BannerText grow={false}>{t("chrome.devBypass")}</BannerText>
+          </Banner>
         )}
 
         <ConnectionBanner
@@ -14920,31 +15303,26 @@ function MainAppContent({
         />
 
         {appError && (
-          <div className="flex items-start gap-3 border-b border-danger/40 bg-danger/10 px-4 py-2 text-sm text-danger">
-            <span className="flex-1">{appError}</span>
-            <button
-              type="button"
-              className="shrink-0 text-xs underline underline-offset-2"
-              onClick={() => setAppError(null)}
-            >
+          <Banner tone="danger" icon={BannerErrorIcon} role={redesign ? "status" : null}>
+            <BannerText>{appError}</BannerText>
+            <BannerAction onClick={() => setAppError(null)}>
               {t("connection.dismiss")}
-            </button>
-          </div>
+            </BannerAction>
+          </Banner>
         )}
 
         {idleWarning && (
-          <div className="flex items-start gap-3 border-b border-warning/40 bg-warning/10 px-4 py-2 text-sm text-warning">
-            <span className="flex-1">
+          <Banner tone="warning" icon={BannerIdleIcon} role={redesign ? "status" : null}>
+            <BannerText>
               {t("voice.idle.warning", {
                 count: Math.max(
                   1,
                   Math.round((idleWarning.disconnectAt - Date.now()) / 60_000),
                 ),
               })}
-            </span>
-            <button
-              type="button"
-              className="shrink-0 text-xs underline underline-offset-2"
+            </BannerText>
+            <BannerAction
+              prominent
               onClick={() => {
                 // Send and wait: the banner clears on the server's
                 // `voice-idle-warning-cancelled` confirmation, not on this
@@ -14958,26 +15336,26 @@ function MainAppContent({
               }}
             >
               {t("voice.idle.stillHere")}
-            </button>
-          </div>
+            </BannerAction>
+          </Banner>
         )}
 
         {/* Same slot, same shape, opposite tone — see `appNotice`. */}
         {appNotice && (
-          <div className="flex items-start gap-3 border-b border-success/40 bg-success/10 px-4 py-2 text-sm text-success">
-            <span className="flex-1">{appNotice}</span>
-            {claimedHandle && <ShareHandleButton handle={claimedHandle} />}
-            <button
-              type="button"
-              className="shrink-0 text-xs underline underline-offset-2"
+          <Banner tone="success" icon={BannerCheckIcon} role={redesign ? "status" : null}>
+            <BannerText>{appNotice}</BannerText>
+            {claimedHandle && (
+              <ShareHandleButton handle={claimedHandle} className={BANNER_FILL_REDESIGN} />
+            )}
+            <BannerAction
               onClick={() => {
                 setAppNotice(null);
                 setClaimedHandle(null);
               }}
             >
               {t("connection.dismiss")}
-            </button>
-          </div>
+            </BannerAction>
+          </Banner>
         )}
 
         {/* Home with nothing selected is the Friends view — who is online,
@@ -15003,6 +15381,10 @@ function MainAppContent({
                 : undefined
             }
             currentUserId={user?.id ?? null}
+            conversations={conversations}
+            pinnedChannelIds={pinnedChannelIds}
+            onTogglePin={handleTogglePinnedConversation}
+            onBlockUser={(person) => void handleBlockUser(person.id)}
             onOpenNav={() => setMobileNavOpen(true)}
             onOpenConversation={(conversation) => {
               trackDmOpen("friends");
@@ -15010,7 +15392,8 @@ function MainAppContent({
               void selectConversation(conversation.channelId);
             }}
             firstRun={
-              user
+              // The old look's checklist: the redesign shows no first-run card.
+              user && !redesign
                 ? {
                     user,
                     // With `newcomer_invite_moment` on, a public community
@@ -15157,8 +15540,8 @@ function MainAppContent({
 
         {!selectedChannel && channelsLoading && !communityHomeOpen && (
           <div className="flex min-h-0 flex-1 flex-col">
-            <header className="flex h-14 shrink-0 items-center border-b border-ink-4/60 px-4">
-              <div className="h-5 w-36 animate-pulse rounded-md bg-ink-4/50" />
+            <header className={cn("flex h-14 shrink-0 items-center border-b border-ink-4/60 px-4", PANE_HEADER_REDESIGN)}>
+              <Skeleton className="h-5 w-36 rounded-md bg-ink-4/50" />
             </header>
             <MessageList
               messages={[]}
@@ -15286,7 +15669,7 @@ function MainAppContent({
                           })
                         }
                       >
-                        <Settings className="h-4 w-4" />
+                        <HeaderGlyph off={<Settings className="h-4 w-4" />} on={HeaderSettingsIcon} />
                       </button>
                     </Tooltip>
                   )}
@@ -15299,10 +15682,11 @@ function MainAppContent({
                         className={cn(
                           HEADER_ACTION_TILE,
                           memberSidebar.open && "text-paper",
+                          memberSidebar.open && PANE_HEADER_ACTION_ON_REDESIGN,
                         )}
                         onClick={() => memberSidebar.toggle()}
                       >
-                        <Users className="h-4 w-4" />
+                        <HeaderGlyph off={<Users className="h-4 w-4" />} on={HeaderMembersIcon} />
                       </button>
                     </Tooltip>
                   )}
@@ -15368,10 +15752,12 @@ function MainAppContent({
           same slot: overlaying it on the transcript while the roster stayed
           put is what crushed #avisos on the QG. Stay mounted under Novidades
           so a half-typed thread reply survives. `contents` keeps the aside as
-          the flex item when the feed is closed. */}
+          the flex item when the feed is closed. Between md and xl under the
+          redesign it takes `<main>`'s place instead (`takeover`). */}
       {openThread && (
       <div className={whatsNewOpen ? "hidden" : "contents"}>
         <ThreadPanel
+          takeover={threadTakeover}
           thread={openThread.thread}
           origin={openThread.origin}
           controller={threadChat}
@@ -15476,6 +15862,7 @@ function MainAppContent({
               : null
           }
           currentUserId={user?.id ?? null}
+          selfStatus={status.effective}
           role={selectedServer?.role ?? "member"}
           canManageNicknames={canManageNicknames}
           showManageRoster={canStaff}
@@ -15740,6 +16127,9 @@ function MainAppContent({
       <ReportDialog
         target={reportTarget}
         onClose={() => setReportTarget(null)}
+        onBlock={handleBlockUser}
+        isBlocked={(userId) => blockedUserIds.has(userId)}
+        placeName={selection.kind === "server" ? (selectedServer?.name ?? null) : null}
       />
 
       <StoriesHost
@@ -15971,9 +16361,11 @@ function MainAppContent({
       />
       <ConfirmDialog
         open={pendingDeleteChannelId !== null}
-        title={t("chrome.deleteChannel")}
-        description={t("chrome.deleteChannelConfirm")}
-        confirmLabel={t("chrome.deleteChannel")}
+        {...deleteDialogCopy(
+          channels.find((c) => c.id === pendingDeleteChannelId),
+          t,
+          redesign,
+        )}
         onConfirm={() => void confirmDeleteChannel()}
         onClose={() => setPendingDeleteChannelId(null)}
       />

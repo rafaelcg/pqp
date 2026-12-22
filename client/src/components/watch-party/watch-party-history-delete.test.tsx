@@ -197,7 +197,7 @@ describe("the delete control on a row", () => {
     const button = html.match(
       /<button[^>]*data-testid="watch-party-history-delete"[^>]*>/,
     )![0];
-    expect(button).toContain("text-text-tertiary");
+    expect(button).toContain("--color-text-tertiary");
     expect(button).not.toMatch(/(^|[ "])bg-danger/);
     expect(button).not.toMatch(/(^|[ "])text-danger/);
   });

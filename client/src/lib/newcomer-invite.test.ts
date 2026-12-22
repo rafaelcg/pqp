@@ -164,7 +164,7 @@ describe("App wiring", () => {
   const app = readFileSync(path.resolve(__dirname, "../App.tsx"), "utf8");
 
   it("the strip takes the arrival slot, never over a live party", () => {
-    expect(app).toMatch(/if \(surface !== "party" && newcomerInvite\) \{/);
+    expect(app).toMatch(/if \(surface !== "party" && newcomerInvite && !redesign\) \{/);
   });
 
   it("the first-run server row stops counting the placed community only with the flag on", () => {

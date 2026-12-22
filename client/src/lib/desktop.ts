@@ -259,6 +259,31 @@ export interface PqpDesktop {
   onVoiceCommand?(cb: (command: DesktopVoiceCommand) => void): () => void;
 }
 
+/** What the shell's updater is doing (`electron/lib/update-state.js`). */
+export type DesktopUpdateState =
+  | { status: "disabled" }
+  | { status: "idle" }
+  | { status: "checking" }
+  | { status: "up-to-date"; checkedAt: number }
+  | { status: "available"; version: string }
+  | { status: "downloading"; version: string; percent: number }
+  | { status: "downloaded"; version: string }
+  | { status: "error"; context: "check" | "download"; version: string | null };
+
+export interface DesktopUpdateBridge {
+  getState(): Promise<DesktopUpdateState>;
+  check(): Promise<boolean>;
+  download(): Promise<boolean>;
+  /** Restarts the app into the downloaded update. False when there is none. */
+  install(): Promise<boolean>;
+  /**
+   * The page no longer draws the update button (back to the old look): the
+   * shell downloads and asks by itself again. Absent in shells built before it.
+   */
+  release?(): Promise<boolean>;
+  onState(cb: (state: DesktopUpdateState) => void): () => void;
+}
+
 /**
  * What the desktop shell says its own screen capture can do.
  *

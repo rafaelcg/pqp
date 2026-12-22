@@ -213,15 +213,26 @@ export class ApiError extends Error {
   }
 }
 
+/** Every message `apiUnreachableMessage` has produced, so a screen can tell them apart. */
+const unreachableMessages = new Set<string>();
+
 function apiUnreachableMessage(cause?: string): string {
   const base = getApiBaseUrl();
-  if (!base) {
-    return (
-      cause ??
+  const message = !base
+    ? cause ??
       "No API backend at this origin. Host the API (e.g. Railway) and set VITE_API_URL / VITE_WS_URL, then rebuild."
-    );
-  }
-  return cause ?? `Cannot reach API at ${base}`;
+    : cause ?? `Cannot reach API at ${base}`;
+  unreachableMessages.add(message);
+  return message;
+}
+
+/**
+ * True when `message` is one of the English "cannot reach the API" lines this
+ * module builds. The boot failure screen shows the reader's own sentence in
+ * its place under the redesign and keeps the line for self-hosters.
+ */
+export function isApiUnreachableMessage(message: string): boolean {
+  return unreachableMessages.has(message);
 }
 
 async function request(
@@ -2112,12 +2123,33 @@ export function prefetchBootReads(route: AppRouteTarget | null): void {
  * Full-text search across every channel of one server the caller can see.
  * `before` is the opaque cursor the previous page returned.
  */
+/** The header search's chips. Each one only narrows; all optional. */
+export interface MessageSearchFilters {
+  channelId?: string;
+  authorId?: string;
+  mentionsId?: string;
+  has?: "link" | "image" | "file";
+  /** On or after this day, `YYYY-MM-DD`. */
+  since?: string;
+  /** Before this day, `YYYY-MM-DD`. */
+  until?: string;
+}
+
 export const searchServerMessages = (
   serverId: string,
-  options: { q: string; limit?: number; before?: string | null },
+  options: { q: string; limit?: number; before?: string | null; filters?: MessageSearchFilters },
   signal?: AbortSignal,
 ) => {
   const params = new URLSearchParams({ q: options.q });
+  for (const [key, value] of Object.entries(options.filters ?? {})) {
+    if (value) {
+      params.set(key, value);
+    }
+  }
+  // A day chip is the viewer's local day: say how far local midnight is from UTC.
+  if (options.filters?.since || options.filters?.until) {
+    params.set("tz", String(-new Date().getTimezoneOffset()));
+  }
   if (options.limit) {
     params.set("limit", String(options.limit));
   }

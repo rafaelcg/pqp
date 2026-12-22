@@ -1155,6 +1155,20 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/onboarding/config (hintBudget)",
   },
+  redesign: {
+    description:
+      "Novo visual (só cliente): o padrão pra quem não escolheu em Configurações, Beta. Ligado, o app abre com o visual novo pra todo mundo e a chave aparece em Beta; quem desligou no próprio aparelho continua no antigo. Desligado, nada muda e a chave só aparece pra quem já escolheu ou destravou o navegador.",
+    env: "REDESIGN",
+    parseEnv: exactTrue,
+    // Off: the person's own Beta switch is how it is tried, and that switch
+    // shows only in an unlocked browser (`client/src/lib/redesign.ts`). This
+    // flag is the rollout, flipped only once every element has shipped.
+    codeDefault: false,
+    // The look belongs to the person's screen, not to a server: a DM or the
+    // friends list has no server to override it for.
+    perServer: false,
+    clientVia: "GET /api/onboarding/config (redesign)",
+  },
   apps: {
     description:
       "Apps nos canais: liga a plataforma de apps pra este servidor (o botão de apps, o cartão ao vivo na conversa e o Entrar). Desligado, nada aparece e toda rota de apps responde 404. Cada app ainda precisa ser liberado por ti, servidor a servidor.",

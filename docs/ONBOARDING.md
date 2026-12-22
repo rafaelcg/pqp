@@ -3,6 +3,22 @@
 Every surface that teaches, invites or nudges, and the rules they share.
 Adding one means adding a row here.
 
+## Under the redesign toggle
+
+The new look (`data-redesign`, `lib/redesign.ts`) shows no unsolicited hints.
+With the toggle on, these do not appear:
+
+1. The corner cards in `REDESIGN_RETIRED_CORNER_IDS` (`lib/corner-hints.ts`):
+   QG, forum news, Voz limpa, seasonal look, phone beta, Novidades, apps news,
+   cargos and the shortcut map.
+2. Every attached feature hint except the Jam wall.
+3. The first-run checklist, the newcomer invite strip, the party newcomer
+   strip, the desktop download hint, the stories first-run row and the cinema
+   tip.
+
+The notification offer, the listing nudge and a Baú post still take the
+corner. With the toggle off, every surface below works as before.
+
 ## The surfaces
 
 | Surface | Component | Shape | Shows when | Goes away |
