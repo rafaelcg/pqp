@@ -964,7 +964,7 @@ import {
   findUserIdByHandle,
   getPublicProfileByHandle,
 } from "../services/profiles.js";
-import { decodeSearchCursor, searchMessages } from "../services/search.js";
+import { decodeSearchCursor, parseSearchFilters, searchMessages } from "../services/search.js";
 // --- threads ---
 import { SIDEBAR_THREADS_PER_CHANNEL } from "@pqp/shared";
 import {
@@ -7590,6 +7590,10 @@ router.get("/api/onboarding/config", async () => ({
   // default, read by `client/src/lib/hint-config.ts`.
   hintDiet: isEnabled("hint_diet"),
   hintBudget: isEnabled("hint_budget"),
+  // The new look's default for people who never chose (`redesign`, global,
+  // off by default), read by `client/src/lib/redesign.ts` through the same
+  // loader as the hint switches.
+  redesign: isEnabled("redesign"),
 }));
 
 /**
@@ -11672,6 +11676,7 @@ router.get("/api/servers/:serverId/search", async (ctx, { serverId }) => {
     query.data,
     limit,
     cursor ?? undefined,
+    parseSearchFilters(url.searchParams),
   );
 });
 

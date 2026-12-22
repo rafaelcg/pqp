@@ -1,8 +1,10 @@
+import { Breu } from "@/components/breu/breu";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useApplyUpdate } from "@/hooks/use-apply-update";
 import { useTranslation } from "@/lib/i18n";
+import { useRedesign } from "@/lib/redesign";
 import { isBlockingUpdate } from "@/lib/update-policy";
 import { useBuildStaleness } from "@/lib/update-prompt-state";
 
@@ -35,6 +37,7 @@ export function ForcedUpdateScreen({
   apply?: (target: string | null) => Promise<unknown>;
 } = {}) {
   const { t } = useTranslation();
+  const redesign = useRedesign();
   const build = useBuildStaleness();
   const { state, start } = useApplyUpdate(apply);
 
@@ -69,16 +72,23 @@ export function ForcedUpdateScreen({
         </Button>
       }
     >
-      <p className="px-5 py-4 text-sm text-text-secondary">
-        {t("update.forced.detail")}
-      </p>
+      {redesign ? (
+        <div className="flex items-center gap-3 px-5 py-4">
+          <Breu mood="focused" size="sm" />
+          <p className="text-sm text-text-secondary">{t("update.forced.detail")}</p>
+        </div>
+      ) : (
+        <p className="px-5 py-4 text-sm text-text-secondary">
+          {t("update.forced.detail")}
+        </p>
+      )}
       {/* The button is the person's again after a failure, and this says why.
           A blocking screen that fails silently is a lock-out. */}
       {state.status === "error" && (
         <p
           role="alert"
           data-testid="forced-update-error"
-          className="border-t border-border px-5 py-3 text-sm text-danger"
+          className="border-t border-border px-5 py-3 text-sm text-danger redesign:border-[color:var(--dialog-footer-rule)]"
         >
           {state.reason === "offline"
             ? t("update.error.offline")

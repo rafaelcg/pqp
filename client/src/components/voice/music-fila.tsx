@@ -1,12 +1,22 @@
-import { MonitorPlay, Pause, Play, X } from "lucide-react";
+import {
+  MonitorPlay as MonitorPlayGlyph,
+  Pause as PauseGlyph,
+  Play as PlayGlyph,
+  Info as InfoGlyph,
+  X as XGlyph,
+} from "@phosphor-icons/react";
+import { Info, MonitorPlay, Pause, Play, X } from "lucide-react";
+import { IconSwap } from "@/components/ui/icon";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { rememberMusicPip } from "@/lib/music-pip";
 import { Slider } from "@/components/ui/slider";
 import { Tooltip } from "@/components/ui/tooltip";
 import { UserAvatar } from "@/components/user/user-avatar";
+import type { MusicTrack } from "@pqp/shared";
 import type { VoiceState } from "@/hooks/use-voice";
 import { createPortal } from "react-dom";
 import { useTranslation } from "@/lib/i18n";
+import { useRedesign } from "@/lib/redesign";
 import { setMusicPlacement, useMusicPrefs } from "@/lib/music-prefs";
 import {
   setMusicOpen,
@@ -35,11 +45,23 @@ import {
   useFeatureHintEnabled,
 } from "@/components/layout/feature-hint";
 import { useScrub } from "@/components/voice/use-scrub";
+import {
+  MUSIC_COVER_REDESIGN,
+  MUSIC_ICON_REDESIGN,
+  MUSIC_LABEL_REDESIGN,
+  MUSIC_TITLE_REDESIGN,
+  MUSIC_MUTED_REDESIGN,
+  MUSIC_TEXT_REDESIGN,
+} from "@/components/voice/music-classes";
 
-const RAIL_ICON =
-  "flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-paper-muted hover:bg-ink-3 hover:text-paper";
-const SHEET_ICON =
-  "flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-tertiary hover:bg-surface-3 hover:text-text";
+const RAIL_ICON = cn(
+  "flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-paper-muted hover:bg-ink-3 hover:text-paper",
+  MUSIC_ICON_REDESIGN,
+);
+const SHEET_ICON = cn(
+  "flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-tertiary hover:bg-surface-3 hover:text-text",
+  MUSIC_ICON_REDESIGN,
+);
 
 function onPage(node: ReactNode): ReactNode {
   return typeof document === "undefined" ? node : createPortal(node, document.body);
@@ -62,9 +84,28 @@ function onPage(node: ReactNode): ReactNode {
 export function MusicFila({
   variant = "sheet",
   voiceState,
+  closeOnOutsidePress = true,
+  columns = 1,
+  centered = false,
 }: {
-  variant?: "sheet" | "drawer";
+  /**
+   * `stage` is the queue as a panel on the call stage (`MusicStagePanel`):
+   * the sheet's parts at the stage's size, and never a popover.
+   */
+  variant?: "sheet" | "drawer" | "stage";
   voiceState: VoiceState;
+  /** The stage's queue in two columns, under a wide sideways card. */
+  columns?: 1 | 2;
+  /** The stage's queue alone, with nothing playing: a centred column. */
+  centered?: boolean;
+  /**
+   * The sheet in the composer is a popover and closes on a press anywhere
+   * else. The stage panel is a place the room is looking at, not a popover:
+   * it stays until its own close button or Escape, so a person can add a
+   * song and go back to the chat (or raise a hand, or open a card's menu)
+   * without losing the queue.
+   */
+  closeOnOutsidePress?: boolean;
 }) {
   const { t } = useTranslation();
   const music = useMusic();
@@ -103,23 +144,48 @@ export function MusicFila({
     ? lookupAddedBy(voiceState, current.addedByUserId, current.addedByName)
     : null;
   const headingCount = (current ? 1 : 0) + queue.length;
-  const sheet = variant === "sheet";
+  const stage = variant === "stage";
+  const sheet = variant === "sheet" || stage;
   const iconClass = sheet ? SHEET_ICON : RAIL_ICON;
-  const muted = sheet ? "text-text-secondary" : "text-paper-muted";
-  const title = sheet ? "text-text" : "text-paper";
-  const thumb = sheet ? "bg-surface-3" : "bg-ink-3";
-  const rule = sheet ? "border-border/60" : "border-ink-4/60";
+  const muted = cn(sheet ? "text-text-secondary" : "text-paper-muted", MUSIC_MUTED_REDESIGN);
+  const title = cn(sheet ? "text-text" : "text-paper", MUSIC_TEXT_REDESIGN);
+  const thumb = cn(sheet ? "bg-surface-3" : "bg-ink-3", MUSIC_COVER_REDESIGN);
+  // Under the redesign the seams are the card's edge, in both homes.
+  const rule = cn(sheet ? "border-border/60" : "border-ink-4/60", "redesign:border-[color:var(--card-border)]");
   const tone = sheet ? "composer" : "rail";
 
+  const redesign = useRedesign();
   useEffect(() => {
+    if (!redesign) {
+      // The old look: any Escape closes the queue, as it always did.
+      const onOldKey = (event: KeyboardEvent) => {
+        if (event.key === "Escape") {
+          setMusicOpen(false);
+        }
+      };
+      window.addEventListener("keydown", onOldKey);
+      return () => window.removeEventListener("keydown", onOldKey);
+    }
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      // Escape out of a menu or a dialog closes that one first; the queue
+      // is the next Escape, not the same one.
+      // Escape in the search field (results or link preview) is the picker's:
+      // it clears them, and the queue closes on the next Escape.
+      const inPicker = (event.target as Element | null)?.closest?.(
+        "[data-music-search], [data-music-link-preview]",
+      );
+      if (
+        event.key === "Escape" &&
+        !inPicker &&
+        !document.querySelector("[role='menu'], [role='dialog']")
+      ) {
         setMusicOpen(false);
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    // Capture, so this runs before the menu's own Escape takes it down.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [redesign]);
 
   /*
    * A press anywhere else closes the sheet, the way every popover does. The
@@ -132,7 +198,7 @@ export function MusicFila({
    * itself opened is portalled out of the composer, so it is excluded too.
    */
   useEffect(() => {
-    if (!sheet || !music.open) {
+    if (!sheet || stage || !music.open || !closeOnOutsidePress) {
       return;
     }
     const onPointerDown = (event: PointerEvent) => {
@@ -148,17 +214,30 @@ export function MusicFila({
     };
     window.addEventListener("pointerdown", onPointerDown);
     return () => window.removeEventListener("pointerdown", onPointerDown);
-  }, [sheet, music.open]);
+  }, [sheet, stage, music.open, closeOnOutsidePress]);
 
   if (!music.open) {
     return null;
+  }
+
+  if (stage) {
+    return (
+      <StageFila
+        voiceState={voiceState}
+        canManage={canManage}
+        columns={columns}
+        centered={centered}
+        fieldIdle={fieldIdle}
+        onQueryActive={onQueryActive}
+      />
+    );
   }
 
   const panel = (
     <>
       <div
         className={cn(
-          "flex shrink-0 items-center justify-between gap-2 px-3",
+          "flex shrink-0 items-center justify-between gap-2 px-3 redesign:px-3.5",
           sheet ? "h-10" : "h-14",
           "border-b",
           rule,
@@ -168,6 +247,7 @@ export function MusicFila({
           className={cn(
             "truncate text-[11px] font-semibold uppercase tracking-wider",
             muted,
+            MUSIC_TITLE_REDESIGN,
           )}
         >
           {t("memberList.sectionHeading", {
@@ -195,7 +275,7 @@ export function MusicFila({
                 aria-label={t("music.stage.watch")}
                 onClick={() => setMusicPlacement("stage")}
               >
-                <MonitorPlay className="h-4 w-4" aria-hidden="true" />
+                <IconSwap off={MonitorPlay} on={MonitorPlayGlyph} size="sm" offClassName="h-4 w-4" />
               </button>
             </Tooltip>
           ) : null}
@@ -222,7 +302,7 @@ export function MusicFila({
               aria-label={t("music.close")}
               onClick={() => setMusicOpen(false)}
             >
-              <X className="h-4 w-4" />
+              <IconSwap off={X} on={XGlyph} kind="symbol" size="sm" offClassName="h-4 w-4" />
             </button>
           </Tooltip>
         </div>
@@ -236,7 +316,7 @@ export function MusicFila({
                 {current.thumbnailUrl ? (
                   <img src={current.thumbnailUrl} alt="" className="h-full w-full object-cover" />
                 ) : (
-                  <Play className={cn("m-auto h-5 w-5", muted)} aria-hidden="true" />
+                  <IconSwap off={Play} on={PlayGlyph} offClassName={cn("m-auto h-5 w-5", muted)} className={cn("m-auto", muted)} />
                 )}
                 <Tooltip
                   label={playing ? t("music.pause") : t("music.play")}
@@ -248,7 +328,8 @@ export function MusicFila({
                       data-music-fila-play=""
                       className={cn(
                         "flex h-full w-full items-center justify-center bg-ink/70 text-paper",
-                        canManage ? "hover:bg-ink/80" : "opacity-40",
+                        "redesign:bg-black/45 redesign:text-white",
+                        canManage ? "hover:bg-ink/80 redesign:hover:bg-black/60" : "opacity-40",
                       )}
                       aria-pressed={playing}
                       aria-label={playing ? t("music.pause") : t("music.play")}
@@ -260,9 +341,9 @@ export function MusicFila({
                       }}
                     >
                       {playing ? (
-                        <Pause className="h-5 w-5" aria-hidden="true" />
+                        <IconSwap off={Pause} on={PauseGlyph} offClassName="h-5 w-5" />
                       ) : (
-                        <Play className="ml-0.5 h-5 w-5" aria-hidden="true" />
+                        <IconSwap off={Play} on={PlayGlyph} offClassName="ml-0.5 h-5 w-5" />
                       )}
                     </button>
                   </span>
@@ -284,7 +365,7 @@ export function MusicFila({
                         name={addedBy.name}
                         avatarUrl={addedBy.avatarUrl}
                         className="h-3.5 w-3.5"
-                        fallbackClassName="bg-ink-3 text-[9px] text-paper"
+                        fallbackClassName="bg-ink-3 text-[9px] text-paper redesign:bg-surface-3 redesign:text-text"
                         rounded="full"
                       />
                       <span className={cn("truncate text-[11px]", muted)}>{addedBy.name}</span>
@@ -327,7 +408,7 @@ export function MusicFila({
           </div>
         ) : null}
 
-        <div className="shrink-0 px-2 pt-2">
+        <div className={cn("shrink-0 px-2 pt-2", sheet && "redesign:pr-3.5")}>
           <MusicSearchPicker
             compact
             chrome={sheet ? "default" : "rail"}
@@ -362,7 +443,7 @@ export function MusicFila({
              The sources line stays for as long as the field is empty, so
              opening the queue mid-song answers the question too; the longer
              explanation is for a room with nothing on. */
-          <div data-music-empty="" className="shrink-0 space-y-1.5 px-3 pt-2">
+          <div data-music-empty="" className="shrink-0 space-y-1.5 px-3 pt-2 redesign:px-3.5">
             {current ? null : (
               <p className={cn("text-[12px] leading-snug", muted)}>
                 {t("music.empty.what")}
@@ -378,6 +459,8 @@ export function MusicFila({
           className={cn(
             "flex-1 overflow-y-auto px-2 py-2",
             queue.length > 0 ? "min-h-12" : "min-h-0",
+            // The sheet closes its list with the header's seam, so the last row never reads as the player's.
+            sheet && "redesign:border-b redesign:border-[color:var(--card-border)]",
           )}
         >
           {queue.length > 0 && (
@@ -386,6 +469,8 @@ export function MusicFila({
                 className={cn(
                   "mb-1 px-1 py-1 text-[11px] font-semibold uppercase tracking-wider",
                   muted,
+                  MUSIC_LABEL_REDESIGN,
+                  "redesign:mb-0.5 redesign:px-1.5",
                 )}
               >
                 {t("memberList.sectionHeading", {
@@ -402,7 +487,7 @@ export function MusicFila({
             </div>
           )}
           {music.state?.autoplay && queue.length === 0 && current ? (
-            <p data-music-autoplay-next="" className={cn("px-1 py-1 text-[11px]", muted)}>
+            <p data-music-autoplay-next="" className={cn("px-1 py-1 text-[11px] redesign:px-1.5", muted)}>
               {t("music.autoplay.next")}
             </p>
           ) : null}
@@ -433,7 +518,7 @@ export function MusicFila({
           <>
             <button
               type="button"
-              className="fixed inset-0 z-20 bg-ink/70"
+              className="fixed inset-0 z-20 bg-ink/70 redesign:bg-[color:var(--sheet-scrim)] redesign:backdrop-blur-[var(--sheet-scrim-blur)]"
               aria-label={t("music.close")}
               onClick={() => setMusicOpen(false)}
             />
@@ -441,7 +526,7 @@ export function MusicFila({
               data-music-fila="drawer"
               data-immersive-hide=""
               aria-label={t("music.fila")}
-              className="fixed inset-y-0 right-0 z-30 flex w-[min(100%,15rem)] shrink-0 flex-col border-l border-ink-4/60 bg-channel shadow-[var(--shadow-popover)]"
+              className="fixed inset-y-0 right-0 z-30 flex w-[min(100%,15rem)] shrink-0 flex-col border-l border-ink-4/60 bg-channel shadow-[var(--shadow-popover)] redesign:border-[color:var(--card-border)] redesign:bg-pane-side redesign:shadow-[var(--drawer-shadow)]"
             >
               {panel}
             </aside>
@@ -466,5 +551,152 @@ export function MusicFila({
         </section>
       )}
     </>
+  );
+}
+
+/** "28 min", "1 h 12 min": how long the songs waiting will play. */
+function useQueueLength(queue: MusicTrack[]): string | null {
+  const { t } = useTranslation();
+  const known = queue.filter((track) => track.durationMs);
+  if (known.length === 0) {
+    return null;
+  }
+  const minutes = Math.max(
+    1,
+    Math.round(known.reduce((sum, track) => sum + (track.durationMs ?? 0), 0) / 60_000),
+  );
+  return minutes < 60
+    ? t("music.queue.minutes", { count: minutes })
+    : t("music.queue.hours", { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
+}
+
+/**
+ * THE QUEUE AS A PANEL ON THE STAGE.
+ *
+ * The header says how much is waiting (the count and how long it plays) and
+ * carries the two things that act on the whole list, shuffle for whoever
+ * manages the music and close. Then the field, then "A seguir", then what
+ * already played. Nothing here closes on a press elsewhere: it is a place
+ * on the stage, put away by its own button or Escape.
+ */
+function StageFila({
+  voiceState,
+  canManage,
+  columns,
+  centered,
+  fieldIdle,
+  onQueryActive,
+}: {
+  voiceState: VoiceState;
+  canManage: boolean;
+  columns: 1 | 2;
+  centered: boolean;
+  fieldIdle: boolean;
+  onQueryActive: (active: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const music = useMusic();
+  const current = music.state?.current ?? null;
+  const queue = music.state?.queue ?? [];
+  const history = music.state?.history ?? [];
+  const length = useQueueLength(queue);
+  const nothing = !current && queue.length === 0;
+  const icon =
+    "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-secondary hover:bg-[color:var(--button-ghost-hover)] hover:text-text";
+
+  return (
+    <section
+      data-music-fila="sheet"
+      data-music-fila-variant="stage"
+      aria-label={t("music.fila")}
+      className={cn(
+        "flex h-full min-h-0 w-full flex-col",
+        centered && "mx-auto max-w-[44rem]",
+        // Nothing on and nothing waiting: the field is the whole panel, so it
+        // sits in the middle of the stage rather than under an empty list.
+        // The field stays put near the top, so results open downward instead
+        // of pushing it up the stage.
+        centered && nothing && "pt-16",
+      )}
+    >
+      <div className="flex h-12 shrink-0 items-center gap-2 pl-4 pr-2">
+        <p className="font-display text-sm font-semibold text-text">{t("music.title")}</p>
+        <span data-music-queue-count="" className="text-xs tabular-nums text-text-secondary">
+          {queue.length === 0
+            ? t("music.stage.queueEmpty")
+            : t("music.stage.queueCount", { count: queue.length })}
+        </span>
+        {length ? (
+          <span data-music-queue-length="" className="truncate text-xs text-text-tertiary">
+            {length}
+          </span>
+        ) : null}
+        <span className="flex-1" />
+        {nothing ? (
+          <Tooltip label={t("music.stage.emptyBody")} side="left">
+            <button type="button" className={icon} aria-label={t("music.stage.about")}>
+              <IconSwap off={Info} on={InfoGlyph} kind="symbol" size="sm" offClassName="h-4 w-4" />
+            </button>
+          </Tooltip>
+        ) : null}
+        {canManage && queue.length > 1 ? <MusicShuffleButton className={icon} /> : null}
+        <Tooltip label={t("music.stage.hideQueue")} side="left">
+          <button
+            type="button"
+            data-music-fila-close=""
+            className={icon}
+            aria-label={t("music.stage.hideQueue")}
+            onClick={() => setMusicOpen(false)}
+          >
+            <IconSwap off={X} on={XGlyph} kind="symbol" size="sm" offClassName="h-4 w-4" />
+          </button>
+        </Tooltip>
+      </div>
+
+      {nothing && fieldIdle ? (
+        <div data-music-empty="" className="shrink-0 px-4 pb-4 pt-2">
+          <p className="font-display text-2xl font-semibold text-text">{t("music.stage.emptyTitle")}</p>
+        </div>
+      ) : null}
+
+      <div className="shrink-0 px-3">
+        <MusicSearchPicker
+          compact={!nothing}
+          size={nothing ? "hero" : "stage"}
+          canManage={canManage}
+          autoFocus
+          recents={nothing && history.length === 0}
+          onQueryActive={onQueryActive}
+          onEmptyEscape={() => setMusicOpen(false)}
+        />
+      </div>
+
+      <div
+        className={cn(
+          "min-h-0 overflow-y-auto px-2 pb-2 pt-3",
+          !(centered && nothing) && "flex-1",
+          queue.length > 0 && "min-h-14",
+        )}
+      >
+        {queue.length > 0 ? (
+          <>
+            <p className="px-2 pb-1 text-xs font-semibold text-text-secondary">{t("music.queue")}</p>
+            <MusicQueueList
+              queue={queue}
+              voiceState={voiceState}
+              canManage={canManage}
+              tone="stage"
+              columns={columns}
+            />
+          </>
+        ) : null}
+        {music.state?.autoplay && queue.length === 0 && current ? (
+          <p data-music-autoplay-next="" className="px-2 py-1 text-xs text-text-secondary">
+            {t("music.autoplay.next")}
+          </p>
+        ) : null}
+        <MusicHistoryList history={history} defaultOpen={queue.length === 0} tone="composer" />
+      </div>
+    </section>
   );
 }

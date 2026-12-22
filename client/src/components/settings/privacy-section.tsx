@@ -1,3 +1,4 @@
+import { UserMinus } from "@phosphor-icons/react";
 import {
   useEffect,
   useId,
@@ -6,7 +7,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { Check, CircleCheck, Loader2, UserX } from "lucide-react";
+import { Check, CircleCheck, UserX } from "lucide-react";
 import {
   parseUserTag,
   type BlockedUser,
@@ -29,6 +30,8 @@ import {
   type InlineSaveState,
 } from "@/components/settings/kit";
 import { VoiceNotesGroup } from "@/components/settings/voice-notes-group";
+import { MyReportsGroup } from "@/components/settings/my-reports-group";
+import { useRedesign } from "@/lib/redesign";
 import { UserAvatar } from "@/components/user/user-avatar";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
 import {
@@ -39,6 +42,7 @@ import {
   unblockUser as unblockUserRequest,
   updateMe,
 } from "@/lib/api";
+import { Spinner } from "@/components/ui/spinner";
 
 /* ----------------------------------------------------------------- privacy */
 
@@ -104,7 +108,7 @@ function TitleStatus({ state }: { state: InlineSaveState }) {
       {state.kind === "saving" ? (
         <span className="flex items-center gap-1 text-text-tertiary">
           <span aria-hidden>·</span>
-          <Loader2 aria-hidden className="h-3.5 w-3.5 shrink-0 motion-safe:animate-spin" />
+          <Spinner className="h-3.5 w-3.5 shrink-0 motion-safe:animate-spin" />
           {state.label ?? t("settings.saving")}
         </span>
       ) : null}
@@ -193,6 +197,7 @@ export function PrivacySection({
   onBlockUser?: (userId: string) => void | Promise<void>;
 }) {
   const { t } = useTranslation();
+  const redesign = useRedesign();
   const save = useInlineSave();
   // Per row: one row's request finishing must not free another row's button.
   const [unblocking, setUnblocking] = useState<ReadonlySet<string>>(() => new Set());
@@ -492,6 +497,7 @@ export function PrivacySection({
         {listed.length === 0 && !adding ? (
           <SettingsEmpty
             icon={UserX}
+            glyph={UserMinus}
             title={t("settings.privacy.blockedEmpty")}
             description={t("settings.privacy.blockedEmptyHint")}
           />
@@ -543,6 +549,8 @@ export function PrivacySection({
           ))
         )}
       </SettingsGroup>
+
+      {redesign && <MyReportsGroup />}
 
       <div role="status" aria-live="polite">
         {notice ? (

@@ -104,9 +104,26 @@ export const QUIET_EXEMPT_CORNER_IDS: ReadonlySet<CornerHintId> = new Set([
 ]);
 
 /**
+ * The cards the new look does not show (docs/redesign/LOG.md, Brand delta
+ * item 6: no unsolicited hints). With the redesign toggle off every one of
+ * them is offered exactly as before.
+ */
+export const REDESIGN_RETIRED_CORNER_IDS: ReadonlySet<CornerHintId> = new Set([
+  "qg",
+  "forumNews",
+  "voiceClean",
+  "seasonalLook",
+  "mobileBeta",
+  "whatsNew",
+  "appsNews",
+  "cargos",
+  "shortcuts",
+]);
+
+/**
  * `newcomer`: the account finished first-run within the week, or in this
  * session (`cornerOrder`).
- *
+ * `redesign`: the ids in `REDESIGN_RETIRED_CORNER_IDS` are skipped.
  * `quiet`: unsolicited hints wait (a quiet context, or the hint switches have
  * not been read yet; see `lib/hint-quiet.ts`). The ids in
  * `QUIET_EXEMPT_CORNER_IDS` still win. A hidden-by-the-diet id
@@ -115,10 +132,13 @@ export const QUIET_EXEMPT_CORNER_IDS: ReadonlySet<CornerHintId> = new Set([
  */
 export function winningCornerHint(
   wanting: Partial<Record<CornerHintId, boolean>>,
-  options: { quiet?: boolean; newcomer?: boolean } = {},
+  options: { quiet?: boolean; newcomer?: boolean; redesign?: boolean } = {},
 ): CornerHintId | null {
   for (const id of cornerOrder(options.newcomer === true)) {
     if (!wanting[id] || hintDietHides(id)) {
+      continue;
+    }
+    if (options.redesign && REDESIGN_RETIRED_CORNER_IDS.has(id)) {
       continue;
     }
     if (options.quiet && !QUIET_EXEMPT_CORNER_IDS.has(id)) {

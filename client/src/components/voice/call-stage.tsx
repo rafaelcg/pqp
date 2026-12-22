@@ -13,6 +13,8 @@ import {
   MoreHorizontal,
   PhoneOff,
   PictureInPicture2,
+  Pin,
+  PinOff,
   ScreenShare,
   ScreenShareOff,
   Music,
@@ -20,6 +22,31 @@ import {
   VideoOff,
   X,
 } from "lucide-react";
+import {
+  CornersIn,
+  CornersOut,
+  DotsThree,
+  HandPalm,
+  Microphone,
+  MicrophoneSlash,
+  MonitorArrowUp,
+  MusicNotes,
+  PhoneDisconnect,
+  PictureInPicture,
+  PushPin,
+  PushPinSlash,
+  ShieldSlash,
+  VideoCamera,
+  VideoCameraSlash,
+} from "@phosphor-icons/react";
+import { IconSwap } from "@/components/ui/icon";
+import {
+  CALL_BAR_REDESIGN,
+  CALL_CONTROL_REDESIGN,
+  CALL_TILE_REDESIGN,
+  TILE_BUTTON_REDESIGN,
+  TILE_GLASS_REDESIGN,
+} from "@/components/voice/call-control-classes";
 import {
   createContext,
   useCallback,
@@ -173,6 +200,9 @@ import { OwnShareStrip } from "@/components/voice/own-share-strip";
 import {
   listenersOf,
   listenerStripSlots,
+  planRoomStage,
+  planRoomFocus,
+  MUSIC_SHRUNK_PIN,
   planStage,
   screensDrawnOnStage,
   stageGridColumns,
@@ -183,6 +213,17 @@ import {
   STRIP_LIMIT_WIDE,
 } from "@/components/voice/stage-layout";
 import { ListenerStrip } from "@/components/voice/listener-strip";
+import {
+  RoomCards,
+  type RoomCardEntry,
+  type RoomCardMenuFor,
+} from "@/components/voice/room-cards";
+import {
+  roomCardMenuItems,
+  type StageOccupantModeration,
+} from "@/components/voice/room-card-menu";
+import { useProfilePopover } from "@/components/user/user-profile-popover";
+import { MusicRoomCard, MusicStagePanel } from "@/components/voice/music-stage-panel";
 import {
   showsVideoQualityControl,
   videoQualityMenuOpen,
@@ -223,6 +264,7 @@ import {
 import { useAutoHideStageControls } from "@/lib/stage-controls-pref";
 import { UserAvatar } from "@/components/user/user-avatar";
 import { useLgUp } from "@/hooks/use-lg-up";
+import { useRedesign } from "@/lib/redesign";
 import { useLiveHlsReady } from "@/hooks/use-live-hls-src";
 import {
   isCameraAtCap,
@@ -257,7 +299,7 @@ import {
   requestSettingsSection,
 } from "@/lib/settings-request";
 import { cn } from "@/lib/utils";
-import { toggleMusicOpen, useMusicDock } from "@/lib/music-store";
+import { setMusicOpen, toggleMusicOpen, useMusicDock } from "@/lib/music-store";
 import { isAutomatedBrowser } from "@/lib/hints";
 import { SoundboardControl } from "@/components/voice/soundboard-control";
 import {
@@ -300,6 +342,7 @@ import {
   rememberStageCollapsed,
   rememberStagePinnedKey,
   shouldShowExpandedStage,
+  showsRoomView,
   stagePinnedKey,
   type PipCorner,
 } from "@/components/dm/call-stage-state";
@@ -329,6 +372,8 @@ export interface StagePerson {
    * (the muted person most of all) need to tell the two apart at a glance.
    */
   serverMuted: boolean;
+  /** They turned their sound off. Only the room cards draw it. */
+  deafened?: boolean;
   /** Their place in the room's queue of raised hands (1-based), or null. */
   handPosition?: number | null;
   connecting: boolean;
@@ -396,7 +441,7 @@ export function personAudioTracks(person: StagePerson): {
  * roles inside it come from `.on-media-scope`.
  */
 const STAGE_OVERLAY_PILL =
-  "inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1 rounded-full bg-black/70 px-2 py-0.5";
+  `inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1 rounded-full bg-black/70 px-2 py-0.5 ${TILE_GLASS_REDESIGN}`;
 
 const PIP_CORNER_CLASS: Record<PipCorner, string> = {
   tl: "left-3 top-3",
@@ -857,6 +902,13 @@ export interface CallStageProps {
    * a conversation call.
    */
   audienceHost?: AudienceModeHostControls | null;
+  /**
+   * What the right-click menu of a person's room card may do to them: server
+   * mute, disconnect, kick, with the permission answers the sidebar row's menu
+   * uses. Absent (a conversation call, a test), the card's menu still offers
+   * profile, mute for you and copy name.
+   */
+  occupantModeration?: StageOccupantModeration;
   /** Shrinks the listener chips. Same setting the old lobby grid used. */
   compactPeers?: boolean;
   /**
@@ -962,6 +1014,7 @@ export function CallStage({
   onLowerHand,
   onLowerAllHands,
   audienceHost = null,
+  occupantModeration,
   compactPeers = false,
   ringWhenAlone = true,
   fill = false,
@@ -1071,6 +1124,7 @@ export function CallStage({
       canLowerHands={canLowerHands}
       onLowerHand={onLowerHand}
       audienceHost={audienceHost}
+      occupantModeration={occupantModeration}
       compactPeers={compactPeers}
       ringWhenAlone={ringWhenAlone}
       fill={fill}
@@ -1130,6 +1184,7 @@ function ActiveCall({
   canLowerHands = false,
   onLowerHand,
   audienceHost = null,
+  occupantModeration,
   compactPeers = false,
   ringWhenAlone = true,
   fill = false,
@@ -1219,6 +1274,7 @@ function ActiveCall({
   canLowerHands?: boolean;
   onLowerHand?: (userId: string) => void;
   audienceHost?: AudienceModeHostControls | null;
+  occupantModeration?: StageOccupantModeration;
   compactPeers?: boolean;
   ringWhenAlone?: boolean;
   fill?: boolean;
@@ -1247,18 +1303,30 @@ function ActiveCall({
   const musicPlacement = useMusicPlacement();
   const musicPresence = useMusicStagePresence();
   const musicOnStage = musicPlacement === "stage" && musicPresence.active;
+  const redesign = useRedesign();
+  const roomView = showsRoomView({
+    redesign,
+    serverCall: serverId !== null,
+    watchParty: watchPartyChrome || isWatchPartyChannel,
+    wide,
+  });
   // Cameras and shares take the overlay bar. Music on the stage is a clip.
   const chromeExpanded = shouldShowExpandedStage(
     hasVideo,
     userCollapsed,
     ringing,
+    roomView,
   );
-  const musicPictureOnly = isMusicPictureOnlyStage({
-    musicOnStage,
-    hasLiveVideo: hasVideo,
-    ringing,
-    watchPartyChrome,
-  });
+  // Not in the room view: there the clip sits above the cards like a share
+  // and the dock stays on the stage, so the stage is not "the picture only".
+  const musicPictureOnly =
+    !roomView &&
+    isMusicPictureOnlyStage({
+      musicOnStage,
+      hasLiveVideo: hasVideo,
+      ringing,
+      watchPartyChrome,
+    });
   const collapsed = !chromeExpanded && !musicPictureOnly;
   useEffect(() => {
     if (playOutgoingRingtone && callingOut) {
@@ -1313,6 +1381,7 @@ function ActiveCall({
           !voiceState.isMuted,
         muted: voiceState.isMuted,
         serverMuted: selfServerMuted,
+        deafened: voiceState.isDeafened,
         handPosition: handPositions.get(currentUser.id) ?? null,
         connecting: false,
         isSelf: true,
@@ -1334,6 +1403,7 @@ function ActiveCall({
       speaking: speaking.has(peer.peerId) && !serverMuted.has(peer.peerId),
       muted: rosterByPeerId.get(peer.peerId)?.muted ?? false,
       serverMuted: serverMuted.has(peer.peerId),
+      deafened: rosterByPeerId.get(peer.peerId)?.deafened ?? false,
       handPosition: peer.userId
         ? (handPositions.get(peer.userId) ?? null)
         : null,
@@ -1496,6 +1566,59 @@ function ActiveCall({
     ? voiceState.isSharingScreenAudio
     : receivedShareHasAudio;
   const allPeople: StagePerson[] = [...(self ? [self] : []), ...remotes];
+  // The right-click menu of a room card: the sidebar row's, built from the
+  // same actions (`room-card-menu.ts`).
+  const openProfile = useProfilePopover();
+  const roomCardMenuFor: RoomCardMenuFor = (entry, anchor) => {
+    const person = allPeople.find((candidate) => candidate.key === entry.key);
+    if (!person) {
+      return [];
+    }
+    const audienceSpeakers =
+      audienceHost && voiceState.audience
+        ? voiceState.audience.speakerUserIds
+        : null;
+    return roomCardMenuItems({
+      t,
+      userId: person.userId,
+      name: person.name,
+      isSelf: person.isSelf,
+      serverMuted: person.serverMuted,
+      handRaised: person.handPosition != null,
+      volume: person.volume,
+      onSetVolume: person.onSetVolume,
+      moderation: occupantModeration,
+      onLowerHand: canLowerHands ? onLowerHand : undefined,
+      audience:
+        audienceHost && audienceSpeakers && person.userId
+          ? {
+              action: audienceSpeakers.includes(person.userId)
+                ? "silence"
+                : rosterByPeerId.get(person.key)?.canSpeak === false
+                  ? "allow"
+                  : null,
+              onSet: (userId, allowed) =>
+                allowed
+                  ? audienceHost.onAllow(userId)
+                  : audienceHost.onSilence(userId),
+            }
+          : undefined,
+      openProfile: () => {
+        const element = anchor();
+        if (element && person.userId) {
+          openProfile(
+            {
+              id: person.userId,
+              displayName: person.name,
+              tag: null,
+              avatarUrl: person.avatarUrl,
+            },
+            element,
+          );
+        }
+      },
+    });
+  };
   const [pinnedTileId, setPinnedTileId] = useState(() =>
     stagePinnedKey(channelId),
   );
@@ -1581,8 +1704,6 @@ function ActiveCall({
     voiceState.peerId,
     overflowKeys,
   );
-  const gridColumns = stageGridColumns(staged.tiles.length, wide);
-  const clickFullscreens = tileClickFullscreens(staged.tiles.length);
   const anyVideo = hasVideo || musicOnStage;
   /**
    * The row exists only when somebody is in it, and only beside a stage.
@@ -1802,8 +1923,15 @@ function ActiveCall({
     // so the controls would have nowhere visible to be.
     (smallLandscape && anyVideo && chromeExpanded && !stageHidden) ||
     composerHidden;
+  // THE ONE EXCEPTION, under the redesign's room view: the stage is the room
+  // there (cards, cameras in them, a share above them), so the controls float
+  // on it the way every other voice app draws a call, and the composer is
+  // only the chat's. With the call hidden ("Esconder a call") they go back to
+  // the composer, which is then the only place left to put them.
   const dockControls =
-    !composerOutOfSight && !(chromeExpanded && watchPartyChrome);
+    !composerOutOfSight &&
+    !(chromeExpanded && watchPartyChrome) &&
+    !(roomView && chromeExpanded && !stageHidden);
   const dockComposer = dockControls && dockPublish !== null;
   // The control bar is drawn over the stage. Outside fullscreen the stage
   // keeps a band for it (a page with no composer); in fullscreen the bar
@@ -1838,7 +1966,130 @@ function ActiveCall({
   // the bar floats on the picture.
   const musicGivesWay = smallLandscape && barFloats && !immersive.immersive;
   const chatMusic = useContext(ChatMusicContext);
+  // THE ROOM STAGE (redesign): the cards stay the stage when a picture
+  // arrives. A camera is drawn in its owner's card and a share takes the
+  // space above a row of cards (`planRoomStage`). Not while one picture is
+  // blown up, which is the solo view's job, and not with the music clip on
+  // the stage, which `roomView` already rules out.
+  const roomStage =
+    roomView && !ringing && !soloPerson && !soloTile && !soloMusic;
+  const roomPlan = planRoomStage(staged.tiles);
+  // THE MUSIC ON THE ROOM STAGE: with no share above the cards, a track (on,
+  // or just ended) or the open queue takes that space as `MusicStagePanel`,
+  // and its mount tells App to leave the composer's bar out. Not collapsed or
+  // hidden, where the composer is the only place left to show it. A share
+  // keeps the space, so with one on the stage the music stays in the
+  // composer's bar (no strip beside the share yet). The video on the stage
+  // (`placement: "stage"`) is the panel too, with the video where the cover
+  // was: drawn as a picture of its own it sent the controls to the chat.
+  const stageMusic = useMusicDock();
+  const musicShown =
+    roomStage &&
+    !collapsed &&
+    !stageHidden &&
+    (stageMusic.on || stageMusic.open || musicOnStage);
+  // The shares only: the music is its own candidate below, never a grid tile.
+  const roomShares = roomPlan.screens.filter((tile) => tile.kind === "screen");
+  // WHICH TILE IS THE MAIN ONE. Any camera, share or the music can be pinned
+  // to the space above the cards, for this viewer; the rest become cards in
+  // the row. Unpinned: a share, then the music, then the room of cards.
+  const roomFocus = planRoomFocus({
+    pinnedTileId,
+    shareIds: roomShares.map((tile) => tile.id),
+    cameraIds: allPeople
+      .filter((person) => person.stream != null)
+      .map((person) => cameraSoloId(person.key)),
+    music: musicShown,
+    musicId: MUSIC_STAGE_TILE_ID,
+  });
+  const musicPanel = roomStage && roomFocus.kind === "music";
+  // The music in the row, as a card, while something else is the main one.
+  const musicCard = musicShown && !musicPanel;
+  const focusedCamera =
+    roomFocus.kind === "camera"
+      ? (allPeople.find(
+          (person) => cameraSoloId(person.key) === roomFocus.id,
+        ) ?? null)
+      : null;
+  // Shares that are not the main one go in the row too, as cards.
+  const rowShares =
+    roomFocus.kind === "share"
+      ? roomShares.filter(
+          (tile) => roomFocus.id !== null && tile.id !== roomFocus.id,
+        )
+      : roomShares;
+  const stageShares =
+    roomFocus.kind === "share"
+      ? roomFocus.id === null
+        ? roomShares
+        : roomShares.filter((tile) => tile.id === roomFocus.id)
+      : [];
+  // Our own camera beside exactly one other picture is the floating preview
+  // on the ordinary stage (`selfPreview`). The room stage has no floating
+  // preview: our camera is our card, like everybody else's. The pinned
+  // camera is on the stage, so its owner's card is a plain card.
+  const roomCameraKeys = new Set(
+    stage.selfPreview && self?.stream
+      ? [...roomPlan.cameraKeys, self.key]
+      : roomPlan.cameraKeys,
+  );
+  if (focusedCamera) {
+    roomCameraKeys.delete(focusedCamera.key);
+  }
+  // The first real camera in the row carries the stage's primary video
+  // (iPhone fullscreen hands that one over). Not RoomCards' `first`: the
+  // music card and row shares come before the people.
+  const firstRowCameraKey =
+    stageShares.length === 0 && !focusedCamera
+      ? (allPeople.find((person) => roomCameraKeys.has(person.key))?.key ?? null)
+      : null;
+  // A shrunk player stays shrunk across songs, like any pin, until the card
+  // is pressed or the queue is opened. Opening the queue (the dock's music
+  // button, or the sidebar player before this stage mounted) is asking to see
+  // it, so the music takes the stage back from whatever was pinned. Pinning
+  // something else over an open queue closes it, so the dock button never
+  // spends a press closing a queue nobody can see. Closing the queue gives
+  // the stage back to what it took it from (a share, a pinned camera), unless
+  // the viewer pinned something else meanwhile.
+  const queueOpen = stageMusic.open;
+  const pinnedForQueue = useRef(false);
+  // The pin the queue replaced, or undefined when it replaced nothing.
+  const pinBeforeQueue = useRef<string | null | undefined>(undefined);
+  const musicPanelWas = useRef(musicPanel);
+  useEffect(() => {
+    const panelLeft = musicPanelWas.current && !musicPanel;
+    musicPanelWas.current = musicPanel;
+    if (!queueOpen) {
+      const before = pinBeforeQueue.current;
+      pinnedForQueue.current = false;
+      pinBeforeQueue.current = undefined;
+      if (before !== undefined && pinnedTileId === MUSIC_STAGE_TILE_ID) {
+        setPin(before);
+      }
+      return;
+    }
+    if (!roomStage) {
+      return;
+    }
+    if (!pinnedForQueue.current) {
+      pinnedForQueue.current = true;
+      if (!musicPanel) {
+        // A shrunk player is not given back: opening the queue ends the shrink.
+        pinBeforeQueue.current =
+          pinnedTileId === MUSIC_SHRUNK_PIN ? undefined : pinnedTileId;
+        setPin(MUSIC_STAGE_TILE_ID);
+      }
+      return;
+    }
+    // Only a pin of something else: a share taking the space keeps the queue,
+    // which then lives in the composer's bar.
+    if (panelLeft && pinnedTileId !== null && pinnedTileId !== MUSIC_STAGE_TILE_ID) {
+      setMusicOpen(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queueOpen, roomStage, musicPanel, pinnedTileId]);
   const stripDrawn =
+    !roomStage &&
     showStrip &&
     !(musicGivesWay && chatMusic && !peerFailed) &&
     // Beside an app the column is too short for a row of chips as well as a
@@ -2170,10 +2421,12 @@ function ActiveCall({
 
   // A pin is now "make that tile the wide one", not a second layout: the
   // stage is a grid either way, and the pinned tile takes the whole first row.
+  const setPin = (tileId: string | null) => {
+    setPinnedTileId(tileId);
+    rememberStagePinnedKey(channelId, tileId);
+  };
   const togglePin = (tileId: string) => {
-    const next = pinnedTileId === tileId ? null : tileId;
-    setPinnedTileId(next);
-    rememberStagePinnedKey(channelId, next);
+    setPin(pinnedTileId === tileId ? null : tileId);
   };
   const toggleCameraFullscreen = (key: string) => {
     fullscreen.toggleScreen(cameraSoloId(key));
@@ -2414,7 +2667,8 @@ function ActiveCall({
         roseFrom={voiceState.capacityRoseFrom}
         visible={!chrome.hidden}
       />
-      <CinemaHint visible={screenStream !== null} />
+      {/* The old look's tip: the redesign shows no unsolicited hint. */}
+      <CinemaHint visible={screenStream !== null && !redesign} />
       {/* Linux only (see `lib/linux-share-audio-hint.ts`): next to the
           share button, before the picker opens, since that is where the
           question actually gets asked. Gone once the share is already
@@ -2438,7 +2692,9 @@ function ActiveCall({
       collapsed={collapsed || dockComposer}
       videoOnStage={dockComposer && chromeExpanded}
       leading={collapsedLeading}
-      canExpand={hasVideo}
+      // The room view is a stage with or without a picture, so the way back
+      // from "Recolher" stays on the menu after the last camera goes off.
+      canExpand={hasVideo || roomView}
       userCollapsed={userCollapsed}
       fullscreenAvailable={fullscreen.available && chromeExpanded}
       isFullscreen={fullscreen.isFullscreen}
@@ -2605,6 +2861,148 @@ function ActiveCall({
           ? null
           : t("call.panel.inCall", { count: remotes.length + 1 })));
 
+  /**
+   * The grid of pictures. The ordinary stage draws every tile in it; the
+   * redesign's room stage draws only the shares here and keeps cameras in
+   * their owners' cards (`planRoomStage`).
+   */
+  const stageGrid = (
+    gridTiles: typeof staged.tiles,
+    gridFeatured: boolean,
+    // The room stage: a share can be pinned over the music and the cameras
+    // even when it is the only picture, and a pinned one can be unpinned.
+    roomPins = false,
+  ) => {
+    const columns = stageGridColumns(gridTiles.length, wide);
+    const clickFull = tileClickFullscreens(gridTiles.length);
+    return (
+      <ul
+        data-testid="stage-grid"
+        data-columns={columns}
+        className={cn(
+          "grid h-full w-full",
+          // One publisher owns the stage edge to edge, the way a single
+          // share always has. Padding is what separates tiles from each
+          // other, so with nothing to separate it is only a border of
+          // wasted picture.
+          gridTiles.length > 1 && "gap-2 p-2",
+        )}
+        style={{
+          gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+          // The featured row (a pin, or the one screen a crowded room
+          // is watching) gets twice the height of the rows under it.
+          // Without it a share at the top of a three-row grid is a third
+          // of the stage, which is not "featured" in any useful sense.
+          gridTemplateRows: gridFeatured ? "minmax(0, 2fr)" : undefined,
+          // Equal rows for the rest. Without this they size to content,
+          // and a tile whose picture is absolutely positioned has none.
+          gridAutoRows: "minmax(0, 1fr)",
+        }}
+      >
+        {gridTiles.map((tile, index) => {
+          const wideRow = gridFeatured && index === 0 && columns > 1;
+          const videoRef = index === 0 ? primaryVideoRef : undefined;
+          const pinned = pinnedTileId === tile.id;
+          if (tile.kind === "music") {
+            return (
+              <li
+                key={tile.id}
+                className={cn(
+                  "relative min-h-0 overflow-hidden bg-surface-0",
+                  gridTiles.length > 1 && "rounded-xl",
+                  wideRow && "col-span-full",
+                )}
+              >
+                <MusicStageTile
+                  title={musicPresence.title}
+                  addedByUserId={musicPresence.addedByUserId}
+                  addedByName={musicPresence.addedByName}
+                  voiceState={voiceState}
+                  clickToFullscreen={clickFull}
+                  onToggleFullscreen={() =>
+                    fullscreen.toggleScreen(MUSIC_STAGE_TILE_ID)
+                  }
+                  className="h-full w-full"
+                />
+              </li>
+            );
+          }
+          if (tile.kind === "screen") {
+            const screenTile = screenTiles.find(
+              (candidate) => candidate.peerId === tile.key,
+            );
+            if (!screenTile) {
+              return null;
+            }
+            return (
+              <li
+                key={tile.id}
+                className={cn(
+                  "relative min-h-0 overflow-hidden bg-black",
+                  gridTiles.length > 1 && cn("rounded-xl", CALL_TILE_REDESIGN.rounded),
+                  wideRow && "col-span-full",
+                )}
+              >
+                <ScreenTileFrame
+                  tile={screenTile}
+                  videoRef={videoRef}
+                  isFullscreen={false}
+                  stageFullscreen={fullscreen.isFullscreen}
+                  showName
+                  clickToFullscreen={clickFull}
+                  onToggleFullscreen={() => {
+                    // Keep the header's "X is presenting" line pointing
+                    // at the share the person just acted on.
+                    onFocusScreenShare?.(screenTile.peerId);
+                    fullscreen.toggleScreen(screenTile.peerId);
+                  }}
+                  onPin={
+                    gridTiles.length > 1 || roomPins
+                      ? () => togglePin(tile.id)
+                      : undefined
+                  }
+                  pinned={pinned}
+                  registerPipVideo={registerPipVideo}
+                  audio={shareAudioControl(screenTile)}
+                  dismissed={shareDismissControl(screenTile)}
+                  className="h-full w-full"
+                  mediaTitle={title}
+                  communityName={serverName}
+                  coverUrl={serverIconUrl}
+                />
+              </li>
+            );
+          }
+          const person = allPeople.find(
+            (candidate) => candidate.key === tile.key,
+          );
+          if (!person) {
+            return null;
+          }
+          return (
+            <CameraTile
+              key={tile.id}
+              person={person}
+              videoRef={videoRef}
+              youLabel={t("voice.tile.you")}
+              wideRow={wideRow}
+              rounded={gridTiles.length > 1}
+              clickToFullscreen={clickFull}
+              onToggleFullscreen={() => toggleCameraFullscreen(person.key)}
+              onPin={
+                gridTiles.length > 1
+                  ? () => togglePin(tile.id)
+                  : undefined
+              }
+              pinned={pinned}
+              hidden={cameraHideControl(person)}
+            />
+          );
+        })}
+      </ul>
+    );
+  };
+
   return (
     <WakePressContext.Provider value={isWakePress}>
     <TileMenuHoldContext.Provider value={reportTileMenu}>
@@ -2617,7 +3015,7 @@ function ActiveCall({
       data-music-picture={musicPictureOnly ? "" : undefined}
       data-chrome-hidden={chrome.hidden ? "true" : "false"}
       className={cn(
-        "relative shrink-0 overflow-hidden border-b border-ink-4/60 bg-ink",
+        "relative shrink-0 overflow-hidden border-b border-ink-4/60 bg-ink redesign:border-[color:var(--card-border)] redesign:bg-[color:var(--call-stage-bg)]",
         // The pointer goes with the controls, as in every player. `!` and the
         // descendant selector because the tiles set their own cursors, and the
         // pointer has to be gone over the picture whoever owns that element.
@@ -2636,7 +3034,13 @@ function ActiveCall({
               // the live pane: a second one here would fight it.
               "h-full min-h-0"
             : stageHeightClass({
-                anyVideo,
+                // A room of more than four cards needs the picture's height:
+                // four cards to a row in the short stage are thumbnails. So
+                // does the music panel, a cover and a row of cards under it.
+                anyVideo:
+                  anyVideo ||
+                  musicPanel ||
+                  (roomView && redesign && !ringing && listeners.length > 4),
                 musicPictureOnly,
                 // Sideways with the chat beside the floating bar, not under
                 // the takeover, where the chat is not on screen at all.
@@ -2806,6 +3210,121 @@ function ActiveCall({
               communityName={serverName}
               coverUrl={serverIconUrl}
             />
+          ) : roomStage ? (
+            <RoomCards
+              youLabel={t("voice.tile.you")}
+              menuFor={roomCardMenuFor}
+              stage={
+                musicPanel ? (
+                  <MusicStagePanel
+                    channelId={channelId}
+                    voiceState={voiceState}
+                    onToggleFullscreen={() => fullscreen.toggleScreen(MUSIC_STAGE_TILE_ID)}
+                    onShrink={() => setPin(MUSIC_SHRUNK_PIN)}
+                  />
+                ) : focusedCamera ? (
+                  <ul className="h-full w-full">
+                    <CameraTile
+                      person={focusedCamera}
+                      videoRef={primaryVideoRef}
+                      youLabel={t("voice.tile.you")}
+                      rounded
+                      onToggleFullscreen={() => toggleCameraFullscreen(focusedCamera.key)}
+                      onPin={() => togglePin(cameraSoloId(focusedCamera.key))}
+                      pinned
+                      hidden={cameraHideControl(focusedCamera)}
+                      className="h-full w-full"
+                    />
+                  </ul>
+                ) : stageShares.length > 0 ? (
+                  stageGrid(stageShares, false, true)
+                ) : undefined
+              }
+              people={[
+                ...(musicCard ? [roomTileEntry(MUSIC_STAGE_TILE_ID)] : []),
+                ...rowShares.map((tile) => roomTileEntry(roomShareKey(tile.id))),
+                ...allPeople.map((person) =>
+                  roomCardEntry(person, roomCameraKeys.has(person.key)),
+                ),
+              ]}
+              renderCamera={(entry, style, className) => {
+                if (entry.key === MUSIC_STAGE_TILE_ID) {
+                  return (
+                    <MusicRoomCard
+                      key={entry.key}
+                      channelId={channelId}
+                      voiceState={voiceState}
+                      style={style}
+                      className={className}
+                      onExpand={() => setPin(MUSIC_STAGE_TILE_ID)}
+                    />
+                  );
+                }
+                const shareId = roomShareId(entry.key);
+                if (shareId !== null) {
+                  const screenTile = screenTiles.find(
+                    (candidate) => candidate.peerId === shareId,
+                  );
+                  if (!screenTile) {
+                    return null;
+                  }
+                  return (
+                    <li
+                      key={entry.key}
+                      style={style}
+                      className={cn(
+                        className,
+                        "relative min-h-0 overflow-hidden rounded-xl bg-black",
+                        CALL_TILE_REDESIGN.rounded,
+                      )}
+                    >
+                      <ScreenTileFrame
+                        tile={screenTile}
+                        isFullscreen={false}
+                        showName
+                        onToggleFullscreen={() => {
+                          onFocusScreenShare?.(screenTile.peerId);
+                          fullscreen.toggleScreen(screenTile.peerId);
+                        }}
+                        onPin={() => togglePin(shareId)}
+                        pinned={false}
+                        registerPipVideo={registerPipVideo}
+                        audio={shareAudioControl(screenTile)}
+                        dismissed={shareDismissControl(screenTile)}
+                        className="h-full w-full"
+                        mediaTitle={title}
+                        communityName={serverName}
+                        coverUrl={serverIconUrl}
+                      />
+                    </li>
+                  );
+                }
+                const person = allPeople.find(
+                  (candidate) => candidate.key === entry.key,
+                );
+                if (!person) {
+                  return null;
+                }
+                return (
+                  <CameraTile
+                    key={entry.key}
+                    person={person}
+                    // The first picture is the stage's primary video when
+                    // no share took that slot.
+                    videoRef={
+                      person.key === firstRowCameraKey ? primaryVideoRef : undefined
+                    }
+                    youLabel={t("voice.tile.you")}
+                    rounded
+                    onToggleFullscreen={() => toggleCameraFullscreen(person.key)}
+                    onPin={() => togglePin(cameraSoloId(person.key))}
+                    hidden={cameraHideControl(person)}
+                    style={style}
+                    className={className}
+                  />
+                );
+              }}
+            />
           ) : watchPartyChrome &&
             presenterStage &&
             localShare &&
@@ -2821,130 +3340,7 @@ function ActiveCall({
             screenTiles.length === 1 ? (
             presenterStage(localShare.stream)
           ) : staged.tiles.length > 0 ? (
-            <ul
-              data-testid="stage-grid"
-              data-columns={gridColumns}
-              className={cn(
-                "grid h-full w-full",
-                // One publisher owns the stage edge to edge, the way a single
-                // share always has. Padding is what separates tiles from each
-                // other, so with nothing to separate it is only a border of
-                // wasted picture.
-                staged.tiles.length > 1 && "gap-2 p-2",
-              )}
-              style={{
-                gridTemplateColumns: `repeat(${gridColumns}, minmax(0, 1fr))`,
-                // The featured row (a pin, or the one screen a crowded room
-                // is watching) gets twice the height of the rows under it.
-                // Without it a share at the top of a three-row grid is a third
-                // of the stage, which is not "featured" in any useful sense.
-                gridTemplateRows: staged.featured ? "minmax(0, 2fr)" : undefined,
-                // Equal rows for the rest. Without this they size to content,
-                // and a tile whose picture is absolutely positioned has none.
-                gridAutoRows: "minmax(0, 1fr)",
-              }}
-            >
-              {staged.tiles.map((tile, index) => {
-                const wideRow = staged.featured && index === 0 && gridColumns > 1;
-                const videoRef = index === 0 ? primaryVideoRef : undefined;
-                const pinned = pinnedTileId === tile.id;
-                if (tile.kind === "music") {
-                  return (
-                    <li
-                      key={tile.id}
-                      className={cn(
-                        "relative min-h-0 overflow-hidden bg-surface-0",
-                        staged.tiles.length > 1 && "rounded-xl",
-                        wideRow && "col-span-full",
-                      )}
-                    >
-                      <MusicStageTile
-                        title={musicPresence.title}
-                        addedByUserId={musicPresence.addedByUserId}
-                        addedByName={musicPresence.addedByName}
-                        voiceState={voiceState}
-                        clickToFullscreen={clickFullscreens}
-                        onToggleFullscreen={() =>
-                          fullscreen.toggleScreen(MUSIC_STAGE_TILE_ID)
-                        }
-                        className="h-full w-full"
-                      />
-                    </li>
-                  );
-                }
-                if (tile.kind === "screen") {
-                  const screenTile = screenTiles.find(
-                    (candidate) => candidate.peerId === tile.key,
-                  );
-                  if (!screenTile) {
-                    return null;
-                  }
-                  return (
-                    <li
-                      key={tile.id}
-                      className={cn(
-                        "relative min-h-0 overflow-hidden bg-black",
-                        staged.tiles.length > 1 && "rounded-xl",
-                        wideRow && "col-span-full",
-                      )}
-                    >
-                      <ScreenTileFrame
-                        tile={screenTile}
-                        videoRef={videoRef}
-                        isFullscreen={false}
-                        stageFullscreen={fullscreen.isFullscreen}
-                        showName
-                        clickToFullscreen={clickFullscreens}
-                        onToggleFullscreen={() => {
-                          // Keep the header's "X is presenting" line pointing
-                          // at the share the person just acted on.
-                          onFocusScreenShare?.(screenTile.peerId);
-                          fullscreen.toggleScreen(screenTile.peerId);
-                        }}
-                        onPin={
-                          staged.tiles.length > 1
-                            ? () => togglePin(tile.id)
-                            : undefined
-                        }
-                        pinned={pinned}
-                        registerPipVideo={registerPipVideo}
-                        audio={shareAudioControl(screenTile)}
-                        dismissed={shareDismissControl(screenTile)}
-                        className="h-full w-full"
-                        mediaTitle={title}
-                        communityName={serverName}
-                        coverUrl={serverIconUrl}
-                      />
-                    </li>
-                  );
-                }
-                const person = allPeople.find(
-                  (candidate) => candidate.key === tile.key,
-                );
-                if (!person) {
-                  return null;
-                }
-                return (
-                  <CameraTile
-                    key={tile.id}
-                    person={person}
-                    videoRef={videoRef}
-                    youLabel={t("voice.tile.you")}
-                    wideRow={wideRow}
-                    rounded={staged.tiles.length > 1}
-                    clickToFullscreen={clickFullscreens}
-                    onToggleFullscreen={() => toggleCameraFullscreen(person.key)}
-                    onPin={
-                      staged.tiles.length > 1
-                        ? () => togglePin(tile.id)
-                        : undefined
-                    }
-                    pinned={pinned}
-                    hidden={cameraHideControl(person)}
-                  />
-                );
-              })}
-            </ul>
+            stageGrid(staged.tiles, staged.featured)
           ) : ringing ? (
             <RingView
               faces={ringFaces}
@@ -2959,6 +3355,8 @@ function ActiveCall({
               people={listeners}
               youLabel={t("voice.tile.you")}
               othersOnly={ownShareHidden}
+              cards={redesign}
+              menuFor={roomCardMenuFor}
             />
           )}
           {/* Picking one stream and clicking away from it used to leave no
@@ -3065,7 +3463,7 @@ function ActiveCall({
           it — somebody else is publishing exactly one picture, so the stage
           belongs to them (`stage-layout.ts`). Hidden while our own camera is
           the thing blown up: a preview of the picture filling the screen. */}
-      {stage.selfPreview && self && !soloPerson?.isSelf && (
+      {stage.selfPreview && self && !soloPerson?.isSelf && !roomStage && (
         <div
           data-call-tile={self.name}
           data-call-pip=""
@@ -3302,7 +3700,7 @@ function ActiveCall({
             <CallDuration
               running={timerRunning}
               startedAt={startedAt}
-              className="rounded bg-black/60 px-1.5 py-0.5 text-xs tabular-nums text-paper-muted"
+              className={cn("rounded bg-black/60 px-1.5 py-0.5 text-xs tabular-nums text-paper-muted redesign:rounded-full redesign:px-2", TILE_GLASS_REDESIGN)}
             />
           )}
           {/* The way back from the landscape takeover, and the way into it
@@ -3734,8 +4132,12 @@ export function CallControls({
     ? "h-9 w-9 pointer-coarse:h-11 pointer-coarse:w-11"
     : collapsed
       ? "h-9 w-9 @max-[24rem]:h-8 @max-[24rem]:w-8"
-      : "h-10 w-10";
-  const iconSize = collapsed ? "h-4 w-4" : "h-4 w-4";
+      : "h-10 w-10 redesign:h-11 redesign:w-11";
+  // The redesign's filled glyphs read small at 16 px in a 44 px well.
+  const iconSize = collapsed ? "h-4 w-4 redesign:h-[1.125rem] redesign:w-[1.125rem]" : "h-4 w-4 redesign:h-5 redesign:w-5";
+  // Docked in the composer the controls sit in a row of the composer's own
+  // icons, so at rest they are ghosts; on the open stage they are wells.
+  const idle = collapsed ? CALL_CONTROL_REDESIGN.dock : CALL_CONTROL_REDESIGN.idle;
   // On a narrow stage a cluster is not a unit: its tiles fold into the pill's
   // wrapping row one by one. The bell's group keeps its own rule (hidden
   // below `sm`), which a `contents` here would override. The docked strip
@@ -3744,7 +4146,11 @@ export function CallControls({
   // mute alone on a line and pushed hang-up off a phone's screen.
   const stageGroup = collapsed
     ? "@max-[35rem]:contents"
-    : "@max-[40rem]:contents";
+    : cn(
+        "@max-[40rem]:contents",
+        // The open stage's wells sit on the bar's own 8px rhythm.
+        !appColumn.active && "redesign:gap-2",
+      );
   // SPEAK denied locks mute. STREAM denied hides camera and share. The two
   // bits are independent: a stage can let someone present without talking.
   // In a watch_party channel the server answers `canStream` from
@@ -3916,10 +4322,14 @@ export function CallControls({
                 // that looks like a button.
                 "bg-accent text-on-accent ring-2 ring-accent/40 hover:bg-accent-hover"
               : "bg-ink-3 text-paper hover:bg-ink-4",
+          CALL_CONTROL_REDESIGN.base,
+          handRaised
+            ? CALL_CONTROL_REDESIGN.on
+            : !audienceLocked && idle,
         )}
         onClick={onToggleRaisedHand}
       >
-        <Hand className={iconSize} />
+        <IconSwap off={Hand} on={HandPalm} offClassName={iconSize} className={iconSize} />
       </button>
     </Tooltip>
   ) : null;
@@ -3933,6 +4343,7 @@ export function CallControls({
         onToggle={audienceHost.onToggle}
         size={size}
         iconSize={iconSize}
+        idleClassName={idle}
       />
     ) : null;
 
@@ -4135,8 +4546,8 @@ export function CallControls({
           : appColumn.active
             ? // The column beside an app is ~300 px: six 44 px touch tiles fit
               // one row only with the tighter gap and padding.
-              "max-w-full flex-wrap justify-center gap-0.5 rounded-[1.625rem] bg-ink-2/90 px-1.5 py-1.5 shadow-lg ring-1 ring-ink-4/60 backdrop-blur"
-            : "max-w-full flex-wrap justify-center gap-2 rounded-[1.625rem] bg-ink-2/90 px-2.5 py-1.5 shadow-lg ring-1 ring-ink-4/60 backdrop-blur @max-[40rem]:gap-1",
+              cn("max-w-full flex-wrap justify-center gap-0.5 rounded-[1.625rem] bg-ink-2/90 px-1.5 py-1.5 shadow-lg ring-1 ring-ink-4/60 backdrop-blur", CALL_BAR_REDESIGN, "redesign:gap-1")
+            : cn("max-w-full flex-wrap justify-center gap-2 rounded-[1.625rem] bg-ink-2/90 px-2.5 py-1.5 shadow-lg ring-1 ring-ink-4/60 backdrop-blur @max-[40rem]:gap-1", CALL_BAR_REDESIGN, "redesign:px-2 redesign:py-2"),
       )}
     >
       {/* Every control in this bar used to carry a `title` beside its
@@ -4202,15 +4613,21 @@ export function CallControls({
                     ? "bg-danger/20 text-danger"
                     : "bg-ink-3 text-paper hover:bg-ink-4",
                 listenOnly && "opacity-60",
+                CALL_CONTROL_REDESIGN.base,
+                !listenOnly && voiceState.self?.serverMuted
+                  ? CALL_CONTROL_REDESIGN.warn
+                  : micShownOff
+                    ? CALL_CONTROL_REDESIGN.off
+                    : idle,
               )}
               onClick={onToggleMute}
             >
               {!listenOnly && voiceState.self?.serverMuted ? (
-                <ShieldBan className={iconSize} />
+                <IconSwap off={ShieldBan} on={ShieldSlash} offClassName={iconSize} className={iconSize} />
               ) : micShownOff ? (
-                <MicOff className={iconSize} />
+                <IconSwap off={MicOff} on={MicrophoneSlash} offClassName={iconSize} className={iconSize} />
               ) : (
-                <Mic className={iconSize} />
+                <IconSwap off={Mic} on={Microphone} offClassName={iconSize} className={iconSize} />
               )}
             </button>
           </span>
@@ -4219,7 +4636,7 @@ export function CallControls({
       {listenOnly && !collapsed && !audienceLocked && (
         <span
           data-listen-only
-          className="shrink-0 rounded bg-warning/20 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-warning"
+          className="shrink-0 rounded bg-warning/20 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-warning redesign:rounded-full redesign:px-2 redesign:text-[11px] redesign:font-medium redesign:normal-case redesign:tracking-normal"
         >
           {t("voice.bar.listenOnly")}
         </span>
@@ -4254,6 +4671,10 @@ export function CallControls({
             voiceState.isCameraOn
               ? "bg-signal/20 text-signal"
               : "bg-ink-3 text-paper hover:bg-ink-4",
+            CALL_CONTROL_REDESIGN.base,
+            voiceState.isCameraOn
+              ? CALL_CONTROL_REDESIGN.on
+              : idle,
           )}
           onClick={() => {
             if (cameraCappedOut) {
@@ -4263,9 +4684,9 @@ export function CallControls({
           }}
         >
           {voiceState.isCameraOn ? (
-            <Video className={iconSize} />
+            <IconSwap off={Video} on={VideoCamera} offClassName={iconSize} className={iconSize} />
           ) : (
-            <VideoOff className={iconSize} />
+            <IconSwap off={VideoOff} on={VideoCameraSlash} offClassName={iconSize} className={iconSize} />
           )}
         </button>
       </Tooltip>
@@ -4297,6 +4718,7 @@ export function CallControls({
           participantCount={voiceState.remotePeers.length + 1}
           buttonClassName={size}
           iconClassName={iconSize}
+          idleClassName={idle}
         />
       )}
       {/* Whether your mouse pointer goes out with the share.
@@ -4322,12 +4744,14 @@ export function CallControls({
             className={cn(
               "flex items-center justify-center rounded-full bg-ink-3 text-paper opacity-50",
               size,
+              CALL_CONTROL_REDESIGN.base,
+              idle,
             )}
             onClick={() =>
               setShareHint(screenShareUnavailableMessage("no-api"))
             }
           >
-            <ScreenShare className={iconSize} />
+            <IconSwap off={ScreenShare} on={MonitorArrowUp} offClassName={iconSize} className={iconSize} />
           </button>
         </Tooltip>
       )}
@@ -4362,6 +4786,10 @@ export function CallControls({
               voiceState.isSharingScreen
                 ? "bg-signal/20 text-signal"
                 : "bg-ink-3 text-paper hover:bg-ink-4",
+              CALL_CONTROL_REDESIGN.base,
+              voiceState.isSharingScreen
+                ? CALL_CONTROL_REDESIGN.on
+                : idle,
             )}
             onClick={() => {
               if (shareCappedOut) {
@@ -4375,9 +4803,9 @@ export function CallControls({
             }}
           >
             {voiceState.isSharingScreen ? (
-              <ScreenShareOff className={iconSize} />
+              <IconSwap off={ScreenShareOff} on={MonitorArrowUp} offClassName={iconSize} className={iconSize} />
             ) : (
-              <ScreenShare className={iconSize} />
+              <IconSwap off={ScreenShare} on={MonitorArrowUp} offClassName={iconSize} className={iconSize} />
             )}
           </button>
         </Tooltip>
@@ -4410,6 +4838,7 @@ export function CallControls({
         canManage={voiceState.canManageSoundboard}
         size={size}
         iconSize={iconSize}
+        idleClassName={idle}
       />
       {!musicFolded && (
       <Tooltip
@@ -4426,17 +4855,21 @@ export function CallControls({
             musicDock.open
               ? "bg-signal/20 text-signal"
               : "bg-ink-3 text-paper hover:bg-ink-4",
+            CALL_CONTROL_REDESIGN.base,
+            musicDock.open
+              ? CALL_CONTROL_REDESIGN.on
+              : idle,
           )}
           onClick={toggleMusicOpen}
         >
-          <Music className={iconSize} />
+          <IconSwap off={Music} on={MusicNotes} offClassName={iconSize} className={iconSize} />
           {/* NOVO, until the panel has been opened once. Never beside the
               dot below: that one needs a track on and this one needs none. */}
           {musicPip ? (
             <span
               data-music-pip=""
               aria-hidden="true"
-              className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-signal ring-2 ring-ink"
+              className={cn("absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-signal ring-2 ring-ink", collapsed ? CALL_CONTROL_REDESIGN.pipDock : CALL_CONTROL_REDESIGN.pip)}
             />
           ) : null}
           {/* The room has music and this machine is not hearing it. Nothing
@@ -4445,7 +4878,7 @@ export function CallControls({
             <span
               data-music-dock-dot=""
               aria-hidden="true"
-              className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-signal ring-2 ring-ink"
+              className={cn("absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-signal ring-2 ring-ink", collapsed ? CALL_CONTROL_REDESIGN.pipDock : CALL_CONTROL_REDESIGN.pip)}
             />
           ) : null}
         </button>
@@ -4462,10 +4895,12 @@ export function CallControls({
               "flex items-center justify-center rounded-full bg-ink-3 text-paper hover:bg-ink-4",
               size,
               pip.active && "text-signal",
+              CALL_CONTROL_REDESIGN.base,
+              pip.active ? CALL_CONTROL_REDESIGN.on : idle,
             )}
             onClick={pip.toggle}
           >
-            <PictureInPicture2 className={iconSize} />
+            <IconSwap off={PictureInPicture2} on={PictureInPicture} offClassName={iconSize} className={iconSize} />
           </button>
         </Tooltip>
       )}
@@ -4488,19 +4923,21 @@ export function CallControls({
             className={cn(
               "relative flex items-center justify-center rounded-full bg-ink-3 text-paper hover:bg-ink-4 data-[state=open]:bg-ink-4",
               size,
+              CALL_CONTROL_REDESIGN.base,
+              idle,
             )}
           >
-            <MoreHorizontal className={iconSize} aria-hidden="true" />
+            <IconSwap off={MoreHorizontal} on={DotsThree} kind="symbol" offClassName={iconSize} className={iconSize} />
             {musicAttention ? (
               <span
                 data-music-dock-dot=""
                 aria-hidden="true"
-                className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-signal ring-2 ring-ink"
+                className={cn("absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-signal ring-2 ring-ink", collapsed ? CALL_CONTROL_REDESIGN.pipDock : CALL_CONTROL_REDESIGN.pip)}
               />
             ) : joinLeaveMuted ? (
               <span
                 aria-hidden="true"
-                className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-warning ring-2 ring-ink"
+                className={cn("absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-warning ring-2 ring-ink", collapsed ? CALL_CONTROL_REDESIGN.pipDock : CALL_CONTROL_REDESIGN.pip)}
               />
             ) : null}
           </button>
@@ -4523,11 +4960,13 @@ export function CallControls({
               ? "h-9 w-12 pointer-coarse:h-11 pointer-coarse:w-11"
               : collapsed
                 ? size
-                : "h-10 w-14",
+                : "h-10 w-14 redesign:h-11 redesign:w-16",
+            CALL_CONTROL_REDESIGN.base,
+            CALL_CONTROL_REDESIGN.leave,
           )}
           onClick={onLeave}
         >
-          <PhoneOff className={iconSize} />
+          <IconSwap off={PhoneOff} on={PhoneDisconnect} offClassName={iconSize} className={iconSize} />
         </button>
       </Tooltip>
       </div>
@@ -4630,6 +5069,7 @@ function TileOverlay({
   insets?: VideoInsets;
 }) {
   const { t } = useTranslation();
+  const redesign = useRedesign();
   const [moreOpen, setMoreOpen] = useState(false);
   useReportTileMenu(moreOpen);
   const isWakePress = useContext(WakePressContext);
@@ -4641,7 +5081,7 @@ function TileOverlay({
   const moreItems = cameraTileMoreItems(t, {
     name,
     fit,
-    pin: onPin ? { pinned, onToggle: onPin } : undefined,
+    pin: onPin && !redesign ? { pinned, onToggle: onPin } : undefined,
     soundboard: audio?.soundboardUserId
       ? {
           muted: soundboardMuted,
@@ -4700,6 +5140,7 @@ function TileOverlay({
           revealed,
         )}
       >
+        {onPin && redesign && <TilePinButton name={name} pinned={pinned} onToggle={onPin} />}
         {moreItems.length > 0 && (
           <Menu
             items={moreItems}
@@ -4711,9 +5152,9 @@ function TileOverlay({
               type="button"
               data-testid="tile-more"
               aria-label={t("call.tile.more", { name })}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink/70 text-paper hover:bg-ink-4 data-[state=open]:bg-ink-4"
+              className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink/70 text-paper hover:bg-ink-4 data-[state=open]:bg-ink-4", TILE_BUTTON_REDESIGN)}
             >
-              <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+              <IconSwap off={MoreHorizontal} on={DotsThree} kind="symbol" offClassName="h-3.5 w-3.5" className="h-4 w-4" />
             </button>
           </Menu>
         )}
@@ -4731,19 +5172,60 @@ function TileOverlay({
               type="button"
               data-testid="camera-fullscreen"
               aria-pressed={isFullscreen}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink/70 text-paper hover:bg-ink-4"
+              className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink/70 text-paper hover:bg-ink-4", TILE_BUTTON_REDESIGN)}
               onClick={onToggleFullscreen}
             >
               {isFullscreen ? (
-                <Minimize2 className="h-3.5 w-3.5" />
+                <IconSwap off={Minimize2} on={CornersIn} kind="symbol" offClassName="h-3.5 w-3.5" className="h-4 w-4" />
               ) : (
-                <Maximize2 className="h-3.5 w-3.5" />
+                <IconSwap off={Maximize2} on={CornersOut} kind="symbol" offClassName="h-3.5 w-3.5" className="h-4 w-4" />
               )}
             </button>
           </Tooltip>
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Pin, as its own button beside "⋯" on a camera or a share: making a picture
+ * the main one is the thing people come to a tile for, so it is one press,
+ * the way Google Meet puts it on the tile. Pressed while pinned, it unpins.
+ */
+function TilePinButton({
+  name,
+  pinned,
+  onToggle,
+}: {
+  name: string;
+  pinned: boolean;
+  onToggle: () => void;
+}) {
+  const { t } = useTranslation();
+  const label = pinned ? t("call.stage.unpin") : t("call.stage.pin", { name });
+  return (
+    <Tooltip label={label} side="top" align="end">
+      <button
+        type="button"
+        data-testid="tile-pin"
+        aria-label={label}
+        aria-pressed={pinned}
+        className={cn(
+          "flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink/70 text-paper hover:bg-ink-4",
+          pinned && "text-signal",
+          TILE_BUTTON_REDESIGN,
+          pinned && "redesign:text-accent",
+        )}
+        onClick={onToggle}
+      >
+        {pinned ? (
+          <IconSwap off={PinOff} on={PushPinSlash} offClassName="h-3.5 w-3.5" className="h-4 w-4" />
+        ) : (
+          <IconSwap off={Pin} on={PushPin} offClassName="h-3.5 w-3.5" className="h-4 w-4" />
+        )}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -4801,6 +5283,8 @@ function PrimaryTile({
       className={cn(
         "group relative h-full w-full bg-ink-2",
         person.speaking && "ring-2 ring-inset ring-success",
+        CALL_TILE_REDESIGN.surface,
+        person.speaking && "redesign:ring-[color:var(--call-speaking)]",
       )}
     >
       {person.stream ? (
@@ -4881,10 +5365,15 @@ export function CameraTile({
   onPin,
   pinned = false,
   hidden,
+  style,
+  className,
 }: {
   person: StagePerson;
   videoRef?: RefObject<WebkitFullscreenVideo | null>;
   youLabel: string;
+  /** A size handed down by a layout that is not a CSS grid (the room's cards). */
+  style?: CSSProperties;
+  className?: string;
   /**
    * This viewer hid the camera (`voiceState.dismissedCameraPeerIds`). The
    * tile stays where it was and says so, with the way back on it, the same
@@ -4908,11 +5397,16 @@ export function CameraTile({
     <li
       ref={boxRef}
       data-call-tile={person.name}
+      style={style}
       className={cn(
+        className,
         "group relative min-h-0 overflow-hidden bg-ink-2",
         rounded && "rounded-xl",
         wideRow && "col-span-full",
         person.speaking && "ring-2 ring-success",
+        CALL_TILE_REDESIGN.surface,
+        rounded && CALL_TILE_REDESIGN.rounded,
+        person.speaking && CALL_TILE_REDESIGN.speaking,
         person.connecting && "opacity-70",
       )}
     >
@@ -5038,10 +5532,63 @@ function TileClickTarget({
  * same people the strip would, larger and centred, with the same overflow rule
  * so a lobby of 200 is still one screen.
  */
+/** A stage person as a room card (`room-cards.tsx`). */
+/** A share in the card row: its own key, never a person's (`peerId`). */
+const ROOM_SHARE_PREFIX = "room-share:";
+function roomShareKey(tileId: string): string {
+  return `${ROOM_SHARE_PREFIX}${tileId}`;
+}
+function roomShareId(key: string): string | null {
+  return key.startsWith(ROOM_SHARE_PREFIX) ? key.slice(ROOM_SHARE_PREFIX.length) : null;
+}
+
+/**
+ * A tile that is not a person (the music, a share) as a cell in the card row.
+ * `camera` sends it through `renderCamera`, so it takes a card's size and
+ * place like a camera does.
+ */
+function roomTileEntry(key: string): RoomCardEntry {
+  return {
+    key,
+    name: "",
+    avatarUrl: null,
+    speaking: false,
+    muted: false,
+    deafened: false,
+    serverMuted: false,
+    handPosition: null,
+    connecting: false,
+    isSelf: false,
+    camera: true,
+  };
+}
+
+function roomCardEntry(person: StagePerson, camera: boolean): RoomCardEntry {
+  return {
+    key: person.key,
+    userId: person.userId,
+    name: person.name,
+    avatarUrl: person.avatarUrl,
+    speaking: person.speaking,
+    muted: person.muted,
+    deafened: person.deafened === true,
+    serverMuted: person.serverMuted,
+    handPosition: person.handPosition ?? null,
+    connecting: person.connecting,
+    isSelf: person.isSelf,
+    failed: person.failed,
+    onRetry: person.onRetry,
+    camera,
+    audio: personAudioTracks(person),
+  };
+}
+
 export function RoomView({
   people,
   youLabel,
   othersOnly = false,
+  cards = false,
+  menuFor,
 }: {
   people: StagePerson[];
   youLabel: string;
@@ -5050,8 +5597,21 @@ export function RoomView({
    * be false: the line says nobody ELSE is.
    */
   othersOnly?: boolean;
+  /** The redesign's room: a card per person (`room-cards.tsx`). */
+  cards?: boolean;
+  /** The right-click menu of a card. See `RoomCards`. */
+  menuFor?: RoomCardMenuFor;
 }) {
   const { t } = useTranslation();
+  if (cards) {
+    return (
+      <RoomCards
+        youLabel={youLabel}
+        people={people.map((person) => roomCardEntry(person, false))}
+        menuFor={menuFor}
+      />
+    );
+  }
   const slots = listenerStripSlots(people, ROOM_VIEW_LIMIT);
   return (
     <div
@@ -5118,7 +5678,7 @@ function RoomFace({
             muted={person.muted}
             size="lg"
           />
-          <span className="max-w-[5rem] truncate text-[11px] text-paper-muted">
+          <span className="max-w-[5rem] truncate text-[11px] text-paper-muted redesign:text-xs redesign:text-text-secondary">
             {person.name}
           </span>
         </button>
@@ -5131,7 +5691,7 @@ function RoomFace({
             muted={person.muted}
             size="lg"
           />
-          <span className="max-w-full truncate text-[11px] text-paper-muted">
+          <span className="max-w-full truncate text-[11px] text-paper-muted redesign:text-xs redesign:text-text-secondary">
             {person.isSelf ? `${person.name} ${youLabel}` : person.name}
           </span>
         </>
@@ -5182,7 +5742,7 @@ function RingView({
               name={person.displayName}
               avatarUrl={person.avatarUrl}
               rounded="full"
-              className="relative h-20 w-20 ring-2 ring-ink-2 sm:h-24 sm:w-24"
+              className="relative h-20 w-20 ring-2 ring-ink-2 sm:h-24 sm:w-24 redesign:ring-4 redesign:ring-[color:var(--call-stage-bg)]"
               fallbackClassName="bg-ink-4 text-2xl text-paper"
             />
           </span>
@@ -5248,21 +5808,24 @@ function TileBadge({
     <span
       className={cn(
         "flex max-w-full items-center gap-1 truncate bg-ink/70 text-paper",
+        TILE_GLASS_REDESIGN,
+        "redesign:font-medium",
         inline
           ? // On a very narrow picture the name steps aside, so the mute
             // button is not pushed under "⋯". What the badge says about
             // the person (muted, moderator-muted, connecting) stays; a
             // badge with nothing but the name goes with it.
             cn(
-              "min-w-[4.5rem] rounded-md @max-[12rem]/picture:min-w-0",
+              "min-w-[4.5rem] rounded-md @max-[12rem]/picture:min-w-0 redesign:rounded-full",
               !muted &&
                 !serverMuted &&
                 !connecting &&
                 handPosition === null &&
-                "@max-[12rem]/picture:hidden",
+                // A badge with only the name hugs it under the redesign, no empty tail.
+                "@max-[12rem]/picture:hidden redesign:min-w-0",
             )
-          : cn("absolute bottom-0 left-0 rounded-tr-md", STAGE_LAYER.labels),
-        prominent ? "px-2 py-1 text-xs" : "px-1.5 py-0.5 text-[10px]",
+          : cn("absolute bottom-0 left-0 rounded-tr-md redesign:bottom-2 redesign:left-2 redesign:rounded-full", STAGE_LAYER.labels),
+        prominent ? "px-2 py-1 text-xs redesign:px-2.5" : "px-1.5 py-0.5 text-[10px] redesign:px-2 redesign:text-[11px]",
       )}
     >
       {serverMuted ? (
@@ -5677,6 +6240,7 @@ export function ScreenTileFrame({
   coverUrl?: string | null;
 }) {
   const { t } = useTranslation();
+  const redesign = useRedesign();
   const [moreOpen, setMoreOpen] = useState(false);
   useReportTileMenu(moreOpen);
   const isWakePress = useContext(WakePressContext);
@@ -5783,7 +6347,7 @@ export function ScreenTileFrame({
     // An HLS player carries its own fill switch beside its quality and
     // volume, so the tile's "⋯" does not offer a second one.
     fit: hideSelfPreview || useHls ? undefined : fit,
-    pin: onPin ? { pinned, onToggle: onPin } : undefined,
+    pin: onPin && !redesign ? { pinned, onToggle: onPin } : undefined,
     soundboard:
       audio?.soundboardUserId && !tile.isSelf
         ? {
@@ -5808,12 +6372,19 @@ export function ScreenTileFrame({
             ? t("call.share.moreSelf")
             : t("call.share.more", { name: tile.presenterName })
         }
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink/70 text-paper hover:bg-ink-4 data-[state=open]:bg-ink-4"
+        className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink/70 text-paper hover:bg-ink-4 data-[state=open]:bg-ink-4", TILE_BUTTON_REDESIGN)}
       >
-        <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+        <IconSwap off={MoreHorizontal} on={DotsThree} kind="symbol" offClassName="h-3.5 w-3.5" className="h-4 w-4" />
       </button>
     </Menu>
   );
+  const pinButton = onPin && redesign ? (
+    <TilePinButton
+      name={tile.isSelf ? t("voice.share.yourScreen") : tile.presenterName}
+      pinned={pinned}
+      onToggle={onPin}
+    />
+  ) : null;
   const pipButton = pip.available ? (
     <Tooltip label={t("voice.hls.pip")} side="top" align="end">
       <button
@@ -5824,10 +6395,12 @@ export function ScreenTileFrame({
         className={cn(
           "flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink/70 text-paper hover:bg-ink-4",
           pip.active && "text-signal",
+          TILE_BUTTON_REDESIGN,
+          pip.active && "redesign:text-accent",
         )}
         onClick={pip.toggle}
       >
-        <PictureInPicture2 className="h-3.5 w-3.5" />
+        <IconSwap off={PictureInPicture2} on={PictureInPicture} offClassName="h-3.5 w-3.5" className="h-4 w-4" />
       </button>
     </Tooltip>
   ) : null;
@@ -5840,13 +6413,13 @@ export function ScreenTileFrame({
           // alone cannot tell a test which one it pressed.
           data-testid="share-fullscreen"
           aria-pressed={isFullscreen}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink/70 text-paper hover:bg-ink-4"
+          className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink/70 text-paper hover:bg-ink-4", TILE_BUTTON_REDESIGN)}
           onClick={onToggleFullscreen}
         >
           {isFullscreen ? (
-            <Minimize2 className="h-3.5 w-3.5" />
+            <IconSwap off={Minimize2} on={CornersIn} kind="symbol" offClassName="h-3.5 w-3.5" className="h-4 w-4" />
           ) : (
-            <Maximize2 className="h-3.5 w-3.5" />
+            <IconSwap off={Maximize2} on={CornersOut} kind="symbol" offClassName="h-3.5 w-3.5" className="h-4 w-4" />
           )}
         </button>
       </Tooltip>
@@ -5905,6 +6478,7 @@ export function ScreenTileFrame({
               data-call-chrome="tile"
               className={cn("flex items-center gap-1", revealed, TILE_CONTROLS_FADE)}
             >
+              {pinButton}
               {moreButton}
               {fullscreenButton}
             </span>
@@ -5980,6 +6554,7 @@ export function ScreenTileFrame({
             data-tile-fit={fit.fit}
             className={cn("pointer-events-auto flex shrink-0 items-center gap-1.5", revealed)}
           >
+            {pinButton}
             {moreButton}
             {pipButton}
             {fullscreenButton}
