@@ -308,7 +308,8 @@ test("putting a pane away hides it, keeps the picture, and gives it back", async
     sameNode: true,
     bound: true,
   });
-  expect((await storedSplit(page))!.collapsed).toBe("stage");
+  // The video is put away for this call only, so it is never stored.
+  expect((await storedSplit(page))!.collapsed).toBe("none");
 
   await page.getByTestId("call-split-restore").click();
   await expect(page.getByTestId("call-stage")).toBeVisible();
