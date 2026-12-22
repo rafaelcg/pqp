@@ -2862,6 +2862,26 @@ function ActiveCall({
       onCheck={requestConnectionCheck}
     />
   ) : null;
+  const reconnectOnPicture = reconnect === "lost" && roomStage && roomPicture;
+  const reconnectCard =
+    reconnect === "lost" || reconnect === "away" ? (
+      <ReconnectCard
+        state={reconnect}
+        over={
+          reconnectOnPicture
+            ? "picture"
+            : reconnect === "lost" && !roomStage && drawnScreenTiles.length > 0
+              ? "inset"
+              : "stage"
+        }
+        onRetry={
+          stageStatus && socketIsDown(stageStatus.connection)
+            ? stageStatus.onRetryConnection
+            : undefined
+        }
+        onCheck={requestConnectionCheck}
+      />
+    ) : null;
   const stageRowsNode = stageRows ? (
     <div
       data-stage-rows=""
@@ -3439,6 +3459,7 @@ function ActiveCall({
               youLabel={t("voice.tile.you")}
               menuFor={roomCardMenuFor}
               below={stageRowsNode}
+              stageOverlay={reconnectOnPicture ? reconnectCard : undefined}
               stage={
                 hiddenPreviewOnStage ? (
                   <HiddenPreviewCard onShow={() => setHideScreenPreview(false)} />
@@ -3629,17 +3650,7 @@ function ActiveCall({
               {t("voice.stage.showAllStreams")}
             </button>
           )}
-          {(reconnect === "lost" || reconnect === "away") && (
-            <ReconnectCard
-              state={reconnect}
-              onRetry={
-                stageStatus && socketIsDown(stageStatus.connection)
-                  ? stageStatus.onRetryConnection
-                  : undefined
-              }
-              onCheck={requestConnectionCheck}
-            />
-          )}
+          {!reconnectOnPicture && reconnectCard}
         </div>
         {!roomStage && stageRowsNode}
         {ownShareStripDrawn && (

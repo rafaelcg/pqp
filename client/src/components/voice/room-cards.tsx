@@ -113,6 +113,7 @@ export function RoomCards({
   people,
   youLabel,
   stage,
+  stageOverlay,
   below,
   renderCamera,
   menuFor,
@@ -124,6 +125,8 @@ export function RoomCards({
    * and every card shrinks into one row under it.
    */
   stage?: ReactNode;
+  /** Drawn over the stage's own box, and nothing else. */
+  stageOverlay?: ReactNode;
   /** Rows between the stage and the people: what the stage says about itself. */
   below?: ReactNode;
   /**
@@ -338,6 +341,7 @@ export function RoomCards({
       {strip && (
         <div data-testid="room-cards-stage" className="relative min-h-0 flex-1">
           {stage}
+          {stageOverlay}
         </div>
       )}
       {strip && below}

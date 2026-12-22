@@ -380,10 +380,17 @@ export function ReconnectStrip({
  */
 export function ReconnectCard({
   state,
+  over,
   onRetry,
   onCheck,
 }: {
   state: "lost" | "away";
+  /**
+   * What it covers: the picture's own box, a stage whose picture has a margin
+   * round it, or the whole stage when there is no picture to dim. A scrim past
+   * the picture's edge is a grey slab on a light stage.
+   */
+  over: "picture" | "inset" | "stage";
   onRetry?: () => void;
   onCheck: () => void;
 }) {
@@ -396,9 +403,10 @@ export function ReconnectCard({
         // Over the tiles and their controls, under the call bar.
         STAGE_LAYER.badges,
         "absolute flex items-center justify-center p-4 motion-safe:animate-fade-in",
-        state === "lost"
-          ? "inset-2 rounded-[var(--call-tile-radius)] bg-[color:var(--dialog-scrim)]"
-          : "inset-0 bg-[color:var(--call-stage-bg)]",
+        over === "inset" ? "inset-3" : "inset-0",
+        over === "stage"
+          ? "bg-[color:var(--call-stage-bg)]"
+          : "rounded-[var(--call-tile-radius)] bg-[color:var(--dialog-scrim)]",
       )}
     >
       <div
