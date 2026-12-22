@@ -4562,12 +4562,12 @@ function MainAppContent({
       }
       map.set(person.id, {
         username: person.username,
-        handle: person.handle ?? null,
+        handle: redesign ? (person.handle ?? null) : undefined,
         customStatus: person.customStatus ?? null,
       });
     }
     return map;
-  }, [conversationParticipants, serverMembers]);
+  }, [conversationParticipants, redesign, serverMembers]);
 
   const authorGoneCheck = useConfirmedGoneAuthors(
     conversationParticipants ? null : selectedServerId,
@@ -16364,6 +16364,7 @@ function MainAppContent({
         {...deleteDialogCopy(
           channels.find((c) => c.id === pendingDeleteChannelId),
           t,
+          redesign,
         )}
         onConfirm={() => void confirmDeleteChannel()}
         onClose={() => setPendingDeleteChannelId(null)}

@@ -13,8 +13,8 @@ describe("emojiPickerLocale", () => {
     );
   });
 
-  it("calls the heading over the results just Resultados", () => {
-    const picked = emojiPickerLocale("pt-BR", { pt, es });
+  it("calls the heading over the results just Resultados in the new look", () => {
+    const picked = emojiPickerLocale("pt-BR", { pt, es }, true);
     expect((picked.i18n?.categories as Record<string, string>).search).toBe("Resultados");
   });
 

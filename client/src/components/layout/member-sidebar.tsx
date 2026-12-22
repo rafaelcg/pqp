@@ -249,7 +249,7 @@ function subjectOf(member: ServerMember): ProfileSubject {
  * `member` because a conversation has none — nobody moderates a group DM — and
  * status is absent because `publicUserSchema` does not carry one.
  */
-function asRosterRow(person: PublicUser): ServerMember {
+function asRosterRow(person: PublicUser, redesign: boolean): ServerMember {
   return {
     id: person.id,
     displayName: person.displayName,
@@ -262,8 +262,8 @@ function asRosterRow(person: PublicUser): ServerMember {
     // already has it and the row can draw the same second line it draws in a
     // server. Presence stays absent here on purpose (see the note on the pip).
     customStatus: person.customStatus ?? null,
-    // So the card offers "Ver perfil" for a group's participants too.
-    handle: person.handle ?? null,
+    // So the new look's card offers "Ver perfil" for a group's participants too.
+    handle: redesign ? (person.handle ?? null) : null,
   };
 }
 
@@ -369,7 +369,7 @@ export const MemberSidebar = memo(function MemberSidebar({
   const rows = useMemo(
     () =>
       participants
-        ? [...participants, ...(self ? [self] : [])].map(asRosterRow)
+        ? [...participants, ...(self ? [self] : [])].map((person) => asRosterRow(person, redesign))
         : members.map((member) => {
             const ids = effectiveRoleIds(member, adminRoleId, ownerRoleId);
             if (member.role === "owner" && !ids.includes("owner")) {
@@ -379,12 +379,12 @@ export const MemberSidebar = memo(function MemberSidebar({
               ...member,
               roleIds: ids,
               // Your own dot follows the panel at once, not the next poll.
-              ...(selfStatus && member.id === currentUserId
+              ...(redesign && selfStatus && member.id === currentUserId
                 ? { status: selfStatus }
                 : null),
             };
           }),
-    [participants, self, members, adminRoleId, ownerRoleId, selfStatus, currentUserId],
+    [participants, self, members, adminRoleId, ownerRoleId, selfStatus, currentUserId, redesign],
   );
 
   const conversationKey = serverId

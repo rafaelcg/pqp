@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { isPqpLookUnlocked } from "@/lib/pqp-look";
 
 /**
  * The redesign toggle (docs/redesign/LOG.md). On, `<html>` carries
@@ -8,8 +9,10 @@ import { useSyncExternalStore } from "react";
  *
  * Who decides, strongest first:
  *
- * 1. `?redesign=1` or `?redesign=0` on the URL, for this page only. It is how
- *    the design council capture photographs both looks of one build.
+ * 1. `?redesign=1` or `?redesign=0` on the URL, until the page is reloaded
+ *    without it. Moving around the app drops the query, so the answer is
+ *    kept in memory. It is how the design council capture photographs both
+ *    looks of one build.
  * 2. The person's own choice, Settings > Beta > Novo visual, kept on this
  *    device under `pqp-redesign` ("on" or "off"). The boot script in
  *    `index.html` reads the same key, so a chosen look paints on the first
@@ -18,6 +21,13 @@ import { useSyncExternalStore } from "react";
  *    on `GET /api/onboarding/config` and applied by `lib/hint-config.ts` with
  *    the other switches that route carries. It is the default for people who
  *    never chose, which is how the new look is eventually rolled out.
+ *
+ * WHO SEES THE SWITCH (`useRedesignOffered`). Not everybody yet: only with the
+ * flag on, after a choice on this device (so whoever opted in can always go
+ * back), on a page opened with `?redesign=1`, or in a browser unlocked by hand
+ * with the same key as the `pqp` look (`lib/pqp-look.ts`):
+ *
+ *   localStorage.setItem("pqp:look-preview", "1")   // then reopen Settings
  */
 
 export const REDESIGN_STORAGE_KEY = "pqp-redesign";
@@ -28,19 +38,27 @@ type Choice = "on" | "off" | null;
 let flagDefault = false;
 const listeners = new Set<() => void>();
 
+/** The last `?redesign=` seen on this page load, kept across navigation. */
+let urlOverride: Choice = null;
+/** The query it was read from, so an unchanged address is not parsed again. */
+let readSearch = "";
+
 function readUrlOverride(): Choice {
   try {
-    const value = new URLSearchParams(window.location.search).get(URL_PARAM);
-    if (value === "1" || value === "on") {
-      return "on";
-    }
-    if (value === "0" || value === "off") {
-      return "off";
+    const { search } = window.location;
+    if (search !== readSearch) {
+      readSearch = search;
+      const value = new URLSearchParams(search).get(URL_PARAM);
+      if (value === "1" || value === "on") {
+        urlOverride = "on";
+      } else if (value === "0" || value === "off") {
+        urlOverride = "off";
+      }
     }
   } catch {
     // No window (tests without a DOM): no override.
   }
-  return null;
+  return urlOverride;
 }
 
 export function readRedesignChoice(): Choice {
@@ -97,9 +115,11 @@ export function setRedesignChoice(on: boolean): void {
       url.searchParams.delete(URL_PARAM);
       window.history.replaceState(window.history.state, "", url);
     }
+    readSearch = url.search;
   } catch {
     // No window (tests without a DOM): nothing to drop.
   }
+  urlOverride = null;
   changed();
 }
 
@@ -131,8 +151,33 @@ export function useRedesign(): boolean {
   );
 }
 
+/** Whether this browser may see the Novo visual switch (see the top). */
+export function isRedesignOffered(): boolean {
+  return (
+    flagDefault ||
+    readRedesignChoice() !== null ||
+    readUrlOverride() === "on" ||
+    isPqpLookUnlocked()
+  );
+}
+
+export function useRedesignOffered(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    isRedesignOffered,
+    () => false,
+  );
+}
+
 /** Test seam. */
 export function resetRedesignForTests(): void {
   flagDefault = false;
+  urlOverride = null;
+  readSearch = "";
   listeners.clear();
 }

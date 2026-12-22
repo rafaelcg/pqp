@@ -104,7 +104,7 @@ export function AppLoadingShell({ label }: { label?: string } = {}) {
             catalogue lands) never resizes the card. */}
         <div
           data-boot-card=""
-          className="flex w-44 flex-col items-center gap-3 redesign:h-32 redesign:justify-center redesign:rounded-[var(--radius-card)] redesign:bg-pane-main redesign:px-4 redesign:ring-1 redesign:ring-inset redesign:ring-[color:var(--color-border)]"
+          className="flex flex-col items-center gap-3 redesign:w-44 redesign:h-32 redesign:justify-center redesign:rounded-[var(--radius-card)] redesign:bg-pane-main redesign:px-4 redesign:ring-1 redesign:ring-inset redesign:ring-[color:var(--color-border)]"
         >
           {/* Breu at work, hopping and leaning on a steady 2s loop (still under
               reduced motion), instead of a spinning "pqp" ring: the most-seen
@@ -120,8 +120,8 @@ export function AppLoadingShell({ label }: { label?: string } = {}) {
               </span>
             </div>
           )}
-          <p className="w-full text-center text-xs uppercase tracking-[0.2em] text-paper-muted redesign:text-[13px] redesign:font-semibold redesign:normal-case redesign:tracking-normal redesign:text-text-secondary">
-            <BootLabel text={text} />
+          <p className="text-xs uppercase tracking-[0.2em] text-paper-muted redesign:w-full redesign:text-center redesign:text-[13px] redesign:font-semibold redesign:normal-case redesign:tracking-normal redesign:text-text-secondary">
+            {redesign ? <BootLabel text={text} /> : text}
           </p>
         </div>
       </div>

@@ -382,13 +382,9 @@ export function UserPanel({
       <div
         className={cn(
           "relative flex gap-2 px-2 py-2 redesign:gap-1 redesign:p-1.5",
-          // Wraps instead of squeezing: below the name's minimum width the
-          // controls drop to their own line under it, so the name never
-          // collapses (a narrow sidebar with Não Perturbe on lost it).
-          compact ? "flex-col items-center gap-1" : "flex-wrap items-center",
-          // Under the redesign the row never wraps: a narrow column drops the
+          // The row never wraps. Under the redesign a narrow column drops the
           // name and keeps the avatar beside the controls.
-          !compact && "redesign:flex-nowrap",
+          compact ? "flex-col items-center gap-1" : "items-center",
         )}
       >
         {open && (
@@ -629,7 +625,7 @@ export function UserPanel({
           </div>
         )}
 
-        <Tooltip label={t("status.change")} detail={displayName}>
+        <Tooltip label={t("status.change")} detail={redesign ? displayName : undefined}>
         <button
         ref={triggerRef}
         type="button"
@@ -638,7 +634,7 @@ export function UserPanel({
         aria-expanded={open}
         className={cn(
           "flex min-w-0 items-center gap-2 rounded-md px-1 py-0.5 text-left hover:bg-ink-2",
-          !compact && "min-w-[var(--user-panel-name-min,7rem)] flex-1 redesign:min-w-0 redesign:min-h-11",
+          !compact && "flex-1 redesign:min-h-11",
           "redesign:gap-2.5 redesign:rounded-full redesign:py-1 redesign:pl-1 redesign:pr-2 redesign:hover:bg-[color:var(--card-row-hover)] redesign:hover:[--avatar-dot-ring:var(--footer-card-solid-hover)] redesign:focus-visible:outline-none redesign:focus-visible:ring-2 redesign:focus-visible:ring-accent",
           compact && "redesign:p-1",
           open && "redesign:bg-[color:var(--card-row-hover)] redesign:[--avatar-dot-ring:var(--footer-card-solid-hover)]",

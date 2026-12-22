@@ -9,6 +9,7 @@ import {
 } from "@/hooks/use-notifications";
 import { conversationTitle } from "@/lib/conversations";
 import { useTranslation } from "@/lib/i18n";
+import { useRedesign } from "@/lib/redesign";
 
 /**
  * A conversation row's right-click menu, and the facts the row draws from the
@@ -37,6 +38,7 @@ export function useConversationRowMenu({
   onUnblock: (userId: string) => void;
 }) {
   const { t } = useTranslation();
+  const redesign = useRedesign();
   const openProfile = useProfilePopover();
   // The same per-channel levels a server channel gets. Muting a conversation is
   // the same act as muting #general, and giving it its own store would be a
@@ -74,9 +76,13 @@ export function useConversationRowMenu({
                     displayName: solo.displayName,
                     tag: solo.tag ?? null,
                     avatarUrl: solo.avatarUrl ?? null,
-                    username: solo.username ?? null,
-                    handle: solo.handle ?? null,
-                    customStatus: solo.customStatus ?? null,
+                    ...(redesign
+                      ? {
+                          username: solo.username ?? null,
+                          handle: solo.handle ?? null,
+                          customStatus: solo.customStatus ?? null,
+                        }
+                      : null),
                   },
                   anchor,
                 );

@@ -24,6 +24,8 @@ export interface EmojiPickerLocale {
 export function emojiPickerLocale(
   appLocale: string,
   bundles: { pt: PickerStrings; es: PickerStrings },
+  /** The new look renames the heading over the results. */
+  redesign = false,
 ): EmojiPickerLocale {
   if (appLocale.startsWith("pt")) {
     // "Buscar", the word every other search box in the app uses, not
@@ -35,7 +37,9 @@ export function emojiPickerLocale(
       i18n: {
         ...bundles.pt,
         search: "Buscar",
-        categories: { ...bundles.pt.categories, search: "Resultados" },
+        ...(redesign
+          ? { categories: { ...bundles.pt.categories, search: "Resultados" } }
+          : null),
       },
     };
   }

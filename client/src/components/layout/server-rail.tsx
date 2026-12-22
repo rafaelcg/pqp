@@ -316,6 +316,7 @@ export function ServerRail({
 
   return (
     <nav
+      ref={redesign ? undefined : reorder.navRef}
       data-rail-dragging={reorder.drag ? "" : undefined}
       data-frame="rail"
       data-immersive-hide=""
@@ -330,15 +331,20 @@ export function ServerRail({
             : "max-md:hidden"),
       )}
     >
-      {/* The scroll region: conversations, pinned chats and the server list.
-          It alone scrolls, so the add, join and footer tiles below keep their
+      {/* The scroll region under the redesign: conversations, pinned chats and
+          the server list. With the old look the whole rail scrolls, as it
+          always did, and this box is not there for layout. It alone scrolls, so the add, join and footer tiles below keep their
           size and stay in view on a short window or with many servers (the
           reorder hook reads its scroll position and autoscrolls it). Not
           re-indented, to keep this diff to the lines that changed. */}
       <div
-        ref={reorder.navRef}
+        ref={redesign ? reorder.navRef : undefined}
         data-rail-scroll=""
-        className="flex min-h-0 w-full flex-1 flex-col items-center gap-2 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className={
+          redesign
+            ? "flex min-h-0 w-full flex-1 flex-col items-center gap-2 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            : "contents"
+        }
       >
       {/* Above the servers, and separated from them: conversations belong to no
           server, so putting Home in the list would read as one more of them. */}

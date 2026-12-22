@@ -21,7 +21,7 @@ Read this file and the inventory at the start of every session.
   high for all three. (Gemini 4 Argon was the first pick; it ran out of
   Cursor credits, and André chose Grok on 2026-10-26.)
 - Toggle (Phase 1): `data-redesign` on `<html>`, a `redesign:` Tailwind variant,
-  Settings > Beta "Novo visual", runtime flag `redesign` (default off).
+  Settings > Beta "Novo visual" (offered as section "Up to date with main" says), runtime flag `redesign` (default off).
 
 ## Status
 
@@ -312,8 +312,32 @@ What the old look gets back, and what the new look keeps:
    menu, the input transition and the friend row match `main` with the
    toggle off.
 
-The one toggle-off difference left on purpose is the Novo visual switch in
-Settings > Beta: it is how a person opts in.
+The Novo visual switch in Settings > Beta is no longer on every screen either
+(see the next section).
+
+## Up to date with main (2026-12-22)
+
+PRs #1486 and #1527 merged with 143 commits of `main`, as one branch. What
+changed on the way, on top of the conflicts:
+
+1. The switch is offered only to a browser that may try it: the `redesign`
+   flag on, a choice already made on the device, a page opened with
+   `?redesign=1`, or `localStorage.setItem("pqp:look-preview", "1")`, the key
+   that also unlocks the `pqp` look (`useRedesignOffered`, `lib/redesign.ts`).
+   `?redesign=1|0` now holds until the page is reloaded without it.
+2. The desktop shell's updater change is NOT in this branch: `electron/` is
+   `main`'s. It turned automatic download off in the shell and could not be
+   shown to equal the old behaviour with the toggle off. The web half asks for
+   the bridge (`lib/desktop-update.ts`) and, not finding it, draws the web's
+   own update button.
+3. Behind the toggle, having been on for everybody: leave and notification
+   levels in the server header's menu, the channel row's tooltip placement,
+   cargo names and order in channel permissions, a person's public page from a
+   friend row or a group, Portuguese words in the emoji search, the wrapping
+   user panel, the rail's inner scroll region, the boot card's fixed width and
+   the recent songs list.
+4. `main`'s chat list windowing, hidden-video notices, translated report
+   reasons, Jam screens and forum tag button are kept in both looks.
 
 ## Phase 0: directions
 

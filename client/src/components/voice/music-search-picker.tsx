@@ -201,12 +201,12 @@ export function MusicSearchPicker({
   const addResolved = useCallback(
     (track: MusicResolved, playNext = false) => {
       const outcome = playNext ? queueResolvedNext(track) : addTrack(track);
-      if (outcome === "queued" || outcome === "playing" || outcome === "playing-dropped") {
+      if (big && (outcome === "queued" || outcome === "playing" || outcome === "playing-dropped")) {
         rememberMusicRecent([track]);
       }
       tellOutcome(outcome);
     },
-    [tellOutcome],
+    [big, tellOutcome],
   );
 
   const runResolve = useCallback(
@@ -222,7 +222,8 @@ export function MusicSearchPicker({
       const mine = resolveId.current;
       try {
         const { track, tracks } = await resolveMusic(text);
-        if (resolveId.current !== mine || room === null || musicSessionChannelId() !== room) {
+        // Only the stage previews, so only there does an edit retire the link.
+        if ((big && resolveId.current !== mine) || room === null || musicSessionChannelId() !== room) {
           return;
         }
         if (big) {
@@ -250,7 +251,7 @@ export function MusicSearchPicker({
           tellOutcome(addTrack(track));
         }
       } catch (error) {
-        if (resolveId.current === mine) {
+        if (!big || resolveId.current === mine) {
           setNotice(t(musicErrorKey(error)));
         }
       }

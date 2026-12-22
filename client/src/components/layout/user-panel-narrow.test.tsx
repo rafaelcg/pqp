@@ -4,11 +4,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { UserPanel } from "./user-panel";
 
 /**
- * The user panel at a narrow sidebar (QA-047). The name column used to take
- * whatever the four icon buttons left, which at 200px with Não Perturbe on was
- * nothing. The name now has a minimum width and the controls wrap under it.
- * Markup only: jsdom has no layout, so the measured widths were checked in a
- * browser.
+ * The user panel's row: one line at every sidebar width, with the controls in
+ * one group. With the old look this is the row main always drew.
  */
 
 function panel(props: Partial<Parameters<typeof UserPanel>[0]> = {}) {
@@ -46,10 +43,8 @@ function panel(props: Partial<Parameters<typeof UserPanel>[0]> = {}) {
 }
 
 describe("user panel at a narrow width", () => {
-  it("wraps the row and gives the name column a minimum width", () => {
-    const html = panel();
-    expect(html).toContain("flex-wrap");
-    expect(html).toContain("min-w-[var(--user-panel-name-min,7rem)]");
+  it("never wraps the row", () => {
+    expect(panel()).not.toContain("flex-wrap");
   });
 
   it("keeps the controls together in one group, Não Perturbe included", () => {

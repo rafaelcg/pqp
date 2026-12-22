@@ -16,6 +16,8 @@ export type DeleteDialogCopy = {
 export function deleteDialogCopy(
   channel: Pick<Channel, "name" | "type"> | null | undefined,
   t: Translator["t"],
+  /** The old look keeps its unnamed channel copy; the new one names it. */
+  named = true,
 ): DeleteDialogCopy {
   if (channel?.type === "category") {
     return {
@@ -26,7 +28,7 @@ export function deleteDialogCopy(
   }
   return {
     title: t("chrome.deleteChannel"),
-    description: channel
+    description: channel && named
       ? t("chrome.deleteChannelConfirmNamed", { name: channel.name })
       : t("chrome.deleteChannelConfirm"),
     confirmLabel: t("chrome.deleteChannel"),

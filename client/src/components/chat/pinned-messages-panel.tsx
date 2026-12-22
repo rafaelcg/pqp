@@ -10,8 +10,8 @@ import { Menu } from "@/components/ui/menu";
 import { Spinner } from "@/components/ui/spinner";
 import { useMediaQuery } from "@/components/ui/use-media-query";
 import { UserAvatar } from "@/components/user/user-avatar";
-import { pinnedCountDropped, setPinnedCount } from "@/hooks/use-pinned-count";
-import { fetchPinnedMessages, unpinMessage } from "@/lib/api";
+import { pinnedCountDropped, readPinnedMessages } from "@/hooks/use-pinned-count";
+import { unpinMessage } from "@/lib/api";
 import { BELOW_SM_QUERY } from "@/lib/breakpoints";
 import { useTranslation, type Translator } from "@/lib/i18n";
 import { useRedesign } from "@/lib/redesign";
@@ -70,10 +70,9 @@ export function PinnedMessagesPanel({
     setError(null);
     setPins([]);
     setLoading(true);
-    fetchPinnedMessages(channelId)
+    // The header's "Fixadas N" follows this read, while it is the latest one.
+    readPinnedMessages(channelId)
       .then((res) => {
-        // The header's "Fixadas N" follows this read, open panel or not.
-        setPinnedCount(channelId, res.messages.length);
         if (!cancelled) {
           setPins(res.messages);
         }
@@ -105,6 +104,11 @@ export function PinnedMessagesPanel({
       // header's count would not hear of it from the list.
       if (channelId) {
         pinnedCountDropped(channelId);
+        if (redesign) {
+          // A read that was in flight may already have counted this unpin, or
+          // may just have been retired: the last word is a fresh one.
+          readPinnedMessages(channelId).catch(() => {});
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : t("pins.unpinFailed"));

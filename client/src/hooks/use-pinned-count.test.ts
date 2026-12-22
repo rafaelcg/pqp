@@ -1,11 +1,31 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fetchPinnedMessages } from "@/lib/api";
 import {
   pinSignatureOf,
   pinnedCountDropped,
   pinnedCountOf,
+  readPinnedMessages,
   resetPinnedCountsForTests,
   setPinnedCount,
 } from "./use-pinned-count";
+
+vi.mock("@/lib/api", () => ({ fetchPinnedMessages: vi.fn() }));
+
+type Pins = Awaited<ReturnType<typeof fetchPinnedMessages>>;
+
+/** Each read's answer, in the test's own order. */
+function deferredReads(): ((count: number) => void)[] {
+  const answers: ((count: number) => void)[] = [];
+  vi.mocked(fetchPinnedMessages).mockImplementation(
+    () =>
+      new Promise<Pins>((resolve) => {
+        answers.push((count) =>
+          resolve({ messages: Array.from({ length: count }, () => ({})) } as unknown as Pins),
+        );
+      }),
+  );
+  return answers;
+}
 
 describe("pinSignatureOf", () => {
   it("changes when a pin lands, again when the server confirms it, and on an unpin", () => {
@@ -44,5 +64,37 @@ describe("the shared pinned count", () => {
     setPinnedCount("c1", 0);
     pinnedCountDropped("c1");
     expect(pinnedCountOf("c1")).toBe(0);
+  });
+
+  it("a read asked before an unpin cannot bring the pin back", async () => {
+    setPinnedCount("c1", 3);
+    const answers = deferredReads();
+    const read = readPinnedMessages("c1");
+    pinnedCountDropped("c1");
+    answers[0]!(3);
+    await read;
+    expect(pinnedCountOf("c1")).toBe(2);
+  });
+
+  it("only the latest of two reads is published, whichever lands last", async () => {
+    const answers = deferredReads();
+    const older = readPinnedMessages("c1");
+    const newer = readPinnedMessages("c1");
+    answers[1]!(2);
+    await newer;
+    answers[0]!(3);
+    await older;
+    expect(pinnedCountOf("c1")).toBe(2);
+  });
+
+  it("a read in one channel does not retire another's", async () => {
+    const answers = deferredReads();
+    const first = readPinnedMessages("c1");
+    const second = readPinnedMessages("c2");
+    answers[1]!(1);
+    answers[0]!(4);
+    await Promise.all([first, second]);
+    expect(pinnedCountOf("c1")).toBe(4);
+    expect(pinnedCountOf("c2")).toBe(1);
   });
 });

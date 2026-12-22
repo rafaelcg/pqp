@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   REDESIGN_STORAGE_KEY,
+  isRedesignOffered,
   isRedesignOn,
   redesignFromConfig,
   resetRedesignForTests,
@@ -56,6 +57,40 @@ describe("the redesign toggle", () => {
     setRedesignChoice(false);
     setUrl("?redesign=1");
     expect(isRedesignOn()).toBe(true);
+  });
+
+  it("keeps the URL's answer while the app moves around, until a choice", () => {
+    setUrl("?redesign=1");
+    expect(isRedesignOn()).toBe(true);
+    setUrl("");
+    expect(isRedesignOn()).toBe(true);
+    setRedesignChoice(false);
+    expect(isRedesignOn()).toBe(false);
+  });
+
+  it("offers the switch to nobody by default", () => {
+    expect(isRedesignOffered()).toBe(false);
+    setUrl("?redesign=0");
+    expect(isRedesignOffered()).toBe(false);
+  });
+
+  it("offers it with the flag, the unlock key or ?redesign=1", () => {
+    setRedesignFlag(true);
+    expect(isRedesignOffered()).toBe(true);
+    setRedesignFlag(false);
+    expect(isRedesignOffered()).toBe(false);
+    localStorage.setItem("pqp:look-preview", "1");
+    expect(isRedesignOffered()).toBe(true);
+    localStorage.removeItem("pqp:look-preview");
+    setUrl("?redesign=1");
+    expect(isRedesignOffered()).toBe(true);
+  });
+
+  it("keeps offering it to somebody who chose, on or off", () => {
+    setRedesignChoice(true);
+    expect(isRedesignOffered()).toBe(true);
+    setRedesignChoice(false);
+    expect(isRedesignOffered()).toBe(true);
   });
 
   it("reads only an explicit true from the config", () => {

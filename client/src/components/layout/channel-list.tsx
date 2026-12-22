@@ -190,6 +190,7 @@ import { ChannelSessionHint } from "@/components/layout/channel-session-hint";
 import { formatSessionRelativeTime } from "@/lib/channel-session-schedule";
 import { heroHue, heroTintStyle, initialsFor } from "@/lib/hero-tint";
 import { useTranslation } from "@/lib/i18n";
+import { useRedesign } from "@/lib/redesign";
 import { cn } from "@/lib/utils";
 import { isWatchPartyChannelsEnabled } from "@/lib/watch-party-channels";
 import {
@@ -865,6 +866,7 @@ export const ChannelList = memo(function ChannelList({
   // Read here, above the icons-only early return, for the folded headers'
   // dot: a muted row shows no unread, so its section must not either.
   const notificationState = useNotificationState();
+  const redesign = useRedesign();
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [draggedOccupant, setDraggedOccupant] =
@@ -2448,13 +2450,18 @@ export const ChannelList = memo(function ChannelList({
               })),
             ]
           : []),
-        ...serverNotificationMenuItems(
-          server.id,
-          notificationState,
-          streamAlertInfo,
-          t,
-        ),
-        ...leaveCommunityMenuItems(server.role === "owner", onLeaveServer, t),
+        // The old look has these two on the rail icon's menu only.
+        ...(redesign
+          ? [
+              ...serverNotificationMenuItems(
+                server.id,
+                notificationState,
+                streamAlertInfo,
+                t,
+              ),
+              ...leaveCommunityMenuItems(server.role === "owner", onLeaveServer, t),
+            ]
+          : []),
       ]
     : [];
 
@@ -4170,6 +4177,7 @@ export function ChannelRow({
   const hasDraft = useHasDraft(channel.id) && !selected;
   const nameRef = useRef<HTMLSpanElement | null>(null);
   const nameTruncated = useIsTruncated(nameRef, channel.name);
+  const redesign = useRedesign();
   // A muted channel keeps counting for the read cursor, but nothing about it
   // should pull the eye — that is the whole point of muting it.
   const mentions = selected || muted ? 0 : unread.mentions;
@@ -4570,9 +4578,9 @@ export function ChannelRow({
           <Tooltip
             label={joinHint ?? channel.name}
             name={rowName}
-            side="top"
-            align="start"
-            disabled={joinHint === null && !nameTruncated}
+            side={redesign ? "top" : "right"}
+            align={redesign ? "start" : undefined}
+            disabled={redesign && joinHint === null && !nameTruncated}
           >
             {rowButton}
           </Tooltip>

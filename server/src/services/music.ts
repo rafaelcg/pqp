@@ -439,7 +439,7 @@ async function searchUnofficial(query: string): Promise<SearchHit[]> {
         title: video.title,
         thumbnailUrl: video.thumbnailUrl,
         durationMs: video.durationMs,
-        ...(video.channel ? { channel: video.channel } : {}),
+        ...(video.channel ? { channel: video.channel.slice(0, 200) } : {}),
       }));
     }
     return [];
@@ -813,7 +813,7 @@ export async function searchMusicCandidates(query: string): Promise<MusicResolve
         title: video.title,
         thumbnailUrl: video.thumbnailUrl,
         durationMs: video.durationMs,
-        ...(video.channel ? { channel: video.channel } : {}),
+        ...(video.channel ? { channel: video.channel.slice(0, 200) } : {}),
       }));
     });
   } catch (error) {
@@ -833,7 +833,7 @@ export async function searchMusicCandidates(query: string): Promise<MusicResolve
       sourceUrl: null,
       thumbnailUrl: hit.thumbnailUrl,
       durationMs: hit.durationMs ?? null,
-      ...(hit.channel ? { channel: hit.channel } : {}),
+      ...(hit.channel ? { channel: hit.channel.slice(0, 200) } : {}),
     }));
   }
   /*

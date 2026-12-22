@@ -54,12 +54,13 @@ export function EmojiPickerPanel({ onSelect, customEmoji }: EmojiPickerPanelProp
   // names) follows the app's language. emoji-mart ships those strings; they
   // are passed in rather than fetched, because its default for a locale is a
   // request to a CDN this app does not load scripts or data from.
-  const picker = emojiPickerLocale(locale, { pt, es });
   const redesign = useRedesign();
+  const picker = emojiPickerLocale(locale, { pt, es }, redesign);
 
   // Portuguese words have to be in emoji-mart's data before its first init
   // reads it, so a pt-BR picker waits for them (a local chunk, no network).
-  const wantsPt = picker.locale === "pt";
+  // The old look searches the English keywords only, as it always did.
+  const wantsPt = redesign && picker.locale === "pt";
   const [ptReady, setPtReady] = useState(!wantsPt);
   useEffect(() => {
     if (!wantsPt) {
@@ -88,7 +89,7 @@ export function EmojiPickerPanel({ onSelect, customEmoji }: EmojiPickerPanelProp
     const wrapper = slotRef.current?.previousElementSibling;
     // A constructed sheet, not a <style>: the picker's first render clears
     // any child it did not make, and a <style> added here went with it.
-    if (!wrapper || typeof CSSStyleSheet === "undefined") {
+    if (!redesign || !wrapper || typeof CSSStyleSheet === "undefined") {
       return;
     }
     const sheet = new CSSStyleSheet();
@@ -114,7 +115,7 @@ export function EmojiPickerPanel({ onSelect, customEmoji }: EmojiPickerPanelProp
         );
       }
     };
-  }, [noResults, ptReady]);
+  }, [noResults, ptReady, redesign]);
 
   if (!ptReady) {
     return (
@@ -157,7 +158,7 @@ export function EmojiPickerPanel({ onSelect, customEmoji }: EmojiPickerPanelProp
         }
       }}
     />
-    <span ref={slotRef} hidden />
+    {redesign ? <span ref={slotRef} hidden /> : null}
     </>
   );
 }

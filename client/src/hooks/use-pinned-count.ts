@@ -10,6 +10,19 @@ import { fetchPinnedMessages } from "@/lib/api";
  */
 const counts = new Map<string, number>();
 const listeners = new Set<() => void>();
+/*
+ * Bumped per channel by every read that starts and every pin removed here, so
+ * an answer that was asked for before either cannot land on top of it: a read
+ * issued before an unpin still counts the pin, and the header went back to
+ * "Fixadas 3" over a list of two.
+ */
+const generations = new Map<string, number>();
+
+function nextGeneration(channelId: string): number {
+  const next = (generations.get(channelId) ?? 0) + 1;
+  generations.set(channelId, next);
+  return next;
+}
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
@@ -32,8 +45,24 @@ export function setPinnedCount(channelId: string, count: number): void {
   }
 }
 
+/**
+ * Reads a channel's pinned list and reports its length to the store, unless a
+ * later read started, or a pin was removed here, while this one was in flight.
+ */
+export async function readPinnedMessages(
+  channelId: string,
+): ReturnType<typeof fetchPinnedMessages> {
+  const mine = nextGeneration(channelId);
+  const res = await fetchPinnedMessages(channelId);
+  if (generations.get(channelId) === mine) {
+    setPinnedCount(channelId, res.messages.length);
+  }
+  return res;
+}
+
 /** One pin was removed. A count nobody has read yet stays unknown. */
 export function pinnedCountDropped(channelId: string): void {
+  nextGeneration(channelId);
   const known = counts.get(channelId);
   if (known !== undefined && known > 0) {
     setPinnedCount(channelId, known - 1);
@@ -42,6 +71,7 @@ export function pinnedCountDropped(channelId: string): void {
 
 export function resetPinnedCountsForTests(): void {
   counts.clear();
+  generations.clear();
   listeners.clear();
 }
 
@@ -62,24 +92,17 @@ export function usePinnedCount(
     if (!channelId) {
       return;
     }
-    let cancelled = false;
+    // The pins just changed (or the channel did): anything still in flight
+    // was asked before that.
+    nextGeneration(channelId);
     // A pin is drawn optimistically before the server has it: wait a beat
     // so the count reads the committed list.
     const timer = window.setTimeout(() => {
-      fetchPinnedMessages(channelId)
-        .then((res) => {
-          if (!cancelled) {
-            setPinnedCount(channelId, res.messages.length);
-          }
-        })
-        .catch(() => {
-          // The tile still opens the panel, which shows its own error.
-        });
+      readPinnedMessages(channelId).catch(() => {
+        // The tile still opens the panel, which shows its own error.
+      });
     }, pinSignature ? 400 : 0);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
+    return () => window.clearTimeout(timer);
   }, [channelId, pinSignature]);
 
   return useKnownPinnedCount(channelId);

@@ -226,13 +226,15 @@ export const ELEVATION_LEVELS = [
 
 /** The motion durations, quickest first. */
 export const DURATION_TOKENS = [
+  "--duration-instant",
   "--duration-fast",
   "--duration-base",
   "--duration-slow",
+  "--duration-layer",
 ] as const;
 
-/** The two easing curves. */
-export const EASE_TOKENS = ["--ease-standard", "--ease-emphasized"] as const;
+/** The easing curves. */
+export const EASE_TOKENS = ["--ease-standard", "--ease-emphasized", "--ease-exit"] as const;
 
 /** The type ramp, largest first. Each role has a size and a line height. */
 export const TYPE_ROLES = [

@@ -54,6 +54,7 @@ import { LocalSettings, preferencesFromLocal, saveLocalSettings } from "@/compon
 import { VoiceSection } from "@/components/settings/voice-section";
 import { KeyboardSection } from "@/components/settings/keyboard-section";
 import { BetaSection } from "@/components/settings/beta-section";
+import { useRedesignOffered } from "@/lib/redesign";
 import { AppearanceSection } from "@/components/settings/appearance-section";
 import { NotificationsSection } from "@/components/settings/notifications-section";
 import { AppsSection } from "@/components/settings/apps-section";
@@ -489,6 +490,8 @@ export function SettingsModal({
   const hasAppConsents = hasAppConsentsNow || sawAppConsents;
   const hasBauMemberships = useHasBauMemberships(open) || requestedSection === "subscriptions";
 
+  const redesignOffered = useRedesignOffered();
+
   // The whole nav, minus the moderation door for every account it did not
   // open for, and minus Atalhos on a touch-only device. Derived per render
   // rather than mutating the module-level `SECTIONS` constant, which every
@@ -504,9 +507,12 @@ export function SettingsModal({
           // Assinaturas shows for somebody who pays a creator (or asked for
           // it by name, from a Baú's "Gerenciar"): nothing to list otherwise.
           (hasBauMemberships || entry.id !== "subscriptions") &&
+          // Beta holds the Novo visual switch and nothing else, so the page
+          // exists only for whoever may see that switch (`lib/redesign.ts`).
+          (redesignOffered || entry.id !== "beta") &&
           !(touchOnly && entry.id === "keyboard"),
       ),
-    [canModerateInstance, touchOnly, hasAppConsents, hasBauMemberships],
+    [canModerateInstance, touchOnly, hasAppConsents, hasBauMemberships, redesignOffered],
   );
 
   // A caller (or a stale sticky section from a previous session) pointing at

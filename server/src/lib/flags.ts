@@ -1157,12 +1157,12 @@ export const FEATURE_FLAGS = {
   },
   redesign: {
     description:
-      "Novo visual (só cliente): o padrão pra quem não escolheu em Configurações, Beta. Ligado, o app abre com o visual novo; quem desligou na própria conta continua no antigo. Desligado, nada muda.",
+      "Novo visual (só cliente): o padrão pra quem não escolheu em Configurações, Beta. Ligado, o app abre com o visual novo pra todo mundo e a chave aparece em Beta; quem desligou no próprio aparelho continua no antigo. Desligado, nada muda e a chave só aparece pra quem já escolheu ou destravou o navegador.",
     env: "REDESIGN",
     parseEnv: exactTrue,
-    // Off: the redesign is built element by element on a local branch, and
-    // the person's own Beta switch is how it is tried. This flag is the
-    // rollout, flipped only once every element has shipped.
+    // Off: the person's own Beta switch is how it is tried, and that switch
+    // shows only in an unlocked browser (`client/src/lib/redesign.ts`). This
+    // flag is the rollout, flipped only once every element has shipped.
     codeDefault: false,
     // The look belongs to the person's screen, not to a server: a DM or the
     // friends list has no server to override it for.
