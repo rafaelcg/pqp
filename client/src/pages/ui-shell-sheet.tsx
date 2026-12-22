@@ -45,6 +45,7 @@ import {
 } from "@/components/layout/channel-list-mixed";
 import { ServerRail } from "@/components/layout/server-rail";
 import { communitySummarySchema } from "@pqp/shared";
+import { ROLE_COLOR_PRESETS } from "@/lib/role-color";
 import { CommunityCard, CommunityCardSkeleton } from "@/components/communities/community-card";
 import { LivePartyBlock } from "@/components/watch-party/live-party-block";
 import { ServerIcon } from "@/components/layout/server-identity";
@@ -1206,7 +1207,7 @@ const MEMBER_ROLE: ServerRole = {
   id: "00000000-0000-4000-8000-000000000a03",
   serverId: MEMBER_SERVER,
   name: "Moderação",
-  color: "#f2a65a",
+  color: ROLE_COLOR_PRESETS[4],
   hoist: true,
   mentionable: true,
   permissions: "0",

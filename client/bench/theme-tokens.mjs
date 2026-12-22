@@ -403,6 +403,11 @@ function auditLeaks() {
       if (isIndexCss && inDefinition(match.index)) {
         continue;
       }
+      // Computed from a variable (a role's own colour, the emoji picker's
+      // ink), so there is no literal here to move into a token.
+      if (/^\w+\((?:from[_ ])?var\(--/.test(match[0])) {
+        continue;
+      }
       const line = text.slice(0, match.index).split("\n").length;
       leaks.push({ file: rel, line, literal: match[0] });
     }

@@ -100,7 +100,7 @@ const LOOKS: Record<string, Look> = {
     // RadioGroup's metrics under the redesign: the cell is the control
     // height minus the track's pad, so the track sits on the ladder.
     tab: "min-w-0 redesign:truncate rounded-[var(--segmented-radius,0.5rem)] px-3 py-1.5 text-sm transition-colors duration-[var(--duration-fast)] redesign:h-[var(--segmented-h)] redesign:py-0",
-    on: "bg-[color:var(--segmented-thumb,var(--color-surface-1))] font-medium text-text shadow-[var(--segmented-thumb-shadow,0_1px_3px_0_rgb(0_0_0/0.1),0_1px_2px_-1px_rgb(0_0_0/0.1))]",
+    on: "bg-[color:var(--segmented-thumb,var(--color-surface-1))] font-medium text-text shadow-[var(--segmented-thumb-shadow,var(--shadow-segmented))]",
     off: "text-[color:var(--segmented-text,var(--color-text-tertiary))] hover:text-text",
   },
   "segmented:xs": {

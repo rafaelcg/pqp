@@ -717,7 +717,7 @@ export const MemberSidebar = memo(function MemberSidebar({
       {!wide && (
         <button
           type="button"
-          className="fixed inset-0 z-20 bg-ink/70 redesign:bg-[color:var(--sheet-scrim,oklch(0_0_0/0.6))]"
+          className="fixed inset-0 z-20 bg-ink/70 redesign:bg-[color:var(--sheet-scrim)]"
           aria-label={t("memberList.close")}
           onClick={onClose}
         />

@@ -138,7 +138,7 @@ describe("Tabs looks with the toggle off", () => {
     expect(list).toContain("rounded-[var(--segmented-radius,0.75rem)]");
     expect(list).toContain("p-[var(--segmented-pad,0.25rem)]");
     expect(on).toContain("bg-[color:var(--segmented-thumb,var(--color-surface-1))]");
-    expect(on).toContain("0_1px_3px_0_rgb(0_0_0/0.1),0_1px_2px_-1px_rgb(0_0_0/0.1)");
+    expect(on).toContain("shadow-[var(--segmented-thumb-shadow,var(--shadow-segmented))]");
     expect(on).toContain("redesign:truncate");
     expect(on).not.toMatch(/(^|\s)truncate(\s|$)/);
     expect(on).not.toMatch(/(^|\s)focus-visible:ring-2/);
