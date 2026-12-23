@@ -234,6 +234,11 @@ export function normalizeInviteCode(input: string): string {
   }
 }
 
+/** The query a pasted invite link carried (`?ref=convite`), or "". */
+export function inviteLinkQuery(input: string): string {
+  return /\?([^#\s]+)/.exec(input)?.[0] ?? "";
+}
+
 /**
  * What to say when a join fails, in the person's language. The API answers a
  * dead code in English ("Invite not found", "Invite expired"), so its sentence

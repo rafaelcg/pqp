@@ -12,6 +12,7 @@ import {
   ROOM_CARD_LIMIT,
   roomCardColumns,
   screensDrawnOnStage,
+  narrowStageLead,
   stageGridColumns,
   tileClickFullscreens,
   stageTileSlots,
@@ -737,5 +738,22 @@ describe("planRoomFocus", () => {
   it("shrinks the music into the cards, and ignores a pin that is gone", () => {
     expect(planRoomFocus({ ...base, pinnedTileId: MUSIC_SHRUNK_PIN, music: true })).toEqual({ kind: "none" });
     expect(planRoomFocus({ ...base, pinnedTileId: "cam:gone", music: true })).toEqual({ kind: "music" });
+  });
+});
+
+describe("narrowStageLead", () => {
+  const share = { id: "p1", kind: "screen" };
+  const cam = (id: string) => ({ id, kind: "camera" });
+  it("gives one share the room and the faces a row", () => {
+    expect(narrowStageLead([share, cam("a"), cam("b")], null)).toEqual({ columns: 2, rest: 2, beside: true });
+    expect(narrowStageLead([share, cam("a"), cam("b"), cam("c"), cam("d")], null)).toEqual({ columns: 3, rest: 4, beside: false });
+  });
+  it("leaves one picture, faces only and two shares alone", () => {
+    expect(narrowStageLead([share], null)).toBeNull();
+    expect(narrowStageLead([cam("a"), cam("b")], null)).toBeNull();
+    expect(narrowStageLead([share, { id: "p2", kind: "screen" }, cam("a")], null)).toBeNull();
+  });
+  it("lets a pinned face lead", () => {
+    expect(narrowStageLead([cam("a"), share], "a")).toEqual({ columns: 1, rest: 1, beside: true });
   });
 });

@@ -2363,7 +2363,7 @@ export function MessageComposer({
           // the Apps row is itself an insert item. Hidden while it is empty.
           <div
             ref={insertMenuRef}
-            className={cn("relative", insertItems.length === 0 && "hidden", oneRow && "redesign:order-0!")}
+            className={cn("relative", insertItems.length === 0 ? "hidden" : oneRow && "redesign:flex", oneRow && "redesign:order-0!")}
           >
             {insertItems.length > 0 && (
             <Tooltip label={t("composer.insert")}>

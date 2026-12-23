@@ -22,7 +22,7 @@ import {
   takeInviteRef,
 } from "@/lib/handle-intent";
 import { useTranslation, type MessageKey, type Translator } from "@/lib/i18n";
-import { inviteJoinErrorKey, normalizeInviteCode } from "@/lib/onboarding";
+import { inviteJoinErrorKey, inviteLinkQuery, normalizeInviteCode } from "@/lib/onboarding";
 import {
   createInvite,
   deleteInvite,
@@ -93,6 +93,9 @@ function expirySlot(hours: ExpiryHours): "1" | "24" | "168" | "720" | "never" {
   return "never";
 }
 
+/** Keys, not a paste, a drop or an autofill. */
+const TYPED_INPUT = /^(insertText|insertCompositionText|insertReplacementText|delete|history)/;
+
 function inviteLinkBase(): string {
   return `${window.location.origin}/app/invite/`;
 }
@@ -139,7 +142,20 @@ export function InvitePanel({
   onJoined,
 }: InvitePanelProps) {
   const { t } = useTranslation();
-  const [code, setCode] = useState("");
+  // What is in the box, as typed. `code` is what it means: a link typed by
+  // hand passes through "https:/" and "?" on its way, so it is only cut down
+  // to the code when it was pasted, or when the person is done with it.
+  const [text, setText] = useState("");
+  const code = normalizeInviteCode(text);
+  /** The `?ref=` a cut-down link carried, for the code it belonged to. */
+  const pastedQuery = useRef({ code: "", query: "" });
+  const reduceText = (value: string) => {
+    const next = normalizeInviteCode(value);
+    if (next !== value) {
+      pastedQuery.current = { code: next, query: inviteLinkQuery(value) };
+    }
+    setText(next);
+  };
   const [preview, setPreview] = useState<Invite | null>(null);
   const [invites, setInvites] = useState<Invite[]>([]);
   const [loadingInvites, setLoadingInvites] = useState(false);
@@ -157,7 +173,7 @@ export function InvitePanel({
 
   useEffect(() => {
     if (open && mode === "join") {
-      setCode(initialCode ?? "");
+      setText(initialCode ?? "");
       setError(initialError);
     }
     if (open && mode === "create") {
@@ -297,16 +313,19 @@ export function InvitePanel({
   }
 
   async function handleJoin() {
-    const trimmed = code.trim();
-    if (!trimmed) {
+    const trimmed = code;
+    if (!trimmed || busy) {
       return;
     }
+    const query =
+      inviteLinkQuery(text) ||
+      (pastedQuery.current.code === trimmed ? pastedQuery.current.query : "");
     setBusy(true);
     setError(null);
     // A `?ref=` tag a failed link join left for this code (see App's
     // `acceptInviteFromLink`), put back again if this attempt fails too.
     const storage = intentStorage();
-    const ref = takeInviteRef(storage, trimmed, "");
+    const ref = takeInviteRef(storage, trimmed, query);
     try {
       const result = await joinInvite(trimmed, ref);
       onJoined(result.serverId);
@@ -389,7 +408,7 @@ export function InvitePanel({
             </Button>
             <Button
               onClick={() => void handleJoin()}
-              disabled={busy || !code.trim()}
+              disabled={busy || !code}
             >
               {busy ? t("invite.join.joining") : t("invite.join.action")}
             </Button>
@@ -589,15 +608,28 @@ export function InvitePanel({
         )}
 
         {!isCreate && (
-          <div className="space-y-2 redesign:space-y-1.5">
+          <form
+            className="space-y-2 redesign:space-y-1.5"
+            onSubmit={(event) => {
+              event.preventDefault();
+              reduceText(text);
+              void handleJoin();
+            }}
+          >
             <label className="block">
               <span className="mb-1 block text-xs uppercase tracking-wide text-paper-muted redesign:sr-only redesign:mb-1.5 redesign:text-[13px] redesign:font-semibold redesign:normal-case redesign:tracking-normal redesign:text-text-secondary">
                 {t("invite.join.label")}
               </span>
               <Input
-                value={code}
+                value={text}
+                onBlur={() => reduceText(text)}
                 onChange={(e) => {
-                  setCode(normalizeInviteCode(e.target.value));
+                  const { inputType } = e.nativeEvent as InputEvent;
+                  if (TYPED_INPUT.test(inputType ?? "")) {
+                    setText(e.target.value);
+                  } else {
+                    reduceText(e.target.value);
+                  }
                   // The error was about what was in the box a moment ago.
                   setError(null);
                 }}
@@ -614,7 +646,7 @@ export function InvitePanel({
                 ? t("invite.join.preview", { name: preview.serverName })
                 : ""}
             </p>
-          </div>
+          </form>
         )}
 
         {error && (

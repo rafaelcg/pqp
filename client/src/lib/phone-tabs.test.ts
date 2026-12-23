@@ -3,6 +3,7 @@ import {
   arrivedForPerson,
   isPhoneTab,
   landingPhoneTab,
+  phoneTabAfterNarrowing,
   PHONE_TAB_STORAGE_KEY,
   readStoredPhoneTab,
   storePhoneTab,
@@ -36,6 +37,21 @@ describe("landingPhoneTab with the first steps still to do", () => {
     for (const stored of [null, "servidores"] as const) {
       expect(landingPhoneTab({ stored, arrivedForPerson: false, firstSteps: true })).toBe("conversas");
     }
+  });
+});
+
+describe("phoneTabAfterNarrowing", () => {
+  const call = { left: null, now: "server|s|lobby|lobby", onServer: true, conversationOpen: true };
+  it("leaves a call or a conversation on screen", () => {
+    expect(phoneTabAfterNarrowing(call)).toEqual({ kind: "stay", tab: "servidores" });
+    expect(phoneTabAfterNarrowing({ ...call, onServer: false })).toEqual({ kind: "stay", tab: "conversas" });
+  });
+  it("opens the list only where nothing was open", () => {
+    expect(phoneTabAfterNarrowing({ ...call, onServer: false, conversationOpen: false })).toEqual({ kind: "list" });
+  });
+  it("keeps a phone turned sideways and back as it was, unless something changed", () => {
+    expect(phoneTabAfterNarrowing({ ...call, left: call.now })).toEqual({ kind: "keep" });
+    expect(phoneTabAfterNarrowing({ ...call, left: "server|s|lobby|" }).kind).toBe("stay");
   });
 });
 

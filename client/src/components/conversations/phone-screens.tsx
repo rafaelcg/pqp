@@ -1,5 +1,6 @@
 import { Breu } from "@/components/breu/breu";
 import type { Server } from "@pqp/shared";
+import { Button } from "@/components/ui/button";
 import { CARD_LIST, CARD_ROW_HOVER, CARD_SURFACE } from "@/components/ui/card";
 import {
   ChevronRight,
@@ -75,6 +76,7 @@ export function PhoneServersScreen({
   liveServerIds,
   onSelectServer,
   onCreateServer,
+  onImportDiscord,
   onJoinServer,
   onOpenCommunities,
   footer,
@@ -84,6 +86,8 @@ export function PhoneServersScreen({
   liveServerIds?: ReadonlySet<string>;
   onSelectServer: (serverId: string) => void;
   onCreateServer: () => void;
+  /** The create dialog on the Discord paste, as the first-run checklist offers. */
+  onImportDiscord?: () => void;
   onJoinServer: () => void;
   onOpenCommunities?: () => void;
   /** The call bar and the music player, so a call stays in reach on this tab. */
@@ -170,11 +174,28 @@ export function PhoneServersScreen({
           );
         })}
         {servers.length === 0 && redesign && (
-          // No servers yet: Breu over the one row that does something about it.
-          <div className="flex flex-col items-center px-4 pb-2 pt-8 text-center" data-phone-no-servers="">
+          // No servers yet: Breu over the ways to have one.
+          <div className="flex flex-col items-center px-4 pb-4 pt-8 text-center" data-phone-no-servers="">
             <Breu mood="hello" size="md" />
+            <h2 className="mt-4 font-display text-lg font-bold text-text">{t("firstRun.server.title")}</h2>
+            <p className="mt-1 text-sm text-text-secondary">{t("firstRun.server.body")}</p>
+            {/* The checklist's own three doors, one tap each. */}
+            <div className="mt-5 flex w-full max-w-xs flex-col gap-2">
+              <Button className="h-11 w-full" onClick={onCreateServer}>
+                {t("firstRun.server.create")}
+              </Button>
+              <Button className="h-11 w-full" variant="secondary" onClick={onJoinServer}>
+                {t("firstRun.server.join")}
+              </Button>
+              {onImportDiscord && (
+                <Button className="h-11 w-full" variant="secondary" onClick={onImportDiscord}>
+                  {t("firstRun.server.import")}
+                </Button>
+              )}
+            </div>
           </div>
         )}
+        {!(servers.length === 0 && redesign) && (
         <button
           type="button"
           onClick={onJoinServer}
@@ -188,6 +209,7 @@ export function PhoneServersScreen({
             <span className="block text-xs text-text-tertiary redesign:text-[13px] redesign:text-text-secondary">{t("phoneTabs.createOrJoinBody")}</span>
           </span>
         </button>
+        )}
       </div>
       {footer && <div className="shrink-0">{footer}</div>}
     </section>
