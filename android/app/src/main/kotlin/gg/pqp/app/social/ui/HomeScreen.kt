@@ -20,6 +20,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,11 +29,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,6 +54,7 @@ import gg.pqp.app.ui.components.Avatar
 import gg.pqp.app.ui.components.ChromeDivider
 import gg.pqp.app.ui.screens.ServersScreen
 import gg.pqp.app.ui.screens.YouScreen
+import gg.pqp.app.ui.theme.AppLook
 import gg.pqp.app.ui.theme.LookFrame
 import gg.pqp.app.ui.theme.Motion
 import gg.pqp.app.ui.theme.PqpIcons
@@ -214,8 +219,7 @@ private fun ClassicHome(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
             LookFrame {
-                Column {
-                    ChromeDivider()
+                HomeBar {
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                     ) {
@@ -378,8 +382,7 @@ private fun PhoneTabsHome(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
             LookFrame {
-                Column {
-                    ChromeDivider()
+                HomeBar {
                     NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
                         PhoneTab.entries.forEach { entry ->
                             val waitingLabel = if (entry == PhoneTab.Conversas && waiting > 0) {
@@ -421,9 +424,6 @@ private fun PhoneTabsHome(
                                                     url = me.avatarUrl,
                                                     size = 24.dp,
                                                     seed = me.id,
-                                                    // The selected tab's pill is the plate's colour.
-                                                    plate = MaterialTheme.colorScheme.surfaceContainer
-                                                        .takeIf { tab == entry },
                                                 )
                                             } else {
                                                 Icon(
@@ -497,6 +497,29 @@ private fun PhoneTabsHome(
         }
     }
 }
+
+/**
+ * The bottom bar's ground. In the new look its words stop growing at
+ * [barFontScale]: a third of the screen does not hold "Mensagens" at 200%, and
+ * it broke the word in two. Three labels at one size, never one shrunk.
+ */
+@Composable
+private fun HomeBar(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val most = barFontScale(LocalConfiguration.current.screenWidthDp)
+    val capped = if (lookTokens.look == AppLook.Pqp && density.fontScale > most) {
+        Density(density.density, most)
+    } else {
+        density
+    }
+    Column {
+        ChromeDivider()
+        CompositionLocalProvider(LocalDensity provides capped, content = content)
+    }
+}
+
+/** The largest font a third of the bar holds "Mensagens" at: 84dp for each 100%, and 150% at most. */
+internal fun barFontScale(screenWidthDp: Int): Float = (screenWidthDp / 3f / 84f).coerceIn(1f, 1.5f)
 
 @Composable
 private fun homeBarColors() = NavigationBarItemDefaults.colors(

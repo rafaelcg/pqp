@@ -32,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -54,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -212,52 +214,7 @@ fun FriendsScreen(
                     expandedHeight = Sizes.largeTopBarExpanded,
                     scrollBehavior = scrollBehavior,
                 )
-                PrimaryTabRow(
-                    selectedTabIndex = tab.ordinal,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    divider = {},
-                ) {
-                    FriendsTab.entries.forEach { entry ->
-                        Tab(
-                            selected = tab == entry,
-                            onClick = { tab = entry },
-                            selectedContentColor = MaterialTheme.colorScheme.primary,
-                            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            text = {
-                                // The count sits BESIDE the word rather than
-                                // over its shoulder. A tab here is a third of
-                                // the screen wide and the overlaid form landed
-                                // the badge on the last two letters of
-                                // "Pending" and on the edge of "Pendentes".
-                                // Lime for the same reason as on the bottom
-                                // bar: a request is a thing to act on, and it
-                                // is the only one on the strip.
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = stringResource(entry.label),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        // At a large font the word gives way, not the count.
-                                        modifier = if (lookTokens.look == AppLook.Pqp) {
-                                            Modifier.weight(1f, fill = false)
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
-                                    if (entry == FriendsTab.Pending) {
-                                        CountBadge(data.pendingCount, loud = true)
-                                    }
-                                }
-                            },
-                            modifier = Modifier.testTag("friends.tab.${entry.name.lowercase()}"),
-                        )
-                    }
-                }
+                FriendsTabs(tab, data.pendingCount) { tab = it }
                 ChromeDivider()
             }
         },
@@ -453,6 +410,94 @@ fun FriendsScreen(
         }
     }
 }
+
+/**
+ * Online / Todos / Pendentes. Three equal thirds, until the new look meets a
+ * font too large for them: then each tab is as wide as its word and the strip
+ * scrolls, so "Pendentes" is read whole.
+ */
+@Composable
+private fun FriendsTabs(tab: FriendsTab, pending: Int, onTab: (FriendsTab) -> Unit) {
+    val container = MaterialTheme.colorScheme.surfaceContainerLowest
+    val ink = MaterialTheme.colorScheme.primary
+    if (lookTokens.look == AppLook.Pqp && LocalDensity.current.fontScale > THIRDS_FONT_SCALE) {
+        PrimaryScrollableTabRow(
+            selectedTabIndex = tab.ordinal,
+            containerColor = container,
+            contentColor = ink,
+            edgePadding = Spacing.xs,
+            minTabWidth = 0.dp,
+            divider = {},
+        ) {
+            FriendsTab.entries.forEach { entry ->
+                Tab(
+                    selected = tab == entry,
+                    onClick = { onTab(entry) },
+                    selectedContentColor = ink,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("friends.tab.${entry.name.lowercase()}"),
+                ) {
+                    Box(
+                        Modifier.heightIn(min = 48.dp).padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        FriendsTabLabel(entry, pending, yields = false)
+                    }
+                }
+            }
+        }
+        return
+    }
+    PrimaryTabRow(
+        selectedTabIndex = tab.ordinal,
+        containerColor = container,
+        contentColor = ink,
+        divider = {},
+    ) {
+        FriendsTab.entries.forEach { entry ->
+            Tab(
+                selected = tab == entry,
+                onClick = { onTab(entry) },
+                selectedContentColor = ink,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = { FriendsTabLabel(entry, pending, yields = lookTokens.look == AppLook.Pqp) },
+                modifier = Modifier.testTag("friends.tab.${entry.name.lowercase()}"),
+            )
+        }
+    }
+}
+
+/**
+ * The count sits BESIDE the word rather than over its shoulder. A tab here is a
+ * third of the screen wide and the overlaid form landed the badge on the last
+ * two letters of "Pending" and on the edge of "Pendentes". Lime for the same
+ * reason as on the bottom bar: a request is a thing to act on, and it is the
+ * only one on the strip.
+ *
+ * [yields]: in a tab of fixed width the word gives way, not the count. Never in
+ * the scrolling strip, whose width is unbounded: a weight there measures zero.
+ */
+@Composable
+private fun FriendsTabLabel(entry: FriendsTab, pending: Int, yields: Boolean) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(entry.label),
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = if (yields) Modifier.weight(1f, fill = false) else Modifier,
+        )
+        if (entry == FriendsTab.Pending) {
+            CountBadge(pending, loud = true)
+        }
+    }
+}
+
+/** The largest font three equal tabs hold with a count beside the last. */
+private const val THIRDS_FONT_SCALE = 1.15f
 
 enum class FriendsTab(val label: Int) {
     Online(R.string.friends_tab_online),

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +28,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import gg.pqp.app.PqpApplication
 import gg.pqp.app.R
+import gg.pqp.app.ui.components.PqpSwitch
 
 /**
  * The one control this feature has: a switch on the You screen.
@@ -99,13 +99,13 @@ fun PushSettingsSection(modifier: Modifier = Modifier) {
                 )
             }
             Spacer(Modifier.width(12.dp))
-            Switch(
+            PqpSwitch(
                 checked = enabled && configured,
                 enabled = configured,
                 onCheckedChange = { wanted ->
                     if (!wanted) {
                         push.disable()
-                        return@Switch
+                        return@PqpSwitch
                     }
                     justRefused = false
                     if (permissionGranted) {

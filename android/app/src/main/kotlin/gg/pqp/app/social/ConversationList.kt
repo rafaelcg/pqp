@@ -95,6 +95,7 @@ object ConversationList {
         /** A nudge I sent / one I received: the same two lines the web list says. */
         val nudgeSent: String,
         val nudgeReceived: String,
+        val missedCall: String,
     )
 
     /**
@@ -124,7 +125,7 @@ object ConversationList {
             // and no flags at all. Empty is never a message anybody typed.
             message.preview.isBlank() -> words.attachment
             // A custom emoji token reads as the `:name:` it was typed as on a line of plain text.
-            else -> gg.pqp.app.core.CustomEmoji.asText(message.preview)
+            else -> gg.pqp.app.core.CustomEmoji.asText(MissedCallText.shown(message.preview, words.missedCall))
         }
         if (viewerId != null && message.authorId == viewerId) return words.you(body)
         if (isGroup && message.authorName.isNotBlank()) {

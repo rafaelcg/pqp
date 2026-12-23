@@ -133,7 +133,13 @@ private fun IncomingCallCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Avatar(name = call.caller.displayName, url = call.caller.avatarUrl, size = Sizes.avatarRow)
+                Avatar(
+                    name = call.caller.displayName,
+                    url = call.caller.avatarUrl,
+                    size = Sizes.avatarRow,
+                    // Today's look has always coloured the caller by name here.
+                    seed = if (novo) call.caller.userId else call.caller.displayName,
+                )
                 if (novo) RingingHalo()
             }
             Spacer(Modifier.width(Spacing.md))

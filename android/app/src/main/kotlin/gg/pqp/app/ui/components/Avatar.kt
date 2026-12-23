@@ -51,6 +51,9 @@ import gg.pqp.app.ui.theme.lookTokens
  * `seed` defaults to the name so no call site has to change, but anything that
  * has an id should pass it: two people called "Ana" should not be the same
  * colour, and one person who renames themselves should not change colour.
+ *
+ * In the new look only a person has a colour ([personColor]); a [place] stands
+ * on the look's own plate.
  */
 @Composable
 fun Avatar(
@@ -66,14 +69,15 @@ fun Avatar(
      * this person is talking right now.
      */
     speaking: Boolean = false,
-    /** The plate behind initials, where the look's own would vanish into the ground. New look only. */
-    plate: Color? = null,
+    /** A server's mark rather than somebody's face. */
+    place: Boolean = false,
     /** How many initials: one where another face covers part of this one. */
     letters: Int = 2,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val resolved = Backend.absolute(url)
     val tokens = lookTokens
+    val ownColor = tokens.look == AppLook.Pqp && !place
 
     // The ring is drawn INSIDE the avatar's own bounds, with the picture inset
     // to match. Drawing it outside would mean every avatar in a list reserving
@@ -95,7 +99,7 @@ fun Avatar(
             .then(if (ring > 0.dp) Modifier.border(ring, tokens.speaking, shape) else Modifier)
             .padding(speakingRingInset(ring))
             .clip(shape)
-            .background(tokens.monogram?.let { plate ?: it } ?: monogramColor(seed)),
+            .background(if (ownColor) personColor(seed) else tokens.monogram ?: monogramColor(seed)),
         contentAlignment = Alignment.Center,
     ) {
         // A picture that fails to load (a feed's avatar on a host that is
@@ -121,7 +125,7 @@ fun Avatar(
                 // Ink, not white. The derived colours below are bright by
                 // construction, and white on a bright ground is the one
                 // pairing that fails a contrast check at every hue.
-                color = tokens.onMonogram,
+                color = if (ownColor) tokens.onPerson else tokens.onMonogram,
                 fontFamily = tokens.monogramFont,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = letterSize,
@@ -169,6 +173,26 @@ fun monogramColor(seed: String): Color {
     }
     val hue = (hash % 360L).toFloat()
     return Color.hsv(hue, SATURATION, VALUE)
+}
+
+/**
+ * A person's colour in the new look: the one iOS gives them (`Avatar.hue` in
+ * `ios/pqp/Sources/Design/Components.swift`), so somebody is the same colour on
+ * both phones. The seed is their user id.
+ *
+ * Not [monogramColor]: that one keeps 32 bits of the hash where iOS keeps 64,
+ * and past a few characters the two land on different hues. It stays as it is
+ * because today's look is painted with it.
+ */
+fun personColor(seed: String): Color = Color.hsv(personHue(seed).toFloat(), SATURATION, VALUE)
+
+/** 0 to 359. Unsigned 64-bit djb2 over the UTF-8 bytes, wrapping, as Swift's `&*` and `&+` do. */
+internal fun personHue(seed: String): Int {
+    var hash = 5381uL
+    for (byte in seed.toByteArray()) {
+        hash = hash * 33uL + byte.toUByte()
+    }
+    return (hash % 360uL).toInt()
 }
 
 // Fixed, so every monogram in the app is the same brightness and the same

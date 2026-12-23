@@ -773,6 +773,7 @@ private fun ArrivalCard(arrival: ArrivalState) {
                     size = 56.dp,
                     cornerRadius = 14.dp,
                     seed = arrival.joined?.first ?: name,
+                    place = true,
                 )
             }
             Spacer(Modifier.width(Spacing.md + 2.dp))
@@ -1694,7 +1695,7 @@ private const val PREVIEW_ROWS = 8
 private fun DiscordPreview(plan: DiscordImportPlan, busy: Boolean, onApply: () -> Unit, onBack: () -> Unit) {
     val rows = remember(plan) { previewRows(plan) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Avatar(name = plan.serverName, url = plan.iconUrl, size = 36.dp, cornerRadius = 10.dp)
+        Avatar(name = plan.serverName, url = plan.iconUrl, size = 36.dp, cornerRadius = 10.dp, place = true)
         Spacer(Modifier.width(Spacing.sm + 2.dp))
         Text(
             stringResource(R.string.onboarding_room_import_preview_title, plan.serverName),

@@ -212,6 +212,7 @@ fun ConversasScreen(
         attachment = stringResource(R.string.conversas_preview_attachment),
         nudgeSent = stringResource(R.string.conversas_preview_nudge_sent),
         nudgeReceived = stringResource(R.string.conversas_preview_nudge_received),
+        missedCall = stringResource(R.string.dms_missed_call),
     )
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]

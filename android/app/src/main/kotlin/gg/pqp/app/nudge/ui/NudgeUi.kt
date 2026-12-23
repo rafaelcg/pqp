@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import gg.pqp.app.R
 import gg.pqp.app.nudge.NudgeRefusal
 import gg.pqp.app.nudge.NudgeRefusalReason
+import gg.pqp.app.ui.components.PqpSwitch
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
@@ -213,7 +214,7 @@ fun NudgeSettingsRow(session: gg.pqp.app.core.SessionStore, modifier: Modifier =
             )
         }
         androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
-        androidx.compose.material3.Switch(
+        PqpSwitch(
             checked = allowed,
             onCheckedChange = { wanted -> gg.pqp.app.nudge.NudgePreference.change(session, wanted) },
         )

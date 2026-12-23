@@ -174,13 +174,13 @@ fun JamWallScreen(
                                 Modifier
                                     .size(32.dp)
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary),
+                                    .background(lookTokens.accentFill),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     PqpIcons.JamChannel,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    tint = lookTokens.onAccentFill,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }

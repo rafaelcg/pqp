@@ -119,9 +119,11 @@ data class LookTokens(
     val dnd: Color,
     val offline: Color,
     val speaking: Color,
-    /** Null derives a colour from the person or the place (`monogramColor`). */
+    /** The plate behind a place's initials. Null derives a colour from its name or id (`monogramColor`). */
     val monogram: Color?,
     val onMonogram: Color,
+    /** The ink on a person's own colour (`personColor`). */
+    val onPerson: Color,
     val displayFont: FontFamily,
     val monogramFont: FontFamily,
 )
@@ -191,6 +193,7 @@ internal fun classicTokens(scheme: ColorScheme): LookTokens = LookTokens(
     speaking = Palette.Signal,
     monogram = null,
     onMonogram = Palette.InkDeep,
+    onPerson = Palette.InkDeep,
     displayFont = Gabarito,
     monogramFont = Gabarito,
 )
@@ -264,7 +267,9 @@ internal object PqpNovo {
         mentionChip = 0.14f,
         mentionChipSelf = 0.14f,
         success = Color(0xFF1E7D55),
-        speaking = Color(0xFF7FA71A), // --shadow-speaking
+        // The web's --shadow-speaking (#7FA71A) is about 2.2:1 on the green; the
+        // same hue, dark enough for 3:1 on every step of the frame and the page.
+        speaking = Color(0xFF5F8014),
     )
 
     val darkPaint = paint(dark, isDark = true)
@@ -395,6 +400,7 @@ internal object PqpNovo {
         speaking = c.speaking,
         monogram = s.surfaceContainerHighest,
         onMonogram = s.onSurface,
+        onPerson = OnLime,
         displayFont = Parkinsans,
         monogramFont = Onest,
     )

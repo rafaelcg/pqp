@@ -306,10 +306,10 @@ private fun FreshCard(state: BauPreviewState.Fresh, serverId: String, onOpen: ()
                 text = stringResource(R.string.bau_preview_new),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = colors.onPrimary,
+                color = lookTokens.onAccentFill,
                 modifier = Modifier
                     .clip(RoundedCornerShape(4.dp))
-                    .background(colors.primary)
+                    .background(lookTokens.accentFill)
                     .padding(horizontal = 5.dp, vertical = 1.dp),
             )
             Spacer(Modifier.weight(1f))

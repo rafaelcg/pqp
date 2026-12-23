@@ -35,7 +35,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -72,6 +71,7 @@ import gg.pqp.app.follow.FollowFailure
 import gg.pqp.app.follow.FollowPermissions
 import gg.pqp.app.follow.PickerLoadError
 import gg.pqp.app.ui.components.Avatar
+import gg.pqp.app.ui.components.PqpSwitch
 import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
@@ -387,7 +387,7 @@ private fun FollowRow(
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            Avatar(name = primary, url = iconUrl, size = Sizes.avatarRow, cornerRadius = 8.dp)
+            Avatar(name = primary, url = iconUrl, size = Sizes.avatarRow, cornerRadius = 8.dp, place = true)
             Column(Modifier.weight(1f)) {
                 Text(
                     text = primary,
@@ -630,7 +630,7 @@ private fun AllowSwitch(allowed: Boolean, busy: Boolean, onChange: (Boolean) -> 
         }
         Spacer(Modifier.width(Spacing.md))
         // The row is the control; the switch only draws its state.
-        Switch(checked = allowed, onCheckedChange = null, enabled = !busy)
+        PqpSwitch(checked = allowed, onCheckedChange = null, enabled = !busy)
     }
 }
 
@@ -652,6 +652,7 @@ private fun FollowerRow(follower: BauFollower, busy: Boolean, onRemove: () -> Un
                 url = follower.targetServerIconUrl,
                 size = Sizes.avatarRow,
                 cornerRadius = 8.dp,
+                place = true,
             )
             Column(Modifier.weight(1f)) {
                 Text(
