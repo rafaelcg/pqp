@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -56,6 +57,7 @@ import gg.pqp.app.ui.theme.Motion
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 
 /** A row of the live list. 40dp, no card: the web sidebar's row on a phone. */
 val ChannelRowHeight = 40.dp
@@ -104,13 +106,14 @@ fun ChannelRow(
     val interactions = remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     val colors = MaterialTheme.colorScheme
+    val tokens = lookTokens
 
     // Selected and pressed share a fill on purpose: pressing a row previews
     // where the finger is about to land.
     val fill by animateColorAsState(
         targetValue = when {
             pressed -> colors.surfaceContainerHigh
-            inCall -> colors.primary.copy(alpha = 0.14f)
+            inCall -> tokens.currentRow
             else -> Color.Transparent
         },
         animationSpec = if (pressed) snap() else tween(Motion.QUICK_MILLIS),
@@ -161,7 +164,7 @@ fun ChannelRow(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = Spacing.railInset)
-                .clip(MaterialTheme.shapes.small)
+                .clip(tokens.rowShape)
                 .background(fill)
                 .clickable(interactionSource = interactions, indication = null, onClick = onClick)
                 .padding(horizontal = Spacing.md)
@@ -305,13 +308,13 @@ private fun ActivityChip(label: String) {
         text = label,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.primary,
+        color = lookTokens.app,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .widthIn(max = 96.dp)
             .clip(MaterialTheme.shapes.extraSmall)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+            .background(lookTokens.appSoft)
             .padding(horizontal = Spacing.xs + 2.dp, vertical = 1.dp)
             .testTag("channels.activity"),
     )
@@ -324,10 +327,10 @@ private fun LiveChip() {
         text = stringResource(R.string.watch_live),
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onError,
+        color = lookTokens.onDangerFill,
         modifier = Modifier
             .clip(MaterialTheme.shapes.extraSmall)
-            .background(MaterialTheme.colorScheme.error)
+            .background(lookTokens.dangerFill)
             .padding(horizontal = Spacing.xs, vertical = 1.dp)
             .testTag("channels.live"),
     )
@@ -368,7 +371,8 @@ fun CategoryHeader(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = Spacing.md)
-            .height(32.dp)
+            // A minimum: a section name at 200% font scale is taller than this.
+            .heightIn(min = 32.dp)
             .combinedClickable(onClick = onToggle, onLongClick = onLongClick, onLongClickLabel = onLongClickLabel)
             .semantics { contentDescription = action }
             .padding(start = Spacing.gutter, end = if (trailing != null) Spacing.xs else Spacing.railInset + Spacing.md)
@@ -383,8 +387,8 @@ fun CategoryHeader(
         )
         Spacer(Modifier.width(Spacing.xs + 2.dp))
         Text(
-            text = title.uppercase(),
-            style = MaterialTheme.typography.labelSmall,
+            text = if (lookTokens.sectionCaps) title.uppercase() else title,
+            style = lookTokens.sectionStyle,
             fontWeight = FontWeight.SemiBold,
             color = colors.onSurfaceVariant,
             maxLines = 1,

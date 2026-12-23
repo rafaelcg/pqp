@@ -58,6 +58,7 @@ import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
 import androidx.compose.ui.res.pluralStringResource
+import gg.pqp.app.ui.theme.lookTokens
 import gg.pqp.app.voice.AudioOutput
 import gg.pqp.app.voice.OutgoingCall
 import gg.pqp.app.voice.OutgoingPhase
@@ -264,8 +265,8 @@ fun CallBar(
                     FilledIconButton(
                         onClick = controller::leave,
                         colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError,
+                            containerColor = lookTokens.dangerFill,
+                            contentColor = lookTokens.onDangerFill,
                         ),
                     ) {
                         Icon(
@@ -420,11 +421,7 @@ private fun CallControl(
     enabled: Boolean = true,
 ) {
     val container by animateColorAsState(
-        targetValue = if (on) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        } else {
-            Color.Transparent
-        },
+        targetValue = if (on) lookTokens.callControlOn else lookTokens.callControl,
         animationSpec = tween(durationMillis = Motion.QUICK_MILLIS),
         label = "call-control-container",
     )
@@ -502,8 +499,8 @@ private fun ShareScreenRow(state: VoiceState, controller: VoiceController) {
             enabled = state.stage != VoiceStage.Joining || sharing,
             colors = if (sharing) {
                 ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    containerColor = lookTokens.accentFill,
+                    contentColor = lookTokens.onAccentFill,
                 )
             } else {
                 ButtonDefaults.filledTonalButtonColors()
@@ -534,7 +531,12 @@ private fun ShareScreenRow(state: VoiceState, controller: VoiceController) {
                 },
             ),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            // "Sem som" beside a running share is the one line here that warns.
+            color = if (sharing && !state.sharingScreenAudio) {
+                lookTokens.noSound
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),

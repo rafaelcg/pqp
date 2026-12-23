@@ -36,6 +36,9 @@ class PqpApplication : Application(), SingletonImageLoader.Factory {
     lateinit var session: SessionStore
         private set
 
+    /** The look on the account, and the one this phone painted last. */
+    val look by lazy { gg.pqp.app.look.AccountLook(session, gg.pqp.app.look.PrefsLookMemory(this)) }
+
     /**
      * Application-scoped because a call outlives every Activity that will be
      * created for it, and because `VoiceService` has to be able to reach it

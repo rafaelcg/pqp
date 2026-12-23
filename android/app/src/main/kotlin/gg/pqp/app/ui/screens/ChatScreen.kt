@@ -149,6 +149,7 @@ import gg.pqp.app.ui.media.InlineGif
 import gg.pqp.app.ui.media.MessageAttachment
 import gg.pqp.app.ui.theme.Motion
 import gg.pqp.app.ui.theme.PqpIcons
+import gg.pqp.app.ui.theme.lookTokens
 import gg.pqp.app.voicenotes.DiscardedNote
 import gg.pqp.app.voicenotes.MediaNoteRecorder
 import gg.pqp.app.voicenotes.NoteNotice
@@ -669,7 +670,7 @@ fun ChatScreen(
                 // everything that stands on the composer's surface rather than
                 // between the two halves of it: the typing strip and the
                 // composer are one continuous piece of chrome.
-                ChromeDivider()
+                if (lookTokens.composerRule) ChromeDivider()
                 gg.pqp.app.nudge.ui.NudgeRefusalLine(
                     refusal = state.nudgeRefusal,
                     otherName = nudgeName ?: title ?: channelName,
@@ -1135,7 +1136,7 @@ fun ChatScreen(
 private fun TypingStrip(typing: Set<String>) {
     val names = typing.takeIf { it.isNotEmpty() } ?: return
 
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(color = lookTokens.composerBar) {
         Text(
             text = if (names.size == 1) {
                 stringResource(R.string.chat_typing_one, names.first())
@@ -1260,8 +1261,8 @@ private fun JumpPillBody(count: Int, onClick: () -> Unit, words: String? = null)
     Surface(
         onClick = onClick,
         shape = androidx.compose.foundation.shape.CircleShape,
-        color = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
+        color = lookTokens.accentFill,
+        contentColor = lookTokens.onAccentFill,
         shadowElevation = 4.dp,
         modifier = Modifier
             .heightIn(min = 40.dp)
@@ -1292,6 +1293,9 @@ private fun JumpPillBody(count: Int, onClick: () -> Unit, words: String? = null)
  * column its own header sits on the day somebody changes `Sizes.avatarRow`.
  */
 private val TEXT_COLUMN_INSET = Sizes.avatarRow + Spacing.md
+
+/** How far a mention's fill stands in from the edge. The text does not move. */
+private val MENTION_ROW_INSET = 8.dp
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1331,9 +1335,29 @@ private fun MessageRow(
     // which is the only place it is discoverable without a visible affordance.
     val longPressLabel = stringResource(R.string.chat_message_actions)
     val success = gg.pqp.app.onboarding.ui.successColor()
+    val tokens = lookTokens
+    // Only the new look marks the row; in today's it is null and nothing below moves.
+    val named = tokens.mentionRow != null &&
+        remember(message, selfUsername, selfId) { gg.pqp.app.ui.chat.MentionsYou.check(message, selfUsername, selfId) }
+    val inset = if (named) MENTION_ROW_INSET else 0.dp
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (named) {
+                    Modifier
+                        // Off the row above, or a reaction pill there touches the fill.
+                        .padding(start = inset, end = inset, top = Spacing.xs)
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(tokens.mentionRow ?: Color.Transparent)
+                        .drawBehind {
+                            drawRect(tokens.mentionBar, size = size.copy(width = 2.dp.toPx()))
+                        }
+                        .testTag("message.mentionsYou")
+                } else {
+                    Modifier
+                },
+            )
             .background(flashWash)
             .then(
                 if (highlighted) {
@@ -1356,9 +1380,11 @@ private fun MessageRow(
             // speaker, and padding both ends doubles every one of those gaps
             // into something that reads as a list of cards.
             .padding(
-                start = Spacing.gutter,
-                end = Spacing.gutter,
+                start = Spacing.gutter - inset,
+                end = Spacing.gutter - inset,
                 top = if (grouped) 2.dp else Spacing.xs + 2.dp,
+                // Inside its own fill the text needs the same air below.
+                bottom = if (!named) 0.dp else if (grouped) 2.dp else Spacing.xs + 2.dp,
             ),
     ) {
         if (grouped) {
@@ -1409,9 +1435,9 @@ private fun MessageRow(
                         Text(
                             text = stringResource(R.string.chat_webhook_badge),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimary,
+                            color = lookTokens.onAccentFill,
                             modifier = Modifier
-                                .background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.extraSmall)
+                                .background(lookTokens.accentFill, MaterialTheme.shapes.extraSmall)
                                 .padding(horizontal = 4.dp)
                                 .testTag("message.webhook"),
                         )
@@ -1608,14 +1634,8 @@ private fun ReactionRow(reactions: List<Reaction>, onToggle: (String) -> Unit) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(MaterialTheme.shapes.small)
-                    .background(
-                        if (mine) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainer
-                        },
-                    )
+                    .clip(lookTokens.reactionShape)
+                    .background(if (mine) lookTokens.reactionMine else lookTokens.reaction)
                     .border(
                         width = Sizes.hairline,
                         // Ours is outlined as well as filled. Fill alone is not
@@ -1625,9 +1645,9 @@ private fun ReactionRow(reactions: List<Reaction>, onToggle: (String) -> Unit) {
                         color = if (mine) {
                             MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.outline
+                            lookTokens.reactionEdge
                         },
-                        shape = MaterialTheme.shapes.small,
+                        shape = lookTokens.reactionShape,
                     )
                     .clickable { onToggle(reaction.emoji) }
                     .padding(horizontal = Spacing.sm, vertical = 2.dp),
@@ -1638,7 +1658,7 @@ private fun ReactionRow(reactions: List<Reaction>, onToggle: (String) -> Unit) {
                     text = reaction.count.toString(),
                     style = MaterialTheme.typography.labelSmall,
                     color = if (mine) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
+                        lookTokens.onReactionMine
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
@@ -1712,7 +1732,7 @@ private fun MessageActionsSheet(
                                     if (mine) {
                                         MaterialTheme.colorScheme.primaryContainer
                                     } else {
-                                        MaterialTheme.colorScheme.surfaceContainer
+                                        lookTokens.reaction
                                     },
                                 )
                                 .clickable { onReact(emoji) },
@@ -1866,7 +1886,7 @@ private fun Composer(
     }
     val sendContainer by animateColorAsState(
         targetValue = if (active) {
-            MaterialTheme.colorScheme.primary
+            lookTokens.accentFill
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
@@ -1875,7 +1895,7 @@ private fun Composer(
     )
     val sendContent by animateColorAsState(
         targetValue = if (active) {
-            MaterialTheme.colorScheme.onPrimary
+            lookTokens.onAccentFill
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
@@ -1895,7 +1915,7 @@ private fun Composer(
     var cancelProgress by remember { mutableFloatStateOf(0f) }
     var lockProgress by remember { mutableFloatStateOf(0f) }
 
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(color = lookTokens.composerBar) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1981,6 +2001,13 @@ private fun Composer(
                     // asked for a minimum, so asking for one here is how the
                     // pill gets to be the height of its own contents.
                     .heightIn(min = 44.dp)
+                    .then(
+                        if (lookTokens.composerEdge == Color.Transparent) {
+                            Modifier
+                        } else {
+                            Modifier.border(Sizes.hairline, lookTokens.composerEdge, MaterialTheme.shapes.extraLarge)
+                        },
+                    )
                     .testTag("composer.input"),
                 textStyle = MaterialTheme.typography.bodyLarge,
                 maxLines = 6,

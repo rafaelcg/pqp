@@ -89,10 +89,12 @@ import gg.pqp.app.ui.components.Avatar
 import gg.pqp.app.ui.components.ChromeDivider
 import gg.pqp.app.ui.components.EmptyState
 import gg.pqp.app.ui.components.pqpLargeTopBarColors
+import gg.pqp.app.ui.theme.LookPage
 import gg.pqp.app.ui.theme.Motion
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -189,7 +191,7 @@ fun ServersScreen(
                         // Material renders this slot twice, once in each row of
                         // a large bar, and crossfades between them. It cannot be
                         // given two type styles, so the style is chosen from how
-                        // far the bar has collapsed: Gabarito at 30sp while the
+                        // far the bar has collapsed: the display face at 30sp while the
                         // bar is a headline, at 19sp once it is a label above a
                         // list.
                         val collapsed = scrollBehavior.state.collapsedFraction > 0.5f
@@ -246,9 +248,9 @@ fun ServersScreen(
                     )
                 },
                 text = { Text(stringResource(R.string.servers_create)) },
-                shape = MaterialTheme.shapes.large,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = lookTokens.fabShape,
+                containerColor = lookTokens.accentFill,
+                contentColor = lookTokens.onAccentFill,
             )
         },
         snackbarHost = { SnackbarHost(snackbars) },
@@ -312,69 +314,71 @@ fun ServersScreen(
         }
     }
 
-    inviting?.let { server ->
-        InviteSheet(
-            api = session.api,
-            server = server,
-            onDismiss = { inviting = null },
-        )
-    }
+    LookPage {
+        inviting?.let { server ->
+            InviteSheet(
+                api = session.api,
+                server = server,
+                onDismiss = { inviting = null },
+            )
+        }
 
-    publicAccess?.let { server ->
-        CommunitySheet(
-            api = session.api,
-            // The live row, so the role the sheet decides on is never stale.
-            server = servers.firstOrNull { it.id == server.id } ?: server,
-            onChanged = { session.refreshServers() },
-            onDismiss = { publicAccess = null },
-        )
-    }
+        publicAccess?.let { server ->
+            CommunitySheet(
+                api = session.api,
+                // The live row, so the role the sheet decides on is never stale.
+                server = servers.firstOrNull { it.id == server.id } ?: server,
+                onChanged = { session.refreshServers() },
+                onDismiss = { publicAccess = null },
+            )
+        }
 
-    if (creating) {
-        CreateServerDialog(
-            onDismiss = { creating = false },
-            onCreate = { name ->
-                creating = false
-                session.createServer(
-                    name = name,
-                    idempotencyKey = createAttempt.keyFor(name),
-                    onSuccess = { createAttempt.reset() },
-                    onError = { message ->
-                        scope.launch { snackbars.showSnackbar(message.ifBlank { "" }) }
-                    },
-                )
-            },
-        )
-    }
+        if (creating) {
+            CreateServerDialog(
+                onDismiss = { creating = false },
+                onCreate = { name ->
+                    creating = false
+                    session.createServer(
+                        name = name,
+                        idempotencyKey = createAttempt.keyFor(name),
+                        onSuccess = { createAttempt.reset() },
+                        onError = { message ->
+                            scope.launch { snackbars.showSnackbar(message.ifBlank { "" }) }
+                        },
+                    )
+                },
+            )
+        }
 
-    leaving?.let { server ->
-        LeaveServerDialog(
-            server = server,
-            onDismiss = { leaving = null },
-            onConfirm = {
-                leaving = null
-                session.leaveServer(server.id, refused)
-            },
-        )
-    }
+        leaving?.let { server ->
+            LeaveServerDialog(
+                server = server,
+                onDismiss = { leaving = null },
+                onConfirm = {
+                    leaving = null
+                    session.leaveServer(server.id, refused)
+                },
+            )
+        }
 
-    reporting?.let { server ->
-        ReportSheet(
-            api = session.api,
-            target = ReportTarget.Community(serverId = server.id, name = server.name),
-            onDismiss = { reporting = null },
-        )
-    }
+        reporting?.let { server ->
+            ReportSheet(
+                api = session.api,
+                target = ReportTarget.Community(serverId = server.id, name = server.name),
+                onDismiss = { reporting = null },
+            )
+        }
 
-    deleting?.let { server ->
-        DeleteServerDialog(
-            server = server,
-            onDismiss = { deleting = null },
-            onConfirm = {
-                deleting = null
-                session.deleteServer(server.id, refused)
-            },
-        )
+        deleting?.let { server ->
+            DeleteServerDialog(
+                server = server,
+                onDismiss = { deleting = null },
+                onConfirm = {
+                    deleting = null
+                    session.deleteServer(server.id, refused)
+                },
+            )
+        }
     }
 }
 
@@ -599,79 +603,81 @@ private fun ServerRow(
                     contentDescription = stringResource(R.string.server_actions),
                 )
             }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                // First, because it is the one action here that is not about
-                // getting out. Offered to every role: CREATE_INVITE is in the
-                // default member permission set, and a server that has taken
-                // it away refuses in its own words inside the sheet.
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.invite_people)) },
-                    onClick = {
-                        menuOpen = false
-                        onInvite()
-                    },
-                )
-                // The address and the directory. Owner and admin always hold
-                // Manage Server; a member with a cargo that grants it finds the
-                // same sheet in the server's own menu.
-                if (communitiesOn && CommunityAccess.mayOpenFromRole(server.role)) {
+            LookPage {
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    // First, because it is the one action here that is not about
+                    // getting out. Offered to every role: CREATE_INVITE is in the
+                    // default member permission set, and a server that has taken
+                    // it away refuses in its own words inside the sheet.
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.community_menu)) },
-                        modifier = Modifier.testTag("servers.publicAccess"),
+                        text = { Text(stringResource(R.string.invite_people)) },
                         onClick = {
                             menuOpen = false
-                            onPublicAccess()
+                            onInvite()
                         },
                     )
-                }
-                // Reorder this account's own list (a drag is not reachable by
-                // TalkBack, and a menu is what the phone channel list uses).
-                onMoveUp?.let { move ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.server_move_up)) },
-                        onClick = {
-                            menuOpen = false
-                            move()
-                        },
-                    )
-                }
-                onMoveDown?.let { move ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.server_move_down)) },
-                        onClick = {
-                            menuOpen = false
-                            move()
-                        },
-                    )
-                }
-                if (ServerActions.isOwner(server.role)) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.server_delete)) },
-                        onClick = {
-                            menuOpen = false
-                            onDelete()
-                        },
-                    )
-                } else {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.server_leave)) },
-                        onClick = {
-                            menuOpen = false
-                            onLeave()
-                        },
-                    )
-                }
-                // Only a listed community can be reported: the route answers
-                // 404 for anything else, and an item that can only ever fail is
-                // worse than no item. See ReportDraft.canReportCommunity.
-                if (ReportDraft.canReportCommunity(server.isCommunity)) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.report_action)) },
-                        onClick = {
-                            menuOpen = false
-                            onReport()
-                        },
-                    )
+                    // The address and the directory. Owner and admin always hold
+                    // Manage Server; a member with a cargo that grants it finds the
+                    // same sheet in the server's own menu.
+                    if (communitiesOn && CommunityAccess.mayOpenFromRole(server.role)) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.community_menu)) },
+                            modifier = Modifier.testTag("servers.publicAccess"),
+                            onClick = {
+                                menuOpen = false
+                                onPublicAccess()
+                            },
+                        )
+                    }
+                    // Reorder this account's own list (a drag is not reachable by
+                    // TalkBack, and a menu is what the phone channel list uses).
+                    onMoveUp?.let { move ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.server_move_up)) },
+                            onClick = {
+                                menuOpen = false
+                                move()
+                            },
+                        )
+                    }
+                    onMoveDown?.let { move ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.server_move_down)) },
+                            onClick = {
+                                menuOpen = false
+                                move()
+                            },
+                        )
+                    }
+                    if (ServerActions.isOwner(server.role)) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.server_delete)) },
+                            onClick = {
+                                menuOpen = false
+                                onDelete()
+                            },
+                        )
+                    } else {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.server_leave)) },
+                            onClick = {
+                                menuOpen = false
+                                onLeave()
+                            },
+                        )
+                    }
+                    // Only a listed community can be reported: the route answers
+                    // 404 for anything else, and an item that can only ever fail is
+                    // worse than no item. See ReportDraft.canReportCommunity.
+                    if (ReportDraft.canReportCommunity(server.isCommunity)) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.report_action)) },
+                            onClick = {
+                                menuOpen = false
+                                onReport()
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -828,7 +834,7 @@ private fun ServerUnreadMark(unread: gg.pqp.app.unread.ServerUnreadSummary, modi
                 modifier
                     .size(12.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
+                    .background(lookTokens.news)
                     .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
                     .semantics { contentDescription = words }
                     .testTag("servers.unread.dot"),

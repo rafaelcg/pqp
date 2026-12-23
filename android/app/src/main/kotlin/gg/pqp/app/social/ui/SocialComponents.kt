@@ -27,9 +27,9 @@ import gg.pqp.app.R
 import gg.pqp.app.social.DmSummary
 import gg.pqp.app.social.PublicUser
 import gg.pqp.app.ui.components.Avatar
-import gg.pqp.app.ui.theme.Palette
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.TabularFigures
+import gg.pqp.app.ui.theme.lookTokens
 import java.time.Instant
 
 /**
@@ -56,10 +56,10 @@ fun StatusDot(
     ringColor: Color = MaterialTheme.colorScheme.background,
 ) {
     val (color, label) = when (status) {
-        "online" -> Palette.Success to R.string.status_online
-        "idle" -> Palette.Warning to R.string.status_idle
-        "dnd" -> Palette.Danger to R.string.status_dnd
-        else -> Palette.PaperMuted to R.string.status_offline
+        "online" -> lookTokens.online to R.string.status_online
+        "idle" -> lookTokens.idle to R.string.status_idle
+        "dnd" -> lookTokens.dnd to R.string.status_dnd
+        else -> lookTokens.offline to R.string.status_offline
     }
     val description = stringResource(label)
 
@@ -189,14 +189,14 @@ fun CountBadge(
             modifier = modifier
                 .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
                 .clip(CircleShape)
-                .background(Palette.Danger)
+                .background(lookTokens.waitingBadge)
                 .padding(horizontal = 5.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = label ?: if (count > 99) "99+" else count.toString(),
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TabularFigures),
-                color = Color.White,
+                color = lookTokens.onWaitingBadge,
                 maxLines = 1,
             )
         }
@@ -205,10 +205,10 @@ fun CountBadge(
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-            .clip(MaterialTheme.shapes.extraSmall)
+            .clip(lookTokens.badgeShape)
             .background(
                 if (loud) {
-                    MaterialTheme.colorScheme.primary
+                    lookTokens.loudBadge
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerHighest
                 },
@@ -220,7 +220,7 @@ fun CountBadge(
                     Modifier.border(
                         Sizes.hairline,
                         MaterialTheme.colorScheme.outline,
-                        MaterialTheme.shapes.extraSmall,
+                        lookTokens.badgeShape,
                     )
                 },
             )
@@ -231,7 +231,7 @@ fun CountBadge(
             text = label ?: if (count > 99) "99+" else count.toString(),
             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TabularFigures),
             color = if (loud) {
-                MaterialTheme.colorScheme.onPrimary
+                lookTokens.onLoudBadge
             } else {
                 MaterialTheme.colorScheme.onSurface
             },

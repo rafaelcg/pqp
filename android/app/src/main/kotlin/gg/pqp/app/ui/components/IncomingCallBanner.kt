@@ -30,6 +30,7 @@ import gg.pqp.app.R
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import gg.pqp.app.voice.CallController
 import gg.pqp.app.voice.CallKind
 import gg.pqp.app.voice.CallState
@@ -123,8 +124,8 @@ private fun IncomingCallCard(
             FilledIconButton(
                 onClick = { withMicrophone(onAccept) },
                 colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    containerColor = lookTokens.accentFill,
+                    contentColor = lookTokens.onAccentFill,
                 ),
                 modifier = Modifier.testTag("call.accept"),
             ) {
@@ -137,8 +138,8 @@ private fun IncomingCallCard(
             FilledIconButton(
                 onClick = onDecline,
                 colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
+                    containerColor = lookTokens.dangerFill,
+                    contentColor = lookTokens.onDangerFill,
                 ),
                 modifier = Modifier.testTag("call.decline"),
             ) {

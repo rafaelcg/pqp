@@ -7,6 +7,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -30,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -92,8 +94,11 @@ import gg.pqp.app.ui.screens.ChatScreen
 import gg.pqp.app.ui.components.FailedScreen
 import gg.pqp.app.ui.screens.SignInScreen
 import gg.pqp.app.ui.screens.YouScreen
+import gg.pqp.app.ui.theme.AppLook
+import gg.pqp.app.ui.theme.LookFrame
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
+import gg.pqp.app.ui.theme.lookTokens
 import gg.pqp.app.voice.CallController
 import gg.pqp.app.voice.VoiceController
 import gg.pqp.app.voice.voiceRefusalStringRes
@@ -625,33 +630,36 @@ private fun SignedInNav(
         // showing, and the content below then stops adding that inset a second
         // time. The connection banner sits under it and carries the inset only
         // when the call bar is not there to.
-        CallBar(
-            voiceState,
-            voice,
-            Modifier.statusBarsPadding(),
-            call = callState.outgoing,
-            // The same screen the profile button opens, pushed on top of
-            // whatever is showing. This bar sits above the NavHost, so the
-            // call is untouched and back returns to it.
-            // Not offered on that screen itself, where it would do nothing.
-            onOpenSettings = if (onSettingsScreen) {
-                null
-            } else {
-                { nav.navigate(YouRoute) { launchSingleTop = true } }
-            },
-        )
+        LookFrame {
+            CallBar(
+                voiceState,
+                voice,
+                // The strip's own ground runs up behind the status bar.
+                Modifier.background(lookBarGround()).statusBarsPadding(),
+                call = callState.outgoing,
+                // The same screen the profile button opens, pushed on top of
+                // whatever is showing. This bar sits above the NavHost, so the
+                // call is untouched and back returns to it.
+                // Not offered on that screen itself, where it would do nothing.
+                onOpenSettings = if (onSettingsScreen) {
+                    null
+                } else {
+                    { nav.navigate(YouRoute) { launchSingleTop = true } }
+                },
+            )
 
-        // Above the NavHost and below the call bar: a ring is not part of any
-        // screen, and it must not be hidden by the one that happens to be open.
-        IncomingCallBanner(callState, calls)
-        ConnectionBanner(
-            state = connection,
-            refusedRepeatedly = RealtimeClient.refusedForGood(refusals),
-            onRetry = session.realtime::retryNow,
-            onCheck = { checkingConnection = true },
-            onSignInAgain = session::signOut,
-            modifier = if (voiceState.isActive) Modifier else Modifier.statusBarsPadding(),
-        )
+            // Above the NavHost and below the call bar: a ring is not part of any
+            // screen, and it must not be hidden by the one that happens to be open.
+            IncomingCallBanner(callState, calls)
+            ConnectionBanner(
+                state = connection,
+                refusedRepeatedly = RealtimeClient.refusedForGood(refusals),
+                onRetry = session.realtime::retryNow,
+                onCheck = { checkingConnection = true },
+                onSignInAgain = session::signOut,
+                modifier = if (voiceState.isActive) Modifier else Modifier.background(lookBarGround()).statusBarsPadding(),
+            )
+        }
         gg.pqp.app.jam.ui.JamNoticeHost(
             store = jamNotices,
             topInset = !voiceState.isActive && !connectionBannerShowing,
@@ -713,21 +721,23 @@ private fun SignedInNav(
                 )
                 composable<ChannelsRoute> { entry ->
                     val route = entry.toRoute<ChannelsRoute>()
-                    ChannelsScreen(
-                        session = session,
-                        voice = voice,
-                        watch = watch,
-                        serverId = route.serverId,
-                        serverName = route.serverName,
-                        onBack = nav::popBackStack,
-                        onOpenChannel = { channel ->
-                            nav.openChannel(channel, route.serverId, route.serverName)
-                        },
-                        onOpenBau = {
-                            nav.navigate(BauRoute(route.serverId, route.serverName))
-                        },
-                        onJoinStoryCall = joinStoryCall,
-                    )
+                    LookFrame {
+                        ChannelsScreen(
+                            session = session,
+                            voice = voice,
+                            watch = watch,
+                            serverId = route.serverId,
+                            serverName = route.serverName,
+                            onBack = nav::popBackStack,
+                            onOpenChannel = { channel ->
+                                nav.openChannel(channel, route.serverId, route.serverName)
+                            },
+                            onOpenBau = {
+                                nav.navigate(BauRoute(route.serverId, route.serverName))
+                            },
+                            onJoinStoryCall = joinStoryCall,
+                        )
+                    }
                 }
                 composable<BauRoute> { entry ->
                     val route = entry.toRoute<BauRoute>()
@@ -1159,6 +1169,17 @@ private fun SignedInNav(
             }
         }
     }
+}
+
+/**
+ * What shows behind the status bar above the call strip: the page in today's
+ * look, as it always was, and the strip's own green in the new one.
+ */
+@Composable
+private fun lookBarGround(): Color = if (lookTokens.look == AppLook.Pqp) {
+    MaterialTheme.colorScheme.surfaceContainerLowest
+} else {
+    Color.Transparent
 }
 
 /** The two yeses the Baú row needs (see `ChannelsScreen`), asked for a push tap. */

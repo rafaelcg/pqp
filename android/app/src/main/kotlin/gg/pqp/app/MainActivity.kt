@@ -5,7 +5,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import gg.pqp.app.core.SessionPhase
+import gg.pqp.app.look.lookFor
 import gg.pqp.app.ui.PqpApp
 import gg.pqp.app.ui.theme.Palette
 import gg.pqp.app.ui.theme.PqpTheme
@@ -61,7 +67,17 @@ class MainActivity : ComponentActivity() {
         app.push.onActivityIntent(intent)
 
         setContent {
-            PqpTheme {
+            val phase by app.session.phase.collectAsStateWithLifecycle()
+            val look = lookFor(phase, app.look.memory.lastLook)
+            LaunchedEffect(phase, look) {
+                if (phase !is SessionPhase.Launching && phase !is SessionPhase.Failed) app.look.memory.lastLook = look
+            }
+            // A look picked on the web shows up when the app comes to the front.
+            LifecycleStartEffect(Unit) {
+                app.look.refresh()
+                onStopOrDispose { }
+            }
+            PqpTheme(look = look) {
                 PqpApp(
                     session = app.session,
                     voice = app.voice,

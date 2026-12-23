@@ -407,6 +407,11 @@
     <string name="you_title">You</string>
     <string name="you_backend">Server</string>
     <string name="you_version">Version</string>
+    <string name="appearance_title">Appearance</string>
+    <string name="appearance_classic">Classic</string>
+    <string name="appearance_pqp">pqp (new)</string>
+    <string name="appearance_hint">Changes pqp on all your devices.</string>
+    <string name="appearance_failed">Couldn\'t save. Try again.</string>
     <string name="you_voice_title">Voice</string>
     <string name="you_blocked_users">Blocked users</string>
 

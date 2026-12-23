@@ -57,11 +57,13 @@ import gg.pqp.app.social.SocialRepository
 import gg.pqp.app.ui.components.ChromeDivider
 import gg.pqp.app.ui.components.EmptyState
 import gg.pqp.app.ui.components.pqpLargeTopBarColors
+import gg.pqp.app.ui.theme.LookPage
 import gg.pqp.app.ui.theme.Motion
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
 import gg.pqp.app.ui.theme.TabularFigures
+import gg.pqp.app.ui.theme.lookTokens
 import kotlinx.coroutines.launch
 
 /**
@@ -144,8 +146,8 @@ fun ConversationsScreen(
                 // Material's `primaryContainer` default, which on this palette
                 // is `SignalDim`, and `SignalDim` is reserved for the pressed
                 // state of something lime.
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                containerColor = lookTokens.accentFill,
+                contentColor = lookTokens.onAccentFill,
                 modifier = Modifier.testTag("dms.new"),
             )
         },
@@ -188,24 +190,26 @@ fun ConversationsScreen(
         }
     }
 
-    closing?.let { conversation ->
-        val title = conversationTitle(conversation)
-        AlertDialog(
-            onDismissRequest = { closing = null },
-            title = { Text(stringResource(R.string.dms_close_prompt, title)) },
-            text = { Text(stringResource(R.string.dms_close_explanation)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        closing = null
-                        scope.launch { social.closeConversation(conversation.channelId) }
-                    },
-                ) { Text(stringResource(R.string.dms_close)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { closing = null }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
+    LookPage {
+        closing?.let { conversation ->
+            val title = conversationTitle(conversation)
+            AlertDialog(
+                onDismissRequest = { closing = null },
+                title = { Text(stringResource(R.string.dms_close_prompt, title)) },
+                text = { Text(stringResource(R.string.dms_close_explanation)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            closing = null
+                            scope.launch { social.closeConversation(conversation.channelId) }
+                        },
+                    ) { Text(stringResource(R.string.dms_close)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { closing = null }) { Text(stringResource(R.string.cancel)) }
+                },
+            )
+        }
     }
 }
 

@@ -273,7 +273,12 @@ localStorage.setItem("pqp:look-preview", "1")
 sends it, or the PATCH is a 400. The tile follows a field only the new server
 sends, so the order takes care of itself; the console key skips that check, so
 use it after the API deploy. An older web tab draws an unknown look as
-`signal`. The phone apps do not read `appearance`.
+`signal`.
+
+**On Android.** The native app reads `appearance` from `GET /api/me` and paints
+two looks: this one for `"pqp"`, and its own look for every other value,
+unknown ones included. Builds from before that ignore the key. How it works:
+[`ANDROID_DESIGN.md`](./ANDROID_DESIGN.md), "The new pqp look".
 
 ## Later stages (upside, not scoped here)
 
