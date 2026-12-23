@@ -453,7 +453,7 @@ struct BauFollowSheet: View {
                     .frame(minHeight: 44)
                     .foregroundStyle(Palette.onSignal)
                 }
-                .listRowBackground(picker.canSubmit ? Palette.signal : Palette.signal.opacity(0.35))
+                .listRowBackground(picker.canSubmit ? Palette.signalFill : Palette.signalFill.opacity(0.35))
                 .disabled(!picker.canSubmit || model.isSubmitting)
                 .accessibilityIdentifier("bau.follow.submit")
             }

@@ -297,6 +297,8 @@ private struct PinnedDarkScreen: ViewModifier {
 }
 
 private struct AppLookRoot: ViewModifier {
+    @Environment(\.colorScheme) private var shown
+
     func body(content: Content) -> some View {
         let store = LookStore.shared
         content
@@ -307,6 +309,12 @@ private struct AppLookRoot: ViewModifier {
             .onChange(of: store.colorScheme) { _, scheme in
                 // After SwiftUI's own pass, which puts the old value back.
                 Task { @MainActor in LookChrome.brighten(scheme) }
+            }
+            // `brighten` pins an open sheet, so a phone that changes under it
+            // has to be passed on.
+            .onChange(of: shown) {
+                guard store.colorScheme == nil else { return }
+                Task { @MainActor in LookChrome.brighten(nil) }
             }
     }
 }

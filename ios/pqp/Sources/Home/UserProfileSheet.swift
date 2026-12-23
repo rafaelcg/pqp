@@ -1053,14 +1053,14 @@ struct TimeoutComposer: View {
                     } label: {
                         Text("Time out \(name)")
                             .font(Typography.bodyMedium)
-                            .foregroundStyle(Palette.paper)
+                            .foregroundStyle(Palette.onLiveBadge)
                             .frame(maxWidth: .infinity)
                             .frame(height: 50)
                             .background(
                                 RoundedRectangle(
                                     cornerRadius: Metrics.cornerRadiusSmall,
                                     style: .continuous
-                                ).fill(Palette.danger)
+                                ).fill(Palette.dangerFill)
                             )
                     }
                     .buttonStyle(.plain)
