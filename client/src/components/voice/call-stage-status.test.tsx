@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { VoiceState } from "@/hooks/use-voice";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { RealtimeStatus } from "@/lib/realtime";
+import { translateMessage } from "@/lib/i18n";
 import {
   resetHideScreenPreviewForTests,
   setHideScreenPreview,
@@ -248,6 +249,34 @@ describe("a share with no sound", () => {
     render(state({ peerShare: "apart", usingSfu: true }));
     act(() => void vi.advanceTimersByTime(3100));
     expect(get("stage-peer-share-no-sound")).toBeNull();
+  });
+});
+
+describe("a share's sound, in the classic look", () => {
+  beforeEach(() => act(() => setRedesignFlag(false)));
+  // The "(no sound)" beside the presenter's name, found by its explanation.
+  const saysSilent = () =>
+    document.querySelector(
+      `button[aria-label="${translateMessage("voice.share.noAudioTooltip")}"]`,
+    ) !== null;
+
+  it("hears a share whose sound is a stream of its own, as on LiveKit", () => {
+    render(state({ peerShare: "apart", usingSfu: true }));
+    expect(saysSilent()).toBe(false);
+  });
+
+  it("hears a share whose sound rides with the picture, as in the mesh", () => {
+    render(state({ peerShare: "loud" }));
+    expect(saysSilent()).toBe(false);
+  });
+
+  it("follows a separate sound that arrives late and then stops", () => {
+    render(state({ peerShare: "silent", usingSfu: true }));
+    expect(saysSilent()).toBe(true);
+    render(state({ peerShare: "apart", usingSfu: true }));
+    expect(saysSilent()).toBe(false);
+    render(state({ peerShare: "silent", usingSfu: true }));
+    expect(saysSilent()).toBe(true);
   });
 });
 
