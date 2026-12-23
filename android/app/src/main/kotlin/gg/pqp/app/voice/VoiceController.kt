@@ -1158,11 +1158,7 @@ class VoiceController(
         // exactly the person who must not be offered the button.
         val canStream = rule.canSpeak && canStreamFrom(frame)
         engine.setCanPublishAudio(rule.canSpeak)
-        // The engine gets told too, and not only the UI. On the SFU the publish
-        // grant lives in a token that outlives a revocation, so the transport
-        // has to hold the live answer or a revoked presenter can publish again.
-        engine.setCanPublishScreen(canStream)
-        // Told on every `welcome`, same reasoning as the two calls above: a
+        // Told on every `welcome`, same reasoning as the call above: a
         // fresh engine remembers nothing about the join that is about to
         // call `start` on it.
         engine.setTolerateMicrophonePublishFailure(toleratesMicrophonePublishFailure)
@@ -1192,6 +1188,12 @@ class VoiceController(
         )
 
         engine.start(peerId, pendingIce)
+        // The engine gets told too, and not only the UI. On the SFU the publish
+        // grant lives in a token that outlives a revocation, so the transport
+        // has to hold the live answer or a revoked presenter can publish again.
+        // AFTER `start`, which on the SFU begins with `stop` and puts the stage
+        // back to refused.
+        engine.setCanPublishScreen(canStream)
         engine.setMuted(_state.value.muted || _state.value.deafened)
         peers.forEach { engine.addPeer(it.peerId) }
 
@@ -1277,12 +1279,8 @@ class VoiceController(
         peerMedia.clear()
 
         // Before any media is built, exactly as on `welcome`: a fresh engine
-        // starts out knowing nothing, so both answers have to be told again.
-        // The screen one matters more here than it looks: the new engine mints
-        // a NEW token, and a presenter whose stage was revoked before the
-        // promotion must not get it back because the room grew.
+        // starts out knowing nothing, so it has to be told again.
         engine.setCanPublishAudio(_state.value.canSpeak)
-        engine.setCanPublishScreen(_state.value.screenShareSupported)
         // Same reasoning: a promotion mid-call swaps in a fresh engine that
         // remembers nothing about the tolerance the original join asked for.
         engine.setTolerateMicrophonePublishFailure(toleratesMicrophonePublishFailure)
@@ -1313,6 +1311,10 @@ class VoiceController(
         )
 
         engine.start(plan.peerId, pendingIce)
+        // After `start`, which wipes it. The new engine mints a NEW token, and
+        // a presenter whose stage was revoked before the promotion must not get
+        // it back because the room grew.
+        engine.setCanPublishScreen(_state.value.screenShareSupported)
         engine.setMuted(_state.value.muted || _state.value.deafened)
         engine.setDeafened(_state.value.deafened, _state.value.muted)
         plan.participants.forEach { engine.addPeer(it.peerId) }
