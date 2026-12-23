@@ -285,7 +285,8 @@ import type { AudienceModeHostControls } from "@/components/voice/audience-mode"
 import { useVoiceConfig } from "@/hooks/use-voice-config";
 import { useForumConfig } from "@/hooks/use-forum-config";
 import { useAppsSessionsSync } from "@/hooks/use-apps-sessions-sync";
-import { AppLauncher } from "@/components/apps/app-launcher";
+import { AppLauncher, type AppLauncherMenuTrigger } from "@/components/apps/app-launcher";
+import { CallAppsProvider } from "@/components/apps/call-apps";
 import { AppsHint } from "@/components/layout/apps-hint";
 import { isAppsHintSeen } from "@/lib/apps/apps-hint";
 import { ForumAnnouncementHint } from "@/components/layout/forum-announcement-hint";
@@ -13082,6 +13083,44 @@ function MainAppContent({
     }
   };
 
+  // The apps launcher for the open channel, built once and opened from two
+  // places: the composer, and (new look) the bar of the call in this channel.
+  const appsLauncher =
+    selectedChannel &&
+    selectedChannel.kind === "server" &&
+    selectedServerId &&
+    (selectedChannel.type === "text" || selectedChannel.type === "voice") &&
+    !isWatchPartySplit
+      ? (buttonClassName: string | undefined, menu?: AppLauncherMenuTrigger) => (
+          <AppLauncher
+            key={selectedChannel.id}
+            menuTrigger={menu}
+            serverId={selectedServerId}
+            channelId={selectedChannel.id}
+            channelName={selectedChannel.name}
+            channelType={selectedChannel.type as "text" | "voice"}
+            viewerId={user?.id ?? null}
+            canStart={
+              perms.serverBits === 0n ||
+              perms.can(Permission.USE_APPS, selectedChannel.id)
+            }
+            canManageChannels={
+              perms.serverBits === 0n ||
+              perms.can(Permission.MANAGE_CHANNELS, selectedChannel.id)
+            }
+            canManageServer={canManageServer}
+            people={messageAuthors}
+            buttonClassName={buttonClassName}
+            disabled={!selectedChannelId || messagesLoading}
+            builtIns={appLauncherBuiltIns}
+            onRequestAccess={() => {
+              setSettingsSection("feedback");
+              setSettingsOpen(true);
+            }}
+          />
+        )
+      : undefined;
+
   const channelHeaderTools = selectedChannel ? (
     <>
           {canScheduleSession && foldOnPhone(
@@ -13875,6 +13914,13 @@ function MainAppContent({
         chatShortcut={formatBinding(shortcutBindings.toggleAppChat)}
         onPaneChange={setAppPaneOnScreen}
       >
+      <CallAppsProvider
+        value={
+          appsLauncher && voiceState.voiceChannelId === selectedChannel.id
+            ? (trigger) => appsLauncher(undefined, trigger)
+            : null
+        }
+      >
       <CallDockProvider
         viewingChannelId={selectedChannel.id}
         onOccupiedChange={setCallDockOnScreen}
@@ -14564,45 +14610,12 @@ function MainAppContent({
         music={
           musicBarInComposer && canSendHere ? <MusicComposer voiceState={voiceState} /> : undefined
         }
-        appsLauncher={
-          selectedChannel.kind === "server" &&
-          selectedServerId &&
-          (selectedChannel.type === "text" || selectedChannel.type === "voice") &&
-          !isWatchPartySplit
-            ? (buttonClassName, menu) => (
-                <AppLauncher
-                  key={selectedChannel.id}
-                  menuTrigger={menu}
-                  serverId={selectedServerId}
-                  channelId={selectedChannel.id}
-                  channelName={selectedChannel.name}
-                  channelType={selectedChannel.type as "text" | "voice"}
-                  viewerId={user?.id ?? null}
-                  canStart={
-                    perms.serverBits === 0n ||
-                    perms.can(Permission.USE_APPS, selectedChannel.id)
-                  }
-                  canManageChannels={
-                    perms.serverBits === 0n ||
-                    perms.can(Permission.MANAGE_CHANNELS, selectedChannel.id)
-                  }
-                  canManageServer={canManageServer}
-                  people={messageAuthors}
-                  buttonClassName={buttonClassName}
-                  disabled={!selectedChannelId || messagesLoading}
-                  builtIns={appLauncherBuiltIns}
-                  onRequestAccess={() => {
-                    setSettingsSection("feedback");
-                    setSettingsOpen(true);
-                  }}
-                />
-              )
-            : undefined
-        }
+        appsLauncher={appsLauncher}
       />
       </div>
       </CallSplit>
       </CallDockProvider>
+      </CallAppsProvider>
       </AppSessionLayout>
     </FileDropZone>
   ) : null;

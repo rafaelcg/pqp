@@ -149,6 +149,10 @@ const CONTRAST_PAIRS = [
   { fg: "--color-field-border", bg: "--color-field", floor: 3.0, label: "text field edge on its fill", redesign: true },
   { fg: "--color-field-border", bg: "--color-surface-2", floor: 3.0, label: "text field edge on a dialog", redesign: true },
   { fg: "--color-field-border", bg: "--color-pane-main", floor: 3.0, label: "text field edge on the conversation pane", redesign: true },
+  { fg: "--app-run-on", bg: "--app-run-fill", floor: 4.5, label: "a running app's icon and name on its yellow", redesign: true },
+  { fg: "--app-run-on", bg: "--app-run-fill-hover", floor: 4.5, label: "the same, hovered", redesign: true },
+  { fg: "--app-run-text", bg: "--color-pane-main", floor: 4.5, label: "a running app named on the conversation pane", redesign: true },
+  { fg: "--app-run-text", bg: "--color-pane-side", floor: 4.5, label: "a running app named on a side pane", redesign: true },
 ];
 
 /**
@@ -191,6 +195,10 @@ const FRAME_PAIRS = {
     { fg: "--color-danger", bg: "--card-bg", floor: 3.0, label: "hang up on the call card" },
     { fg: "--color-accent", bg: "--color-row-selected", floor: 3.0, label: "focus ring on the open channel" },
     { fg: "--color-field-border", bg: "--color-field", floor: 3.0, label: "a field's edge in the sidebar" },
+    { fg: "--app-run-text", bg: "--color-pane-side", floor: 4.5, label: "Na Locadora beside a name" },
+    { fg: "--app-run-text", bg: "--card-bg", floor: 4.5, label: "a running app's row" },
+    { fg: "--app-run-text", bg: "--card-row-hover", floor: 4.5, label: "a running app's row, hovered" },
+    { fg: "--app-run-on", bg: "--app-run-fill", floor: 4.5, label: "the app you are in" },
   ],
   rail: [
     { fg: "--color-text", bg: "--color-canvas", floor: 4.5, label: "text on the rail" },
@@ -681,6 +689,24 @@ function redesignLayer(look, isLight) {
     : `:root\\[data-redesign\\]:where\\(\\[data-appearance="${look}"\\]:not\\(\\[data-theme="light"\\]\\)\\)`;
   return readTokens(css, new RegExp(`${selector}\\s*\\{([\\s\\S]*?)\\n\\}`));
 }
+/*
+ * A running app's yellow is one colour in every look, so it is declared in the
+ * redesign's shared blocks and not per look. Only those tokens are taken from
+ * there: the rest are mixes the pairs do not measure.
+ */
+const sharedAppTokens = (selector) => {
+  const tokens = Object.fromEntries(
+    Object.entries(
+      readTokens(css, new RegExp(`,\\n${selector}\\s*\\{([\\s\\S]*?)\\n\\}`)),
+    ).filter(([token]) => token.startsWith("--app-run-")),
+  );
+  if (Object.keys(tokens).length === 0) {
+    throw new Error(`theme-tokens: no --app-run-* tokens in ${selector}`);
+  }
+  return tokens;
+};
+const appRunDark = sharedAppTokens(":root\\[data-redesign\\]");
+const appRunLight = sharedAppTokens(':root\\[data-redesign\\]\\[data-theme="light"\\]');
 for (const name of Object.keys(themes)) {
   const isLight = name === "light" || name.endsWith("-light");
   const look = name === "dark" || name === "light" ? "signal" : name.replace(/-(dark|light)$/, "");
@@ -688,7 +714,12 @@ for (const name of Object.keys(themes)) {
   if (look === "signal" && Object.keys(layer).length === 0) {
     throw new Error(`theme-tokens: no redesign block for Clássico ${isLight ? "light" : "dark"}`);
   }
-  themes[`redesign-${name}`] = { ...themes[name], ...layer };
+  themes[`redesign-${name}`] = {
+    ...themes[name],
+    ...layer,
+    ...appRunDark,
+    ...(isLight ? appRunLight : {}),
+  };
 }
 
 const contrastBlock = readTokens(

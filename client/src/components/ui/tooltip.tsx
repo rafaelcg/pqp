@@ -84,7 +84,7 @@ const COLLISION_PADDING = 8;
  */
 const TooltipContainerContext = createContext<HTMLElement | null>(null);
 
-function currentFullscreenHost(): HTMLElement | null {
+export function currentFullscreenHost(): HTMLElement | null {
   if (typeof document === "undefined") {
     return null;
   }

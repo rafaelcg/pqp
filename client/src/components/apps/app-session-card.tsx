@@ -92,11 +92,11 @@ export const AppSessionCard = memo(function AppSessionCard({
         // The card tokens under the redesign; ended keeps its dashed edge.
         "redesign:p-4",
         !ended && "redesign:[--app-face-cut:var(--card-bg-solid)]",
+        // Being in it is said by the words and the button, not by a lime edge:
+        // the icon is yellow while the app runs and nothing else changes.
         ended
           ? "redesign:border-[color:var(--app-card-edge)]"
-          : inside
-            ? "redesign:bg-[color:var(--card-bg)]"
-            : "redesign:border-[color:var(--card-border)] redesign:bg-[color:var(--card-bg)]",
+          : "redesign:border-[color:var(--card-border)] redesign:bg-[color:var(--card-bg)]",
         fresh && "app-card-in",
         settling && "app-card-settle",
       )}
@@ -217,10 +217,10 @@ function CardHead({ model }: { model: CardModel }) {
     model.kind === "live" ? subtitleText(model.subtitle, t) : endedLine(model, t);
   return (
     <div className="flex items-center gap-3">
-      <AppIconTile icon={model.app.icon} dimmed={ended} />
+      <AppIconTile icon={model.app.icon} dimmed={ended} running={!ended} className="redesign:sm:h-11 redesign:sm:w-11" />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <p className={cn("min-w-0 truncate font-display text-sm font-bold leading-5 text-text", ended && "redesign:text-text-secondary")}>
+          <p className={cn("min-w-0 truncate font-display text-sm font-bold leading-5 text-text redesign:text-base", ended && "redesign:text-text-secondary")}>
             {cardTitle(model, t)}
           </p>
           {ended && model.disabled ? (

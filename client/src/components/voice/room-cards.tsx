@@ -316,7 +316,7 @@ export function RoomCards({
           </button>
         </li>
       )}
-      {alone && <AloneCard style={cell} />}
+      {alone && <AloneCard style={cell} short={sized && cardHeight < ALONE_FULL_MIN} />}
     </ul>
   );
   return (
@@ -548,13 +548,18 @@ function RoomCardBadge({
   );
 }
 
+/** Below this the whole card does not fit, and its text ran under the dock. */
+const ALONE_FULL_MIN = 176;
+
 /**
  * Alone in the room: what to do next, instead of an empty half of the grid.
  * The invite copies the same seven-day link the "Chama mais 2" hint does, and
  * only for somebody who may create one (`CREATE_INVITE`, checked again by the
  * API). The music button opens the queue, the thing a room does while it waits.
+ * `short`: beside an app the card is about 90 px tall, so it keeps the title
+ * and the invite and nothing else.
  */
-function AloneCard({ style }: { style?: CSSProperties }) {
+function AloneCard({ style, short }: { style?: CSSProperties; short: boolean }) {
   const { t, locale } = useTranslation();
   const { serverId, canCreateInvite } = useBringFriendsServer();
   const [state, setState] = useState<"idle" | "busy" | "copied" | "failed">(
@@ -592,12 +597,21 @@ function AloneCard({ style }: { style?: CSSProperties }) {
     <li
       data-testid="room-cards-alone"
       style={style}
-      className="flex min-h-0 min-w-0 flex-col items-center justify-center gap-3 rounded-[var(--call-tile-radius)] border border-dashed border-[color:var(--card-border)] p-4 text-center"
+      className={cn(
+        "flex min-h-0 min-w-0 flex-col items-center justify-center rounded-[var(--call-tile-radius)] border border-dashed border-[color:var(--card-border)] text-center",
+        short ? "gap-2 p-2" : "gap-3 p-4",
+      )}
     >
       <p className="text-sm font-semibold text-text">
         {t("voice.room.alone.title")}
       </p>
-      <p className="max-w-xs text-xs text-text-secondary" role="status">
+      <p
+        className={cn(
+          "max-w-xs text-xs text-text-secondary",
+          short && state !== "failed" && "sr-only",
+        )}
+        role="status"
+      >
         {state === "failed"
           ? t("invite.hint.bringFriends.failed")
           : t(
@@ -620,15 +634,17 @@ function AloneCard({ style }: { style?: CSSProperties }) {
               : t("invite.hint.bringFriends.cta")}
           </Button>
         )}
-        <Button
-          size="sm"
-          variant="secondary"
-          data-testid="room-cards-music"
-          onClick={() => setMusicOpen(true)}
-        >
-          <Icon icon={MusicNotes} kind="object" size="sm" />
-          {t("music.open")}
-        </Button>
+        {short && canInvite ? null : (
+          <Button
+            size="sm"
+            variant="secondary"
+            data-testid="room-cards-music"
+            onClick={() => setMusicOpen(true)}
+          >
+            <Icon icon={MusicNotes} kind="object" size="sm" />
+            {t("music.open")}
+          </Button>
+        )}
       </div>
     </li>
   );

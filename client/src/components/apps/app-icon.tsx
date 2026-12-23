@@ -66,23 +66,38 @@ export function appIconFor(id: string): LucideIcon {
   return (ICONS as Record<string, LucideIcon>)[id] ?? Sparkles;
 }
 
-/** The rounded tile an app wears everywhere: 40px (44px on a phone), icon 20px. */
+/** The icon's redesign glyph, for a tile drawn in another shape. */
+export function appGlyphFor(id: string): PhosphorIcon {
+  return (ICONS_REDESIGN as Record<string, PhosphorIcon>)[id] ?? Sparkle;
+}
+
+/**
+ * The rounded tile an app wears everywhere: 40px (44px on a phone), icon 20px.
+ *
+ * Under the redesign `running` paints it yellow (an app that is on, and nothing
+ * else); without it the tile is a quiet neutral.
+ */
 export function AppIconTile({
   icon,
   className,
   dimmed = false,
+  running = false,
 }: {
   icon: string;
   className?: string;
   dimmed?: boolean;
+  running?: boolean;
 }) {
   const Icon = appIconFor(icon);
-  const IconOn = (ICONS_REDESIGN as Record<string, PhosphorIcon>)[icon] ?? Sparkle;
+  const IconOn = appGlyphFor(icon);
   return (
     <span
       aria-hidden
       className={cn(
         "flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-accent-soft text-on-accent-soft sm:h-10 sm:w-10 redesign:rounded-[var(--radius-card)]",
+        running && !dimmed
+          ? "redesign:bg-[color:var(--app-run-fill)] redesign:text-[color:var(--app-run-on)]"
+          : "redesign:bg-surface-3 redesign:text-text-secondary",
         dimmed && "bg-surface-2 text-text-tertiary",
         className,
       )}

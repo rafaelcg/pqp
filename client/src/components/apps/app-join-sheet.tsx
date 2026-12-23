@@ -199,7 +199,7 @@ export function AppJoinSheet(props: AppJoinSheetProps) {
           ) : null}
 
           <div className="flex items-center gap-3">
-            <AppIconTile icon={app.icon} className="h-11 w-11 sm:h-11 sm:w-11" />
+            <AppIconTile icon={app.icon} running className="h-11 w-11 sm:h-11 sm:w-11" />
             <div className="min-w-0">
               <p className="text-xs text-text-tertiary">{t("apps.join.youAppearAs")}</p>
               <div className="mt-0.5 flex items-center gap-2">

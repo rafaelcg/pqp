@@ -58,6 +58,7 @@ import {
 } from "@phosphor-icons/react";
 import { formatBadgeCount } from "@/lib/badge-count";
 import {
+  Fragment,
   forwardRef,
   memo,
   useEffect,
@@ -93,6 +94,7 @@ import {
 } from "@pqp/shared";
 import type { ChannelLive } from "@/hooks/use-voice";
 import type { ChannelMusicTrack } from "@pqp/shared";
+import { AppRailItem, AppSidebarRow } from "@/components/apps/app-sidebar-row";
 import { raisedHandPositions } from "@/components/voice/hand-position-badge";
 import { ChannelMusicCard } from "@/components/voice/channel-music-card";
 import { LivePartyBlock } from "@/components/watch-party/live-party-block";
@@ -1084,8 +1086,8 @@ export const ChannelList = memo(function ChannelList({
               )}
             >
               {group.channels.map((channel) => (
+                <Fragment key={channel.id}>
                 <ChannelRailItem
-                  key={channel.id}
                   channel={channel}
                   selected={selectedChannelId === channel.id}
                   connected={activeVoiceChannelId === channel.id}
@@ -1105,6 +1107,12 @@ export const ChannelList = memo(function ChannelList({
                       : undefined
                   }
                 />
+                <AppRailItem
+                  channel={channel}
+                  viewerId={currentUserId}
+                  onOpenChannel={() => onSelectChannel(channel.id)}
+                />
+                </Fragment>
               ))}
             </div>
           ))}
@@ -1116,6 +1124,49 @@ export const ChannelList = memo(function ChannelList({
 
   function toggleCollapsed(categoryId: string) {
     setCollapsed(toggleCollapsedCategory(categoryId));
+  }
+
+  function openAppChannel(channel: Channel) {
+    onSelectChannel(channel.id);
+    onMobileClose?.();
+  }
+
+  /** Names and faces for an app's row: the member list, or the call's roster. */
+  function appPerson(userId: string) {
+    const member = memberById.get(userId);
+    if (member) {
+      return { displayName: member.nickname || member.displayName || "?", avatarUrl: member.avatarUrl };
+    }
+    for (const people of Object.values(voiceOccupancy)) {
+      const seated = people.find((one) => one.userId === userId);
+      if (seated) {
+        return { displayName: seated.displayName, avatarUrl: seated.avatarUrl };
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * What a folded header still shows of the channels it hides: the apps running
+   * in them, one row each. Folding a section is "I do not need these names",
+   * not "do not tell me friends are playing"; a muted channel stays quiet.
+   */
+  function foldedAppRows(all: readonly Channel[], shown: readonly Channel[]) {
+    if (all.length === shown.length) {
+      return null;
+    }
+    return all
+      .filter((channel) => !shown.includes(channel))
+      .map((channel) => (
+        <AppSidebarRow
+          key={`app:${channel.id}`}
+          channel={channel}
+          viewerId={currentUserId}
+          person={appPerson}
+          onOpenChannel={() => openAppChannel(channel)}
+          folded
+        />
+      ));
   }
 
   function foldFor(channels: Channel[], key: string) {
@@ -2010,6 +2061,13 @@ export const ChannelList = memo(function ChannelList({
           onDragOverRow={(event) => handleRowDragOver(event, channel)}
           onDrop={() => handleRowDrop(channel)}
         />
+        {/* A running app (the new look only): the row under its channel. */}
+        <AppSidebarRow
+          channel={channel}
+          viewerId={currentUserId}
+          person={appPerson}
+          onOpenChannel={() => openAppChannel(channel)}
+        />
         {/* --- threads --- nested under the channel they hang off, the same
             shape the voice occupants below use. */}
         {(threadsByChannel[channel.id]?.length ?? 0) > 0 && onOpenThread && (
@@ -2300,7 +2358,10 @@ export const ChannelList = memo(function ChannelList({
             />
           ) : null
         ) : (
-          shown.map((channel) => renderRow(channel, kids))
+          <>
+            {shown.map((channel) => renderRow(channel, kids))}
+            {foldedAppRows(kids, shown)}
+          </>
         )}
       </div>
     );
@@ -2678,6 +2739,7 @@ export const ChannelList = memo(function ChannelList({
                 {pinnedFold.shown.map((channel) =>
                   renderRow(channel, visibleFavs, true),
                 )}
+                {foldedAppRows(visibleFavs, pinnedFold.shown)}
               </PinnedChannelsSection>
             )}
 
@@ -2838,6 +2900,7 @@ export const ChannelList = memo(function ChannelList({
               }}
             >
               {textFold.shown.map((channel) => renderRow(channel, topLevelText))}
+              {foldedAppRows(topLevelText, textFold.shown)}
             </ChannelSection>
             )}
 
@@ -2874,6 +2937,7 @@ export const ChannelList = memo(function ChannelList({
               {voiceFold.shown.map((channel) =>
                 renderRow(channel, topLevelVoice),
               )}
+              {foldedAppRows(topLevelVoice, voiceFold.shown)}
             </ChannelSection>
             )}
 
@@ -2960,7 +3024,10 @@ export const ChannelList = memo(function ChannelList({
                       />
                       <div id={bodyId} className="ml-2 border-l border-border/70 pl-2">
                           {categoryFold.collapsed ? (
-                            categoryFold.shown.map((channel) => renderRow(channel, kids))
+                            <>
+                              {categoryFold.shown.map((channel) => renderRow(channel, kids))}
+                              {foldedAppRows(kids, categoryFold.shown)}
+                            </>
                           ) : kids.length === 0 ? (
                             // The empty-category placeholder is itself a drop
                             // target. Without these handlers a channel dragged
