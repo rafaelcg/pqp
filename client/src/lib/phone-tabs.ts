@@ -46,11 +46,17 @@ export function storePhoneTab(tab: PhoneTab): void {
 export function landingPhoneTab({
   stored,
   arrivedForPerson,
+  firstSteps = false,
 }: {
   stored: PhoneTab | null;
   arrivedForPerson: boolean;
+  /**
+   * The redesign, for somebody in no server who has not put the first-run
+   * checklist away: it stands on Conversas, and Servidores has nothing yet.
+   */
+  firstSteps?: boolean;
 }): PhoneTab {
-  if (arrivedForPerson) {
+  if (arrivedForPerson || firstSteps) {
     return "conversas";
   }
   return stored ?? "servidores";

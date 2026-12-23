@@ -11597,7 +11597,16 @@ function MainAppContent({
         setPhoneTab(openedOnConversation ? "conversas" : "servidores");
         return;
       }
-      selectPhoneTab(phoneTab);
+      selectPhoneTab(
+        landingPhoneTab({
+          stored: phoneTab,
+          arrivedForPerson: false,
+          firstSteps:
+            redesign &&
+            servers.length === 0 &&
+            !user?.preferences?.firstRunDismissedAt,
+        }),
+      );
     }, 300);
     return () => window.clearTimeout(timer);
     // Once, when the shell and the boot are both ready; later tabs are taps.

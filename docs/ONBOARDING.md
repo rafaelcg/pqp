@@ -19,7 +19,8 @@ The first-run checklist does appear, because it is the page and not a hint. It
 has the same steps, stamp and rules as below, drawn as one obvious next step
 with the later ones a line each. It is on the friends home on a wide window and
 in place of the empty Conversas list on a phone, where "Nova conversa" steps
-aside for it. It is never drawn over a chat.
+aside for it. Somebody in no server lands on that tab until the checklist is
+put away. It is never drawn over a chat.
 
 The notification offer, the listing nudge and a Baú post still take the
 corner. With the toggle off, every surface below works as before.
