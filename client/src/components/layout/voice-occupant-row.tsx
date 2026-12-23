@@ -234,7 +234,8 @@ export function VoiceOccupantRow({
             muted={person.muted || person.deafened}
             size="sm"
           />
-          <span className="flex min-w-0 flex-1 flex-col">
+          {/* Under the new look the app sits beside the name, on the one line. */}
+          <span className="flex min-w-0 flex-1 flex-col redesign:flex-row redesign:items-baseline redesign:gap-2">
             <span className="flex min-w-0 items-center gap-1.5">
               <span
                 className={cn(
@@ -253,7 +254,7 @@ export function VoiceOccupantRow({
             </span>
             {appLine ? (
               <span
-                className="block truncate text-[11px] leading-4 text-text-tertiary redesign:text-xs redesign:text-[color:var(--list-row-detail)]"
+                className="block truncate text-[11px] leading-4 text-text-tertiary redesign:min-w-0 redesign:shrink-[2] redesign:text-xs redesign:text-[color:var(--app-run-text)]"
                 data-voice-occupant-app={person.userId}
               >
                 {appLine}

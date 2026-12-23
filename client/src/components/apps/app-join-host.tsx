@@ -273,7 +273,7 @@ export function AppJoinHost({ serverId, viewerId, people }: AppJoinHostProps) {
             toast.leaving ? "animate-toast-out" : "animate-toast-in",
           )}
         >
-          <AppIconTile icon={app?.icon ?? "sparkles"} className="h-8 w-8 sm:h-8 sm:w-8 redesign:mx-1" />
+          <AppIconTile icon={app?.icon ?? "sparkles"} running className="h-8 w-8 sm:h-8 sm:w-8 redesign:mx-1" />
           <p className="min-w-0 flex-1 text-sm text-text">
             {t("apps.join.toast", { app: toast.app })}
           </p>

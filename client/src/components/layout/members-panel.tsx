@@ -302,7 +302,7 @@ function MemberRow({
             </span>
             {appLine && (
               <span
-                className="block truncate text-[11px] text-paper-muted"
+                className="block truncate text-[11px] text-paper-muted redesign:text-xs redesign:text-[color:var(--app-run-text)]"
                 title={appLine}
                 data-member-app-presence={member.id}
               >

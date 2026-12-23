@@ -21,11 +21,14 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import { createPortal } from "react-dom";
+import { FilmSlate, MusicNotes, type Icon as PhosphorIcon } from "@phosphor-icons/react";
 import type { AppSessionSummary } from "@pqp/shared";
-import { AppIconTile, appIconFor } from "@/components/apps/app-icon";
+import { AppIconTile, appGlyphFor, appIconFor } from "@/components/apps/app-icon";
 import { Avatars, countText } from "@/components/apps/app-session-card";
 import { Button } from "@/components/ui/button";
-import { Tooltip } from "@/components/ui/tooltip";
+import { IconSwap } from "@/components/ui/icon";
+import { currentFullscreenHost, Tooltip } from "@/components/ui/tooltip";
 import { useAppsConfig, loadAppsConfig } from "@/hooks/use-apps-config";
 import { useSmUp } from "@/hooks/use-sm-up";
 import { AppStartError, startAppSessionRequest } from "@/lib/apps/api";
@@ -50,6 +53,7 @@ import {
   type TileSize,
 } from "@/lib/apps/launcher-model";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
+import { useRedesign } from "@/lib/redesign";
 import { cn } from "@/lib/utils";
 import { SHEET_SURFACE } from "@/components/ui/sheet";
 
@@ -124,6 +128,9 @@ export function resetAppStartsForTests() {
 
 const PANEL_WIDTH = 620;
 const GRID_COLUMNS = 3;
+/** The new look: two columns of larger tiles, and the action under the detail. */
+const PANEL_WIDTH_REDESIGN = 600;
+const GRID_COLUMNS_REDESIGN = 2;
 
 export interface AppLauncherBuiltIns {
   /** Música: opens the queue sheet. Present when the music queue exists in this build. */
@@ -170,7 +177,12 @@ export interface AppLauncherProps {
 export interface AppLauncherMenuTrigger {
   anchor: React.RefObject<HTMLElement | null>;
   openRequest: number;
-  onState: (state: { available: boolean; running: boolean }) => void;
+  onState: (state: { available: boolean; running: boolean; open: boolean }) => void;
+  /**
+   * From a bar that clips and can be fullscreen (the call's): the panel floats
+   * over the page above the anchor instead of hanging from the composer.
+   */
+  floating?: boolean;
 }
 
 type StartState =
@@ -217,18 +229,22 @@ export function AppLauncher({
   const running = Boolean(live);
   const onMenuState = menuTrigger?.onState;
   useEffect(() => {
-    onMenuState?.({ available, running });
-  }, [onMenuState, available, running]);
+    onMenuState?.({ available, running, open });
+  }, [onMenuState, available, running, open]);
+  const floating = menuTrigger?.floating === true;
+  const openRef = useRef(open);
+  openRef.current = open;
   const openRequest = menuTrigger?.openRequest ?? 0;
   const lastRequest = useRef(openRequest);
   useEffect(() => {
     if (openRequest !== lastRequest.current) {
       lastRequest.current = openRequest;
       if (available) {
-        setOpen(true);
+        // The composer's row always opens; a bar's button is a toggle.
+        setOpen(floating ? !openRef.current : true);
       }
     }
-  }, [openRequest, available, setOpen]);
+  }, [openRequest, available, floating, setOpen]);
 
   // Nothing at all while the platform is off for the server (or has not
   // answered). With apps released, everyone sees the button, because an app
@@ -239,34 +255,45 @@ export function AppLauncher({
   }
 
   if (menuTrigger) {
+    if (!open) {
+      return null;
+    }
+    const panel = (
+      <LauncherPanel
+        id={panelId}
+        modal={!smUp}
+        anchor={menuTrigger.anchor}
+        floating={floating}
+        serverId={serverId}
+        channelId={channelId}
+        channelName={channelName}
+        channelType={channelType}
+        viewerId={viewerId}
+        canStart={canStart}
+        canManageChannels={canManageChannels}
+        apps={config.apps}
+        builtIns={builtIns}
+        people={people}
+        online={online}
+        locale={locale}
+        onRequestAccess={onRequestAccess}
+        onClose={() => {
+          setOpen(false);
+          const anchor = menuTrigger.anchor.current;
+          (anchor?.querySelector<HTMLElement>("button") ?? anchor)?.focus();
+        }}
+      />
+    );
+    if (floating) {
+      // Out of the bar's clipping, and inside whatever is fullscreen.
+      return createPortal(panel, currentFullscreenHost() ?? document.body);
+    }
     // Laid over the + so the panel measures from the same corner.
-    return open ? (
+    return (
       <div className="pointer-events-none absolute inset-0 [&>*]:pointer-events-auto">
-        <LauncherPanel
-          id={panelId}
-          modal={!smUp}
-          anchor={menuTrigger.anchor}
-          serverId={serverId}
-          channelId={channelId}
-          channelName={channelName}
-          channelType={channelType}
-          viewerId={viewerId}
-          canStart={canStart}
-          canManageChannels={canManageChannels}
-          apps={config.apps}
-          builtIns={builtIns}
-          people={people}
-          online={online}
-          locale={locale}
-          onRequestAccess={onRequestAccess}
-          onClose={() => {
-            setOpen(false);
-            const anchor = menuTrigger.anchor.current;
-            (anchor?.querySelector<HTMLElement>("button") ?? anchor)?.focus();
-          }}
-        />
+        {panel}
       </div>
-    ) : null;
+    );
   }
 
   return (
@@ -329,6 +356,8 @@ export function AppLauncher({
 interface PanelProps {
   id: string;
   modal: boolean;
+  /** Fixed over the page above the anchor (the call bar), not hung from the composer. */
+  floating?: boolean;
   anchor: React.RefObject<HTMLElement | null>;
   serverId: string;
   channelId: string;
@@ -348,8 +377,10 @@ interface PanelProps {
 
 function LauncherPanel(props: PanelProps) {
   const { t } = useTranslation();
+  const redesign = useRedesign();
   const {
     modal,
+    floating = false,
     channelId,
     channelName,
     channelType,
@@ -523,7 +554,12 @@ function LauncherPanel(props: PanelProps) {
       startButtonRef.current?.focus();
       return;
     }
-    const next = moveSelection(index, tiles.length, event.key, modal ? 1 : GRID_COLUMNS);
+    const next = moveSelection(
+      index,
+      tiles.length,
+      event.key,
+      modal ? 1 : redesign ? GRID_COLUMNS_REDESIGN : GRID_COLUMNS,
+    );
     if (next === index || next < 0) {
       return;
     }
@@ -563,6 +599,7 @@ function LauncherPanel(props: PanelProps) {
     left: number;
     bottom: number;
     width: number;
+    maxHeight?: number;
   } | null>(null);
   useLayoutEffect(() => {
     if (modal) {
@@ -570,6 +607,28 @@ function LauncherPanel(props: PanelProps) {
     }
     const place = () => {
       const button = props.anchor.current;
+      const panelWidth = redesign ? PANEL_WIDTH_REDESIGN : PANEL_WIDTH;
+      if (floating) {
+        if (!button) {
+          return;
+        }
+        // An anchor may be a wrapper with no box of its own (`contents`).
+        const own = button.getBoundingClientRect();
+        const b =
+          own.width > 0 ? own : (button.firstElementChild?.getBoundingClientRect() ?? own);
+        const width = Math.min(panelWidth, window.innerWidth - 16);
+        const centred = b.left + b.width / 2 - width / 2;
+        // Above the button, and never past the top of the window: on a very
+        // short one it comes down over the bar instead.
+        const maxHeight = Math.max(Math.min(200, window.innerHeight - 16), b.top - 32);
+        setPlacement({
+          left: Math.max(8, Math.min(centred, window.innerWidth - width - 8)),
+          bottom: Math.min(window.innerHeight - b.top + 16, window.innerHeight - 8 - maxHeight),
+          width,
+          maxHeight,
+        });
+        return;
+      }
       const form = button?.closest("form");
       if (!button || !form) {
         return;
@@ -577,17 +636,37 @@ function LauncherPanel(props: PanelProps) {
       const b = button.getBoundingClientRect();
       const f = form.getBoundingClientRect();
       setPlacement({
-        left: f.left - b.left,
+        // In the new look the form runs to the pane's edges: start where the
+        // field does.
+        left: f.left - b.left + (redesign && f.width >= panelWidth + 32 ? 16 : 0),
         bottom: b.top - f.top + 8,
-        width: Math.min(PANEL_WIDTH, Math.max(280, f.width)),
+        width: Math.min(panelWidth, Math.max(280, f.width)),
       });
     };
     place();
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
-  }, [modal, props.anchor]);
+  }, [modal, floating, redesign, props.anchor]);
 
   const empty = apps.length === 0;
+  // Two columns wide enough to hold it: the action sits under what it is about.
+  const footerInDetail = redesign && !modal;
+  const footer =
+    empty || !online || !selected ? null : (
+      <Footer
+        tile={selected}
+        live={live}
+        canStart={canStart}
+        viewerId={viewerId}
+        startState={startState}
+        startButtonRef={startButtonRef}
+        builtIns={builtIns}
+        onStart={(tile) => void start(tile)}
+        onClose={onClose}
+        stacked={footerInDetail}
+      />
+    );
+
   const body = empty ? (
     <EmptyBody onRequestAccess={onRequestAccess} />
   ) : !online ? (
@@ -600,7 +679,9 @@ function LauncherPanel(props: PanelProps) {
         aria-orientation={modal ? "vertical" : undefined}
         className={cn(
           "grid gap-2 p-3",
-          modal ? "grid-cols-1" : "w-[340px] shrink-0 grid-cols-3 content-start",
+          modal
+            ? "grid-cols-1 redesign:px-4 redesign:pt-0"
+            : "w-[340px] shrink-0 grid-cols-3 content-start redesign:w-[52%] redesign:grid-cols-2 redesign:pb-4 redesign:pl-4 redesign:pr-2 redesign:pt-1",
         )}
       >
         {tiles.map((tile, index) => (
@@ -626,7 +707,9 @@ function LauncherPanel(props: PanelProps) {
       <div
         className={cn(
           "flex min-w-0 flex-1 flex-col gap-3 p-4",
-          modal ? "border-t border-border" : "border-l border-border",
+          modal
+            ? "border-t border-border redesign:border-[color:var(--card-border)]"
+            : "border-l border-border redesign:border-l-0 redesign:pb-4 redesign:pl-2 redesign:pr-4 redesign:pt-1",
         )}
         data-testid="apps-detail"
       >
@@ -638,24 +721,10 @@ function LauncherPanel(props: PanelProps) {
             people={people}
           />
         ) : null}
+        {footerInDetail ? footer : null}
       </div>
     </div>
   );
-
-  const footer =
-    empty || !online || !selected ? null : (
-      <Footer
-        tile={selected}
-        live={live}
-        canStart={canStart}
-        viewerId={viewerId}
-        startState={startState}
-        startButtonRef={startButtonRef}
-        builtIns={builtIns}
-        onStart={(tile) => void start(tile)}
-        onClose={onClose}
-      />
-    );
 
   return (
     <>
@@ -687,30 +756,36 @@ function LauncherPanel(props: PanelProps) {
                 "app-launcher-sheet fixed inset-x-0 bottom-0 max-h-[88dvh] rounded-t-[var(--radius-panel)] pb-[env(safe-area-inset-bottom)]",
                 SHEET_SURFACE,
               )
-            : "absolute max-h-[min(70dvh,560px)] rounded-[12px]",
+            : cn(
+                "max-h-[min(70dvh,560px)] rounded-[12px]",
+                floating ? "fixed" : "absolute",
+                // An opaque popover with the look's own edge and corner.
+                "redesign:rounded-[var(--radius-panel)] redesign:border-[color:var(--popover-border)] redesign:bg-[color:var(--popover-surface)] redesign:shadow-[var(--popover-shadow)]",
+              ),
         )}
         style={
           modal || !placement
             ? undefined
             : {
                 left: placement.left,
-                bottom: `calc(100% + ${placement.bottom}px)`,
+                bottom: floating ? placement.bottom : `calc(100% + ${placement.bottom}px)`,
                 width: placement.width,
+                maxHeight: placement.maxHeight ? Math.min(560, placement.maxHeight) : undefined,
               }
         }
       >
-        <header className="flex items-center gap-2 border-b border-border px-4 py-3">
+        <header className="flex items-center gap-2 border-b border-border px-4 py-3 redesign:border-b-0">
           <h2
             id={titleId}
-            className="font-display text-sm font-bold leading-5 text-text"
+            className="font-display text-sm font-bold leading-5 text-text redesign:text-lg redesign:leading-6"
           >
             {t("apps.name")}
           </h2>
           <span
-            className="min-w-0 flex-1 truncate text-xs text-text-tertiary"
+            className="min-w-0 flex-1 truncate text-xs text-text-tertiary redesign:pt-0.5 redesign:text-sm redesign:text-text-secondary"
             title={`#${channelName}`}
           >
-            #{channelName}
+            {redesign ? t("apps.launcher.inChannel", { channel: channelName }) : `#${channelName}`}
           </span>
           <Button
             type="button"
@@ -724,7 +799,7 @@ function LauncherPanel(props: PanelProps) {
           </Button>
         </header>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">{body}</div>
-        {footer}
+        {footerInDetail ? null : footer}
       </div>
     </>
   );
@@ -778,6 +853,10 @@ const BUILTIN_ICON: Record<BuiltInTile["id"], LucideIcon> = {
   music: Music,
   "watch-party": Clapperboard,
 };
+const BUILTIN_GLYPH: Record<BuiltInTile["id"], PhosphorIcon> = {
+  music: MusicNotes,
+  "watch-party": FilmSlate,
+};
 
 function tileName(tile: LauncherTile, t: (key: MessageKey) => string): string {
   if (tile.kind === "app") {
@@ -815,6 +894,7 @@ function TileButton({
         : sizeText(tile.size, t)
       : t("apps.launcher.shortcut");
   const Icon = tile.kind === "app" ? appIconFor(tile.icon) : BUILTIN_ICON[tile.id];
+  const Glyph = tile.kind === "app" ? appGlyphFor(tile.icon) : BUILTIN_GLYPH[tile.id];
   return (
     <button
       ref={registerRef}
@@ -834,6 +914,12 @@ function TileButton({
           ? "border-accent bg-accent-soft text-on-accent-soft"
           : "border-border bg-surface-2 text-text hover:bg-surface-3",
         dim && !selected && "text-text-tertiary",
+        // The new look: raised cards, the selected one ringed in lime. Yellow is
+        // kept for the app that is running.
+        "redesign:gap-3 redesign:bg-[color:var(--card-bg)] redesign:hover:bg-[color:var(--card-hover)]",
+        selected
+          ? "redesign:border-accent redesign:text-text redesign:shadow-[inset_0_0_0_1px_var(--color-accent)]"
+          : "redesign:border-[color:var(--card-border)]",
       )}
     >
       <span
@@ -841,16 +927,23 @@ function TileButton({
         className={cn(
           "flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-control)]",
           dim ? "bg-surface-3 text-text-tertiary" : "bg-accent-soft text-on-accent-soft",
+          tile.kind === "app" && tile.running
+            ? "redesign:bg-[color:var(--app-run-fill)] redesign:text-[color:var(--app-run-on)]"
+            : cn("redesign:bg-surface-3", !dim && "redesign:text-text"),
         )}
       >
-        <Icon className="h-5 w-5" />
+        <IconSwap off={Icon} on={Glyph} offClassName="h-5 w-5" className="h-5 w-5" />
       </span>
       <span className="min-w-0">
-        <span className="line-clamp-2 block text-[13px] font-semibold leading-4">{name}</span>
+        <span className="line-clamp-2 block text-[13px] font-semibold leading-4 redesign:text-sm redesign:leading-5">{name}</span>
         <span
           className={cn(
             "mt-0.5 line-clamp-2 block text-[11px] leading-4",
             selected ? "text-on-accent-soft" : "text-text-tertiary",
+            "redesign:text-xs",
+            tile.kind === "app" && tile.running
+              ? "redesign:text-[color:var(--app-run-text)]"
+              : "redesign:text-text-secondary",
           )}
         >
           {sub}
@@ -883,6 +976,7 @@ function Detail({
   const { t } = useTranslation();
   const title = tileName(tile, t);
   const Icon = tile.kind === "app" ? appIconFor(tile.icon) : BUILTIN_ICON[tile.id];
+  const Glyph = tile.kind === "app" ? appGlyphFor(tile.icon) : BUILTIN_GLYPH[tile.id];
 
   if (tile.kind === "builtin") {
     return (
@@ -890,13 +984,13 @@ function Detail({
         <div className="flex items-center gap-3">
           <span
             aria-hidden
-            className="flex h-10 w-10 items-center justify-center rounded-[var(--radius-control)] bg-accent-soft text-on-accent-soft"
+            className="flex h-10 w-10 items-center justify-center rounded-[var(--radius-control)] bg-accent-soft text-on-accent-soft redesign:h-12 redesign:w-12 redesign:rounded-[var(--radius-card)] redesign:bg-surface-3 redesign:text-text"
           >
-            <Icon className="h-5 w-5" />
+            <IconSwap off={Icon} on={Glyph} offClassName="h-5 w-5" className="h-6 w-6" />
           </span>
           <h3 className="font-display text-lg font-bold leading-6 text-text">{title}</h3>
         </div>
-        <p className="text-[13px] leading-5 text-text-secondary">
+        <p className="text-[13px] leading-5 text-text-secondary redesign:text-sm">
           {t(
             tile.id === "music"
               ? "apps.launcher.music.description"
@@ -932,13 +1026,17 @@ function Detail({
   return (
     <>
       <div className="flex items-center gap-3">
-        <AppIconTile icon={app.icon} />
+        <AppIconTile
+          icon={app.icon}
+          running={Boolean(runningHere)}
+          className="redesign:h-12 redesign:w-12"
+        />
         <h3 className="font-display text-lg font-bold leading-6 text-text">{title}</h3>
       </div>
       {runningHere ? (
         <div
           role="status"
-          className="flex flex-col gap-2 rounded-[var(--radius-card)] bg-surface-2 p-3 text-xs leading-4 text-text-secondary"
+          className="flex flex-col gap-2 rounded-[var(--radius-card)] bg-surface-2 p-3 text-xs leading-4 text-text-secondary redesign:bg-[color:var(--card-bg)] redesign:[--app-face-cut:var(--popover-surface)]"
         >
           <p>{t("apps.launcher.runningHere", { name: startedBy })}</p>
           <div className="flex items-center gap-2">
@@ -966,7 +1064,7 @@ function Detail({
         </div>
       ) : (
         <>
-          <p className="text-[13px] leading-5 text-text-secondary">
+          <p className="text-[13px] leading-5 text-text-secondary redesign:text-sm">
             {appText(app, locale, app.description)}
           </p>
           <ul className="flex flex-col gap-1.5">
@@ -990,6 +1088,9 @@ function Detail({
   );
 }
 
+const FOOTER_EDGE = "redesign:border-[color:var(--card-border)]";
+const FOOTER_STACKED = "mt-auto flex-col-reverse flex-nowrap items-stretch gap-2 border-t-0 p-0";
+
 function Footer({
   tile,
   live,
@@ -1000,7 +1101,10 @@ function Footer({
   builtIns,
   onStart,
   onClose,
+  stacked = false,
 }: {
+  /** Inside the detail column: a full-width button with its note under it. */
+  stacked?: boolean;
   tile: LauncherTile;
   live: ReturnType<typeof liveAppSession>;
   canStart: boolean;
@@ -1024,12 +1128,15 @@ function Footer({
           ? t("apps.launcher.watchParty.create")
           : t("apps.launcher.watchParty.open");
     return (
-      <footer className="flex items-center justify-end gap-3 border-t border-border px-4 py-3">
+      <footer className={cn("flex items-center justify-end gap-3 border-t border-border px-4 py-3", FOOTER_EDGE, stacked && FOOTER_STACKED)}>
         <Button
           ref={startButtonRef}
           type="button"
           aria-disabled={disabled || undefined}
-          className="h-11 min-w-[120px] sm:h-9 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+          className={cn(
+            "h-11 min-w-[120px] sm:h-9 aria-disabled:cursor-not-allowed aria-disabled:opacity-60",
+            stacked && "sm:h-10 w-full",
+          )}
           onClick={() => {
             if (disabled) {
               return;
@@ -1055,14 +1162,14 @@ function Footer({
   if (runningHere) {
     const inside = isSeated(runningHere, viewerId);
     return (
-      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
-        <p role="status" className="min-w-0 flex-1 basis-[200px] text-xs leading-4 text-text-tertiary">
+      <footer className={cn("flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3", FOOTER_EDGE, stacked && FOOTER_STACKED)}>
+        <p role="status" className={cn("min-w-0 text-xs leading-4 text-text-tertiary", !stacked && "flex-1 basis-[200px]")}>
           {t("apps.launcher.onePerChannel")}
         </p>
         <Button
           ref={startButtonRef}
           type="button"
-          className="h-12 w-full sm:h-9 sm:w-auto sm:min-w-[120px]"
+          className={cn("h-12 w-full", stacked ? "sm:h-10" : "sm:h-9 sm:w-auto sm:min-w-[120px]")}
           onClick={() => {
             onClose();
             if (inside) {
@@ -1090,7 +1197,7 @@ function Footer({
   const disabled = starting || blocked || noPermission;
 
   return (
-    <footer className="flex flex-col gap-3 border-t border-border px-4 py-3">
+    <footer className={cn("flex flex-col gap-3 border-t border-border px-4 py-3", FOOTER_EDGE, stacked && "mt-auto border-t-0 p-0")}>
       {failed && !noPermission ? (
         <p
           role="alert"
@@ -1104,12 +1211,12 @@ function Footer({
           </span>
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className={cn("flex items-center justify-between gap-3", stacked ? "flex-col-reverse items-stretch gap-2" : "flex-wrap")}>
         {note ? (
-          <p className="min-w-0 flex-1 basis-[200px] text-xs leading-4 text-text-tertiary">
+          <p className={cn("min-w-0 text-xs leading-4 text-text-tertiary", !stacked && "flex-1 basis-[200px]")}>
             {note}
           </p>
-        ) : (
+        ) : stacked ? null : (
           <span className="flex-1" />
         )}
         <Button
@@ -1117,7 +1224,10 @@ function Footer({
           type="button"
           aria-busy={starting || undefined}
           aria-disabled={disabled || undefined}
-          className="h-12 w-full sm:h-9 sm:w-auto sm:min-w-[120px] aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+          className={cn(
+            "h-12 w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-60",
+            stacked ? "sm:h-10" : "sm:h-9 sm:w-auto sm:min-w-[120px]",
+          )}
           onClick={() => {
             if (!disabled && tile.kind === "app") {
               onStart(tile);
@@ -1171,7 +1281,7 @@ function EmptyBody({ onRequestAccess }: { onRequestAccess?: () => void }) {
       <h3 className="font-display text-lg font-bold leading-6 text-text [text-wrap:balance]">
         {t("apps.launcher.emptyTitle")}
       </h3>
-      <p className="max-w-[320px] text-[13px] leading-5 text-text-secondary">
+      <p className="max-w-[320px] text-[13px] leading-5 text-text-secondary redesign:text-sm">
         {t("apps.launcher.emptyBody")}
       </p>
       {onRequestAccess ? (
@@ -1190,7 +1300,7 @@ function OfflineBody({ serverId }: { serverId: string }) {
       <h3 className="font-display text-lg font-bold leading-6 text-text">
         {t("apps.launcher.offlineTitle")}
       </h3>
-      <p className="max-w-[320px] text-[13px] leading-5 text-text-secondary">
+      <p className="max-w-[320px] text-[13px] leading-5 text-text-secondary redesign:text-sm">
         {t("apps.launcher.offlineBody")}
       </p>
       <Button

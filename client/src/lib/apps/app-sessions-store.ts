@@ -450,6 +450,45 @@ export function focusAppPane(sessionId: string): void {
   paneFocuser?.(sessionId);
 }
 
+/**
+ * Opening an app from OUTSIDE its channel (the row under a channel in the
+ * sidebar). The channel has to be on screen first, because that is where the
+ * join sheet and the pane live: joining before then would skip the consent the
+ * sheet asks for. So the ask waits here, and the channel's own `AppSessionLayout`
+ * takes it when it is up. It is dropped after a few seconds, so a channel that
+ * never opened cannot join somebody to an app later.
+ */
+export const APP_OPEN_REQUEST_MS = 5_000;
+
+export interface AppOpenRequest {
+  channelId: string;
+  sessionId: string;
+  at: number;
+}
+
+let openRequest: AppOpenRequest | null = null;
+const openRequestListeners = new Set<() => void>();
+
+export function requestAppOpen(channelId: string, sessionId: string, now = Date.now()): void {
+  openRequest = { channelId, sessionId, at: now };
+  openRequestListeners.forEach((listener) => listener());
+}
+
+export function subscribeAppOpen(listener: () => void): () => void {
+  openRequestListeners.add(listener);
+  return () => openRequestListeners.delete(listener);
+}
+
+/** Takes the ask if it is for this session in this channel and still fresh. */
+export function takeAppOpen(channelId: string, sessionId: string, now = Date.now()): boolean {
+  if (!openRequest || openRequest.channelId !== channelId) {
+    return false;
+  }
+  const mine = openRequest.sessionId === sessionId && now - openRequest.at <= APP_OPEN_REQUEST_MS;
+  openRequest = null;
+  return mine;
+}
+
 function setJoin(sessionId: string, state: AppJoinState | null): void {
   const join = new Map(snapshot.join);
   if (state) {
@@ -582,6 +621,7 @@ export function handleAppsFrame<T extends { type: string }>(frame: T): boolean {
 
 /** Test seam. */
 export function resetAppSessionsForTests(): void {
+  openRequest = null;
   for (const timer of joinTimers.values()) {
     clearTimeout(timer);
   }

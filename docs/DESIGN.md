@@ -578,6 +578,24 @@ the redesign they take `ui/list-row.tsx`'s tokens:
   the thread's X and "Assistir" use the same token.
 - `ChannelListSkeleton` draws the same 36px pills, 2px apart.
 
+### A running app
+
+Yellow means two things and no others: an app is running, or somebody mentioned you.
+The app tokens are `--app-run-fill`, `-fill-hover`, `-on`, `-text` and `-ring`, the same
+yellow in every palette, and `bench:tokens` measures them on the pages and in the sidebar.
+
+| Place | What is yellow |
+|---|---|
+| Sidebar row under the channel | The icon tile and the name. The whole row only when you are in the app |
+| Strip, card, join sheet | The icon tile, while the app runs. Ended or not started, it is neutral |
+| App pane | A 2px ring |
+| "Na Locadora" | The line |
+| Launcher, Apps in the call bar | Only the app that is running, or the button while one is. A selected tile is lime |
+
+The two are never told apart by colour alone. In the sidebar a mention is a red count at
+the end of the channel's own row; an app is a row of its own, indented, with an icon and a
+name. In the chat a mention is a tinted message, an app is a card with an icon tile.
+
 ### The conversation list
 
 The DM home has two lists behind `conversations_home`: the classic one

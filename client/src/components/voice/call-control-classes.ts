@@ -16,6 +16,8 @@ export const CALL_CONTROL_REDESIGN = {
   off: "redesign:bg-[color:var(--call-control-off-bg)] redesign:text-danger redesign:hover:bg-[color:var(--call-control-off-hover)]",
   /** Muted by a moderator: the soft warning, not the person's to lift. */
   warn: "redesign:bg-[color:var(--call-control-warn-bg)] redesign:hover:bg-[color:var(--call-control-warn-hover)] redesign:text-warning",
+  /** Apps while one is running in this channel: the running app's yellow. */
+  app: "redesign:bg-[color:var(--app-run-fill)] redesign:text-[color:var(--app-run-on)] redesign:hover:bg-[color:var(--app-run-fill-hover)]",
   /** The hang-up: the one solid red on the bar. */
   leave: "redesign:bg-danger redesign:text-on-danger redesign:hover:bg-[color:var(--call-leave-hover)]",
   /** The dot on a control (music playing unheard, NOVO): ringed in the bar's own fill. */

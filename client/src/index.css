@@ -978,6 +978,15 @@
      inset ring on a dark connection tile, and the ring around a role's
      colour swatch. The rule between call control groups is a hairline. */
   --app-card-edge: color-mix(in oklab, var(--color-text) 18%, transparent);
+  /* A RUNNING APP is yellow, the same yellow in every palette and brightness:
+     its icon tile, the row under its channel, the ring round its pane. The
+     fill always carries dark ink; `text` is the yellow (or, on a light page,
+     the amber) that names an app on a plain surface. Nothing else takes it. */
+  --app-run-fill: oklch(0.8881 0.1369 88.62);
+  --app-run-fill-hover: oklch(0.915 0.12 89);
+  --app-run-on: oklch(0.24 0.035 90);
+  --app-run-text: oklch(0.8881 0.1369 88.62);
+  --app-run-ring: var(--app-run-fill);
   --connection-tile-edge: color-mix(in oklab, var(--color-text) 14%, transparent);
   --role-swatch-ring: color-mix(in oklab, var(--color-text) 24%, transparent);
   /* A filled field (a textarea or a pasted line on a 5% text fill) draws
@@ -1559,6 +1568,9 @@
   :is([data-frame="sidebar"], [data-frame] :is([role="menu"], [role="dialog"], .elevation-3)),
 :root[data-redesign][data-theme="light"] {
   --forum-row-open-bg: color-mix(in oklab, var(--color-accent) 22%, transparent);
+  /* Bright yellow cannot be read as words on a light page: the name takes the
+     amber, the fill stays yellow. */
+  --app-run-text: oklch(0.443 0.091 83.84);
   /* 3% reads in light; dark needs 4.5%. */
   --message-hover: color-mix(in oklab, var(--color-text) 3%, transparent);
   --message-hover-solid: color-mix(in oklab, var(--color-text) 3%, var(--color-pane-main));
@@ -2937,6 +2949,7 @@
   --picker-border: var(--color-border-strong);
   --slider-thumb-border: var(--color-border-strong);
   --app-card-edge: var(--color-border-strong);
+  --app-run-ring: var(--app-run-text);
   /* Inside a dark brand tile in both brightnesses, so a light edge. */
   --connection-tile-edge: oklch(1 0 0 / 0.45);
   --call-control-rule: var(--color-border);

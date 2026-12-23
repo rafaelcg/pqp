@@ -11,6 +11,8 @@ import {
   requestAppJoin,
   useAppSessions,
   type EndedAppSession,
+  subscribeAppOpen,
+  takeAppOpen,
 } from "@/lib/apps/app-sessions-store";
 import type { CardPerson } from "@/lib/apps/card-model";
 import type { AppFrameStatus } from "@/lib/apps/frame-controller";
@@ -339,6 +341,24 @@ export function AppSessionLayout(props: AppSessionLayoutProps) {
       if (sessionId === live.id) paneRef.current?.focus();
     });
   }, [live]);
+
+  // The row under this channel in the sidebar was pressed: the channel is up now,
+  // so do what the strip's own button would. The join sheet is registered by
+  // `AppJoinHost`, mounted before this, so the first join still asks.
+  const enterRef = useRef(liveModel?.actions.enter ?? null);
+  enterRef.current = liveModel?.actions.enter ?? null;
+  const liveId = enabled ? (live?.id ?? null) : null;
+  useEffect(() => {
+    if (!channelId || !liveId) return undefined;
+    const take = () => {
+      if (!takeAppOpen(channelId, liveId)) return;
+      const enter = enterRef.current;
+      if (enter) requestAppJoin(liveId, { asSpectator: enter === "watch" });
+      else requestAnimationFrame(() => paneRef.current?.focus());
+    };
+    take();
+    return subscribeAppOpen(take);
+  }, [channelId, liveId]);
 
   const sessionId = live?.id ?? null;
   const transport = useMemo(

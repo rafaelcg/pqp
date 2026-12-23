@@ -424,8 +424,12 @@ export function AppSessionStrip(props: AppSessionStripProps) {
 function stripShell(model: LiveStripModel): string {
   return model.tone === "warn"
     ? "bg-warning-soft text-on-warning-soft border-transparent redesign:[--app-face-cut:var(--color-warning-soft)]"
-    : "bg-surface-1 border-border text-text redesign:border-[color:var(--card-border)] redesign:bg-transparent";
+    : "bg-surface-1 border-border text-text redesign:bg-[color:var(--card-bg)] redesign:[--app-face-cut:var(--card-bg-solid)]";
 }
+
+/** The new look: an inset card over the pane it belongs to, not a full-width band. */
+const STRIP_REDESIGN =
+  "redesign:mx-3 redesign:mb-2 redesign:mt-2 redesign:rounded-[var(--radius-card)] redesign:border redesign:border-[color:var(--card-border)] redesign:pl-2.5 redesign:pr-2.5 redesign:max-sm:mx-2";
 
 // ---------------------------------------------------------------------------
 // Desktop
@@ -479,6 +483,7 @@ function LiveStrip(props: AppSessionStripProps & { model: LiveStripModel }) {
         // 2026-10-21); the count and the faces go first now, at 960.
         "@max-[759px]/strip:[&_[role=switch]>span:first-child]:sr-only",
         stripShell(model),
+        STRIP_REDESIGN,
         entering && "app-strip-in",
       )}
     >
@@ -489,7 +494,11 @@ function LiveStrip(props: AppSessionStripProps & { model: LiveStripModel }) {
       >
         {t("apps.strip.skip")}
       </button>
-      <AppIconTile icon={model.app.icon} className="h-8 w-8 sm:h-8 sm:w-8" />
+      <AppIconTile
+        icon={model.app.icon}
+        running
+        className="h-8 w-8 sm:h-8 sm:w-8 redesign:sm:h-9 redesign:sm:w-9 redesign:rounded-[var(--radius-control)]"
+      />
       <div className="flex min-w-0 flex-col" style={{ flex: "0 1 auto" }}>
         <span className="truncate font-display text-sm font-bold leading-[18px]">
           {model.app.name}
@@ -568,9 +577,12 @@ function LiveStrip(props: AppSessionStripProps & { model: LiveStripModel }) {
             type="button"
             size="sm"
             variant="danger"
+            // The new look keeps the one loud red for the call's hang-up; this
+            // one asks first, so it is a quiet button with a red mark.
+            className="redesign:bg-[color:var(--button-secondary-bg)] redesign:text-text redesign:hover:bg-[color:var(--button-secondary-hover)]"
             onClick={() => actions.setConfirmEnd(true)}
           >
-            <Square aria-hidden className="h-3 w-3 fill-current" />
+            <Square aria-hidden className="h-3 w-3 fill-current redesign:text-danger" />
             {t("apps.strip.end")}
           </Button>
         ) : null}
@@ -793,7 +805,8 @@ function EndedStrip(props: AppSessionStripProps & { model: EndedStripModel }) {
       data-testid="app-session-strip"
       data-state="ended"
       className={cn(
-        "flex shrink-0 items-center gap-3 border-b border-border bg-surface-1 py-1.5 pl-4 pr-3 redesign:border-[color:var(--card-border)] redesign:bg-transparent",
+        "flex shrink-0 items-center gap-3 border-b border-border bg-surface-1 py-1.5 pl-4 pr-3 redesign:bg-[color:var(--card-bg)]",
+        STRIP_REDESIGN,
         compact ? "min-h-14" : "min-h-[52px]",
         entering && "app-strip-in",
         collapsing && "app-strip-out",
@@ -857,6 +870,7 @@ function CompactStrip(props: AppSessionStripProps & { model: LiveStripModel }) {
       className={cn(
         "flex min-h-14 shrink-0 items-center gap-2 border-b py-1.5 pl-3 pr-2",
         stripShell(model),
+        STRIP_REDESIGN,
         entering && "app-strip-in",
       )}
     >
@@ -867,7 +881,7 @@ function CompactStrip(props: AppSessionStripProps & { model: LiveStripModel }) {
       >
         {t("apps.strip.skip")}
       </button>
-      <AppIconTile icon={model.app.icon} />
+      <AppIconTile icon={model.app.icon} running />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-display text-sm font-bold leading-[18px]">
           {model.app.name}

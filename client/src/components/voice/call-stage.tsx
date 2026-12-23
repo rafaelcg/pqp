@@ -36,10 +36,11 @@ import {
   PushPin,
   PushPinSlash,
   ShieldSlash,
+  SquaresFour,
   VideoCamera,
   VideoCameraSlash,
 } from "@phosphor-icons/react";
-import { IconSwap } from "@/components/ui/icon";
+import { Icon, IconSwap } from "@/components/ui/icon";
 import {
   CALL_BAR_REDESIGN,
   CALL_CONTROL_REDESIGN,
@@ -269,6 +270,8 @@ import {
   useCallDockPublisher,
 } from "@/components/voice/call-dock";
 import { useAppColumn } from "@/components/apps/app-column";
+import { useCallApps } from "@/components/apps/call-apps";
+import { useCallBarFold } from "@/components/voice/use-call-bar-fold";
 import {
   collapsedPeopleLabel,
   collapsedPeopleLine,
@@ -4473,19 +4476,49 @@ export function CallControls({
   const offersCursor = canShare && !noVideo && Boolean(onStartScreenShare);
   // An open Mais keeps the stage awake, like a tile's own menu.
   const [stageMenuOpen, setStageMenuOpen] = useState(false);
-  useReportTileMenu(stageMenuOpen);
+  // The apps launcher, opened from this bar. The page builds it; what it says
+  // back (apps here, one running, the panel open) draws the button.
+  const redesignOn = useRedesign();
+  const callAppsRenderer = useCallApps();
+  const renderCallApps = redesignOn ? callAppsRenderer : null;
+  const [callApps, setCallApps] = useState({ available: false, running: false, open: false });
+  const [appsRequest, setAppsRequest] = useState(0);
+  const toggleCallApps = useCallback(() => setAppsRequest((n) => n + 1), []);
+  const onCallAppsState = useCallback(
+    (next: { available: boolean; running: boolean; open: boolean }) =>
+      setCallApps((now) =>
+        now.available === next.available && now.running === next.running && now.open === next.open
+          ? now
+          : next,
+      ),
+    [],
+  );
+  const callAppsAnchor = useRef<HTMLSpanElement>(null);
+  const callMoreAnchor = useRef<HTMLSpanElement>(null);
+  useReportTileMenu(stageMenuOpen || callApps.open);
   // ONE ROW BESIDE AN APP (`app_pane_layout_v2`). The column is 320 px, and
   // the full set wrapped to a second ragged row with hang-up alone on it. What
   // a call uses every minute stays a tile (mic, camera, the picture's quality,
   // share, hang up); the hand, the music and picture-in-picture go to the top
   // of "Mais", above a line. A raised hand, an audience seat's ask and an open
   // music panel stay tiles: they are a state somebody has to see.
+  //
+  // APPS ON THE BAR (the new look, where the server has apps). One tile more
+  // than the bar had room for, so on a narrow one the same tiles go into "Mais",
+  // a step at a time and only as many as it takes to stay on one line
+  // (`useCallBarFold`). Mic, camera, share and hang up never do.
   const narrowBar = appColumn.active;
-  const handFolded =
-    narrowBar && Boolean(onToggleRaisedHand) && !handRaised && !audienceLocked;
-  const musicFolded = narrowBar && !musicDock.open;
   const pipShown = (!collapsed || videoOnStage) && pip !== null;
-  const pipFolded = narrowBar && pipShown;
+  const appsOnBar = renderCallApps !== null && callApps.available;
+  const { fold, ref: foldRef } = useCallBarFold(
+    appsOnBar && !narrowBar,
+    [collapsed, voiceState.isCameraOn, voiceState.isSharingScreen, receivingVideo(voiceState), Boolean(onToggleRaisedHand), handRaised, audienceLocked, musicDock.open, pipShown, noVideo, listenOnly, showMute, showAudienceToggle, voiceState.canUseSoundboard, voiceState.canManageSoundboard].join(),
+  );
+  const handFolded =
+    (narrowBar || fold >= 2) && Boolean(onToggleRaisedHand) && !handRaised && !audienceLocked;
+  const musicFolded = (narrowBar || fold >= 1) && !musicDock.open;
+  const pipFolded = (narrowBar || fold >= 1) && pipShown;
+  const appsFolded = appsOnBar && (narrowBar || fold >= 3);
   const folded: ContextMenuItemDef[] = [];
   if (handFolded && onToggleRaisedHand) {
     folded.push({
@@ -4510,6 +4543,17 @@ export function CallControls({
       icon: PictureInPicture2,
       checked: pip.active,
       onSelect: pip.toggle,
+    });
+  }
+  if (appsFolded) {
+    folded.push({
+      id: "apps",
+      label: t("apps.name"),
+      icon: LayoutGrid,
+      glyph: SquaresFour,
+      // After the menu has closed and handed its focus back, so the panel's
+      // first tile keeps it.
+      onSelect: () => window.setTimeout(toggleCallApps, 0),
     });
   }
   // The music tile's two dots (new, and "the room has music you are not
@@ -4797,6 +4841,7 @@ export function CallControls({
         rounded box rather than a stadium that the corner tiles poke out of
         on two. */}
     <div
+      ref={foldRef}
       className={cn(
         "flex items-center gap-1",
         collapsed
@@ -5162,11 +5207,39 @@ export function CallControls({
           </button>
         </Tooltip>
       )}
+      {appsOnBar && !appsFolded && (
+        <span ref={callAppsAnchor} className="inline-flex">
+          <Tooltip
+            label={t("apps.name")}
+            detail={callApps.running ? t("apps.launcher.running") : undefined}
+          >
+            <button
+              type="button"
+              data-testid="call-apps"
+              data-app-running={callApps.running ? "true" : undefined}
+              aria-label={t("apps.name")}
+              aria-haspopup="dialog"
+              aria-expanded={callApps.open}
+              data-state={callApps.open ? "open" : "closed"}
+              className={cn(
+                "flex items-center justify-center rounded-full",
+                size,
+                CALL_CONTROL_REDESIGN.base,
+                callApps.running ? CALL_CONTROL_REDESIGN.app : idle,
+              )}
+              onClick={toggleCallApps}
+            >
+              <Icon icon={SquaresFour} className={iconSize} />
+            </button>
+          </Tooltip>
+        </span>
+      )}
       {/* The grid / focus toggle used to sit here, and then a fullscreen
           tile. Every share carries its own fullscreen and a click on the
           picture reaches it; fullscreen of the whole stage (a camera grid
           with no share) is in "Mais". */}
       {(
+        <span ref={callMoreAnchor} className="contents">
         <Menu
           items={stageMenuItems}
           side="top"
@@ -5200,6 +5273,7 @@ export function CallControls({
             ) : null}
           </button>
         </Menu>
+        </span>
       )}
       </CallControlGroup>
       <CallControlDivider
@@ -5229,6 +5303,13 @@ export function CallControls({
       </Tooltip>
       </div>
       </div>
+    {/* Mounted whether or not it is open: it is what says there are apps here. */}
+    {renderCallApps?.({
+      anchor: appsFolded ? callMoreAnchor : callAppsAnchor,
+      openRequest: appsRequest,
+      onState: onCallAppsState,
+      floating: true,
+    })}
     {shareHint && (
       <p
         role="status"

@@ -1061,7 +1061,11 @@ function MemberRow({
             </span>
             {statusLine && (
               <span
-                className={cn("block truncate text-[11px] text-paper-muted", MEMBER_DETAIL_REDESIGN)}
+                className={cn(
+                  "block truncate text-[11px] text-paper-muted",
+                  MEMBER_DETAIL_REDESIGN,
+                  appLine && "redesign:text-[color:var(--app-run-text)]",
+                )}
                 title={statusLine}
                 data-member-custom-status={appLine ? undefined : member.id}
                 data-member-app-presence={appLine ? member.id : undefined}

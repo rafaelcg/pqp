@@ -2393,7 +2393,7 @@ export function MessageComposer({
                   <span
                     aria-hidden
                     data-composer-apps-running=""
-                    className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent ring-2 ring-[color:var(--composer-bg)]"
+                    className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent ring-2 ring-[color:var(--composer-bg)] redesign:bg-[color:var(--app-run-fill)]"
                   />
                 )}
               </Button>

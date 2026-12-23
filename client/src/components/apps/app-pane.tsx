@@ -156,6 +156,11 @@ export const AppPane = forwardRef<AppPaneHandle, AppPaneProps>(function AppPane(
       data-status={unavailable ? "unavailable" : status.kind}
       className={cn(
         "relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface-0",
+        // The new look: an inset card ringed in the running app's yellow. The
+        // ring is a shadow, so it is outside the box a share crops to, and the
+        // corners go square while shared so nobody watching sees them cut.
+        "redesign:mx-3 redesign:mb-3 redesign:mt-0.5 redesign:shadow-[0_0_0_2px_var(--app-run-ring)] redesign:max-sm:mx-2 redesign:max-sm:mb-2",
+        !props.shared && "redesign:rounded-[var(--radius-pane)]",
         className,
       )}
     >
@@ -171,7 +176,9 @@ export const AppPane = forwardRef<AppPaneHandle, AppPaneProps>(function AppPane(
           locale={locale}
           asSpectator={asSpectator}
           initialHeight={height}
-          className="flex min-h-0 flex-1 flex-col overflow-auto"
+          // The frame keeps the height it was first given, so a bar that closes
+          // above it left a bare band inside the yellow ring.
+          className="flex min-h-0 flex-1 flex-col overflow-auto redesign:[&>iframe]:min-h-full"
           onStatus={onStatus}
           onShare={props.onShare}
           shared={props.shared}
