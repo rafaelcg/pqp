@@ -152,6 +152,17 @@ interface ServerRailProps {
    */
   phoneHidden?: boolean;
   mobileNavOpen?: boolean;
+  /**
+   * The redesign's phone menu: the rail lives in it beside the channel list
+   * and slides with it, so its place comes from `[data-phone-menu]` in
+   * index.css and it stays mounted while shut.
+   */
+  phoneMenu?: boolean;
+  /**
+   * The bottom tabs have a Conversas tab: the door, the faces and the pinned
+   * chats stand down here, so people have one place and servers another.
+   */
+  conversationsElsewhere?: boolean;
   onSelectHome: () => void;
   onSelectServer: (serverId: string) => void;
   /**
@@ -269,6 +280,8 @@ export function ServerRail({
   onServerMenuOpen,
   phoneHidden = false,
   mobileNavOpen = false,
+  phoneMenu = false,
+  conversationsElsewhere = false,
   conversationsHome = false,
   conversations = [],
   openConversationId = null,
@@ -326,6 +339,7 @@ export function ServerRail({
         RAIL_REDESIGN,
         reorder.drag && "cursor-grabbing",
         phoneHidden &&
+          !phoneMenu &&
           (mobileNavOpen
             ? "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-30 max-md:h-auto"
             : "max-md:hidden"),
@@ -346,6 +360,8 @@ export function ServerRail({
             : "contents"
         }
       >
+      {!conversationsElsewhere && (
+      <>
       {/* Above the servers, and separated from them: conversations belong to no
           server, so putting Home in the list would read as one more of them. */}
       {/* Every bubble on this rail points right. The rail is 72px against the
@@ -486,6 +502,8 @@ export function ServerRail({
         aria-hidden="true"
         className={cn("h-px w-8 shrink-0 rounded-full bg-ink-4/70", RAIL_DIVIDER_REDESIGN)}
       />
+      </>
+      )}
 
       {/* The reorderable part: only servers live in here. While one is dragged
           the others slide apart to open the gap where it will land; there is no

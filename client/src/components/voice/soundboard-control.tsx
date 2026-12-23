@@ -5,6 +5,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { CircleAlert, Lock, PartyPopper, Plus, Volume2, VolumeX, X } from "lucide-react";
@@ -159,6 +160,7 @@ export function SoundboardControl({
   size,
   iconSize,
   idleClassName = CALL_CONTROL_REDESIGN.idle,
+  folded,
 }: {
   serverId: string | null;
   /** The seat's `USE_SOUNDBOARD`. */
@@ -170,6 +172,12 @@ export function SoundboardControl({
   iconSize: string;
   /** The redesign's resting look: a well on the stage, a ghost in the dock. */
   idleClassName?: string;
+  /**
+   * The phone's bar keeps the board in "Mais": no button of its own is drawn,
+   * the panel hangs from the button inside `into`, and `request` counts the
+   * times the menu's row was picked.
+   */
+  folded?: { into: RefObject<HTMLElement | null>; request: number };
 }) {
   const { t } = useTranslation();
   // The seat's grant is the bit. The `soundboard` flag is read live here,
@@ -190,6 +198,12 @@ export function SoundboardControl({
   const [activeTile, setActiveTile] = useState(0);
   const portalHost = useFullscreenPortalHost();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const foldedInto = folded?.into;
+  useLayoutEffect(() => {
+    if (foldedInto) {
+      triggerRef.current = foldedInto.current?.querySelector("button") ?? null;
+    }
+  });
   const panelRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<
@@ -444,6 +458,23 @@ export function SoundboardControl({
       ?.querySelector<HTMLElement>("[data-sound-tile]")
       ?.focus({ preventScroll: true });
   }, [open, placement]);
+
+  const press = () => {
+    if (lock) {
+      // A tooltip is inert on touch. Tell the person why, here.
+      setLockHint((shown) => !shown);
+      return;
+    }
+    setOpen((next) => !next);
+  };
+  const request = folded?.request ?? 0;
+  const answered = useRef(request);
+  useEffect(() => {
+    if (request !== answered.current) {
+      answered.current = request;
+      press();
+    }
+  });
 
   if (!serverId || !canUse) {
     return null;
@@ -742,6 +773,7 @@ export function SoundboardControl({
 
   return (
     <>
+      {!folded && (
       <Tooltip label={label} name={triggerName}>
         <button
           ref={triggerRef}
@@ -766,14 +798,7 @@ export function SoundboardControl({
             CALL_CONTROL_REDESIGN.base,
             !lock && (open ? CALL_CONTROL_REDESIGN.on : idleClassName),
           )}
-          onClick={() => {
-            if (lock) {
-              // A tooltip is inert on touch. Tell the person why, here.
-              setLockHint((shown) => !shown);
-              return;
-            }
-            setOpen((next) => !next);
-          }}
+          onClick={press}
         >
           <span className="flex transition-transform duration-[var(--duration-fast)] ease-[var(--ease-standard)] group-hover:scale-110 motion-reduce:transition-none motion-reduce:transform-none">
             <IconSwap off={PartyPopper} on={Confetti} offClassName={iconSize} className={iconSize} />
@@ -798,6 +823,7 @@ export function SoundboardControl({
           )}
         </button>
       </Tooltip>
+      )}
       {hint}
       {panel}
       <SoundboardAddDialog

@@ -1,4 +1,5 @@
 import { PANE_HEADER_NAV_REDESIGN, PANE_HEADER_REDESIGN } from "@/components/ui/pane-header";
+import { OpenNavBadge, OpenNavGlyph, useOpenNavLabel } from "./phone-menu";
 import { List as ListBold } from "@phosphor-icons/react";
 import { Icon } from "@/components/ui/icon";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -71,6 +72,7 @@ export function WhatsNewView({
   footer,
 }: WhatsNewViewProps) {
   const { t, locale } = useTranslation();
+  const navLabel = useOpenNavLabel(t("chrome.openNav"));
   const readLocale = blogReadLocaleFor(locale);
   const jamPublic = useJamPublicMe();
   const jamTop = useJamPublicTop(jamPublic.enabled);
@@ -109,6 +111,7 @@ export function WhatsNewView({
   return (
     <>
       <aside
+        data-whats-new-list=""
         className={cn(
           "fixed inset-y-0 left-[72px] z-30 flex w-[min(100%-72px,20rem)] flex-col border-r border-ink-4/50 bg-channel transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] md:static md:z-auto md:w-80 md:translate-x-0",
           PANE_SIDE_REDESIGN,
@@ -261,12 +264,15 @@ export function WhatsNewView({
         <header className={cn("relative z-10 flex h-14 shrink-0 items-center border-b border-ink-4/40 px-3 md:hidden", PANE_HEADER_REDESIGN, "redesign:px-2 redesign:md:hidden")}>
           <button
             type="button"
-            className={cn("rounded-md p-1.5 hover:bg-ink-3", PANE_HEADER_NAV_REDESIGN)}
-            aria-label={t("chrome.openNav")}
+            className={cn("relative rounded-md p-1.5 hover:bg-ink-3", PANE_HEADER_NAV_REDESIGN)}
+            aria-label={navLabel}
             onClick={onMobileOpen}
           >
-            <Menu className="h-5 w-5 redesign:hidden" />
-            <Icon icon={ListBold} kind="symbol" size="sm" className="hidden redesign:block" />
+            <OpenNavGlyph>
+              <Menu className="h-5 w-5 redesign:hidden" />
+              <Icon icon={ListBold} kind="symbol" size="sm" className="hidden redesign:block" />
+            </OpenNavGlyph>
+            <OpenNavBadge />
           </button>
         </header>
         {selected ? (

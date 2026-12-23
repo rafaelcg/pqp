@@ -11,7 +11,7 @@ const source = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
 describe("the channel header on a phone", () => {
   it("never shrinks the hamburger", () => {
     expect(source).toMatch(
-      /aria-label=\{phoneShell \? t\("phoneTabs\.back"\) : t\("chrome\.openNav"\)\}/,
+      /aria-label=\{openNavLabel\(phoneMenuNav, t, phoneShell \? t\("phoneTabs\.back"\) : t\("chrome\.openNav"\)\)\}/,
     );
     expect(source).toContain('"relative mr-2 shrink-0 rounded-md p-1.5');
   });

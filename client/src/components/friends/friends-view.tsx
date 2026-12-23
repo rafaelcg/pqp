@@ -4,6 +4,7 @@ import {
   PANE_HEADER_RULE_REDESIGN,
   PANE_HEADER_TITLE_REDESIGN,
 } from "@/components/ui/pane-header";
+import { OpenNavBadge, OpenNavGlyph, useOpenNavLabel } from "@/components/layout/phone-menu";
 import { Icon } from "@/components/ui/icon";
 import { SECTION_LABEL_REDESIGN } from "@/components/ui/section-header";
 import {
@@ -144,6 +145,7 @@ export function FriendsView({
   firstRun,
 }: FriendsViewProps) {
   const { t } = useTranslation();
+  const navLabel = useOpenNavLabel(t("empty.openNav"));
   const redesign = useRedesign();
   const {
     data,
@@ -361,12 +363,15 @@ export function FriendsView({
         {onOpenNav && (
           <button
             type="button"
-            className={cn("rounded-md p-1.5 hover:bg-ink-3 md:hidden", PANE_HEADER_NAV_REDESIGN, "redesign:md:hidden")}
-            aria-label={t("empty.openNav")}
+            className={cn("relative rounded-md p-1.5 hover:bg-ink-3 md:hidden", PANE_HEADER_NAV_REDESIGN, "redesign:md:hidden")}
+            aria-label={navLabel}
             onClick={onOpenNav}
           >
             <Menu className="h-5 w-5 redesign:hidden" />
-            <Icon icon={ListBold} kind="symbol" size="sm" className="hidden redesign:block" />
+            <OpenNavGlyph>
+              <Icon icon={ListBold} kind="symbol" size="sm" className="hidden redesign:block" />
+            </OpenNavGlyph>
+            <OpenNavBadge />
           </button>
         )}
         <Users

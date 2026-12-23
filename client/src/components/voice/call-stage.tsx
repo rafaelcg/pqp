@@ -1,6 +1,9 @@
 import {
   Hand,
   Info,
+  Megaphone,
+  PartyPopper,
+  SlidersHorizontal,
   LayoutGrid,
   Loader2,
   Maximize2,
@@ -23,6 +26,9 @@ import {
   X,
 } from "lucide-react";
 import {
+  Confetti,
+  Megaphone as MegaphoneFill,
+  SlidersHorizontal as SlidersHorizontalFill,
   CornersIn,
   CornersOut,
   DotsThree,
@@ -45,6 +51,8 @@ import {
   CALL_BAR_REDESIGN,
   CALL_CONTROL_REDESIGN,
   CALL_TILE_REDESIGN,
+  PHONE_TILE,
+  PHONE_TILE_ICON,
   TILE_BUTTON_REDESIGN,
   TILE_GLASS_REDESIGN,
 } from "@/components/voice/call-control-classes";
@@ -294,6 +302,7 @@ import {
 import { useAutoHideStageControls } from "@/lib/stage-controls-pref";
 import { UserAvatar } from "@/components/user/user-avatar";
 import { useLgUp } from "@/hooks/use-lg-up";
+import { usePhoneWidth } from "@/lib/phone-tabs";
 import { useRedesign } from "@/lib/redesign";
 import { useLiveHlsReady } from "@/hooks/use-live-hls-src";
 import {
@@ -3288,6 +3297,7 @@ function ActiveCall({
                 // Sideways with the chat beside the floating bar, not under
                 // the takeover, where the chat is not on screen at all.
                 musicGivesWay,
+                screenShare: drawnScreenTiles.length > 0,
               }),
       )}
       onPointerMove={(event) => {
@@ -4212,6 +4222,22 @@ function renderCallHints(
 const STAGE_CONTROL_ROW_REM = 3.25;
 
 /**
+ * A phone tile's name, under its picture. The button already has a fuller
+ * accessible name; this is for eyes, and goes when large text leaves it no
+ * room beside its neighbours.
+ */
+function PhoneTileName({ children }: { children: ReactNode }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="max-w-full truncate px-0.5 text-[0.6875rem] font-medium leading-none @max-[16rem]:hidden"
+    >
+      {children}
+    </span>
+  );
+}
+
+/**
  * The control bar under the stage. Exported for the unit test that pins the
  * audience rule below; `CallStage` is the only runtime caller.
  */
@@ -4388,13 +4414,23 @@ export function CallControls({
   // takes the slim bar's tile size and holds one row with hang-up on it.
   // There the folding into "Mais" is what makes room, so a finger gets the
   // full 44 px instead of the phone strip's 32.
-  const size = appColumn.active
+  const redesignOn = useRedesign();
+  // The phone's bar (`PHONE_TILE`): one row of named tiles, hang-up last, and
+  // whatever is not pressed every minute in "Mais". Beside an app the column
+  // has its own rules.
+  const phoneWidth = usePhoneWidth();
+  const phoneBar = redesignOn && phoneWidth && !appColumn.active;
+  const tileName = (key: MessageKey) =>
+    phoneBar ? <PhoneTileName>{t(key)}</PhoneTileName> : null;
+  const size = phoneBar
+    ? PHONE_TILE
+    : appColumn.active
     ? "h-9 w-9 pointer-coarse:h-11 pointer-coarse:w-11"
     : collapsed
       ? "h-9 w-9 @max-[24rem]:h-8 @max-[24rem]:w-8"
       : "h-10 w-10 redesign:h-11 redesign:w-11";
   // The redesign's filled glyphs read small at 16 px in a 44 px well.
-  const iconSize = collapsed ? "h-4 w-4 redesign:h-[1.125rem] redesign:w-[1.125rem]" : "h-4 w-4 redesign:h-5 redesign:w-5";
+  const iconSize = phoneBar ? PHONE_TILE_ICON : collapsed ? "h-4 w-4 redesign:h-[1.125rem] redesign:w-[1.125rem]" : "h-4 w-4 redesign:h-5 redesign:w-5";
   // Docked in the composer the controls sit in a row of the composer's own
   // icons, so at rest they are ghosts; on the open stage they are wells.
   const idle = collapsed ? CALL_CONTROL_REDESIGN.dock : CALL_CONTROL_REDESIGN.idle;
@@ -4404,7 +4440,9 @@ export function CallControls({
   // does the same under 35rem, where it is a column: with a picture on the
   // stage it carries the whole set, and a cluster that moved as one left
   // mute alone on a line and pushed hang-up off a phone's screen.
-  const stageGroup = collapsed
+  const stageGroup = phoneBar
+    ? "contents"
+    : collapsed
     ? "@max-[35rem]:contents"
     : cn(
         "@max-[40rem]:contents",
@@ -4477,7 +4515,6 @@ export function CallControls({
   const [stageMenuOpen, setStageMenuOpen] = useState(false);
   // The apps launcher, opened from this bar. The page builds it; what it says
   // back (apps here, one running, the panel open) draws the button.
-  const redesignOn = useRedesign();
   const callAppsRenderer = useCallApps();
   const renderCallApps = redesignOn ? callAppsRenderer : null;
   const [callApps, setCallApps] = useState({ available: false, running: false, open: false });
@@ -4510,14 +4547,22 @@ export function CallControls({
   const pipShown = (!collapsed || videoOnStage) && pip !== null;
   const appsOnBar = renderCallApps !== null && callApps.available;
   const { fold, ref: foldRef } = useCallBarFold(
-    appsOnBar && !narrowBar,
+    appsOnBar && !narrowBar && !phoneBar,
     [collapsed, voiceState.isCameraOn, voiceState.isSharingScreen, receivingVideo(voiceState), Boolean(onToggleRaisedHand), handRaised, audienceLocked, musicDock.open, pipShown, noVideo, listenOnly, showMute, showAudienceToggle, voiceState.canUseSoundboard, voiceState.canManageSoundboard].join(),
   );
   const handFolded =
-    (narrowBar || fold >= 2) && Boolean(onToggleRaisedHand) && !handRaised && !audienceLocked;
-  const musicFolded = (narrowBar || fold >= 1) && !musicDock.open;
-  const pipFolded = (narrowBar || fold >= 1) && pipShown;
+    (narrowBar || phoneBar || fold >= 2) && Boolean(onToggleRaisedHand) && !handRaised && !audienceLocked;
+  const musicFolded = (narrowBar || phoneBar || fold >= 1) && !musicDock.open;
+  const pipFolded = (narrowBar || phoneBar || fold >= 1) && pipShown;
   const appsFolded = appsOnBar && (narrowBar || fold >= 3);
+  const qualityShown = showsVideoQualityControl({
+    isCameraOn: voiceState.isCameraOn,
+    isSharingScreen: voiceState.isSharingScreen,
+    hasIncomingVideo: receivingVideo(voiceState),
+    collapsed: collapsed && !videoOnStage,
+  });
+  const voiceConfig = useVoiceConfig(serverId);
+  const [soundboardRequest, setSoundboardRequest] = useState(0);
   const folded: ContextMenuItemDef[] = [];
   if (handFolded && onToggleRaisedHand) {
     folded.push({
@@ -4525,6 +4570,39 @@ export function CallControls({
       label: handLabel,
       icon: Hand,
       onSelect: onToggleRaisedHand,
+    });
+  }
+  if (phoneBar && showAudienceToggle && audienceHost) {
+    folded.push({
+      id: "audience",
+      label: t("voice.audience.toggle"),
+      icon: Megaphone,
+      glyph: MegaphoneFill,
+      checked: voiceState.audience !== null,
+      disabled: audienceHost.busy,
+      onSelect: audienceHost.onToggle,
+    });
+  }
+  if (phoneBar && qualityShown) {
+    folded.push({
+      id: "quality",
+      label: t(
+        voiceState.isCameraOn || voiceState.isSharingScreen
+          ? "settings.voice.videoQuality"
+          : "call.quality.openReceiving",
+      ),
+      icon: SlidersHorizontal,
+      glyph: SlidersHorizontalFill,
+      onSelect: () => window.setTimeout(() => onQualityMenuOpenChange(true), 0),
+    });
+  }
+  if (phoneBar && serverId && voiceState.canUseSoundboard && voiceConfig.soundboard === true) {
+    folded.push({
+      id: "soundboard-panel",
+      label: t("soundboard.title"),
+      icon: PartyPopper,
+      glyph: Confetti,
+      onSelect: () => window.setTimeout(() => setSoundboardRequest((n) => n + 1), 0),
     });
   }
   if (musicFolded) {
@@ -4631,13 +4709,14 @@ export function CallControls({
         onClick={onToggleRaisedHand}
       >
         <IconSwap off={Hand} on={HandPalm} offClassName={iconSize} className={iconSize} />
+        {tileName("call.barTile.hand")}
       </button>
     </Tooltip>
   ) : null;
   // Audience mode's switch, for somebody who runs the stage. It sits with
   // the hand, the other control about who may talk.
   const audienceToggle =
-    showAudienceToggle && audienceHost ? (
+    showAudienceToggle && audienceHost && !phoneBar ? (
       <AudienceModeToggle
         on={voiceState.audience !== null}
         busy={audienceHost.busy}
@@ -4841,6 +4920,7 @@ export function CallControls({
         on two. */}
     <div
       ref={foldRef}
+      data-phone-bar-tiles={phoneBar ? "" : undefined}
       className={cn(
         "flex items-center gap-1",
         collapsed
@@ -4850,6 +4930,12 @@ export function CallControls({
               // one row only with the tighter gap and padding.
               cn("max-w-full flex-wrap justify-center gap-0.5 rounded-[1.625rem] bg-ink-2/90 px-1.5 py-1.5 shadow-lg ring-1 ring-ink-4/60 backdrop-blur", CALL_BAR_REDESIGN, "redesign:gap-1")
             : cn("max-w-full flex-wrap justify-center gap-2 rounded-[1.625rem] bg-ink-2/90 px-2.5 py-1.5 shadow-lg ring-1 ring-ink-4/60 backdrop-blur @max-[40rem]:gap-1", CALL_BAR_REDESIGN, "redesign:px-2 redesign:py-2"),
+        // The last word on the phone: the whole width, one row, never two.
+        phoneBar && "@container w-full flex-nowrap justify-between gap-1 @max-[40rem]:gap-1 @max-[24rem]:gap-1 redesign:gap-1 redesign:px-1.5 redesign:py-1.5",
+        phoneBar && collapsed && "redesign:px-0 redesign:py-0",
+        // Floating over the picture, everything around it shrinks to fit, and
+        // tiles that share a row have no width of their own to fit to.
+        phoneBar && !collapsed && "w-[min(416px,calc(100vw-24px))]",
       )}
     >
       {/* Every control in this bar used to carry a `title` beside its
@@ -4886,7 +4972,7 @@ export function CallControls({
               rather than flicking to "unmuted" for a frame and snapping back
               on the next roster. The wrapper span is what the tooltip
               hovers, since a disabled button drops pointer events. */}
-          <span className="inline-flex">
+          <span className={cn("inline-flex", phoneBar && "min-w-[44px] flex-1 basis-0")}>
             <button
               type="button"
               aria-pressed={micShownOff}
@@ -4931,6 +5017,7 @@ export function CallControls({
               ) : (
                 <IconSwap off={Mic} on={Microphone} offClassName={iconSize} className={iconSize} />
               )}
+              {tileName("call.barTile.mic")}
             </button>
           </span>
         </Tooltip>
@@ -4990,6 +5077,7 @@ export function CallControls({
           ) : (
             <IconSwap off={VideoOff} on={VideoCameraSlash} offClassName={iconSize} className={iconSize} />
           )}
+          {tileName("call.barTile.camera")}
         </button>
       </Tooltip>
       )}
@@ -4998,12 +5086,7 @@ export function CallControls({
           bar it has always been. Sending shows the sizes; watching shows what
           is arriving and whose choice it was, which is the whole of what a
           viewer can truthfully be told. */}
-      {showsVideoQualityControl({
-        isCameraOn: voiceState.isCameraOn,
-        isSharingScreen: voiceState.isSharingScreen,
-        hasIncomingVideo: receivingVideo(voiceState),
-        collapsed: collapsed && !videoOnStage,
-      }) && (
+      {qualityShown && (
         <VideoQualityMenu
           value={videoQuality}
           open={qualityMenuOpen}
@@ -5021,6 +5104,7 @@ export function CallControls({
           buttonClassName={size}
           iconClassName={iconSize}
           idleClassName={idle}
+          foldedInto={phoneBar ? callMoreAnchor : undefined}
         />
       )}
       {/* Whether your mouse pointer goes out with the share.
@@ -5054,6 +5138,7 @@ export function CallControls({
             }
           >
             <IconSwap off={ScreenShare} on={MonitorArrowUp} offClassName={iconSize} className={iconSize} />
+            {tileName("call.barTile.screen")}
           </button>
         </Tooltip>
       )}
@@ -5109,6 +5194,7 @@ export function CallControls({
             ) : (
               <IconSwap off={ScreenShare} on={MonitorArrowUp} offClassName={iconSize} className={iconSize} />
             )}
+            {tileName("call.barTile.screen")}
           </button>
         </Tooltip>
       )}
@@ -5116,10 +5202,12 @@ export function CallControls({
           about the room rather than about you. */}
       {handFolded ? null : handControl}
       {audienceToggle}
-      <CallControlDivider
-        container={collapsed}
-        className={collapsed ? "my-1" : "my-1.5"}
-      />
+      {!phoneBar && (
+        <CallControlDivider
+          container={collapsed}
+          className={collapsed ? "my-1" : "my-1.5"}
+        />
+      )}
       <SoundboardControl
         serverId={serverId}
         canUse={voiceState.canUseSoundboard}
@@ -5141,6 +5229,7 @@ export function CallControls({
         size={size}
         iconSize={iconSize}
         idleClassName={idle}
+        folded={phoneBar ? { into: callMoreAnchor, request: soundboardRequest } : undefined}
       />
       {!musicFolded && (
       <Tooltip
@@ -5165,6 +5254,7 @@ export function CallControls({
           onClick={toggleMusicOpen}
         >
           <IconSwap off={Music} on={MusicNotes} offClassName={iconSize} className={iconSize} />
+          {tileName("call.barTile.music")}
           {/* NOVO, until the panel has been opened once. Never beside the
               dot below: that one needs a track on and this one needs none. */}
           {musicPip ? (
@@ -5207,7 +5297,7 @@ export function CallControls({
         </Tooltip>
       )}
       {appsOnBar && !appsFolded && (
-        <span ref={callAppsAnchor} className="inline-flex">
+        <span ref={callAppsAnchor} className={cn("inline-flex", phoneBar && "min-w-[44px] flex-1 basis-0")}>
           <Tooltip
             label={t("apps.name")}
             detail={callApps.running ? t("apps.launcher.running") : undefined}
@@ -5229,6 +5319,7 @@ export function CallControls({
               onClick={toggleCallApps}
             >
               <Icon icon={SquaresFour} className={iconSize} />
+              {tileName("apps.name")}
             </button>
           </Tooltip>
         </span>
@@ -5258,6 +5349,7 @@ export function CallControls({
             )}
           >
             <IconSwap off={MoreHorizontal} on={DotsThree} kind="symbol" offClassName={iconSize} className={iconSize} />
+            {tileName("call.barTile.more")}
             {musicAttention ? (
               <span
                 data-music-dock-dot=""
@@ -5275,10 +5367,12 @@ export function CallControls({
         </span>
       )}
       </CallControlGroup>
-      <CallControlDivider
-        container={collapsed}
-        className={cn("mx-0.5", collapsed ? "my-1" : "my-1.5")}
-      />
+      {!phoneBar && (
+        <CallControlDivider
+          container={collapsed}
+          className={cn("mx-0.5", collapsed ? "my-1" : "my-1.5")}
+        />
+      )}
       {/* Beside an app "Sair" could mean the app: there the call's hang-up says
           whose it is ("Sair da call"), next to the strip's "Sair do app". */}
       <Tooltip label={appColumn.active ? t("call.panel.leaveCall") : t("call.panel.leave")}>
@@ -5289,7 +5383,7 @@ export function CallControls({
             "flex shrink-0 items-center justify-center rounded-full bg-danger/90 text-paper hover:bg-danger",
             appColumn.active
               ? "h-9 w-12 pointer-coarse:h-11 pointer-coarse:w-11"
-              : collapsed
+              : collapsed || phoneBar
                 ? size
                 : "h-10 w-14 redesign:h-11 redesign:w-16",
             CALL_CONTROL_REDESIGN.base,
@@ -5298,6 +5392,7 @@ export function CallControls({
           onClick={onLeave}
         >
           <IconSwap off={PhoneOff} on={PhoneDisconnect} offClassName={iconSize} className={iconSize} />
+          {tileName("call.panel.leave")}
         </button>
       </Tooltip>
       </div>

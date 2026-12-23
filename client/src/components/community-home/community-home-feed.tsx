@@ -123,6 +123,7 @@ import { FileDropOverlay } from "@/components/ui/file-drop-overlay";
 import { MENU_HEADING_REDESIGN, MENU_SEPARATOR } from "@/components/ui/menu-items";
 import { useFileDropZone } from "@/hooks/use-file-drop-zone";
 import { useTranslation, type MessageKey, type MessageVars } from "@/lib/i18n";
+import { OpenNavBadge, OpenNavGlyph, useOpenNavLabel } from "@/components/layout/phone-menu";
 import { intlLocale, type Locale } from "@/lib/locale";
 import { cn } from "@/lib/utils";
 import {
@@ -2524,17 +2525,21 @@ function HomeDrawerButton({
   onOpenNav: () => void;
 }) {
   const { t } = useTranslation();
+  const label = useOpenNavLabel(t("empty.openNav"));
   return (
     <Button
       type="button"
       variant="secondary"
       size="icon"
-      className="h-9 w-9 rounded-full md:hidden"
-      aria-label={t("empty.openNav")}
+      className="relative h-9 w-9 rounded-full md:hidden redesign:h-11 redesign:w-11"
+      aria-label={label}
       onClick={onOpenNav}
       data-home-drawer-mark
     >
-      <MenuIcon className="h-4 w-4" aria-hidden />
+      <OpenNavGlyph>
+        <MenuIcon className="h-4 w-4 redesign:h-5 redesign:w-5" aria-hidden />
+      </OpenNavGlyph>
+      <OpenNavBadge />
     </Button>
   );
 }
