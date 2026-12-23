@@ -625,6 +625,27 @@ automatically**. Paste it by hand into either:
   from the internal track is being promoted to production, since Play asks
   for one string per locale there regardless of what the upload carried.
 
+### 0.4.42 (`versionCode` 49)
+
+Since 0.4.41 (`versionCode` 48): sharing your screen works again in the voice
+channels of larger servers, where the app refused it (#1855). The build also
+carries the new pqp look (#1849, #1854), which stays hidden until the `pqp_look`
+flag is on, so it is left out of the text below.
+
+**pt-BR**:
+
+```
+Compartilhar a tela voltou a funcionar nos canais de voz dos servidores
+maiores. Antes o app recusava, mesmo pra quem tinha permissão.
+```
+
+**en-US**:
+
+```
+Sharing your screen works again in the voice channels of larger servers. The
+app used to refuse it, even for people who were allowed to share.
+```
+
 ### 0.4.41 (`versionCode` 48)
 
 Since 0.4.40 (`versionCode` 47): in Jam you can drag anywhere on a song to jump
