@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
             val phase by app.session.phase.collectAsStateWithLifecycle()
             val look = lookFor(phase, app.look.memory.lastLook)
             LaunchedEffect(phase, look) {
+                app.look.note()
                 if (phase !is SessionPhase.Launching && phase !is SessionPhase.Failed) app.look.memory.lastLook = look
             }
             // A look picked on the web shows up when the app comes to the front.

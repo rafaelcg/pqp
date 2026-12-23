@@ -140,7 +140,15 @@ class AppearanceSyncTest {
         phone.sync.choose(AppLook.Classic)
         assertEquals(listOf("pqp", "night"), phone.written)
 
-        val picked = Phone(HeldAppearance("a", "pqp")) // turned on somewhere else
+        val onTheWeb = Phone(HeldAppearance("a", "ocean"))
+        onTheWeb.sync.note()
+        onTheWeb.read = { HeldAppearance("a", "pqp") }
+        onTheWeb.sync.refresh()
+        onTheWeb.sync.note()
+        onTheWeb.sync.choose(AppLook.Classic)
+        assertEquals(listOf("ocean"), onTheWeb.written)
+
+        val picked = Phone(HeldAppearance("a", "pqp")) // never seen without it
         picked.sync.choose(AppLook.Classic)
         assertEquals(listOf("signal"), picked.written)
     }

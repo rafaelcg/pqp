@@ -20,12 +20,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import gg.pqp.app.core.Backend
+import gg.pqp.app.ui.theme.AppLook
 import gg.pqp.app.ui.theme.lookTokens
 
 /**
@@ -104,6 +106,10 @@ fun Avatar(
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
+            // The disc does not grow with the font scale, so at 200% two letters
+            // wrapped out of a small one. The new look sizes them to the disc.
+            val scale = if (tokens.look == AppLook.Pqp) LocalDensity.current.fontScale else 1f
+            val letters = (size.value * 0.38f / scale).sp
             Text(
                 text = initials(name),
                 // Ink, not white. The derived colours below are bright by
@@ -112,10 +118,10 @@ fun Avatar(
                 color = tokens.onMonogram,
                 fontFamily = tokens.monogramFont,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = (size.value * 0.38f).sp,
+                fontSize = letters,
                 // The face is set solid; a line height taken from the theme
                 // would push two capitals off centre in a circle.
-                lineHeight = (size.value * 0.38f).sp,
+                lineHeight = letters,
             )
         }
     }

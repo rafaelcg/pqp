@@ -82,6 +82,15 @@ class AppearanceSync(
         if (fresh.appearance != current.appearance) show(fresh.appearance)
     }
 
+    /**
+     * Keeps the look this account had while it is not the new one, so leaving
+     * the new look can give it back even when it was picked on the web.
+     */
+    fun note() {
+        val now = held() ?: return
+        if (AppLook.of(now.appearance) == AppLook.Classic) memory.setPrevious(now.account, now.appearance)
+    }
+
     /** Picks [look] for the account. True when it stuck, or a newer pick replaced it. */
     suspend fun choose(look: AppLook): Boolean {
         val before = held() ?: return true
@@ -93,11 +102,12 @@ class AppearanceSync(
         }
         val value = when (look) {
             AppLook.Pqp -> {
-                memory.setPrevious(account, before.appearance)
+                note()
                 AppLook.PQP_VALUE
             }
             // The web has more looks than this app. Leaving the new one gives
-            // back the one this account had, not a default.
+            // back the one this account had; the default only when this phone
+            // never saw the account without the new look.
             AppLook.Classic -> memory.previous(account) ?: DEFAULT_APPEARANCE
         }
         val ticket = ++newest
@@ -188,6 +198,9 @@ class AccountLook(private val session: SessionStore, val memory: LookMemory) {
         memory = memory,
         now = android.os.SystemClock::elapsedRealtime,
     )
+
+    /** The session's preferences changed: see [AppearanceSync.note]. */
+    fun note() = sync.note()
 
     fun refresh() {
         scope.launch { sync.refresh() }
