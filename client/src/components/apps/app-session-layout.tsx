@@ -24,6 +24,7 @@ import { buildEndedStrip, buildLiveStrip } from "@/lib/apps/strip-model";
 import type { AppUserDirectory } from "@/lib/apps/types";
 import { isDesktopApp } from "@/lib/desktop";
 import { useTranslation } from "@/lib/i18n";
+import { useRedesign } from "@/lib/redesign";
 import { resolveAvatarUrl } from "@/lib/avatar";
 import { cn } from "@/lib/utils";
 import {
@@ -36,6 +37,7 @@ import { AppColumnDivider } from "@/components/apps/app-column-divider";
 import {
   APP_COLUMN_MIN_PX,
   APP_COLUMN_SIDE_MIN_BODY_PX,
+  appColumnTightWidth,
   appColumnLayout,
   appColumnWidth,
   advanceUnread,
@@ -577,11 +579,22 @@ export function AppSessionLayout(props: AppSessionLayoutProps) {
   // `false` is the only answer that turns it off: an API from before the flag
   // sends nothing, and the new layout is the default.
   const v2 = config.paneLayoutV2 !== false;
-  const [chatHidden, setChatHiddenState] = useState(() => readAppChatHidden(!md));
+  const redesign = useRedesign();
+  const [chatHiddenChoice, setChatHiddenState] = useState(() => readAppChatHidden(!md));
+  /** The chat was brought into a narrow window: only for this visit. */
+  const [narrowChatOpen, setNarrowChatOpen] = useState(false);
   const columnRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const { width: bodyWidth, height: bodyHeight } = useElementSize(bodyRef);
   const columnId = `app-chat-column-${channelId ?? "none"}`;
+  const narrowBody = md && bodyWidth > 0 && bodyWidth < APP_COLUMN_SIDE_MIN_BODY_PX;
+  const tightWidth = redesign && md ? appColumnTightWidth(bodyWidth) : null;
+  // See `appColumnTightWidth`: the choice made in a wide window (the chat
+  // shown) is not a choice to cover the app in a narrow one.
+  const narrowRule = redesign && narrowBody;
+  const chatHidden = narrowRule ? !narrowChatOpen : chatHiddenChoice;
+  const narrowRuleRef = useRef(narrowRule);
+  narrowRuleRef.current = narrowRule;
   const layout = appColumnLayout({
     paneVisible: v2 && paneVisible,
     // A desktop body too narrow for the app's minimum beside the column's
@@ -589,7 +602,7 @@ export function AppSessionLayout(props: AppSessionLayoutProps) {
     // than squeezing both into a stack. Zero is "not measured yet", which keeps
     // the side column.
     md,
-    narrow: md && bodyWidth > 0 && bodyWidth < APP_COLUMN_SIDE_MIN_BODY_PX,
+    narrow: narrowBody && tightWidth === null,
     chatHidden,
     inCall: voice.inCall,
     callShape: voice.inCall ? (voice.callShape ?? "compact") : "none",
@@ -601,7 +614,7 @@ export function AppSessionLayout(props: AppSessionLayoutProps) {
   const [storedWidth, setStoredWidth] = useState<number | null>(() => readAppColumnWidth());
   const [dragWidth, setDragWidth] = useState<number | null>(null);
   const besideApp = layout.column === "side" || layout.column === "stage";
-  const columnWidth = appColumnWidth(bodyWidth, dragWidth ?? storedWidth);
+  const columnWidth = tightWidth ?? appColumnWidth(bodyWidth, dragWidth ?? storedWidth);
   const commitWidth = useCallback((width: number | null) => {
     setDragWidth(null);
     setStoredWidth(width);
@@ -615,8 +628,12 @@ export function AppSessionLayout(props: AppSessionLayoutProps) {
       const focusInChat = Boolean(
         chatPart && document.activeElement && chatPart.contains(document.activeElement),
       );
-      setChatHiddenState(hidden);
-      writeAppChatHidden(hidden);
+      if (narrowRuleRef.current) {
+        setNarrowChatOpen(!hidden);
+      } else {
+        setChatHiddenState(hidden);
+        writeAppChatHidden(hidden);
+      }
       requestAnimationFrame(() => {
         if (hidden && (focusInChat || via === "header")) {
           // What was focused is about to be display:none; the toggle that brings
@@ -778,7 +795,7 @@ export function AppSessionLayout(props: AppSessionLayoutProps) {
             className={cn(paneClass, dragWidth !== null && "pointer-events-none select-none")}
           />
         ) : null}
-        {v2 && besideApp && bodyWidth > 0 ? (
+        {v2 && besideApp && bodyWidth > 0 && tightWidth === null ? (
           <AppColumnDivider
             width={columnWidth}
             body={bodyWidth}
@@ -798,6 +815,8 @@ export function AppSessionLayout(props: AppSessionLayoutProps) {
           className={cn(
             "flex min-h-0 min-w-0 flex-col",
             v2 ? v2Column[layout.column] : legacyColumn,
+            // No divider to draw the edge in a tight window.
+            v2 && besideApp && tightWidth !== null && "border-l border-border",
             // a drag that runs over the column must not select its text
             dragWidth !== null && "select-none",
           )}

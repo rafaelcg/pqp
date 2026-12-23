@@ -214,7 +214,7 @@ import {
   type RowRange,
 } from "@/lib/message-window";
 import { hintDietHides, useHintDiet } from "@/lib/hint-diet";
-import { shouldOpenUp } from "@/lib/menu-flip";
+import { menuRoom, shouldOpenUp } from "@/lib/menu-flip";
 import { extendUnreadTally, type UnreadTally } from "@/lib/unread-tally";
 import {
   cn,
@@ -918,6 +918,8 @@ const TOOLBAR_BUTTON_REDESIGN =
 /** A quick reaction you already gave: the accent's soft fill. */
 const TOOLBAR_BUTTON_ON_REDESIGN =
   "redesign:bg-accent-soft redesign:hover:bg-accent-soft redesign:shadow-[inset_0_0_0_1.5px_var(--color-accent)]";
+/** Never so short that it is a slit, however little room there is. */
+const MORE_MENU_MIN_PX = 160;
 const MORE_PANEL_REDESIGN =
   "redesign:w-56 redesign:rounded-[var(--menu-radius)] redesign:border-[color:var(--popover-border)] redesign:bg-[color:var(--popover-surface)] redesign:p-[var(--menu-pad)] redesign:shadow-[var(--popover-shadow)]";
 /** A reaction: a pill on a text tint; yours is the accent's soft fill, ringed. */
@@ -4561,15 +4563,21 @@ const MessageRow = memo(function MessageRow({
   // reply, right over the composer). Measured before paint, so it never
   // flashes in the wrong place.
   const [moreUp, setMoreUp] = useState(false);
+  /** Under the redesign the menu is as tall as the room it has. */
+  const [moreMax, setMoreMax] = useState<number | null>(null);
   useLayoutEffect(() => {
     const anchor = moreRef.current;
     const menu = moreMenuRef.current;
     if (!moreOpen || !anchor || !menu) {
       setMoreUp(false);
+      setMoreMax(null);
       return;
     }
-    setMoreUp(shouldOpenUp(anchor, menu.offsetHeight));
-  }, [moreOpen]);
+    // Its whole height, not the height a cap left it.
+    const up = shouldOpenUp(anchor, redesign ? menu.scrollHeight : menu.offsetHeight);
+    setMoreUp(up);
+    setMoreMax(redesign ? Math.max(MORE_MENU_MIN_PX, menuRoom(anchor, up)) : null);
+  }, [moreOpen, redesign]);
   useEffect(() => {
     if (!moreOpen) {
       return;
@@ -5715,6 +5723,7 @@ const MessageRow = memo(function MessageRow({
                     role="menu"
                     aria-label={t("chat.more")}
                     data-opens={moreUp ? "up" : "down"}
+                    style={moreMax === null ? undefined : { maxHeight: moreMax }}
                     className={cn(
                       "absolute right-0 z-20 max-h-[18rem] w-48 overflow-y-auto rounded-md border border-ink-4 bg-ink-2 p-1 shadow-[var(--shadow-popover)]",
                       moreUp ? "bottom-full mb-0.5" : "top-full mt-0.5",

@@ -128,6 +128,8 @@ interface FriendsViewProps {
   onTogglePin?: (channelId: string) => void;
   /** "Bloquear" in a friend row's menu. Absent, the entry is not drawn. */
   onBlockUser?: (user: PublicUser) => void;
+  /** Goes up by one when another screen asks for the "Adicionar amigo" field. */
+  addRequest?: number;
   /** Absent for an account past its first run, which is nearly all of them. */
   firstRun?: FriendsFirstRun;
 }
@@ -143,6 +145,7 @@ export function FriendsView({
   onTogglePin,
   onBlockUser,
   firstRun,
+  addRequest = 0,
 }: FriendsViewProps) {
   const { t } = useTranslation();
   const navLabel = useOpenNavLabel(t("empty.openNav"));
@@ -162,6 +165,13 @@ export function FriendsView({
   } = useFriends();
   const [tab, setTab] = useState<FriendsTab>("online");
   const [adding, setAdding] = useState(false);
+  const answeredAddRequest = useRef(addRequest);
+  useEffect(() => {
+    if (answeredAddRequest.current !== addRequest) {
+      answeredAddRequest.current = addRequest;
+      setAdding(true);
+    }
+  }, [addRequest]);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -401,7 +411,8 @@ export function FriendsView({
             "ml-auto shrink-0",
             // Open, the button steps down to secondary under the redesign so
             // it is not a second lime shape beside the field's lime ring.
-            adding &&
+            // The same while the checklist holds the screen's one lime button.
+            (adding || showFirstRun) &&
               "redesign:bg-[color:var(--button-secondary-bg)] redesign:text-text redesign:hover:bg-[color:var(--button-secondary-hover)]",
           )}
           aria-expanded={adding}
@@ -472,7 +483,10 @@ export function FriendsView({
           />
         )}
 
-        {hero?.({ openAdd: () => setAdding(true) })}
+        {/* Under the redesign one thing leads this screen: the checklist while
+            it is up, and the list itself once there is a friend in it. */}
+        {(!redesign || (!showFirstRun && !loading && data.friends.length === 0)) &&
+          hero?.({ openAdd: () => setAdding(true) })}
 
         {loading ? (
           <FriendsSkeleton />

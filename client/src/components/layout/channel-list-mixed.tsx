@@ -195,7 +195,7 @@ export function MixedCategoryHeader({
         ) : null}
         {addItems.length > 0 && !into && (
           // The tooltip-free "+": its accessible name says where it creates.
-          <Menu items={addItems} align="end">
+          <Menu items={addItems} align={redesign ? "start" : "end"}>
             <button
               type="button"
               data-category-add=""

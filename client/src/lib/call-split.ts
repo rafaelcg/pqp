@@ -425,6 +425,11 @@ export function appColumnStageTarget(
   return Math.min(picture, Math.round(container * share));
 }
 
+/** The chat under a call in a wide window: its header, two messages, its box. */
+export const CALL_CHAT_ROOM_PX = 290;
+/** A pane shorter than this gives the pictures what it has instead. */
+export const CALL_CHAT_ROOM_MIN_PANE_PX = 620;
+
 /** The last two or three messages, above the message box, on a phone. */
 export const PHONE_CALL_CHAT_LINES_PX = 140;
 

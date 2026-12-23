@@ -108,18 +108,21 @@ interface DmListProps {
   pinnedIds?: readonly string[];
   /** Conversas on a phone: the list is the Conversas tab (see `ConversationHomeList`). */
   phoneShell?: boolean;
+  /** See `ConversationHomeList`. Only read there. */
+  phoneLead?: ReactNode;
 }
 
 /**
  * The conversation sidebar. With `home` on it is the Conversas list; off, the
  * classic one below. One entry point so the shell passes one set of props.
  */
-export function DmList({ home = false, pinnedIds, phoneShell = false, ...props }: DmListProps) {
+export function DmList({ home = false, pinnedIds, phoneShell = false, phoneLead, ...props }: DmListProps) {
   if (home) {
     return (
       <ConversationHomeList
         {...props}
         phoneShell={phoneShell}
+        phoneLead={phoneLead}
         pinnedIds={pinnedIds ?? [...(props.pinnedChannelIds ?? [])]}
       />
     );
@@ -161,7 +164,7 @@ function ClassicDmList({
   mobileOpen = false,
   onMobileClose,
   storiesSlot = null,
-}: Omit<DmListProps, "home" | "pinnedIds" | "phoneShell">) {
+}: Omit<DmListProps, "home" | "pinnedIds" | "phoneShell" | "phoneLead">) {
   const { t } = useTranslation();
   const {
     width: sidebarWidth,

@@ -2272,7 +2272,7 @@ export function MessageComposer({
             <span
               aria-hidden
               className={cn(
-                "pointer-events-none absolute inset-0 z-[1] flex overflow-hidden px-3 text-base leading-10 text-text-tertiary sm:text-sm redesign:px-4",
+                "pointer-events-none absolute inset-0 z-[1] flex overflow-hidden px-3 text-base leading-10 text-text-tertiary sm:text-sm redesign:px-2",
                 embedded ? "items-start" : "items-center",
                 (disabled || isRunningSlash) && "opacity-50",
               )}
@@ -2332,7 +2332,7 @@ export function MessageComposer({
               // and would beat a utility.
               ...(fieldFontSize ? { fontSize: fieldFontSize } : {}),
             }}
-            className="block h-10 min-h-10 w-full resize-none overflow-hidden bg-transparent px-3 py-0 redesign:px-4 text-sm text-text placeholder:text-transparent focus-visible:outline-none disabled:opacity-50"
+            className="block h-10 min-h-10 w-full resize-none overflow-hidden bg-transparent px-3 py-0 redesign:px-2 text-sm text-text placeholder:text-transparent focus-visible:outline-none disabled:opacity-50"
             role="combobox"
             aria-expanded={Boolean(menuKind)}
             aria-controls={menuKind ? MENU_ID : undefined}

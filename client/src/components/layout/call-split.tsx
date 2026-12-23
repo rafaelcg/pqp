@@ -35,6 +35,8 @@ import {
   clampSplit,
   fitToPictureDelta,
   nudgeSplit,
+  CALL_CHAT_ROOM_MIN_PANE_PX,
+  CALL_CHAT_ROOM_PX,
   phoneCallStageTarget,
   redesignCallSide,
   effectiveOrientation,
@@ -478,10 +480,25 @@ export function CallSplit({
     : preference.stacked;
   const container = sideBySide ? width : height;
   const {
-    need: chatNeed,
+    need: measuredChatNeed,
     music: musicNeed,
     fila: filaHeight,
   } = useChatPaneNeed(chatPaneRef, !sideBySide);
+  const redesignOn = useRedesign();
+  // In a wide window under the redesign the chat under a call also keeps room
+  // for a couple of messages, until somebody drags. The composer's own need
+  // left it a header and a message box with nothing between them.
+  const roomForMessages =
+    redesignOn &&
+    (kind === "room" || kind === "dm") &&
+    !sideBySide &&
+    preference.stacked === null &&
+    width >= PHONE_PANE_MAX_WIDTH_PX &&
+    container >= CALL_CHAT_ROOM_MIN_PANE_PX;
+  const chatNeed =
+    roomForMessages && measuredChatNeed > 0
+      ? Math.max(measuredChatNeed, CALL_CHAT_ROOM_PX)
+      : measuredChatNeed;
   // Stacked, the chat's floor is whatever its composer needs right now, so a
   // panel opening above the composer takes its room from the stage.
   const bounds = useMemo(() => {
@@ -550,6 +567,7 @@ export function CallSplit({
   // picture has the screen.
   const barFloats = useStageBarFloats(stagePaneRef);
   const phoneCall =
+    redesignOn &&
     (kind === "room" || kind === "dm") &&
     !appColumn.active &&
     shape === "expanded" &&

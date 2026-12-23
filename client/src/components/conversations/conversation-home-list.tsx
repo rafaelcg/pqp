@@ -108,6 +108,11 @@ export interface ConversationHomeListProps {
    */
   phoneShell?: boolean;
   /**
+   * The phone tab's empty list drawn as this instead: a new account's
+   * checklist, which on a phone has no pane beside the list to live in.
+   */
+  phoneLead?: ReactNode;
+  /**
    * The friends' stories strip, under the title and above search (design A2).
    * Draws nothing while the friends audience is off or nobody has a story up.
    */
@@ -155,6 +160,7 @@ export function ConversationHomeList({
   onMobileClose,
   fullScreen = false,
   phoneShell = false,
+  phoneLead,
   storiesSlot = null,
 }: ConversationHomeListProps) {
   const { t } = useTranslation();
@@ -418,6 +424,10 @@ export function ConversationHomeList({
       >
         {isLoading ? (
           <ChannelListSkeleton />
+        ) : phoneLead ? (
+          // A new account's checklist, in the list's place. It is the only
+          // thing on this tab then, so nothing else competes with its step.
+          phoneLead
         ) : conversations.length === 0 && phoneShell && redesign ? (
           // The phone's Conversas tab is the whole screen: no hero beside it
           // (the desktop's sits in the main pane), so Breu says hello here.
@@ -491,7 +501,7 @@ export function ConversationHomeList({
       </div>
       {/* On the phone tab, Nova conversa is a thumb-sized button over the
           list, where WhatsApp taught everybody to look for it. */}
-      {phoneShell && (
+      {phoneShell && !phoneLead && (
         <button
           type="button"
           data-conversations-new=""

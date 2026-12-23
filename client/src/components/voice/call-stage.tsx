@@ -4070,13 +4070,16 @@ function ActiveCall({
             data-testid="call-bar-duration"
             // The time alone from 32rem of bar, where it still clears the
             // pill; the words beside it from 48rem.
-            className="pointer-events-none absolute bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+1.125rem)] left-[max(1rem,env(safe-area-inset-left))] hidden items-center gap-1.5 rounded-full bg-black/70 px-2 py-0.5 text-xs text-on-media-muted @min-[32rem]:flex"
+            //
+            // The redesign's pill is wider: below 48rem the clock ran under
+            // its microphone, so it stands on the bar's shoulder instead.
+            className="pointer-events-none absolute bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+1.125rem)] left-[max(1rem,env(safe-area-inset-left))] hidden items-center gap-1.5 rounded-full bg-black/70 px-2 py-0.5 text-xs text-on-media-muted @min-[32rem]:flex redesign:@max-[48rem]:hidden"
           >
             <span aria-hidden="true" className="h-2 w-2 rounded-full bg-success" />
-            <span className="hidden @min-[48rem]:inline">
+            <span className="hidden @min-[48rem]:inline redesign:@max-[58rem]:hidden">
               {t("voice.bar.connected")}
             </span>
-            <span aria-hidden="true" className="hidden @min-[48rem]:inline">
+            <span aria-hidden="true" className="hidden @min-[48rem]:inline redesign:@max-[58rem]:hidden">
               ·
             </span>
             <CallDuration
