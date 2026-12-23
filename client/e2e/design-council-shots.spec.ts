@@ -334,7 +334,10 @@ async function as(page: Page, theme: "dark" | "light"): Promise<void> {
       if (look === "retro") localStorage.setItem("pqp-appearance-retro", "1");
       if (contrast) localStorage.setItem("pqp-contrast", contrast);
       localStorage.setItem("pqp:download-hint-dismissed", "1");
-      localStorage.setItem("pqp-redesign", redesign ? "on" : "off");
+      // Every load of this page, whatever its look (`lib/redesign.ts`).
+      const address = new URL(window.location.href);
+      address.searchParams.set("redesign", redesign ? "1" : "0");
+      window.history.replaceState(window.history.state, "", address);
     },
     [VIEWER, theme, REDESIGN, LOOK, CONTRAST] as const,
   );
@@ -1206,7 +1209,10 @@ test("captures the primitives", async ({ browser }) => {
     await page.addInitScript(
       ([value, redesign, look, contrast]) => {
         localStorage.setItem("pqp-theme", value);
-        localStorage.setItem("pqp-redesign", redesign ? "on" : "off");
+        // Every load of this page, whatever its look (`lib/redesign.ts`).
+        const address = new URL(window.location.href);
+        address.searchParams.set("redesign", redesign ? "1" : "0");
+        window.history.replaceState(window.history.state, "", address);
         if (look) localStorage.setItem("pqp-appearance", look);
         if (look === "retro") localStorage.setItem("pqp-appearance-retro", "1");
         if (contrast) localStorage.setItem("pqp-contrast", contrast);
@@ -1443,7 +1449,10 @@ test("captures the watch party", async ({ browser }) => {
           localStorage.setItem("pqp:dev-user-suffix", "rafa");
           localStorage.setItem("pqp-theme", value);
           localStorage.setItem("pqp:download-hint-dismissed", "1");
-          localStorage.setItem("pqp-redesign", redesign ? "on" : "off");
+          // Every load of this page, whatever its look (`lib/redesign.ts`).
+          const address = new URL(window.location.href);
+          address.searchParams.set("redesign", redesign ? "1" : "0");
+          window.history.replaceState(window.history.state, "", address);
         },
         [theme, REDESIGN] as const,
       );
@@ -1784,7 +1793,10 @@ test("captures the dm home", async ({ browser }) => {
           localStorage.setItem("pqp:dev-user-suffix", "ze");
           localStorage.setItem("pqp-theme", value);
           localStorage.setItem("pqp:download-hint-dismissed", "1");
-          localStorage.setItem("pqp-redesign", redesign ? "on" : "off");
+          // Every load of this page, whatever its look (`lib/redesign.ts`).
+          const address = new URL(window.location.href);
+          address.searchParams.set("redesign", redesign ? "1" : "0");
+          window.history.replaceState(window.history.state, "", address);
         },
         [theme, REDESIGN] as const,
       );

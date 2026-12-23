@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { resetRedesignForTests, setRedesignChoice } from "@/lib/redesign";
+import { resetRedesignForTests, setRedesignPreview } from "@/lib/redesign";
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
@@ -42,7 +42,7 @@ function button(label: RegExp): HTMLButtonElement {
 }
 
 async function fileAndBlock(onBlock: (userId: string) => Promise<boolean>) {
-  setRedesignChoice(true);
+  setRedesignPreview(true);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);

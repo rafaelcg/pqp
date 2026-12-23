@@ -40,7 +40,7 @@ describe("ComposerFormatPreview", () => {
       <ComposerFormatPreview body="**x**" label="Preview" onActivate={() => {}} inField />,
     );
     expect(html).toContain('data-composer-format-preview="field"');
-    expect(html).toContain("px-[15px]");
+    expect(html).toContain("px-[7px]");
     expect(html).not.toMatch(/class="[^"]*\bpx-3\b/);
   });
 });

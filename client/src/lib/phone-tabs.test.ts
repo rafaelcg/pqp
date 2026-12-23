@@ -31,6 +31,14 @@ describe("landingPhoneTab", () => {
   });
 });
 
+describe("landingPhoneTab with the first steps still to do", () => {
+  it("opens on Conversas, where the checklist is, whatever was stored", () => {
+    for (const stored of [null, "servidores"] as const) {
+      expect(landingPhoneTab({ stored, arrivedForPerson: false, firstSteps: true })).toBe("conversas");
+    }
+  });
+});
+
 describe("arrivedForPerson", () => {
   it("is a conversation link or an ?add= link", () => {
     expect(arrivedForPerson({ pathname: "/app/dm/abc", search: "" })).toBe(true);

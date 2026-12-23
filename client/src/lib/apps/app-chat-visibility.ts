@@ -59,6 +59,22 @@ export const APP_PANE_MIN_PX = 480;
  * below it, one of the two would be under its minimum.
  */
 export const APP_COLUMN_SIDE_MIN_BODY_PX = APP_PANE_MIN_PX + APP_COLUMN_MIN_PX;
+/**
+ * THE NEW LOOK NEVER COVERS THE APP. In a window too narrow for both minimums
+ * the chat starts away (the strip's button brings it, with a count of what
+ * arrived), and once brought it stands beside the app at a phone's width, with
+ * the app at a phone's width too. Only a body too narrow even for that still
+ * lays it over the app, and only when asked.
+ */
+export const APP_COLUMN_TIGHT_PX = 300;
+export const APP_COLUMN_TIGHT_MIN_BODY_PX = 640;
+
+/** The column's width in a tight body, or null when the body is not one. */
+export function appColumnTightWidth(body: number): number | null {
+  return body >= APP_COLUMN_TIGHT_MIN_BODY_PX && body < APP_COLUMN_SIDE_MIN_BODY_PX
+    ? APP_COLUMN_TIGHT_PX
+    : null;
+}
 /** One arrow key press on the divider; Shift is four. */
 export const APP_COLUMN_STEP_PX = 16;
 

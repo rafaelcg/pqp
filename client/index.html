@@ -170,22 +170,19 @@
     <!--
       The redesign toggle (client/src/lib/redesign.ts), before the first paint
       for the same reason as the theme above. `?redesign=1|0` wins, then the
-      person's choice under `pqp-redesign`, then the look: "pqp" brings the
-      redesign with it (the script above has already set it). The runtime flag is only known once
+      look: "pqp" always has the redesign (the script above has already set
+      it), and nothing stored can part the two. The runtime flag is only known once
       the app has asked the API, so a flag-only rollout applies a moment later.
     -->
     <script>
       try {
         const param = new URLSearchParams(location.search).get("redesign");
-        const choice = localStorage.getItem("pqp-redesign");
         const on =
           param === "1" || param === "on"
             ? true
             : param === "0" || param === "off"
               ? false
-              : choice === "on" ||
-                (choice !== "off" &&
-                  document.documentElement.dataset.appearance === "pqp");
+              : document.documentElement.dataset.appearance === "pqp";
         if (on) {
           document.documentElement.dataset.redesign = "";
         }

@@ -27,13 +27,17 @@ export const CALL_CONTROL_REDESIGN = {
 } as const;
 
 /**
- * THE PHONE'S BAR: six tiles share one row at 360 px, each at least 44 px of
- * finger, with the name under the picture. In pixels, not rem: at 200% text a
+ * THE PHONE'S BAR: six tiles share one row from 320 px up, each at least 44 px
+ * of finger there, with the name under the picture. They share what the row
+ * has and never ask for more, so with 200% text on the smallest phone a tile
+ * goes a few pixels under 44 rather than pushing hang-up off the edge. In pixels, not rem: at 200% text a
  * tile that grew with the letters pushed hang-up onto a second row, and a
  * tile's name is hidden there instead (it stays its accessible name).
  */
 export const PHONE_TILE =
-  "h-[52px] min-w-[44px] flex-1 basis-0 flex-col gap-0.5 rounded-[16px]";
+  "h-[52px] min-w-0 flex-1 basis-0 flex-col gap-0.5 rounded-[16px]";
+/** The row's gap: 4 px, giving way to the tiles where the row is short of them. */
+export const PHONE_TILE_GAP = "gap-[clamp(1px,calc((100cqw-300px)/10),4px)]";
 export const PHONE_TILE_ICON = "h-[22px] w-[22px] redesign:h-[22px] redesign:w-[22px]";
 
 /** The floating bar on the open stage: a popover's surface, edge and lift. */
@@ -47,8 +51,18 @@ export const CALL_BAR_REDESIGN =
 export const TILE_GLASS_REDESIGN =
   "redesign:bg-[color:var(--call-badge-bg)] redesign:text-[color:var(--call-badge-text)] redesign:backdrop-blur-sm";
 
+/**
+ * A finger gets 44 px on a control drawn smaller: the reach is an invisible
+ * box around it, so nothing grows on the picture. The first is for a 32 px
+ * button, the second for a 28 px one (its sides are left to its neighbours).
+ */
+export const TOUCH_REACH_REDESIGN =
+  "redesign:relative redesign:pointer-coarse:after:absolute redesign:pointer-coarse:after:-inset-1.5 redesign:pointer-coarse:after:content-['']";
+export const TOUCH_REACH_CHIP_REDESIGN =
+  "redesign:relative redesign:pointer-coarse:after:absolute redesign:pointer-coarse:after:-inset-y-2 redesign:pointer-coarse:after:-inset-x-1 redesign:pointer-coarse:after:content-['']";
+
 /** A round control on a picture, a step larger than before. */
-export const TILE_BUTTON_REDESIGN = `${TILE_GLASS_REDESIGN} redesign:h-8 redesign:w-8 redesign:hover:bg-[color:var(--call-badge-hover)] redesign:data-[state=open]:bg-[color:var(--call-badge-hover)] redesign:focus-visible:outline-none redesign:focus-visible:ring-2 redesign:focus-visible:ring-[color:var(--color-focus-ring)]`;
+export const TILE_BUTTON_REDESIGN = `${TILE_GLASS_REDESIGN} ${TOUCH_REACH_REDESIGN} redesign:h-8 redesign:w-8 redesign:hover:bg-[color:var(--call-badge-hover)] redesign:data-[state=open]:bg-[color:var(--call-badge-hover)] redesign:focus-visible:outline-none redesign:focus-visible:ring-2 redesign:focus-visible:ring-[color:var(--color-focus-ring)]`;
 
 /** A tile: the raised surface, the card radius, the speaking ring with a gap. */
 export const CALL_TILE_REDESIGN = {

@@ -6,7 +6,7 @@ import type { VoiceState } from "@/hooks/use-voice";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { CallAppsProvider, type RenderCallApps } from "@/components/apps/call-apps";
 import { BELOW_MD_QUERY } from "@/lib/breakpoints";
-import { resetRedesignForTests, setRedesignChoice } from "@/lib/redesign";
+import { resetRedesignForTests, setRedesignPreview } from "@/lib/redesign";
 
 /*
  * APPS ON THE CALL BAR (the new look). Mic, camera, share, "Mais" and hang up
@@ -178,7 +178,7 @@ describe("Apps on the call bar", () => {
     window.localStorage.clear();
     opened.mockReset();
     resetRedesignForTests();
-    setRedesignChoice(true);
+    setRedesignPreview(true);
   });
   afterEach(() => {
     act(() => root.unmount());
@@ -223,14 +223,14 @@ describe("Apps on the call bar", () => {
 
   it("is the bar it was with the redesign off, or with nothing to open", () => {
     layOut(5);
-    setRedesignChoice(false);
+    setRedesignPreview(false);
     mount(idle, apps());
     expect(has("[data-testid='call-apps']")).toBe(false);
     expect(has("[data-music-dock]")).toBe(true);
     expect(has("[data-raise-hand]")).toBe(true);
     act(() => root.unmount());
     host.remove();
-    setRedesignChoice(true);
+    setRedesignPreview(true);
     mount(idle, null);
     expect(has("[data-testid='call-apps']")).toBe(false);
     expect(has("[data-music-dock]")).toBe(true);

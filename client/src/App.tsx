@@ -656,6 +656,7 @@ import {
 import { bringCrewStrip } from "@/lib/bring-crew";
 import { useBringCrew } from "@/lib/use-bring-crew";
 import { track, trackFirstAction } from "@/lib/track";
+import { FirstRunCard } from "@/components/onboarding/first-run-card";
 import { firstRunDismissedPatch, shouldShowFirstRun } from "@/lib/first-run";
 import {
   favoritesCollapseKey,
@@ -3980,6 +3981,15 @@ function MainAppContent({
         setConversations((prev) => upsertConversation(prev, conversation));
         setWhatsNewOpen(false);
         await selectConversation(conversation.channelId);
+        if (redesign && !phoneWidth) {
+          // "Mensagem" means write one: the box is ready, so the first words
+          // are not lost. Not on a phone, where it would raise the keyboard.
+          requestAnimationFrame(() =>
+            document
+              .querySelector<HTMLElement>("[data-chat-composer] textarea")
+              ?.focus({ preventScroll: true }),
+          );
+        }
       } catch (error) {
         if (userIdRef.current !== askedBy) {
           return;
@@ -11493,6 +11503,8 @@ function MainAppContent({
     }),
   );
   const [phoneServersOpen, setPhoneServersOpen] = useState(false);
+  /** The checklist on the phone list asked Amigos to open its add field. */
+  const [friendsAddRequest, setFriendsAddRequest] = useState(0);
 
   /**
    * THE PHONE MENU (the redesign, below `md`): the rail leaves the page and
@@ -11585,7 +11597,16 @@ function MainAppContent({
         setPhoneTab(openedOnConversation ? "conversas" : "servidores");
         return;
       }
-      selectPhoneTab(phoneTab);
+      selectPhoneTab(
+        landingPhoneTab({
+          stored: phoneTab,
+          arrivedForPerson: false,
+          firstSteps:
+            redesign &&
+            servers.length === 0 &&
+            !user?.preferences?.firstRunDismissedAt,
+        }),
+      );
     }, 300);
     return () => window.clearTimeout(timer);
     // Once, when the shell and the boot are both ready; later tabs are taps.
@@ -12623,6 +12644,47 @@ function MainAppContent({
   });
   const jamNewsSong = jamTop.status === "ready" ? jamTop.song : null;
   const jamNewsCanRecord = canRecordOnFeatured(jamNewsSong, jamPublicMe);
+  /** What the first-run checklist needs, wherever it is drawn. */
+  const firstRun = user
+    ? {
+        user,
+        // With `newcomer_invite_moment` on, a public community you were placed
+        // in (the QG) is not "a server": the row stays open and keeps offering
+        // Criar.
+        serverCount: newcomerInviteMomentOn
+          ? ownRoomCount(servers, user.id)
+          : servers.length,
+        onCreateServer: () => setShowCreateServer(true),
+        onJoinServer: () => setInviteMode("join"),
+        onImportDiscord: () =>
+          setPendingCreate({ mode: "import", source: null }),
+        // The avatar picker's only home is the profile section of settings,
+        // three clicks in and behind a gear nothing points at. The card is the
+        // first thing in the product that does.
+        onPickAvatar: () => {
+          setSettingsSection("profile");
+          setSettingsOpen(true);
+        },
+        onSettled: settleFirstRun,
+      }
+    : undefined;
+  const firstRunOnHome =
+    firstRun !== undefined &&
+    selection.kind === "dm" &&
+    !selectedChannel &&
+    !friends.loading &&
+    shouldShowFirstRun({
+      user: firstRun.user,
+      serverCount: firstRun.serverCount,
+      friendCount: friends.data.friends.length,
+    });
+  /** On a phone the empty Conversas list is the whole tab, so it goes there. */
+  const firstRunOnPhoneList =
+    firstRunOnHome &&
+    phoneShell &&
+    redesign &&
+    !conversationsLoading &&
+    conversations.length === 0;
   /**
    * The Jam beta's corner card (`lib/jam-beta.ts`): wanted or not. Every stop
    * condition is read live, so it goes the moment the account joins, a server it
@@ -12648,17 +12710,7 @@ function MainAppContent({
     // the other first-run sheet.
     firstRunOnScreen:
       gateHandoff ||
-      (user !== null &&
-        selection.kind === "dm" &&
-        !selectedChannel &&
-        !friends.loading &&
-        shouldShowFirstRun({
-          user,
-          serverCount: newcomerInviteMomentOn
-            ? ownRoomCount(servers, user.id)
-            : servers.length,
-          friendCount: friends.data.friends.length,
-        })),
+      firstRunOnHome,
   });
   /**
    * The card's actions. Every one stamps the card (somebody who acted on it
@@ -15245,6 +15297,26 @@ function MainAppContent({
         <DmList
           home={conversationsHome}
           phoneShell={phoneShell}
+          phoneLead={
+            firstRun && firstRunOnPhoneList ? (
+              <FirstRunCard
+                user={firstRun.user}
+                serverCount={firstRun.serverCount}
+                friendCount={friends.data.friends.length}
+                onCreateServer={firstRun.onCreateServer}
+                onJoinServer={firstRun.onJoinServer}
+                onImportDiscord={firstRun.onImportDiscord}
+                onAddFriend={() => {
+                  // The field lives on Amigos, the pane under this list.
+                  selectHome();
+                  setMobileNavOpen(false);
+                  setFriendsAddRequest((n) => n + 1);
+                }}
+                onPickAvatar={firstRun.onPickAvatar}
+                onDismiss={firstRun.onSettled}
+              />
+            ) : undefined
+          }
           conversations={conversations}
           selectedChannelId={selectedChannelId}
           unread={unread}
@@ -15579,32 +15651,9 @@ function MainAppContent({
               setConversations((prev) => upsertConversation(prev, conversation));
               void selectConversation(conversation.channelId);
             }}
-            firstRun={
-              // The old look's checklist: the redesign shows no first-run card.
-              user && !redesign
-                ? {
-                    user,
-                    // With `newcomer_invite_moment` on, a public community
-                    // you were placed in (the QG) is not "a server": the row
-                    // stays open and keeps offering Criar.
-                    serverCount: newcomerInviteMomentOn
-                      ? ownRoomCount(servers, user.id)
-                      : servers.length,
-                    onCreateServer: () => setShowCreateServer(true),
-                    onJoinServer: () => setInviteMode("join"),
-                    onImportDiscord: () =>
-                      setPendingCreate({ mode: "import", source: null }),
-                    // The avatar picker's only home is the profile section of
-                    // settings, three clicks in and behind a gear nothing points
-                    // at. The card is the first thing in the product that does.
-                    onPickAvatar: () => {
-                      setSettingsSection("profile");
-                      setSettingsOpen(true);
-                    },
-                    onSettled: settleFirstRun,
-                  }
-                : undefined
-            }
+            // One copy at a time: with the phone's list open, it holds it.
+            firstRun={firstRunOnPhoneList && mobileNavOpen ? undefined : firstRun}
+            addRequest={friendsAddRequest}
             extras={
               // A freshly federated account lands here with no servers at all;
               // the SSO suggestions used to live in the old empty state and
@@ -16232,6 +16281,10 @@ function MainAppContent({
           rememberArrival(browserStorage(), server.id);
           setArrivalServerId(server.id);
           setServers((prev) => [...prev, server]);
+          if (phoneMenu) {
+            // The new room is the screen now, not the list it was made from.
+            phoneFollowRef.current?.("servidores");
+          }
           setSelection({ kind: "server", serverId: server.id });
           setChannels(newChannels);
           setAppError(null);

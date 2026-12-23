@@ -53,6 +53,7 @@ vi.mock("@/lib/push", () => ({
 vi.mock("@/lib/desktop", () => ({
   desktopContext: () => (env.desktop ? { context: "desktop" } : undefined),
   isDesktopApp: () => env.desktop,
+  getDesktop: () => undefined,
 }));
 
 vi.mock("@/hooks/use-notifications", async () => {

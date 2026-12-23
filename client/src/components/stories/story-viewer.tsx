@@ -1658,7 +1658,7 @@ export function StoryViewer({
 
   const keyHints = wide && (
     <div
-      className="pointer-events-none absolute bottom-4 right-5 hidden items-center gap-3 text-[11px] font-medium lg:flex"
+      className="pointer-events-none absolute bottom-4 right-5 hidden items-center gap-3 text-[11px] font-medium lg:flex redesign:max-[85rem]:hidden"
       style={{ color: "var(--story-on-media-2)" }}
       aria-hidden
     >

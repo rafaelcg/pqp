@@ -20,6 +20,7 @@ import {
   resetJoinGateForReload,
   shouldAutoDeclineListen,
 } from "./music-prefs";
+import { resetRedesignForTests, setRedesignPreview } from "./redesign";
 
 const CHANNEL = "11111111-1111-4111-8111-111111111111";
 
@@ -85,13 +86,14 @@ describe("music prefs store", () => {
   beforeEach(() => {
     vi.stubGlobal("localStorage", fakeLocalStorage());
     // The new look, whose auto-join key and default differ from the old one.
-    localStorage.setItem("pqp-redesign", "on");
+    setRedesignPreview(true);
     resetMusicPrefsForTests();
     resetMusicStoreForTests();
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    resetRedesignForTests();
     resetMusicPrefsForTests();
   });
 
@@ -118,7 +120,7 @@ describe("music prefs store", () => {
   });
 
   it("keeps the old look on its own key and its default of on", () => {
-    localStorage.setItem("pqp-redesign", "off");
+    setRedesignPreview(false);
     expect(getMusicPrefs().autoJoin).toBe(true);
     setMusicAutoJoin(false);
     expect(localStorage.getItem("pqp:music-auto-join")).toBe("0");
@@ -250,7 +252,7 @@ describe("music prefs store", () => {
   });
 
   it("keeps the old look asking at every track that appears, joined or not", () => {
-    localStorage.setItem("pqp-redesign", "off");
+    setRedesignPreview(false);
     applyMusicJoinGate(CHANNEL, null, false, { listening: true });
     expect(applyMusicJoinGate(CHANNEL, "t1", false, { listening: true })).toBe(true);
     // Ouvir, then the queue ends and somebody adds a song.

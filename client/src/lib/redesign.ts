@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { getLook, subscribeAppearance } from "@/lib/appearance";
+import { chooseLook, lookBeforePqp } from "@/lib/choose-look";
 import { isPqpLookUnlocked } from "@/lib/pqp-look";
 
 /**
@@ -14,25 +15,30 @@ import { isPqpLookUnlocked } from "@/lib/pqp-look";
  *    without it. Moving around the app drops the query, so the answer is
  *    kept in memory. It is how the design council capture photographs both
  *    looks of one build.
- * 2. The person's own choice, Settings > Beta > Novo visual, kept on this
- *    device under `pqp-redesign` ("on" or "off"). The boot script in
- *    `index.html` reads the same key, so a chosen look paints on the first
- *    frame with no flash.
- * 3. The look on screen. `pqp` (novo) and the redesign are one visual, so
- *    painting that look turns the redesign on. Nothing is stored: it is read
- *    off the look, so leaving the look gives back whatever the person had, and
- *    it follows the account to another device with the look itself. The boot
- *    script in `index.html` repeats this rule.
- * 4. The runtime flag `redesign` (global, default off), served as `redesign`
+ * 2. The look on screen. `pqp` (novo) and the redesign are one thing to a
+ *    person, so that look always has the new layout. Nothing on the device can
+ *    say otherwise, and it follows the account to another device.
+ * 3. The runtime flag `redesign` (global, default off), served as `redesign`
  *    on `GET /api/onboarding/config` and applied by `lib/hint-config.ts` with
- *    the other switches that route carries. It is the default for people who
- *    never chose, which is how the new look is eventually rolled out.
+ *    the other switches that route carries. On, every other look has the new
+ *    layout too, unless the person turned it off on this device
+ *    (`pqp-redesign` = "off").
+ *
+ * With the flag off every other look keeps its normal layout. A `pqp-redesign`
+ * stored by an older build decides nothing then, so it can hold nobody in new
+ * shapes with old colours, or the reverse. The boot script in `index.html`
+ * repeats rules 1 and 2.
+ *
+ * THE SWITCH (`setRedesignChoice`: the rail's palette button, Settings > Beta)
+ * moves between `pqp` (novo) and the look used before it. Only where the flag
+ * gives the layout to a look that is not `pqp` does it store on or off, as it
+ * did before.
  *
  * WHO SEES THE SWITCH (`useRedesignOffered`). Not everybody yet: only with the
- * flag on, after a choice on this device (so whoever opted in can always go
- * back), while the `pqp` look is on, on a page opened with `?redesign=1`, or in
- * a browser unlocked by hand with the same key as the `pqp` look
- * (`lib/pqp-look.ts`):
+ * flag on, after a choice on this device (so whoever tried it can always go
+ * there and back), while the `pqp` look is on, on a page opened with
+ * `?redesign=1`, or in a browser unlocked by hand with the same key as the
+ * `pqp` look (`lib/pqp-look.ts`):
  *
  *   localStorage.setItem("pqp:look-preview", "1")   // then reopen Settings
  */
@@ -45,7 +51,7 @@ type Choice = "on" | "off" | null;
 let flagDefault = false;
 const listeners = new Set<() => void>();
 
-/** The look that brings the redesign with it (rule 3 above). */
+/** The look that brings the redesign with it (rule 2 above). */
 function lookBringsRedesign(): boolean {
   return getLook() === "pqp";
 }
@@ -88,11 +94,7 @@ export function isRedesignOn(): boolean {
   if (override) {
     return override === "on";
   }
-  const choice = readRedesignChoice();
-  if (choice) {
-    return choice === "on";
-  }
-  return flagDefault || lookBringsRedesign();
+  return lookBringsRedesign() || (flagDefault && readRedesignChoice() !== "off");
 }
 
 /** Puts the attribute on `<html>` to match `isRedesignOn`. */
@@ -120,15 +122,13 @@ function changed(): void {
 // listens instead of asking every caller to remember.
 subscribeAppearance(changed);
 
-/** The person's switch in Settings > Beta. */
+/**
+ * The person's switch (the rail and Settings > Beta). On is `pqp` (novo), off
+ * is the look they had before it. See THE SWITCH at the top.
+ */
 export function setRedesignChoice(on: boolean): void {
-  try {
-    localStorage.setItem(REDESIGN_STORAGE_KEY, on ? "on" : "off");
-  } catch {
-    // The page still switches; it just will not remember.
-  }
-  // A `?redesign=` in the address outranks the stored choice, so a switch
-  // flipped on such a page would do nothing. The person's click wins: drop it.
+  // A `?redesign=` in the address outranks everything, so a switch flipped on
+  // such a page would do nothing. The person's click wins: drop it.
   try {
     const url = new URL(window.location.href);
     if (url.searchParams.has(URL_PARAM)) {
@@ -140,6 +140,34 @@ export function setRedesignChoice(on: boolean): void {
     // No window (tests without a DOM): nothing to drop.
   }
   urlOverride = null;
+  const flagLayout = flagDefault && !lookBringsRedesign();
+  try {
+    // "off" is also what keeps the switch on the rail for the way back.
+    localStorage.setItem(REDESIGN_STORAGE_KEY, on ? "on" : "off");
+  } catch {
+    // The page still switches; it just will not remember.
+  }
+  if (!flagLayout) {
+    if (on) {
+      chooseLook("pqp");
+    } else if (lookBringsRedesign()) {
+      chooseLook(lookBeforePqp());
+    }
+  }
+  changed();
+}
+
+/**
+ * The new layout over whatever look is on, or not, until the page is reloaded:
+ * `?redesign=` without the address. For the token sheet and the tests.
+ */
+export function setRedesignPreview(on: boolean): void {
+  try {
+    readSearch = window.location.search;
+  } catch {
+    // No window: nothing was read from it.
+  }
+  urlOverride = on ? "on" : "off";
   changed();
 }
 
@@ -157,18 +185,16 @@ export function redesignFromConfig(answer: { redesign?: unknown }): boolean {
   return answer.redesign === true;
 }
 
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 /** For the few components whose markup, not just their classes, differs. */
 export function useRedesign(): boolean {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    isRedesignOn,
-    () => false,
-  );
+  return useSyncExternalStore(subscribe, isRedesignOn, () => false);
 }
 
 /** Whether this browser may see the Novo visual switch (see the top). */
@@ -183,14 +209,18 @@ export function isRedesignOffered(): boolean {
 }
 
 export function useRedesignOffered(): boolean {
+  return useSyncExternalStore(subscribe, isRedesignOffered, () => false);
+}
+
+/**
+ * Whether the old look's rail keeps the switch too: only on a device that has
+ * used it, so one click is never a one-way trip. Everybody else's old rail is
+ * exactly as it was.
+ */
+export function useRedesignSwitchUsed(): boolean {
   return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    isRedesignOffered,
+    subscribe,
+    () => readRedesignChoice() !== null,
     () => false,
   );
 }

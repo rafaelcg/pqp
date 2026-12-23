@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MusicState, MusicTrack } from "@pqp/shared";
 import type { VoiceState } from "@/hooks/use-voice";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { REDESIGN_STORAGE_KEY, resetRedesignForTests } from "@/lib/redesign";
+import { resetRedesignForTests, setRedesignPreview } from "@/lib/redesign";
 import {
   getMusicSnapshot,
   receiveMusic,
@@ -247,8 +247,8 @@ const composerBar = (el: HTMLElement) =>
 
 beforeEach(() => {
   localStorage.clear();
-  localStorage.setItem(REDESIGN_STORAGE_KEY, "on");
   resetRedesignForTests();
+  setRedesignPreview(true);
   resetMusicStoreForTests();
   resetMusicPrefsForTests();
   resetStageMusicPanelForTests();
@@ -449,7 +449,7 @@ describe("the music panel on the room stage", () => {
   });
 
   it("changes nothing under the old look", () => {
-    localStorage.setItem(REDESIGN_STORAGE_KEY, "off");
+    setRedesignPreview(false);
     receiveMusic(CHANNEL, musicState());
     const el = mount(voiceWith());
     expect(panel(el)).toBeNull();

@@ -178,7 +178,7 @@ export const AppPane = forwardRef<AppPaneHandle, AppPaneProps>(function AppPane(
           initialHeight={height}
           // The frame keeps the height it was first given, so a bar that closes
           // above it left a bare band inside the yellow ring.
-          className="flex min-h-0 flex-1 flex-col overflow-auto redesign:[&>iframe]:min-h-full"
+          className="flex min-h-0 flex-1 flex-col overflow-auto redesign:[&>iframe]:min-h-full redesign:[&>iframe]:transition-opacity redesign:data-[status=loading]:[&>iframe]:opacity-0 motion-reduce:[&>iframe]:transition-none"
           onStatus={onStatus}
           onShare={props.onShare}
           shared={props.shared}

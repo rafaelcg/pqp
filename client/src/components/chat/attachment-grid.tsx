@@ -370,8 +370,15 @@ function ImageTile({
           ? t("chat.image.moreLabel", { count: more })
           : translateMessage("chat.openAttachment", { name: attachment.filename })
       }
-      style={box ? { width: box.width, height: box.height } : undefined}
+      style={
+        box
+          ? { width: box.width, height: box.height, aspectRatio: `${box.width} / ${box.height}` }
+          : undefined
+      }
       className={cn(
+        // A chat beside an app or a call is narrower than the picture: it
+        // shrinks whole instead of running under the edge.
+        box && "redesign:h-auto! redesign:max-w-full",
         "relative block overflow-hidden rounded-md border border-ink-4 bg-ink-3/40 transition-colors hover:border-signal/60 focus-visible:border-signal focus-visible:outline-none",
         !box && !cell && "max-w-full",
         cell && "h-[148px] w-full",
@@ -391,7 +398,7 @@ function ImageTile({
           "block",
           // Unsized (an upload still measuring): the same 400px cap a sized
           // tile gets, so it does not jump when the real size arrives.
-          box || cell ? "h-full w-full object-cover" : "w-auto max-w-full redesign:max-w-[400px]",
+          box || cell ? "h-full w-full object-cover" : "w-auto max-w-full redesign:max-w-[min(400px,100%)]",
         )}
       />
       {uploading && (

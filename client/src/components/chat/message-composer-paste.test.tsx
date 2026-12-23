@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MESSAGE_MAX_LENGTH } from "@pqp/shared";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { resetRedesignForTests, setRedesignChoice } from "@/lib/redesign";
+import { resetRedesignForTests, setRedesignPreview } from "@/lib/redesign";
 
 vi.mock("@/lib/attachments", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/attachments")>();
@@ -50,7 +50,7 @@ function paste(input: HTMLTextAreaElement, text: string) {
 
 describe("composer paste undo", () => {
   it("drops the undo offer once the person keeps typing after the paste", async () => {
-    setRedesignChoice(true);
+    setRedesignPreview(true);
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -79,7 +79,7 @@ describe("composer paste undo", () => {
   it("puts the text back when its upload as a file fails", async () => {
     URL.createObjectURL ??= () => "blob:x";
     URL.revokeObjectURL ??= () => {};
-    setRedesignChoice(true);
+    setRedesignPreview(true);
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);

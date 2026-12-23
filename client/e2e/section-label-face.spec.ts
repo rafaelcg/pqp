@@ -7,8 +7,7 @@ import { expect, test } from "@playwright/test";
  * `.font-display` rule in index.css lost to the redesign's classes.
  */
 test("section labels draw in the sans face under the redesign", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("pqp-redesign", "on"));
-  await page.goto("/qa/ui?lang=pt-BR");
+  await page.goto("/qa/ui?lang=pt-BR&redesign=1");
   const labels = page.getByTestId("qa-primitive-section-header").locator("[data-section-label]");
   await expect(labels.first()).toBeVisible();
   const faces = await labels.evaluateAll((nodes) =>

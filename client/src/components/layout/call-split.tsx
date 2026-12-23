@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { IconSwap } from "@/components/ui/icon";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Tabs } from "@/components/ui/tabs";
+import { TOUCH_REACH_CHIP_REDESIGN } from "@/components/voice/call-control-classes";
 import { useAppColumn } from "@/components/apps/app-column";
 import {
   appColumnStageTarget,
@@ -35,6 +36,9 @@ import {
   clampSplit,
   fitToPictureDelta,
   nudgeSplit,
+  CALL_CHAT_ROOM_MIN_PANE_PX,
+  CALL_CHAT_ROOM_PX,
+  phoneCallStageTarget,
   redesignCallSide,
   effectiveOrientation,
   resolveCollapsed,
@@ -477,10 +481,25 @@ export function CallSplit({
     : preference.stacked;
   const container = sideBySide ? width : height;
   const {
-    need: chatNeed,
+    need: measuredChatNeed,
     music: musicNeed,
     fila: filaHeight,
   } = useChatPaneNeed(chatPaneRef, !sideBySide);
+  const redesignOn = useRedesign();
+  // In a wide window under the redesign the chat under a call also keeps room
+  // for a couple of messages, until somebody drags. The composer's own need
+  // left it a header and a message box with nothing between them.
+  const roomForMessages =
+    redesignOn &&
+    (kind === "room" || kind === "dm") &&
+    !sideBySide &&
+    preference.stacked === null &&
+    width >= PHONE_PANE_MAX_WIDTH_PX &&
+    container >= CALL_CHAT_ROOM_MIN_PANE_PX;
+  const chatNeed =
+    roomForMessages && measuredChatNeed > 0
+      ? Math.max(measuredChatNeed, CALL_CHAT_ROOM_PX)
+      : measuredChatNeed;
   // Stacked, the chat's floor is whatever its composer needs right now, so a
   // panel opening above the composer takes its room from the stage.
   const bounds = useMemo(() => {
@@ -544,8 +563,28 @@ export function CallSplit({
   // off the screen, which is the whole thing this is for. There the stage
   // simply takes under half and there is no divider to offer.
   const phoneShort = phoneNarrow && !resizable && container > 0;
+  // A phone in an ordinary call under the redesign: see `phoneCallStageTarget`.
+  // Not while the controls float on the picture (held sideways): there the
+  // picture has the screen.
+  const barFloats = useStageBarFloats(stagePaneRef);
+  const phoneCall =
+    redesignOn &&
+    (kind === "room" || kind === "dm") &&
+    !appColumn.active &&
+    shape === "expanded" &&
+    collapsed === "none" &&
+    !sideBySide &&
+    !barFloats &&
+    fraction === null &&
+    chatNeed > 0 &&
+    container > 0 &&
+    width > 0 &&
+    width < PHONE_PANE_MAX_WIDTH_PX;
   const sizedByChoice =
-    (resizable && (fraction !== null || phoneFloor)) || phoneShort || appDefault;
+    (resizable && (fraction !== null || phoneFloor)) ||
+    phoneShort ||
+    appDefault ||
+    phoneCall;
   // A stage still on its own height rule that leaves the composer too little
   // room. Held at the height it had when that happened, and released only once
   // that height fits again, rather than re-measured: once the pane sizes it,
@@ -560,7 +599,6 @@ export function CallSplit({
   // and the chat takes what is left. Squeezing it for the composer shrank
   // it to nothing. The music bar is the exception, and the stage's own
   // height rule takes care of it (`--chat-music-h` below).
-  const barFloats = useStageBarFloats(stagePaneRef);
   const canSqueeze =
     !sizedByChoice &&
     !sideBySide &&
@@ -628,6 +666,8 @@ export function CallSplit({
         : // No divider and no minimums to share: the composer keeps what it
           // needs, the stage takes the rest.
           Math.max(0, Math.min(squeezedFrom ?? 0, container - chatNeed))
+      : phoneCall
+      ? phoneCallStageTarget(container, chatNeed)
       : phoneShort
       ? phoneShortStageHeight(container)
       : appDefault
@@ -1093,8 +1133,8 @@ function SplitDivider({
             // boundary with the two collapse buttons now, and a child claiming
             // the whole length of its own parent would push them off the end.
             sideBySide
-              ? "w-5 flex-1 cursor-col-resize border-x border-y-0 before:inset-y-0 before:-inset-x-1.5"
-              : "h-5 flex-1 cursor-row-resize before:inset-x-0 before:-inset-y-1.5",
+              ? "w-5 flex-1 cursor-col-resize border-x border-y-0 before:inset-y-0 before:-inset-x-1.5 redesign:w-[20px]"
+              : "h-5 flex-1 cursor-row-resize before:inset-x-0 before:-inset-y-1.5 redesign:h-[20px]",
             dragging ? "bg-accent/25" : "hover:bg-ink-3",
             // Under the redesign the bar is a hairline, the way an editor's
             // pane edge is: 1px of border inside the same 20px hit area (so
@@ -1131,7 +1171,9 @@ function SplitDivider({
           <span
             aria-hidden="true"
             className={cn(
-              "rounded-full transition-colors redesign:hidden",
+              // A finger has no cursor or tooltip to say it moves, so the
+              // grip stays there under the redesign too.
+              "rounded-full transition-colors redesign:hidden redesign:pointer-coarse:block redesign:pointer-coarse:bg-[color:var(--color-border-strong)]",
               sideBySide ? "h-14 w-1.5" : "h-1.5 w-14",
               dragging ? "bg-accent" : "bg-paper-muted/60 group-hover:bg-paper",
             )}
@@ -1175,6 +1217,10 @@ function ChatPaneHeader({
   );
   const collapseLabel = t(
     room ? "call.split.collapseCall" : "call.split.collapseStage",
+  );
+  const headerReach = cn(
+    TOUCH_REACH_CHIP_REDESIGN,
+    "redesign:pointer-coarse:after:-inset-x-2",
   );
   const iconButton =
     "flex h-7 w-7 items-center justify-center rounded-[var(--radius-control)] text-paper-muted hover:bg-surface-2 hover:text-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
@@ -1233,7 +1279,7 @@ function ChatPaneHeader({
             type="button"
             data-call-split-toggle=""
             aria-pressed={header.orientation.sideBySide}
-            className={iconButton}
+            className={cn(iconButton, headerReach)}
             onClick={header.orientation.onToggle}
           >
             {header.orientation.sideBySide ? (
@@ -1272,7 +1318,7 @@ function ChatPaneHeader({
               type="button"
               data-testid="call-split-collapse-stage"
               aria-label={collapseLabel}
-              className={iconButton}
+              className={cn(iconButton, headerReach)}
               onClick={onHideVideo}
             >
               {room ? (
@@ -1296,6 +1342,7 @@ function ChatPaneHeader({
             aria-label={t("call.split.collapseChat")}
             className={cn(
               iconButton,
+              headerReach,
               // An X in a filled circle, set off from the row of tools: the
               // panel glyph read as one more of them.
               "redesign:ml-1.5 redesign:h-8 redesign:w-8 redesign:rounded-full redesign:bg-[color:var(--call-control-bg)] redesign:text-text redesign:hover:bg-[color:var(--call-control-hover)]",

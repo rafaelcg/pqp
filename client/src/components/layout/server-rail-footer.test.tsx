@@ -3,7 +3,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { REDESIGN_STORAGE_KEY, isRedesignOn } from "@/lib/redesign";
+import { adoptAppearancePreference, getLook } from "@/lib/appearance";
+import { isRedesignOn, resetRedesignForTests } from "@/lib/redesign";
 import { ServerRail } from "./server-rail";
 
 /**
@@ -70,7 +71,11 @@ describe("the foot of the rail, old look", () => {
 
 describe("the foot of the rail, new look", () => {
   beforeEach(() => {
-    localStorage.setItem(REDESIGN_STORAGE_KEY, "on");
+    adoptAppearancePreference("pqp");
+  });
+  afterEach(() => {
+    adoptAppearancePreference("signal");
+    resetRedesignForTests();
   });
 
   it("has no What's New sparkle, even with the notes wired", async () => {
@@ -106,14 +111,18 @@ describe("the foot of the rail, new look", () => {
     }
   });
 
-  it("flips back to the old look and remembers it", async () => {
+  it("goes back to the old look, and from there to the new one again", async () => {
     await mount();
     const toggle = document.querySelector<HTMLButtonElement>("[data-new-look-rail]")!;
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
     await act(async () => toggle.click());
-    expect(localStorage.getItem(REDESIGN_STORAGE_KEY)).toBe("off");
-    expect(document.querySelector("[data-new-look-rail]")).toBeNull();
+    expect([getLook(), isRedesignOn()]).toEqual(["signal", false]);
     expect(document.querySelector("[data-whats-new-rail]")).not.toBeNull();
+    // Whoever used the switch keeps it in the old look.
+    const back = document.querySelector<HTMLButtonElement>("[data-new-look-rail]")!;
+    expect(back.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => back.click());
+    expect([getLook(), isRedesignOn()]).toEqual(["pqp", true]);
   });
 
   it("wins over a ?redesign= in the address", async () => {

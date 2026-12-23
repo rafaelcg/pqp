@@ -61,7 +61,7 @@ import { conversationTitle } from "@/lib/conversations";
 import { UserAvatar } from "@/components/user/user-avatar";
 import { useServerRailReorder } from "@/hooks/use-server-rail-reorder";
 import { UpdateIndicator } from "@/components/layout/update-indicator";
-import { setRedesignChoice, useRedesign } from "@/lib/redesign";
+import { setRedesignChoice, useRedesign, useRedesignSwitchUsed } from "@/lib/redesign";
 import { useUpdateOffered } from "@/lib/update-prompt-state";
 import { cn } from "@/lib/utils";
 import { RAIL_REDESIGN } from "@/components/ui/pane";
@@ -288,6 +288,7 @@ export function ServerRail({
 }: ServerRailProps) {
   const { t } = useTranslation();
   const redesign = useRedesign();
+  const switchUsed = useRedesignSwitchUsed();
   // The old look: a new build to take shows the quiet indicator at the foot.
   const updateOffered = useUpdateOffered();
   // Subscribed once for the whole rail: hook rules forbid reading the store
@@ -326,6 +327,31 @@ export function ServerRail({
         total,
       }),
   });
+
+  // Between "pqp (novo)" and the look used before it (`lib/redesign.ts`). The
+  // old look draws it only on a device that has used it.
+  const newLookSwitch = (
+    <Tooltip
+      label={redesign ? t("rail.newLook.on") : t("rail.newLook.off")}
+      side="right"
+      tone="rail"
+    >
+      <button
+        type="button"
+        data-new-look-rail=""
+        aria-pressed={redesign}
+        aria-label={t("rail.newLook.label")}
+        onClick={() => setRedesignChoice(!redesign)}
+        className={cn(
+          "relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-2 text-text-secondary transition-colors duration-[var(--duration-fast)] hover:bg-border hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
+          "redesign:h-[var(--rail-tile)] redesign:w-[var(--rail-tile)] redesign:bg-[color:var(--rail-tile-bg)] redesign:text-text-secondary redesign:hover:bg-[color:var(--rail-tile-hover)] redesign:hover:text-text redesign:focus-visible:ring-text redesign:focus-visible:ring-offset-2 redesign:focus-visible:ring-offset-canvas",
+        )}
+      >
+        <Palette className="h-4 w-4 redesign:hidden" aria-hidden="true" />
+        <Icon icon={PaletteFill} kind="symbol" size="sm" className="hidden redesign:block" />
+      </button>
+    </Tooltip>
+  );
 
   return (
     <nav
@@ -829,28 +855,7 @@ export function ServerRail({
               </button>
             </Tooltip>
           )}
-          {/* Novo visual, the same switch as Configurações > Beta, here while the
-              redesign is being tried so nobody has to dig for the way back. */}
-          <Tooltip
-            label={redesign ? t("rail.newLook.on") : t("rail.newLook.off")}
-            side="right"
-            tone="rail"
-          >
-            <button
-              type="button"
-              data-new-look-rail=""
-              aria-pressed={redesign}
-              aria-label={t("rail.newLook.label")}
-              onClick={() => setRedesignChoice(!redesign)}
-              className={cn(
-                "relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-2 text-text-secondary transition-colors duration-[var(--duration-fast)] hover:bg-border hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
-                "redesign:h-[var(--rail-tile)] redesign:w-[var(--rail-tile)] redesign:bg-[color:var(--rail-tile-bg)] redesign:text-text-secondary redesign:hover:bg-[color:var(--rail-tile-hover)] redesign:hover:text-text redesign:focus-visible:ring-text redesign:focus-visible:ring-offset-2 redesign:focus-visible:ring-offset-canvas",
-              )}
-            >
-              <Palette className="h-4 w-4 redesign:hidden" aria-hidden="true" />
-              <Icon icon={PaletteFill} kind="symbol" size="sm" className="hidden redesign:block" />
-            </button>
-          </Tooltip>
+          {newLookSwitch}
           <div className="flex shrink-0 justify-center pt-0.5">
             <UpdateIndicator variant="rail" always onOpenWhatsNew={onOpenWhatsNew} />
           </div>
@@ -940,6 +945,7 @@ export function ServerRail({
               </Tooltip>
             </>
           )}
+          {switchUsed && newLookSwitch}
           {updateOffered && (
             <div
               className={cn(

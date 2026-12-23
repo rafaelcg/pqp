@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PushPin } from "@phosphor-icons/react";
 import { Copy, Pin } from "lucide-react";
+import { resetRedesignForTests, setRedesignPreview } from "@/lib/redesign";
 import { ContextMenu, type ContextMenuItemDef } from "./context-menu";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -46,6 +47,7 @@ afterEach(() => {
   host?.remove();
   root = null;
   host = null;
+  resetRedesignForTests();
   document.documentElement.removeAttribute("data-redesign");
   localStorage.clear();
   vi.unstubAllGlobals();
@@ -183,7 +185,7 @@ describe("ContextMenu phone sheet", () => {
 
   it("does not let the release of the opening press choose a row", async () => {
     phoneWidth = true;
-    localStorage.setItem("pqp-redesign", "on");
+    setRedesignPreview(true);
     const onSelect = vi.fn();
     render(
       <ContextMenu items={[{ id: "delete", label: "Apagar", onSelect }]} sheetOnPhone>
@@ -203,5 +205,79 @@ describe("ContextMenu phone sheet", () => {
       target.click();
     });
     expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a long press only opens the menu", () => {
+  const pointer = (type: string, pointerType: string) =>
+    Object.assign(
+      new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }),
+      { pointerType },
+    );
+  const onSelect = vi.fn();
+
+  async function hold(sheetOnPhone: boolean, pointerType = "touch") {
+    onSelect.mockReset();
+    render(
+      <ContextMenu items={[{ id: "delete", label: "Apagar", onSelect }]} sheetOnPhone={sheetOnPhone}>
+        <div data-testid="target">mensagem</div>
+      </ContextMenu>,
+    );
+    const target = host!.querySelector("[data-testid=target]")!;
+    await act(async () => {
+      target.dispatchEvent(pointer("pointerdown", pointerType));
+    });
+    await openAt(target);
+    return row("delete")!;
+  }
+  /** What a browser replays where the finger lifts. */
+  async function lift(item: HTMLElement) {
+    const touchend = new Event("touchend", { bubbles: true, cancelable: true });
+    await act(async () => {
+      host!.dispatchEvent(touchend);
+      item.dispatchEvent(pointer("pointerup", "touch"));
+      item.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    return touchend;
+  }
+
+  beforeEach(() => setRedesignPreview(true));
+
+  it.each([true, false])("the lift runs nothing and leaves it open (sheet: %s)", async (sheet) => {
+    phoneWidth = true;
+    const item = await hold(sheet);
+    const touchend = await lift(item);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(menu()).not.toBeNull();
+    // Cancelled, so a browser sends no mouse press or click after it.
+    expect(touchend.defaultPrevented).toBe(true);
+    // The next touch is a choice.
+    await act(async () => {
+      item.dispatchEvent(pointer("pointerdown", "touch"));
+      item.dispatchEvent(pointer("pointerup", "touch"));
+      item.click();
+    });
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("a key right after the hold still chooses", async () => {
+    const item = await hold(true);
+    await key(item, "Enter");
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("a mouse can still press, drag to a row and let go", async () => {
+    const item = await hold(false, "mouse");
+    await act(async () => {
+      item.dispatchEvent(pointer("pointerup", "mouse"));
+    });
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("changes nothing with the redesign off", async () => {
+    setRedesignPreview(false);
+    const touchend = await lift(await hold(true));
+    expect(touchend.defaultPrevented).toBe(false);
+    expect(onSelect).toHaveBeenCalled();
   });
 });

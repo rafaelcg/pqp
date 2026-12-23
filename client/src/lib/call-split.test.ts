@@ -16,6 +16,8 @@ vi.stubGlobal("localStorage", {
 });
 
 const {
+  phoneCallStageTarget,
+  PHONE_CALL_CHAT_LINES_PX,
   fitToPictureDelta,
   CALL_SPLIT_DEFAULT,
   CALL_SPLIT_DIVIDER_PX,
@@ -762,5 +764,27 @@ describe("chat beside the picture by default", () => {
     const dm = redesignCallSide(CALL_SPLIT_DEFAULT.side, width, "dm");
     expect(usable - dm * usable).toBeCloseTo(MIN_DM_CHAT_WIDTH_PX);
     expect(redesignCallSide(0.5, width, "room")).toBe(0.5);
+  });
+});
+
+describe("phoneCallStageTarget", () => {
+  const need = 200;
+  it("leaves the last messages a place before the picture takes the rest", () => {
+    const stage = phoneCallStageTarget(600, need);
+    expect(600 - CALL_SPLIT_DIVIDER_PX - need - stage).toBeGreaterThanOrEqual(PHONE_CALL_CHAT_LINES_PX - 1);
+  });
+  it("never takes more than half of a tall pane", () => {
+    expect(phoneCallStageTarget(1200, need)).toBe(600);
+  });
+  it("gives the picture its least height before the messages when room is short", () => {
+    const container = CALL_SPLIT_DIVIDER_PX + need + MIN_STAGE_HEIGHT_PX;
+    expect(phoneCallStageTarget(container, need)).toBe(MIN_STAGE_HEIGHT_PX);
+  });
+  it("never pushes the controls off the screen", () => {
+    for (const container of [150, 230, 300, 400]) {
+      const stage = phoneCallStageTarget(container, need);
+      expect(stage).toBeGreaterThanOrEqual(0);
+      expect(stage).toBeLessThanOrEqual(Math.max(0, container - CALL_SPLIT_DIVIDER_PX - need));
+    }
   });
 });

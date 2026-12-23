@@ -1,18 +1,20 @@
 import { Check, ImagePlus, ServerIcon, UserPlus, X } from "lucide-react";
 import {
   Camera,
+  CaretRight,
   Check as CheckBold,
   UserPlus as UserPlusFill,
   UsersThree,
   X as XBold,
   type Icon as PhosphorIcon,
 } from "@phosphor-icons/react";
-import { IconSwap } from "@/components/ui/icon";
+import { Icon as GlyphIcon, IconSwap } from "@/components/ui/icon";
 import type { CSSProperties } from "react";
 import type { User } from "@pqp/shared";
 import { Button } from "@/components/ui/button";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
 import { firstRunState, type FirstRunTaskId } from "@/lib/first-run";
+import { useRedesign } from "@/lib/redesign";
 import { cn } from "@/lib/utils";
 
 /**
@@ -125,6 +127,11 @@ export function FirstRunCard({
   ];
 
   const doneById = new Map(tasks.map((task) => [task.id, task.done]));
+  // The new look asks for one thing at a time: the first step still open has
+  // its words and its buttons, the ones after it are a line each, and a tap on
+  // one of those does it.
+  const redesign = useRedesign();
+  const next = tasks.find((task) => !task.done)?.id ?? null;
 
   return (
     <section
@@ -145,7 +152,7 @@ export function FirstRunCard({
           onClick={onDismiss}
           aria-label={t("firstRun.dismiss")}
           title={t("firstRun.dismiss")}
-          className="-mr-1 -mt-1 shrink-0 rounded-md p-1.5 text-paper-muted transition-colors hover:bg-ink-4 hover:text-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/60 redesign:-mr-1.5 redesign:-mt-1.5 redesign:inline-flex redesign:h-8 redesign:w-8 redesign:items-center redesign:justify-center redesign:rounded-full redesign:p-0 redesign:text-text-tertiary redesign:hover:bg-[color:var(--menu-row-hover)] redesign:hover:text-text redesign:focus-visible:ring-[color:var(--color-focus-ring)]"
+          className="-mr-1 -mt-1 shrink-0 rounded-md p-1.5 text-paper-muted transition-colors hover:bg-ink-4 hover:text-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/60 redesign:-mr-1.5 redesign:-mt-1.5 redesign:inline-flex redesign:h-8 redesign:w-8 max-sm:redesign:-mr-3 max-sm:redesign:-mt-3 max-sm:redesign:h-11 max-sm:redesign:w-11 redesign:items-center redesign:justify-center redesign:rounded-full redesign:p-0 redesign:text-text-tertiary redesign:hover:bg-[color:var(--menu-row-hover)] redesign:hover:text-text redesign:focus-visible:ring-[color:var(--color-focus-ring)]"
         >
           <IconSwap off={X} on={XBold} kind="symbol" offClassName="h-4 w-4" className="h-4 w-4" />
         </button>
@@ -155,25 +162,31 @@ export function FirstRunCard({
         {rows.map((row, index) => {
           const done = doneById.get(row.id) ?? false;
           const Icon = done ? Check : row.icon;
+          const later = redesign && !done && row.id !== next;
+          const primary = row.actions.find((action) => action.primary) ?? row.actions[0]!;
           return (
             <li
               key={row.id}
               data-first-run-task={row.id}
               data-done={done ? "true" : "false"}
+              data-next={redesign && row.id === next ? "" : undefined}
               // Rows land one after another (70 ms apart, see `.animate-rise`),
               // which reads as a list arriving rather than a block appearing.
               style={{ "--stagger": index + 1 } as CSSProperties}
-              className="animate-rise flex gap-3"
+              className={cn("animate-rise flex gap-3", later && "redesign:items-center")}
             >
               <span
                 aria-hidden="true"
                 className={cn(
-                  "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border redesign:-mt-1 redesign:h-8 redesign:w-8 redesign:border-0",
+                  "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border redesign:h-8 redesign:w-8 redesign:border-0",
+                  later ? "redesign:mt-0" : "redesign:-mt-1",
                   done
                     ? // Done is an outlined green token in dark, so it never reads as a
                       // to-do well; light keeps the plain green fill.
                       "border-success/40 bg-success/15 text-success redesign:bg-success/20 redesign:[:root:not([data-theme=light])_&]:bg-success/15 redesign:[:root:not([data-theme=light])_&]:ring-1 redesign:[:root:not([data-theme=light])_&]:ring-success/35"
-                    : "border-ink-4 bg-ink text-signal redesign:bg-accent-soft redesign:text-on-accent-soft",
+                    : later
+                      ? "bg-[color:var(--content-glyph-bg)] text-text-secondary"
+                      : "border-ink-4 bg-ink text-signal redesign:bg-accent-soft redesign:text-on-accent-soft",
                 )}
               >
                 {done ? (
@@ -183,6 +196,16 @@ export function FirstRunCard({
                 )}
               </span>
 
+              {later ? (
+                <button
+                  type="button"
+                  onClick={primary.onClick}
+                  className="-my-2 -ml-2 flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-[var(--radius-row)] px-2 text-left text-sm text-text-secondary transition-colors hover:bg-[color:var(--menu-row-hover)] hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-focus-ring)]"
+                >
+                  <span className="min-w-0 flex-1">{t(row.title)}</span>
+                  <GlyphIcon icon={CaretRight} kind="symbol" size="sm" className="shrink-0 text-text-tertiary" />
+                </button>
+              ) : (
               <div className="min-w-0 flex-1">
                 <p
                   className={cn(
@@ -217,6 +240,7 @@ export function FirstRunCard({
                           key={action.label}
                           size="sm"
                           variant={action.primary ? "default" : "secondary"}
+                          className="max-sm:redesign:h-11 max-sm:redesign:px-4"
                           onClick={action.onClick}
                         >
                           {t(action.label)}
@@ -226,6 +250,7 @@ export function FirstRunCard({
                   </>
                 )}
               </div>
+              )}
             </li>
           );
         })}

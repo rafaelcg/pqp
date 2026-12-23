@@ -7,7 +7,10 @@ import {
   APP_COLUMN_SIDE_MIN_BODY_PX,
   APP_COLUMN_WIDTH_KEY,
   APP_PANE_MIN_PX,
+  APP_COLUMN_TIGHT_MIN_BODY_PX,
+  APP_COLUMN_TIGHT_PX,
   appColumnMaxWidth,
+  appColumnTightWidth,
   appColumnWidth,
   readAppColumnWidth,
   writeAppColumnWidth,
@@ -245,5 +248,14 @@ describe("how wide the column beside the app is", () => {
     expect(readAppColumnWidth()).toBeNull();
     window.localStorage.setItem(APP_COLUMN_WIDTH_KEY, "nope");
     expect(readAppColumnWidth()).toBeNull();
+  });
+});
+
+describe("appColumnTightWidth", () => {
+  it("applies only between a phone's width and the ordinary side-by-side", () => {
+    expect(appColumnTightWidth(APP_COLUMN_TIGHT_MIN_BODY_PX - 1)).toBeNull();
+    expect(appColumnTightWidth(APP_COLUMN_TIGHT_MIN_BODY_PX)).toBe(APP_COLUMN_TIGHT_PX);
+    expect(appColumnTightWidth(APP_COLUMN_SIDE_MIN_BODY_PX - 1)).toBe(APP_COLUMN_TIGHT_PX);
+    expect(appColumnTightWidth(APP_COLUMN_SIDE_MIN_BODY_PX)).toBeNull();
   });
 });

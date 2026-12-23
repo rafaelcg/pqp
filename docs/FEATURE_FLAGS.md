@@ -906,10 +906,13 @@ person's screen, and a DM has no server to override it for. Served as
 `redesign` on `GET /api/onboarding/config` and applied by
 `client/src/lib/redesign.ts`, through the same loader as the hint switches.
 
-The flag is only the default for people who never chose. The person's own
-switch, Settings > Beta > Novo visual (`pqp-redesign` on the device), wins over
-it in both directions, and `?redesign=1` or `?redesign=0` on the URL wins over
-both until the page is reloaded without it (the design council capture uses it). On, `<html>` carries
+The flag gives the layout to every look. The person's own switch, Settings >
+Beta > Novo visual or the palette button on the rail (`pqp-redesign` on the
+device), turns it off and on again there. With the flag off that key decides
+nothing: the layout comes with the look `pqp` and the switch moves between
+`pqp` and the look before it (`docs/THEMING.md`, stage 5.6). `?redesign=1` or
+`?redesign=0` on the URL wins over everything until the page is reloaded
+without it (the design council capture uses it). On, `<html>` carries
 `data-redesign` and the `redesign:` Tailwind variant applies. Off, nothing on
 screen differs.
 
