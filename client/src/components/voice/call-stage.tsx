@@ -1626,7 +1626,7 @@ function ActiveCall({
     focusedIsLocal ? null : screenStream,
   );
   // On the media server the sound of a share is a stream of its own, so the
-  // picture's stream alone called every such share silent.
+  // picture's stream alone called every such share silent. Both looks.
   const shareAudioApart = useReceivedShareAudio(
     focusedIsLocal
       ? null
@@ -1634,8 +1634,7 @@ function ActiveCall({
           (peer) => peer.peerId === focusedTile?.peerId,
         )?.screenAudioStream ?? null),
   );
-  const receivedShareHasAudio =
-    pictureCarriesAudio || (statusOn && shareAudioApart);
+  const receivedShareHasAudio = pictureCarriesAudio || shareAudioApart;
   const focusedShareHasAudio = focusedIsLocal
     ? voiceState.isSharingScreenAudio
     : receivedShareHasAudio;
