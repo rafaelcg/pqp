@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { VoiceState } from "@/hooks/use-voice";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { CallAppsProvider, type RenderCallApps } from "@/components/apps/call-apps";
+import { BELOW_MD_QUERY } from "@/lib/breakpoints";
 import { resetRedesignForTests, setRedesignChoice } from "@/lib/redesign";
 
 /*
@@ -233,5 +234,37 @@ describe("Apps on the call bar", () => {
     mount(idle, null);
     expect(has("[data-testid='call-apps']")).toBe(false);
     expect(has("[data-music-dock]")).toBe(true);
+  });
+
+  it("on a phone is six named tiles in one row, with the rest in Mais", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === BELOW_MD_QUERY,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      mount({ ...idle, isCameraOn: true }, apps());
+      const row = host.querySelector("[data-phone-bar-tiles]")!;
+      const tiles = Array.from(row.querySelectorAll("button"));
+      expect(tiles.map((tile) => tile.textContent)).toEqual([
+        "Mic",
+        "Camera",
+        "Screen",
+        "Apps",
+        "More",
+        "Leave",
+      ]);
+      expect(tiles.every((tile) => tile.className.includes("h-[52px]"))).toBe(true);
+      expect(has("[data-raise-hand]")).toBe(false);
+      act(() => root.unmount());
+      host.remove();
+      // A raised hand is a state somebody has to see, so it comes back out.
+      mount({ ...idle, handRaisedAt: 1 } as VoiceState, apps());
+      expect(has("[data-raise-hand='up']")).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    }
   });
 });

@@ -639,6 +639,34 @@ The classic new conversation dialog (`user/new-dm-dialog.tsx`), Nova conversa
   row radius and one highlight (`--menu-row-hover`) that the keys and the
   pointer both move, and its footer drops the keys that do nothing.
 
+### The phone
+
+Below `md`, under the redesign, no column of the desktop frame stays on the
+page: a chat, a call, a DM, a forum and the Baú have the whole width.
+`layout/phone-menu.tsx` (behaviour), `lib/phone-menu.ts` (what is waiting) and
+the `[data-phone-menu]` block in `index.css` (place and motion).
+
+- **One menu holds the servers and the channels**, side by side: the server
+  rail (72px) and the open server's channel list. They slide as one sheet.
+  Switching server leaves the menu open on the new server's channels.
+- **Without the bottom tabs** the menu is a drawer. The header's button or a
+  swipe from the left edge opens it; X, a swipe left, Escape or Back closes it.
+- **With the bottom tabs** (`conversations_home_phone_tabs`) that same menu IS
+  the Servidores tab, and the header's button is an arrow back to the tab's
+  list. The rail's conversations door, faces and pinned chats stand down,
+  because Conversas is their tab. So there is one place for people and one for
+  servers in either state, never two. An account with no server keeps the
+  Servidores screen, which offers to create or join one.
+- **The button says what the rail used to.** A number for what is addressed to
+  you elsewhere (mentions in other servers, conversations waiting, requests),
+  a dot for other news. Every pane's button takes it from `OpenNavBadge` and
+  `useOpenNavLabel`; a new pane with a menu button uses the same two.
+- **It is modal**: `main` is `inert` under it, focus goes in and comes back,
+  and shut it is `visibility: hidden`.
+- **Back** belongs to it through one history entry (`lib/phone-back.ts`). With
+  the tabs, Back in a conversation returns to the list, and Back on a tab's
+  root leaves the app.
+
 ### The phone shell
 
 The phone tab bar (`conversations/phone-tab-bar.tsx`) and its three screens
@@ -830,6 +858,16 @@ redesign:
   - What your share goes out at, while you share: two segmented rows with
     manual activation, or one button that opens the bar's menu on a narrow
     stage.
+- **On a phone** the bar is one row of named tiles (`PHONE_TILE`, 52px tall
+  and never under 44px wide): mic, camera, share, Apps, "Mais", hang up. The
+  hand, music, quality, soundboard, audience mode and picture-in-picture live
+  in "Mais"; a raised hand and an open music panel come back out, because they
+  are a state to be seen. Names go when large text leaves them no room. Floating over the
+  picture the pill has a width of its own, because tiles that share a row have
+  none to shrink to.
+  Reconnecting and no-sound rows are one line with the sentence a tap away
+  (`compact`); the no-sound rows are compact below 80rem too, where the
+  sharer's own picture is small. A shared screen takes 40% of the height.
 - The rating prompt after a call is a popover card with round scores. While
   a score sends, the chosen one stays solid and only the others dim.
 

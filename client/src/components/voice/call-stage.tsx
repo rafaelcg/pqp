@@ -4934,6 +4934,9 @@ export function CallControls({
         // The last word on the phone: the whole width, one row, never two.
         phoneBar && "@container w-full flex-nowrap justify-between gap-1 @max-[40rem]:gap-1 @max-[24rem]:gap-1 redesign:gap-1 redesign:px-1.5 redesign:py-1.5",
         phoneBar && collapsed && "redesign:px-0 redesign:py-0",
+        // Floating over the picture, everything around it shrinks to fit, and
+        // tiles that share a row have no width of their own to fit to.
+        phoneBar && !collapsed && "w-[min(416px,calc(100vw-24px))]",
       )}
     >
       {/* Every control in this bar used to carry a `title` beside its

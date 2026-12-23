@@ -16,8 +16,6 @@ export interface MenuWaiting {
   dot: boolean;
 }
 
-export const NOTHING_WAITING: MenuWaiting = { count: 0, dot: false };
-
 export function menuWaiting(input: {
   serverIds: readonly string[];
   /** The server on screen: what waits in it is not "elsewhere". */
@@ -46,7 +44,7 @@ export function menuWaiting(input: {
     count += said.mentions;
     dot ||= said.hasUnread;
   }
-  count += conversationsWithUnread([...input.conversations], { ...input.conversationUnread }, {
+  count += conversationsWithUnread(input.conversations, input.conversationUnread, {
     openChannelId: input.openConversationId,
     isMuted: input.isConversationMuted,
   }).length;

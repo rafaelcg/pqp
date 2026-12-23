@@ -3,7 +3,14 @@ import { describe, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ServerRail } from "./server-rail";
 
-function rail(extra: { phoneHidden?: boolean; mobileNavOpen?: boolean } = {}) {
+function rail(
+  extra: {
+    phoneHidden?: boolean;
+    mobileNavOpen?: boolean;
+    phoneMenu?: boolean;
+    conversationsElsewhere?: boolean;
+  } = {},
+) {
   return renderToStaticMarkup(
     <TooltipProvider>
       <ServerRail
@@ -47,5 +54,18 @@ describe("ServerRail on a phone during a live party", () => {
     expect(cls).not.toContain("max-md:hidden");
     expect(cls).toContain("max-md:fixed");
     expect(cls).toContain("max-md:left-0");
+  });
+
+  it("in the redesign's phone menu it stays mounted and index.css places it", () => {
+    const open = rail({ phoneHidden: true, mobileNavOpen: true, phoneMenu: true });
+    const shut = rail({ phoneHidden: true, phoneMenu: true });
+    expect(navClass(open)).not.toContain("max-md:");
+    expect(navClass(shut)).not.toContain("max-md:");
+  });
+
+  it("leaves the conversations to their own tab when there is one", () => {
+    const home = "Direct messages";
+    expect(rail({ phoneMenu: true })).toContain(home);
+    expect(rail({ phoneMenu: true, conversationsElsewhere: true })).not.toContain(home);
   });
 });

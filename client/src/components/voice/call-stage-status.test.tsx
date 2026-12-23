@@ -310,6 +310,29 @@ describe("a call coming back", () => {
     expect(get("stage-reconnect")).toBeNull();
   });
 
+  it("on a phone is one line, with the whole sentence a tap away", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("max-width"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      render(state({ peerShare: "loud" }), "reconnecting");
+      const strip = get("stage-reconnect")!;
+      expect(strip.dataset.compact).toBe("");
+      expect(strip.textContent).not.toContain("connection to pqp");
+      const more = strip.querySelector<HTMLElement>("[aria-expanded]")!;
+      click(more);
+      expect(more.getAttribute("aria-expanded")).toBe("true");
+      expect(strip.textContent).toContain("connection to pqp");
+      click(get("stage-reconnect-retry"));
+      expect(calls.retry).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("covers the stage once nobody can be reached, and through the rejoin", () => {
     render(state({ peerShare: "loud" }));
     render(state({ peerShare: "loud", peer: "failed" }), "reconnecting");

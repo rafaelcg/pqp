@@ -260,6 +260,8 @@ export function usePhoneMenu({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [enabled, open, tabs]);
 
+  /** A press that began at the edge is ours until the finger lifts. */
+  const edgePress = useRef(false);
   useEffect(() => {
     const shell = root.current;
     if (!enabled || !shell) {
@@ -269,6 +271,7 @@ export function usePhoneMenu({
     const start = (event: TouchEvent) => {
       const touch = event.touches[0];
       from = null;
+      edgePress.current = false;
       if (event.touches.length !== 1 || !touch) {
         return;
       }
@@ -280,6 +283,7 @@ export function usePhoneMenu({
       }
       if (!scrollsSideways(event.target, shell)) {
         from = { x: touch.clientX, y: touch.clientY };
+        edgePress.current = !open;
       }
     };
     const move = (event: TouchEvent) => {
@@ -304,11 +308,12 @@ export function usePhoneMenu({
     };
     const end = () => {
       from = null;
+      edgePress.current = false;
     };
     // A message row answers a drag to the right by replying to it. One that
     // began at the edge is ours: the row hears of the press and no travel.
     const claim = (event: PointerEvent) => {
-      if (from && !open && event.pointerType === "touch") {
+      if (edgePress.current && event.pointerType === "touch") {
         event.stopPropagation();
       }
     };
