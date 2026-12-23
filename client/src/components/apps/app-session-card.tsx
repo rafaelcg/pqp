@@ -408,7 +408,7 @@ function LiveBody({
           )}
         </div>
         {inside ? (
-          <div className="flex w-full gap-2 sm:w-auto">
+          <div className="flex w-full gap-2 sm:w-auto redesign:max-w-full redesign:flex-wrap">
             {model.phase === "reconnecting" ? null : (
               <Button
                 variant="ghost"

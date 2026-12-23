@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { IconSwap } from "@/components/ui/icon";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Tabs } from "@/components/ui/tabs";
+import { TOUCH_REACH_CHIP_REDESIGN } from "@/components/voice/call-control-classes";
 import { useAppColumn } from "@/components/apps/app-column";
 import {
   appColumnStageTarget,
@@ -1217,6 +1218,10 @@ function ChatPaneHeader({
   const collapseLabel = t(
     room ? "call.split.collapseCall" : "call.split.collapseStage",
   );
+  const headerReach = cn(
+    TOUCH_REACH_CHIP_REDESIGN,
+    "redesign:pointer-coarse:after:-inset-x-2",
+  );
   const iconButton =
     "flex h-7 w-7 items-center justify-center rounded-[var(--radius-control)] text-paper-muted hover:bg-surface-2 hover:text-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
   return (
@@ -1274,7 +1279,7 @@ function ChatPaneHeader({
             type="button"
             data-call-split-toggle=""
             aria-pressed={header.orientation.sideBySide}
-            className={iconButton}
+            className={cn(iconButton, headerReach)}
             onClick={header.orientation.onToggle}
           >
             {header.orientation.sideBySide ? (
@@ -1313,7 +1318,7 @@ function ChatPaneHeader({
               type="button"
               data-testid="call-split-collapse-stage"
               aria-label={collapseLabel}
-              className={iconButton}
+              className={cn(iconButton, headerReach)}
               onClick={onHideVideo}
             >
               {room ? (
@@ -1337,6 +1342,7 @@ function ChatPaneHeader({
             aria-label={t("call.split.collapseChat")}
             className={cn(
               iconButton,
+              headerReach,
               // An X in a filled circle, set off from the row of tools: the
               // panel glyph read as one more of them.
               "redesign:ml-1.5 redesign:h-8 redesign:w-8 redesign:rounded-full redesign:bg-[color:var(--call-control-bg)] redesign:text-text redesign:hover:bg-[color:var(--call-control-hover)]",

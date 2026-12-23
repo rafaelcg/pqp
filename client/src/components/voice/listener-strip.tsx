@@ -8,6 +8,7 @@ import {
   SoundboardFloat,
   SoundboardMutedMark,
 } from "@/components/voice/soundboard-float";
+import { TOUCH_REACH_CHIP_REDESIGN } from "@/components/voice/call-control-classes";
 import { VoiceAvatar } from "@/components/voice/voice-avatar";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useTranslation } from "@/lib/i18n";
@@ -107,7 +108,10 @@ export function ListenerStrip({
           aria-expanded={open}
           aria-controls="listener-strip-people"
           onClick={onToggle}
-          className="flex h-7 shrink-0 items-center gap-1 rounded-full bg-ink-3/80 px-2 text-[11px] tabular-nums text-paper-muted hover:bg-ink-4 hover:text-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal"
+          className={cn(
+            "flex h-7 shrink-0 items-center gap-1 rounded-full bg-ink-3/80 px-2 text-[11px] tabular-nums text-paper-muted hover:bg-ink-4 hover:text-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal",
+            TOUCH_REACH_CHIP_REDESIGN,
+          )}
         >
           {open ? (
             <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
@@ -122,6 +126,8 @@ export function ListenerStrip({
           id="listener-strip-people"
           className={cn(
             "flex min-w-0 flex-1 items-center gap-1.5",
+            // Room for a chip's 44 px reach inside the scroller's clip.
+            "redesign:pointer-coarse:-my-2 redesign:pointer-coarse:py-2",
             expanded
               ? "max-h-24 flex-wrap overflow-y-auto overscroll-contain [scrollbar-width:thin]"
               : "overflow-x-auto [scrollbar-width:thin]",
@@ -141,7 +147,10 @@ export function ListenerStrip({
                 type="button"
                 data-testid="listener-overflow"
                 aria-label={t("voice.strip.moreListeners", { count: overflow })}
-                className="h-7 shrink-0 rounded-full bg-ink-3/80 px-2.5 text-[11px] font-semibold tabular-nums text-paper-muted hover:bg-ink-4 hover:text-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal"
+                className={cn(
+                "h-7 shrink-0 rounded-full bg-ink-3/80 px-2.5 text-[11px] font-semibold tabular-nums text-paper-muted hover:bg-ink-4 hover:text-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal",
+                TOUCH_REACH_CHIP_REDESIGN,
+              )}
                 onClick={() => setExpanded(true)}
               >
                 +{overflow}
@@ -152,7 +161,10 @@ export function ListenerStrip({
             <button
               type="button"
               data-testid="listener-collapse"
-              className="h-7 shrink-0 rounded-full bg-ink-3/80 px-2.5 text-[11px] text-paper-muted hover:bg-ink-4 hover:text-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal"
+              className={cn(
+                "h-7 shrink-0 rounded-full bg-ink-3/80 px-2.5 text-[11px] text-paper-muted hover:bg-ink-4 hover:text-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal",
+                TOUCH_REACH_CHIP_REDESIGN,
+              )}
               onClick={() => setExpanded(false)}
             >
               {t("voice.strip.showFewer")}
@@ -220,6 +232,7 @@ function ListenerChip({
         person.speaking && "ring-2 ring-success",
         actionable &&
           "cursor-pointer hover:bg-ink-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-signal",
+        actionable && TOUCH_REACH_CHIP_REDESIGN,
       )}
     >
       {/* The badge sits on the face's own box: the row is one chip tall and

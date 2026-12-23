@@ -4071,15 +4071,15 @@ function ActiveCall({
             // The time alone from 32rem of bar, where it still clears the
             // pill; the words beside it from 48rem.
             //
-            // The redesign's pill is wider: below 48rem the clock ran under
-            // its microphone, so it stands on the bar's shoulder instead.
-            className="pointer-events-none absolute bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+1.125rem)] left-[max(1rem,env(safe-area-inset-left))] hidden items-center gap-1.5 rounded-full bg-black/70 px-2 py-0.5 text-xs text-on-media-muted @min-[32rem]:flex redesign:@max-[48rem]:hidden"
+            // The redesign's pill is wider: below 52rem the clock ran under
+            // its microphone, so it stands above the bar's right end instead.
+            className="pointer-events-none absolute bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+1.125rem)] left-[max(1rem,env(safe-area-inset-left))] hidden items-center gap-1.5 rounded-full bg-black/70 px-2 py-0.5 text-xs text-on-media-muted @min-[32rem]:flex redesign:@max-[52rem]:bottom-full redesign:@max-[52rem]:left-auto redesign:@max-[52rem]:right-12 redesign:@max-[52rem]:mb-4"
           >
             <span aria-hidden="true" className="h-2 w-2 rounded-full bg-success" />
-            <span className="hidden @min-[48rem]:inline redesign:@max-[58rem]:hidden">
+            <span className="hidden @min-[48rem]:inline redesign:@max-[60rem]:hidden">
               {t("voice.bar.connected")}
             </span>
-            <span aria-hidden="true" className="hidden @min-[48rem]:inline redesign:@max-[58rem]:hidden">
+            <span aria-hidden="true" className="hidden @min-[48rem]:inline redesign:@max-[60rem]:hidden">
               ·
             </span>
             <CallDuration
@@ -5581,7 +5581,7 @@ function TileOverlay({
       </div>
       <div
         className={cn(
-          "pointer-events-auto flex shrink-0 items-center gap-1",
+          "pointer-events-auto flex shrink-0 items-center gap-1 redesign:pointer-coarse:gap-3",
           revealed,
         )}
       >
@@ -6364,7 +6364,7 @@ const BANNER_CHIP_CLASS =
  * circle stays 24px, the button around it is 40px on a coarse pointer.
  */
 const BANNER_TARGET_CLASS =
-  "inline-flex shrink-0 items-center justify-center pointer-coarse:h-10 pointer-coarse:min-w-10";
+  "inline-flex shrink-0 items-center justify-center pointer-coarse:h-10 pointer-coarse:min-w-10 redesign:pointer-coarse:h-11 redesign:pointer-coarse:min-w-11";
 
 /**
  * The "+N" after the three faces. Pressed, it lists everybody the bar had no
@@ -6921,7 +6921,7 @@ export function ScreenTileFrame({
             // Fades with the idle stage like every other picture's row.
             <span
               data-call-chrome="tile"
-              className={cn("flex items-center gap-1", revealed, TILE_CONTROLS_FADE)}
+              className={cn("flex items-center gap-1 redesign:pointer-coarse:gap-3", revealed, TILE_CONTROLS_FADE)}
             >
               {pinButton}
               {moreButton}

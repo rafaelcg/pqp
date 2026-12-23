@@ -365,7 +365,8 @@ decisions and council scores are in `docs/redesign/LOG.md`. The direction is B,
 
 `<html>` carries `data-redesign` when the redesign is on (`lib/redesign.ts`).
 With the toggle off, no `redesign:` class matches and no redesign token block
-applies. Three ways to draw the new look, in order of preference:
+applies. For a person the look and the toggle are one thing; the rules are in
+[THEMING.md](THEMING.md), stage 5.6. Three ways to draw the new look, in order of preference:
 
 1. A component token with a fallback in the class:
    `px-[var(--button-px,1rem)]`, with `--button-px` set only on
@@ -596,6 +597,11 @@ The two are never told apart by colour alone. In the sidebar a mention is a red 
 the end of the channel's own row; an app is a row of its own, indented, with an icon and a
 name. In the chat a mention is a tinted message, an app is a card with an icon tile.
 
+The chat never covers an app. In a body from 640 px that is too narrow for both at full
+size, the chat starts away and the strip's button brings it beside the app at 300 px
+(`appColumnTightWidth`). While an app loads its frame is transparent, so an app's white
+page never flashes in dark.
+
 ### The conversation list
 
 The DM home has two lists behind `conversations_home`: the classic one
@@ -745,7 +751,10 @@ segmented and the search is a round input well.
 Every hint renders through `layout/corner-card.tsx`. Under the redesign it
 is a popover (`--popover-surface`, `--popover-border`, `--popover-shadow`,
 `--popover-radius`) with a round close, glass on a hero. The first-run card
-is a pane-radius card; its steps sit in accent-soft wells.
+is a pane-radius card. It asks for one thing: the first open step has its
+words and buttons in an accent-soft well, and each later step is one line that
+does its own action when pressed. On a phone it stands in the empty Conversas
+list, never over a chat.
 
 ### The music queue
 
@@ -823,7 +832,8 @@ redesign:
   there is no stage around it to cut a gap from, so its ring is drawn inset.
 - What floats on a picture (the name, "⋯", fullscreen) is dark glass
   (`--call-badge-bg`), the same in both looks. Names are pills; the controls
-  are 32px.
+  are 32px. A finger gets 44px on each through an invisible reach
+  (`TOUCH_REACH_REDESIGN`), and the two buttons stand 12px apart on touch.
 - Glyphs are filled Phosphor objects through `IconSwap`; "⋯" and the
   fullscreen corners are bold symbols.
 - A conversation call rings in a popover card at the top centre of the
@@ -868,6 +878,12 @@ redesign:
   Reconnecting and no-sound rows are one line with the sentence a tap away
   (`compact`); the no-sound rows are compact below 80rem too, where the
   sharer's own picture is small. A shared screen takes 40% of the height.
+- **No control is ever out of reach**, from 320 px and at 200% text. The bar
+  breaks on its own width, so a narrow window with a mouse gets the phone's
+  row, and the names go before a tile does. The clock stands above the bar's
+  right end under 52rem of stage. On a phone with pictures the last messages
+  keep a place (`phoneCallStageTarget`); a chat under the stage keeps room for
+  a message or two on a desktop (`CALL_CHAT_ROOM_PX`).
 - The rating prompt after a call is a popover card with round scores. While
   a score sends, the chosen one stays solid and only the others dim.
 
@@ -1245,6 +1261,9 @@ itself on mount and flips above the pointer when it does not fit below.
 - **Use it** for a right-click or long-press menu. For a plain click, use
   `Menu` below — the two share their row rendering (`menu-items.tsx`), so an
   item never drifts between the surfaces that both offer it.
+- **A long press only opens.** The touch that opened the menu is spent
+  (`lib/spent-press.ts`): lifting it, wherever the finger is, chooses nothing.
+  An item runs only from a touch that starts after the menu is up.
 
 ### Menu
 

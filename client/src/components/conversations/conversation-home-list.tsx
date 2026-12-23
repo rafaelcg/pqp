@@ -797,7 +797,8 @@ function ConversationFace({
       <UserAvatar
         name={first!.displayName}
         avatarUrl={first!.avatarUrl}
-        className="absolute left-0 top-0 h-7 w-7"
+        // Smaller in the redesign, whose thicker ring cut the first letter off.
+        className="absolute left-0 top-0 h-7 w-7 redesign:h-6 redesign:w-6"
         fallbackClassName="bg-surface-3 text-[11px] font-semibold text-text"
         rounded="full"
         dimmed={dimmed}
@@ -806,7 +807,7 @@ function ConversationFace({
         <UserAvatar
           name={second!.displayName}
           avatarUrl={second!.avatarUrl}
-          className="h-7 w-7"
+          className="h-7 w-7 redesign:h-6 redesign:w-6"
           fallbackClassName="bg-surface-3 text-[11px] font-semibold text-text"
           rounded="full"
           dimmed={dimmed}
