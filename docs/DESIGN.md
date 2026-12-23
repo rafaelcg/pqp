@@ -676,7 +676,10 @@ the `[data-phone-menu]` block in `index.css` (place and motion).
 **Large text.** On a phone the buttons of the channel header, the call chat's
 header and the message box stop growing at their default pixel size
 (`--spacing` and `--icon-md` are capped there, "LARGE TEXT ON A PHONE" in
-`index.css`). The text keeps growing.
+`index.css`). The text keeps growing. Where that still leaves a channel's name
+a letter or two (`data-narrow-text`, set by `hooks/use-narrow-text.ts`, never
+at the default size), the name takes a line of its own in the header and in the
+channel list, and wraps.
 
 **Narrowing the window** keeps what is on screen: only a phone's first landing
 opens a list (`phoneTabAfterNarrowing`). With no servers, the Servidores screen
@@ -887,11 +890,18 @@ redesign:
   Reconnecting and no-sound rows are one line with the sentence a tap away
   (`compact`); the no-sound rows are compact below 80rem too, where the
   sharer's own picture is small. A shared screen takes 40% of the height.
+  One row at a time under your own share: the quality is in "Mais" and stop is
+  the Tela tile until the no-sound row is closed.
+- **A short, wide window** (a phone held sideways, 720x450) has the same row of
+  named tiles, in a band of its own under the pictures.
+- **One "Copiar convite" on screen** (`lib/invite-spot.ts`): the arrival strip,
+  then the alone card on the stage, then the empty chat.
 - **No control is ever out of reach**, from 320 px and at 200% text. The bar
   breaks on its own width, so a narrow window with a mouse gets the phone's
   row, and the names go before a tile does. The clock stands above the bar's
   right end under 52rem of stage. On a phone with pictures the last messages
-  keep a place (`phoneCallStageTarget`); a chat under the stage keeps room for
+  keep a place (`phoneCallStageTarget`), down to the newest one while a screen
+  is shared, so the picture gets the phone's width; a chat under the stage keeps room for
   a message or two on a desktop (`CALL_CHAT_ROOM_PX`).
 - The rating prompt after a call is a popover card with round scores. While
   a score sends, the chosen one stays solid and only the others dim.

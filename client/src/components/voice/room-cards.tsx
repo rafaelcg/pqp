@@ -36,6 +36,7 @@ import {
   roomStripFit,
 } from "@/components/voice/stage-layout";
 import { copyInvitePaste } from "@/lib/invite-paste-copy";
+import { useInviteSpot } from "@/lib/invite-spot";
 import { setMusicOpen } from "@/lib/music-store";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -575,6 +576,7 @@ function AloneCard({ style, short }: { style?: CSSProperties; short: boolean }) 
     [],
   );
   const canInvite = Boolean(serverId) && canCreateInvite;
+  const showInvite = useInviteSpot("stage", canInvite);
 
   async function copyInvite() {
     if (!serverId || state === "busy") {
@@ -621,7 +623,7 @@ function AloneCard({ style, short }: { style?: CSSProperties; short: boolean }) 
             )}
       </p>
       <div className="flex flex-wrap items-center justify-center gap-2">
-        {canInvite && (
+        {showInvite && (
           <Button
             size="sm"
             data-testid="room-cards-invite"
@@ -634,7 +636,7 @@ function AloneCard({ style, short }: { style?: CSSProperties; short: boolean }) 
               : t("invite.hint.bringFriends.cta")}
           </Button>
         )}
-        {short && canInvite ? null : (
+        {short && showInvite ? null : (
           <Button
             size="sm"
             variant="secondary"

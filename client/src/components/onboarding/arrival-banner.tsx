@@ -13,6 +13,7 @@ import { Icon as Glyph } from "@/components/ui/icon";
 import { Confetti } from "@/components/onboarding/confetti";
 import type { ArrivalVariant } from "@/lib/arrival";
 import { useTranslation } from "@/lib/i18n";
+import { useInviteSpot } from "@/lib/invite-spot";
 import { track } from "@/lib/track";
 import { cn } from "@/lib/utils";
 
@@ -75,6 +76,8 @@ export function ArrivalBanner({
     "idle",
   );
   const timer = useRef<number | null>(null);
+  // The loudest invite on screen: the others give up their button to it.
+  useInviteSpot("banner", variant === "owner");
 
   useEffect(() => {
     track("arrival_view", { variant });

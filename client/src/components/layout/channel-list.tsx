@@ -4443,6 +4443,7 @@ export function ChannelRow({
       ) : (
         <span
           ref={nameRef}
+          data-channel-name=""
           className={cn("truncate", hasUnread && !muted && "font-semibold")}
         >
           {channel.name}

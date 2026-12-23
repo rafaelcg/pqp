@@ -214,6 +214,7 @@ import {
   type RowRange,
 } from "@/lib/message-window";
 import { hintDietHides, useHintDiet } from "@/lib/hint-diet";
+import { useInviteSpot } from "@/lib/invite-spot";
 import { menuRoom, shouldOpenUp } from "@/lib/menu-flip";
 import { extendUnreadTally, type UnreadTally } from "@/lib/unread-tally";
 import {
@@ -3924,7 +3925,8 @@ function EmptyState({
   // same "Copiar convite" and two of them a screen apart is the audit's
   // first-second finding. The line of text stays.
   useHintDiet();
-  const showCopyButton = !hintDietHides("ownerInviteButton");
+  const inviteSpot = useInviteSpot("chat", Boolean(onCopyOwnerInvite));
+  const showCopyButton = inviteSpot && !hintDietHides("ownerInviteButton");
 
   useEffect(
     () => () => {
