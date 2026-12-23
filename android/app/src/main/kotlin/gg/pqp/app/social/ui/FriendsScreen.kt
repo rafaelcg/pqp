@@ -71,10 +71,13 @@ import gg.pqp.app.ui.components.ChromeDivider
 import gg.pqp.app.ui.components.EmptyState
 import gg.pqp.app.ui.components.SectionLabel
 import gg.pqp.app.ui.components.pqpLargeTopBarColors
+import gg.pqp.app.ui.theme.AppLook
+import gg.pqp.app.ui.theme.LookPage
 import gg.pqp.app.ui.theme.Motion
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -239,6 +242,12 @@ fun FriendsScreen(
                                         style = MaterialTheme.typography.labelLarge,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        // At a large font the word gives way, not the count.
+                                        modifier = if (lookTokens.look == AppLook.Pqp) {
+                                            Modifier.weight(1f, fill = false)
+                                        } else {
+                                            Modifier
+                                        },
                                     )
                                     if (entry == FriendsTab.Pending) {
                                         CountBadge(data.pendingCount, loud = true)
@@ -263,8 +272,9 @@ fun FriendsScreen(
                     )
                 },
                 text = { Text(stringResource(R.string.friends_add)) },
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = lookTokens.fabShape,
+                containerColor = lookTokens.accentFill,
+                contentColor = lookTokens.onAccentFill,
                 modifier = Modifier.testTag("friends.add"),
             )
         },
@@ -382,62 +392,65 @@ fun FriendsScreen(
         }
     }
 
-    if (adding) {
-        AddFriendSheet(
-            social = social,
-            known = buildSet {
-                data.friends.forEach { add(it.id) }
-                data.incoming.forEach { add(it.id) }
-                data.outgoing.forEach { add(it.id) }
-            },
-            onDismiss = { adding = false },
-        )
-    }
+    // Over the page, not on the green list they were opened from.
+    LookPage {
+        if (adding) {
+            AddFriendSheet(
+                social = social,
+                known = buildSet {
+                    data.friends.forEach { add(it.id) }
+                    data.incoming.forEach { add(it.id) }
+                    data.outgoing.forEach { add(it.id) }
+                },
+                onDismiss = { adding = false },
+            )
+        }
 
-    // No server id: a report filed from the friends list is about a person and
-    // not about their conduct in any one place, so it goes to the instance
-    // queue rather than to some community's moderators. The server decides
-    // that from the absent `serverId`, not from anything said here.
-    reporting?.let { friend ->
-        ReportSheet(
-            api = api,
-            target = ReportTarget.Person(userId = friend.id, displayName = friend.displayName),
-            onDismiss = { reporting = null },
-        )
-    }
+        // No server id: a report filed from the friends list is about a person and
+        // not about their conduct in any one place, so it goes to the instance
+        // queue rather than to some community's moderators. The server decides
+        // that from the absent `serverId`, not from anything said here.
+        reporting?.let { friend ->
+            ReportSheet(
+                api = api,
+                target = ReportTarget.Person(userId = friend.id, displayName = friend.displayName),
+                onDismiss = { reporting = null },
+            )
+        }
 
-    confirming?.let { pending ->
-        AlertDialog(
-            onDismissRequest = { confirming = null },
-            title = { Text(stringResource(pending.prompt, pending.person.displayName)) },
-            text = { Text(stringResource(pending.explanation)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val target = pending
-                        confirming = null
-                        scope.launch {
-                            when (target) {
-                                is Confirmation.Remove -> social.removeFriend(target.person.id)
-                                // No separate unfriend call: the block's own trigger
-                                // deletes the friendship row, and issuing both would
-                                // race it.
-                                is Confirmation.Block -> social.block(target.person.id)
+        confirming?.let { pending ->
+            AlertDialog(
+                onDismissRequest = { confirming = null },
+                title = { Text(stringResource(pending.prompt, pending.person.displayName)) },
+                text = { Text(stringResource(pending.explanation)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val target = pending
+                            confirming = null
+                            scope.launch {
+                                when (target) {
+                                    is Confirmation.Remove -> social.removeFriend(target.person.id)
+                                    // No separate unfriend call: the block's own trigger
+                                    // deletes the friendship row, and issuing both would
+                                    // race it.
+                                    is Confirmation.Block -> social.block(target.person.id)
+                                }
                             }
-                        }
-                    },
-                    // Both of these end a relationship, so the verb is drawn in
-                    // the error colour rather than in the signal. The signal
-                    // means "do this"; this one is "are you sure".
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
-                    ),
-                ) { Text(stringResource(pending.action)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirming = null }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
+                        },
+                        // Both of these end a relationship, so the verb is drawn in
+                        // the error colour rather than in the signal. The signal
+                        // means "do this"; this one is "are you sure".
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                    ) { Text(stringResource(pending.action)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirming = null }) { Text(stringResource(R.string.cancel)) }
+                },
+            )
+        }
     }
 }
 
@@ -535,30 +548,32 @@ private fun FriendRow(
                     modifier = Modifier.size(Sizes.iconAction),
                 )
             }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.friends_message)) },
-                    leadingIcon = { MenuGlyph(PqpIcons.Messages) },
-                    onClick = { menuOpen = false; onMessage() },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.friends_remove)) },
-                    leadingIcon = { MenuGlyph(PqpIcons.Close) },
-                    onClick = { menuOpen = false; onRemove() },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.friends_block)) },
-                    leadingIcon = { MenuGlyph(PqpIcons.Block) },
-                    onClick = { menuOpen = false; onBlock() },
-                )
-                // Beside Block, not instead of it. Blocking stops somebody
-                // reaching you and tells nobody; reporting asks a moderator to
-                // do something about them. They are different acts and a person
-                // in trouble usually wants both.
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.report_action)) },
-                    onClick = { menuOpen = false; onReport() },
-                )
+            LookPage {
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.friends_message)) },
+                        leadingIcon = { MenuGlyph(PqpIcons.Messages) },
+                        onClick = { menuOpen = false; onMessage() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.friends_remove)) },
+                        leadingIcon = { MenuGlyph(PqpIcons.Close) },
+                        onClick = { menuOpen = false; onRemove() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.friends_block)) },
+                        leadingIcon = { MenuGlyph(PqpIcons.Block) },
+                        onClick = { menuOpen = false; onBlock() },
+                    )
+                    // Beside Block, not instead of it. Blocking stops somebody
+                    // reaching you and tells nobody; reporting asks a moderator to
+                    // do something about them. They are different acts and a person
+                    // in trouble usually wants both.
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.report_action)) },
+                        onClick = { menuOpen = false; onReport() },
+                    )
+                }
             }
         }
     }
@@ -580,10 +595,10 @@ private fun MenuGlyph(icon: ImageVector) {
 private fun AcceptAction(onClick: () -> Unit) {
     FilledIconButton(
         onClick = onClick,
-        shape = MaterialTheme.shapes.small,
+        shape = lookTokens.rowShape,
         colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = lookTokens.accentFill,
+            contentColor = lookTokens.onAccentFill,
         ),
     ) {
         Icon(

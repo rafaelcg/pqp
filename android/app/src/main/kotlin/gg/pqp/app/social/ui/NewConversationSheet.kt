@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -42,9 +41,11 @@ import gg.pqp.app.social.DmSummary
 import gg.pqp.app.social.PublicUser
 import gg.pqp.app.social.SocialRepository
 import gg.pqp.app.ui.components.SectionLabel
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlinx.coroutines.launch
 
 /**
@@ -278,10 +279,7 @@ fun NewConversationSheet(
                     shape = MaterialTheme.shapes.small,
                     // The one lime object on the sheet, and the only thing on
                     // it that does anything irreversible.
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
+                    colors = pqpButtonColors(),
                     contentPadding = PaddingValues(vertical = Spacing.md, horizontal = Spacing.xl),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -294,7 +292,7 @@ fun NewConversationSheet(
                                 .padding(end = Spacing.sm)
                                 .size(Sizes.iconInline),
                             strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
+                            color = lookTokens.onAccentFill,
                         )
                     }
                     Text(

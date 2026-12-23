@@ -68,6 +68,8 @@ fun Avatar(
     speaking: Boolean = false,
     /** The plate behind initials, where the look's own would vanish into the ground. New look only. */
     plate: Color? = null,
+    /** How many initials: one where another face covers part of this one. */
+    letters: Int = 2,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val resolved = Backend.absolute(url)
@@ -78,7 +80,11 @@ fun Avatar(
     // 6dp it almost never uses, and a row that changes height the moment
     // somebody starts talking.
     val ring by animateDpAsState(
-        targetValue = if (speaking) 2.5.dp else 0.dp,
+        targetValue = when {
+            !speaking -> 0.dp
+            tokens.look == AppLook.Pqp -> 2.dp
+            else -> 2.5.dp
+        },
         animationSpec = spring(dampingRatio = 0.7f, stiffness = 1400f),
         label = "speaking-ring",
     )
@@ -109,19 +115,19 @@ fun Avatar(
             // The disc does not grow with the font scale, so at 200% two letters
             // wrapped out of a small one. The new look sizes them to the disc.
             val scale = if (tokens.look == AppLook.Pqp) LocalDensity.current.fontScale else 1f
-            val letters = (size.value * 0.38f / scale).sp
+            val letterSize = (size.value * (if (letters == 1) 0.46f else 0.38f) / scale).sp
             Text(
-                text = initials(name),
+                text = initials(name).take(letters),
                 // Ink, not white. The derived colours below are bright by
                 // construction, and white on a bright ground is the one
                 // pairing that fails a contrast check at every hue.
                 color = tokens.onMonogram,
                 fontFamily = tokens.monogramFont,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = letters,
+                fontSize = letterSize,
                 // The face is set solid; a line height taken from the theme
                 // would push two capitals off centre in a circle.
-                lineHeight = letters,
+                lineHeight = letterSize,
             )
         }
     }

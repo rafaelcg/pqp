@@ -44,6 +44,7 @@ import gg.pqp.app.ui.components.Avatar
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 
 /** What a tap on a forward card does. Provided once, above the nav graph. */
 val LocalOpenForward = staticCompositionLocalOf<(MessageForward) -> Unit> { {} }
@@ -221,10 +222,10 @@ private fun Thumb(model: ForwardCardModel) {
                 Icon(
                     imageVector = PqpIcons.Play,
                     contentDescription = null,
-                    tint = colors.onPrimary,
+                    tint = lookTokens.onAccentFill,
                     modifier = Modifier
                         .size(28.dp)
-                        .background(colors.primary, androidx.compose.foundation.shape.CircleShape)
+                        .background(lookTokens.accentFill, androidx.compose.foundation.shape.CircleShape)
                         .padding(6.dp),
                 )
             }

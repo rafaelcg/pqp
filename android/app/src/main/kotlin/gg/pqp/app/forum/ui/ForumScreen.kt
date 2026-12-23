@@ -96,10 +96,12 @@ import gg.pqp.app.forum.ForumUnread
 import gg.pqp.app.forum.ForumViewModel
 import gg.pqp.app.push.VisibleChannel
 import gg.pqp.app.ui.components.ChromeDivider
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.components.pqpTopBarColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlinx.coroutines.launch
 
 /**
@@ -229,9 +231,9 @@ fun ForumScreen(
             ) {
                 ExtendedFloatingActionButton(
                     onClick = { onCompose(null) },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = MaterialTheme.shapes.large,
+                    containerColor = lookTokens.accentFill,
+                    contentColor = lookTokens.onAccentFill,
+                    shape = lookTokens.fabShape,
                     icon = { Icon(PqpIcons.Add, contentDescription = null) },
                     text = { Text(stringResource(R.string.forum_new_post), style = MaterialTheme.typography.labelLarge) },
                     modifier = Modifier.testTag("forum.newPost"),
@@ -681,8 +683,8 @@ private fun LivePill(count: Int, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
+        color = lookTokens.accentFill,
+        contentColor = lookTokens.onAccentFill,
         shadowElevation = 4.dp,
         modifier = Modifier
             .heightIn(min = 40.dp)
@@ -774,7 +776,7 @@ private fun ForumMessage(
         }
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(Spacing.xl))
-            Button(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp).testTag("forum.message.action")) {
+            Button(onClick = onAction, modifier = Modifier.heightIn(min = 48.dp).testTag("forum.message.action"), colors = pqpButtonColors()) {
                 Text(actionLabel)
             }
         }

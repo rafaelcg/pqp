@@ -45,7 +45,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -128,9 +127,11 @@ import gg.pqp.app.jam.record.StudioNotice
 import gg.pqp.app.jam.record.StudioPhase
 import gg.pqp.app.onboarding.ui.rememberReduceMotion
 import gg.pqp.app.ui.components.ChromeDivider
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.components.pqpTopBarColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -372,6 +373,7 @@ private fun StudioBottomBar(model: JamStudioViewModel, ui: JamStudioUi, onOpenSo
                         onClick = { model.send() },
                         enabled = !blocked,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("jam.studio.send"),
+                        colors = pqpButtonColors(),
                     ) {
                         Text(
                             stringResource(if (ui.silent || ui.take?.uncalibrated == true) R.string.jam_rec_send_anyway else R.string.jam_rec_send),
@@ -394,6 +396,7 @@ private fun StudioBottomBar(model: JamStudioViewModel, ui: JamStudioUi, onOpenSo
                     Button(
                         onClick = { ui.sentSongId?.let(onOpenSong) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("jam.studio.view"),
+                        colors = pqpButtonColors(),
                     ) { Text(stringResource(R.string.jam_rec_done_view), fontWeight = FontWeight.Bold) }
                 }
             }
@@ -697,6 +700,7 @@ private fun MeasureCard(model: JamStudioViewModel, ui: JamStudioUi, onDismiss: (
             onClick = { model.measure(MeasureMethod.Loopback) },
             enabled = ui.micGranted && ui.block == null,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("jam.studio.measureLoopback"),
+            colors = pqpButtonColors(),
         ) { Text(stringResource(R.string.jam_rec_measure_now), fontWeight = FontWeight.Bold) }
         Text(stringResource(R.string.jam_rec_measure_now_hint), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
         OutlinedButton(
@@ -872,12 +876,12 @@ private fun BlockCard(block: StudioBlock, askMic: (String) -> Unit, onRetry: () 
         )
         Text(stringResource(body), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
         if (block.retryable) {
-            Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().testTag("jam.studio.retryBlock")) {
+            Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().testTag("jam.studio.retryBlock"), colors = pqpButtonColors()) {
                 Text(stringResource(R.string.jam_retry))
             }
         }
         if (block == StudioBlock.MicDenied) {
-            Button(onClick = { askMic(Manifest.permission.RECORD_AUDIO) }, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { askMic(Manifest.permission.RECORD_AUDIO) }, modifier = Modifier.fillMaxWidth(), colors = pqpButtonColors()) {
                 Text(stringResource(R.string.jam_rec_allow_mic))
             }
             OutlinedButton(
@@ -1063,13 +1067,13 @@ private fun LaneSpeaker(id: String, label: String, listening: LaneListening) {
             Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(if (soloed) colors.primary else colors.surfaceContainerHigh),
+                .background(if (soloed) lookTokens.accentFill else colors.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 if (heard) PqpIcons.Speakerphone else PqpIcons.ServerMuted,
                 contentDescription = null,
-                tint = if (soloed) colors.onPrimary else if (heard) colors.onSurface else colors.onSurfaceVariant,
+                tint = if (soloed) lookTokens.onAccentFill else if (heard) colors.onSurface else colors.onSurfaceVariant,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -1101,14 +1105,14 @@ private fun StudioTransport(model: JamStudioViewModel, ui: JamStudioUi, tick: Fr
             Modifier
                 .size(56.dp)
                 .clip(CircleShape)
-                .background(colors.primary)
+                .background(lookTokens.accentFill)
                 .clickable { model.togglePlay() }
                 .clearAndSetSemantics { contentDescription = playLabel; role = Role.Button }
                 .testTag("jam.studio.play"),
             contentAlignment = Alignment.Center,
         ) {
             Crossfade(ui.playing, label = "review-play") { playing ->
-                Icon(if (playing) PqpIcons.Pause else PqpIcons.Play, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(26.dp))
+                Icon(if (playing) PqpIcons.Pause else PqpIcons.Play, contentDescription = null, tint = lookTokens.onAccentFill, modifier = Modifier.size(26.dp))
             }
         }
     }

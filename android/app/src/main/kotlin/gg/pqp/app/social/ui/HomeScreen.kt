@@ -323,11 +323,13 @@ private fun ClassicHome(
                         }
                     }
 
-                    HomeTab.Friends -> FriendsScreen(
-                        social = social,
-                        api = session.api,
-                        onOpenConversation = onOpen,
-                    )
+                    HomeTab.Friends -> LookFrame {
+                        FriendsScreen(
+                            social = social,
+                            api = session.api,
+                            onOpenConversation = onOpen,
+                        )
+                    }
                 }
             }
         }

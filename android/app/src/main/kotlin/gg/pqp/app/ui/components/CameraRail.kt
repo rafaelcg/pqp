@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,8 +35,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import gg.pqp.app.R
+import gg.pqp.app.ui.theme.AppLook
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import gg.pqp.app.voice.CameraRailEntry
 import gg.pqp.app.voice.CameraSurface
 import gg.pqp.app.voice.RemoteVideoFeed
@@ -74,6 +77,7 @@ fun CameraRail(
     modifier: Modifier = Modifier,
 ) {
     val cameras by controller.remoteCameras.collectAsStateWithLifecycle()
+    val speakingPeers by controller.speakingPeers.collectAsStateWithLifecycle()
     val entries = cameraRailEntries(
         participants = state.participants,
         cameraPeerIds = cameras.keys,
@@ -104,6 +108,7 @@ fun CameraRail(
                         entry = entry,
                         feed = feed,
                         controller = controller,
+                        speaking = entry.peerId in speakingPeers,
                         onOpen = { openPeerId = entry.peerId },
                     )
                 }
@@ -160,6 +165,7 @@ private fun CameraTile(
     entry: CameraRailEntry,
     feed: RemoteVideoFeed,
     controller: VoiceController,
+    speaking: Boolean,
     onOpen: () -> Unit,
 ) {
     val name = entry.displayName ?: stringResource(R.string.voice_camera_someone)
@@ -184,7 +190,14 @@ private fun CameraTile(
             modifier = Modifier.fillMaxSize(),
             fill = true,
         )
-        Text(
+        if (lookTokens.look == AppLook.Pqp) {
+            TileName(name, Modifier.align(Alignment.BottomStart))
+            // Drawn over the picture: the video is its own layer and takes no
+            // border from outside.
+            if (speaking) {
+                Box(Modifier.fillMaxSize().border(2.dp, lookTokens.speaking, MaterialTheme.shapes.medium))
+            }
+        } else Text(
             text = name,
             style = MaterialTheme.typography.labelSmall,
             color = Color.White,
@@ -197,6 +210,22 @@ private fun CameraTile(
                 .padding(horizontal = Spacing.xs, vertical = 2.dp),
         )
     }
+}
+
+/** The name as a small plate on the picture: it reads over a bright frame too. */
+@Composable
+private fun TileName(name: String, modifier: Modifier) {
+    Text(
+        text = name,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+            .padding(6.dp)
+            .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.extraSmall)
+            .padding(horizontal = Spacing.xs + 2.dp, vertical = 2.dp),
+    )
 }
 
 /** Enough to hold a name over a bright frame, not enough to be a bar. */

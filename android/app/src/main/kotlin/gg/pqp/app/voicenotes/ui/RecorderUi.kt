@@ -32,6 +32,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,6 +70,7 @@ import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
 import gg.pqp.app.ui.theme.TabularFigures
+import gg.pqp.app.ui.theme.lookTokens
 import gg.pqp.app.voicenotes.DiscardedNote
 import gg.pqp.app.voicenotes.GestureEffect
 import gg.pqp.app.voicenotes.GestureState
@@ -277,14 +279,14 @@ fun MicHoldButton(
                 .size(MIC_SIZE)
                 .scale(grow)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary)
+                .background(lookTokens.accentFill)
                 .testTag("composer.mic"),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 PqpIcons.Mic,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimary,
+                tint = lookTokens.onAccentFill,
                 modifier = Modifier.size(Sizes.iconAction),
             )
         }
@@ -469,6 +471,10 @@ fun LockedRecordingPanel(
             FilledIconButton(
                 onClick = onSend,
                 modifier = Modifier.testTag("composer.recording-send"),
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = lookTokens.accentFill,
+                    contentColor = lookTokens.onAccentFill,
+                ),
             ) {
                 Icon(
                     PqpIcons.Send,

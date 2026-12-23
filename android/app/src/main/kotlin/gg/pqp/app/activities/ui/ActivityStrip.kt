@@ -47,6 +47,7 @@ import gg.pqp.app.activities.ActivityRules
 import gg.pqp.app.activities.ActivityRules.StripAction
 import gg.pqp.app.activities.ActivityRules.StripFace
 import gg.pqp.app.activities.ActivitySession
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.Spacing
 
 /**
@@ -171,7 +172,7 @@ private fun StripBody(
 private fun ActionButton(action: StripAction, onClick: () -> Unit) {
     val padding = PaddingValues(horizontal = Spacing.lg, vertical = 0.dp)
     when (action) {
-        StripAction.Join -> Button(onClick, contentPadding = padding, modifier = Modifier.testTag("activities.strip.join")) {
+        StripAction.Join -> Button(onClick, contentPadding = padding, modifier = Modifier.testTag("activities.strip.join"), colors = pqpButtonColors()) {
             Text(stringResource(R.string.activities_join))
         }
 

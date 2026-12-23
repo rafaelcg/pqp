@@ -31,7 +31,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
@@ -96,6 +95,7 @@ import gg.pqp.app.social.PrefOutcome
 import gg.pqp.app.social.DmSummary
 import gg.pqp.app.social.SocialRepository
 import gg.pqp.app.ui.components.ChromeDivider
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.screens.SheetAction
 import gg.pqp.app.ui.screens.channels.mutedChannelIds
 import gg.pqp.app.ui.components.pqpLargeTopBarColors
@@ -738,10 +738,7 @@ private fun EmptyConversas(onAddFriend: () -> Unit, onInvite: () -> Unit) {
         Button(
             onClick = onAddFriend,
             shape = lookTokens.rowShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = lookTokens.accentFill,
-                contentColor = lookTokens.onAccentFill,
-            ),
+            colors = pqpButtonColors(),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("conversas.empty.addFriend"),

@@ -48,6 +48,7 @@ import gg.pqp.app.jam.JamInstrument
 import gg.pqp.app.jam.JamJoinMode
 import gg.pqp.app.jam.JamLimits
 import gg.pqp.app.jam.record.NewSongDraft
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.Spacing
 import java.util.UUID
 
@@ -155,6 +156,7 @@ fun JamStartSheet(onGo: (NewSongDraft) -> Unit, onDismiss: () -> Unit) {
             Button(
                 onClick = ::go,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("jam.start.go"),
+                colors = pqpButtonColors(),
             ) { Text(stringResource(R.string.jam_start_go), fontWeight = FontWeight.Bold) }
             TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.jam_cancel)) }
         }

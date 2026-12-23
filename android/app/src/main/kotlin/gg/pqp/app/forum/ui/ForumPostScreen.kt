@@ -79,6 +79,7 @@ import gg.pqp.app.forum.ForumPostViewModel
 import gg.pqp.app.forum.ForumTag
 import gg.pqp.app.forum.forumPostLink
 import gg.pqp.app.ui.components.Avatar
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.screens.ChatExtras
 import gg.pqp.app.ui.screens.ChatLanding
 import gg.pqp.app.ui.screens.ChatMessageAction
@@ -579,7 +580,7 @@ private fun PostGone(text: String, onBack: () -> Unit) {
             Spacer(Modifier.height(Spacing.lg))
             Text(text, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
             Spacer(Modifier.height(Spacing.xl))
-            Button(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) {
+            Button(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp), colors = pqpButtonColors()) {
                 Text(stringResource(R.string.forum_post_back))
             }
         }
@@ -772,6 +773,7 @@ private fun EditTagsSheet(
                     onClick = { onSave(picked) },
                     enabled = pickable.isNotEmpty(),
                     modifier = Modifier.testTag("forum.editTags.save"),
+                    colors = pqpButtonColors(),
                 ) {
                     Text(stringResource(R.string.forum_edit_save))
                 }

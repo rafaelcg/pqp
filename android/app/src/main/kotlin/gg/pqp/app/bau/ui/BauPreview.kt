@@ -58,6 +58,7 @@ import gg.pqp.app.ui.components.monogramColor
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 
 /** The slim row's height, the same whether it shows a post or the old hint. */
 private val SlimRowHeight = 56.dp
@@ -461,19 +462,19 @@ private fun StaffEmpty(onOpen: () -> Unit) {
             modifier = Modifier
                 .align(Alignment.End)
                 .clip(RoundedCornerShape(50))
-                .background(colors.primary)
+                .background(lookTokens.accentFill)
                 .clickable(onClick = onOpen)
                 .padding(horizontal = Spacing.md, vertical = Spacing.xs + 2.dp)
                 .testTag("channels.bau.post"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(PqpIcons.Edit, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(14.dp))
+            Icon(PqpIcons.Edit, contentDescription = null, tint = lookTokens.onAccentFill, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(Spacing.xs + 2.dp))
             Text(
                 text = stringResource(R.string.bau_preview_post),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = colors.onPrimary,
+                color = lookTokens.onAccentFill,
             )
         }
     }

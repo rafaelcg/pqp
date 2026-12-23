@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,9 +45,11 @@ import gg.pqp.app.social.FriendsResponse
 import gg.pqp.app.social.PublicUser
 import gg.pqp.app.social.SocialRepository
 import gg.pqp.app.ui.components.SectionLabel
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 
 /**
  * Nova conversa, the Conversas way (the web's W3): nobody types to message a
@@ -226,10 +227,7 @@ internal fun ConversasPicker(
                     onClick = { onOpen(selected.toList()) },
                     enabled = !opening,
                     shape = MaterialTheme.shapes.small,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
+                    colors = pqpButtonColors(),
                     contentPadding = PaddingValues(vertical = Spacing.md, horizontal = Spacing.xl),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -242,7 +240,7 @@ internal fun ConversasPicker(
                                 .padding(end = Spacing.sm)
                                 .size(Sizes.iconInline),
                             strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
+                            color = lookTokens.onAccentFill,
                         )
                     }
                     Text(

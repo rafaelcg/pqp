@@ -141,9 +141,11 @@ import gg.pqp.app.jam.record.JamStudioLaunch
 import gg.pqp.app.onboarding.ui.rememberReduceMotion
 import gg.pqp.app.ui.components.Avatar
 import gg.pqp.app.ui.components.ChromeDivider
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.components.pqpTopBarColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -542,7 +544,7 @@ private fun Message(text: String, action: String?, onAction: () -> Unit) {
         Text(text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
         if (action != null) {
             Spacer(Modifier.height(Spacing.md))
-            Button(onClick = onAction) { Text(action) }
+            Button(onClick = onAction, colors = pqpButtonColors()) { Text(action) }
         }
     }
 }
@@ -1102,7 +1104,7 @@ private fun SmallToggle(
             .size(36.dp)
             .clip(CircleShape)
             .background(
-                androidx.compose.ui.graphics.lerp(colors.surfaceContainerHigh, colors.primary, background),
+                androidx.compose.ui.graphics.lerp(colors.surfaceContainerHigh, lookTokens.accentFill, background),
             )
             .clickable(onClick = onClick)
             .semantics { contentDescription = description; stateDescription = "" }
@@ -1110,7 +1112,7 @@ private fun SmallToggle(
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.runtime.CompositionLocalProvider(
-            androidx.compose.material3.LocalContentColor provides if (active) colors.onPrimary else colors.onSurfaceVariant,
+            androidx.compose.material3.LocalContentColor provides if (active) lookTokens.onAccentFill else colors.onSurfaceVariant,
         ) { content() }
     }
 }
@@ -1136,7 +1138,7 @@ private fun VotePill(
     Row(
         Modifier
             .clip(RoundedCornerShape(50))
-            .background(if (voted) colors.primary else colors.surfaceContainerHigh)
+            .background(if (voted) lookTokens.accentFill else colors.surfaceContainerHigh)
             .clickable {
                 haptics.performHapticFeedback(if (voted) HapticFeedbackType.ToggleOff else HapticFeedbackType.Confirm)
                 model.toggleVote(track)
@@ -1150,7 +1152,7 @@ private fun VotePill(
         Icon(
             PqpIcons.Vote,
             contentDescription = null,
-            tint = if (voted) colors.onPrimary else colors.onSurfaceVariant,
+            tint = if (voted) lookTokens.onAccentFill else colors.onSurfaceVariant,
             modifier = Modifier.size(16.dp).scale(scale.value),
         )
         Text(
@@ -1158,7 +1160,7 @@ private fun VotePill(
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Default,
-            color = if (voted) colors.onPrimary else colors.onSurfaceVariant,
+            color = if (voted) lookTokens.onAccentFill else colors.onSurfaceVariant,
         )
     }
 }
@@ -1412,7 +1414,7 @@ private fun TransportBar(
                     Modifier
                         .size(56.dp)
                         .clip(CircleShape)
-                        .background(if (canPlay || ui.playing) colors.primary else colors.surfaceContainerHigh)
+                        .background(if (canPlay || ui.playing) lookTokens.accentFill else colors.surfaceContainerHigh)
                         .clickable(enabled = canPlay || ui.playing, onClick = onToggle)
                         .clearAndSetSemantics {
                             contentDescription = if (ui.preparing) preparingLabel else playLabel
@@ -1428,7 +1430,7 @@ private fun TransportBar(
                             Icon(
                                 imageVector = if (playing) PqpIcons.Pause else PqpIcons.Play,
                                 contentDescription = null,
-                                tint = if (canPlay || playing) colors.onPrimary else colors.onSurfaceVariant,
+                                tint = if (canPlay || playing) lookTokens.onAccentFill else colors.onSurfaceVariant,
                                 modifier = Modifier.size(26.dp),
                             )
                         }

@@ -49,8 +49,10 @@ import gg.pqp.app.core.Invite
 import gg.pqp.app.core.ServerSummary
 import gg.pqp.app.invites.InviteLinks
 import gg.pqp.app.social.ui.pqpSheetShape
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlinx.coroutines.launch
 
 /**
@@ -147,12 +149,13 @@ fun InviteSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Spacing.gutter, vertical = Spacing.md),
+                colors = pqpButtonColors(),
             ) {
                 if (creating) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(Sizes.iconInline),
                         strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = lookTokens.onAccentFill,
                     )
                 } else {
                     Text(stringResource(R.string.invite_create_action))
