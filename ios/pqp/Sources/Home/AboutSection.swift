@@ -50,9 +50,9 @@ struct AboutSection: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("settings.about.version")
         } header: {
-            Text("About")
+            FormQuiet { Text("About") }
         } footer: {
-            Text("To report a message, a Baú post or comment, a person or a community, open its menu and choose Report.")
+            FormNote("To report a message, a Baú post or comment, a person or a community, open its menu and choose Report.")
         }
     }
 

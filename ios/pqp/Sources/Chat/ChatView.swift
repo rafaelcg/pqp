@@ -1915,7 +1915,7 @@ struct MessageRow: View {
                     // text eats the long press, and the long press is now how
                     // the whole action menu is reached. "Copy text" is in that
                     // menu, which is the errand selection was serving anyway.
-                    MessageBodyText(body: displayBody)
+                    MessageBodyText(body: MissedCallText.shown(displayBody))
                         .font(Typography.body)
                         .foregroundStyle(Palette.paper)
                 }

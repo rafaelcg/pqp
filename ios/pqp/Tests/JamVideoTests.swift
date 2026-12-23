@@ -341,10 +341,15 @@ final class JamVideoWriterTests: XCTestCase {
         writer.setAudioZero(base)
         for sample in frames(from: base, seconds: 0.4) { writer.offer(sample) }
         writer.cancel()
-        try await Task.sleep(for: .milliseconds(300))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        // `finish` waits behind the frames and the cancel on the writer's queue,
+        // so by now the file was made and removed. The wait is for the disk.
         let again = await writer.finish()
         XCTAssertNil(again, "a cancelled take has no video")
+        let deadline = ContinuousClock.now + .seconds(10)
+        while FileManager.default.fileExists(atPath: url.path), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
     /// `XCTUnwrap` with an async autoclosure.

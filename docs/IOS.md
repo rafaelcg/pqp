@@ -217,6 +217,10 @@ dark.
   them, so `LookChrome` puts the look on the window as well.
 - **Type** scales with Dynamic Type. Rows that have a fixed height in today's app
   grow in the new one (`lookRowHeight`).
+- **Forms.** Section titles and values on the right go in `FormQuiet` (or
+  `Section(quiet:)`), notes in `FormNote`: the system's grey is too faint on the
+  light page. Never set `foregroundStyle` on the whole form, it takes the lime
+  and the red off the buttons.
 - The fonts are in `Resources/Fonts`, both SIL OFL 1.1, with their licences.
 
 `LookTests` holds today's palette to the value and every text pair of the new one

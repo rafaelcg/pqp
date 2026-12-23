@@ -410,7 +410,7 @@ private struct PeerStageTile: View {
                         .foregroundStyle(Palette.danger)
                 }
                 if peer.connection != "connected" {
-                    Text(peer.connection)
+                    Text(PeerConnectionText.label(for: peer.connection))
                         .font(Typography.text(10, .medium))
                         .foregroundStyle(Palette.warning)
                 }

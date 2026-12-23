@@ -261,6 +261,46 @@ extension View {
     }
 }
 
+/// A form's quiet words: section titles, notes and the values on the right. In
+/// classic they are left to the system; its grey is too faint on the new look's
+/// light page, so there they take the look's own ink. Set on the words and not
+/// on the form, where it would take the colour off the buttons too.
+struct FormQuiet<Content: View>: View {
+    @Environment(\.appLook) private var look
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+    var body: some View {
+        if look == .pqp { content.foregroundStyle(Palette.paperMuted) } else { content }
+    }
+}
+
+/// The small print under a section. The look's default font would draw it at
+/// reading size.
+struct FormNote: View {
+    @Environment(\.appLook) private var look
+    let text: Text
+
+    init(_ key: LocalizedStringKey) { text = Text(key) }
+
+    var body: some View {
+        if look == .pqp {
+            text.font(Typography.caption).foregroundStyle(Palette.paperMuted)
+        } else {
+            text
+        }
+    }
+}
+
+extension Section where Parent == FormQuiet<Text>, Content: View, Footer == EmptyView {
+    @MainActor
+    init(quiet title: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        let header = FormQuiet { Text(title) }
+        self.init(content: content, header: { header })
+    }
+}
+
 /// A row's own background is only drawn again when its view changes, so it has
 /// to read the brightness itself to follow a switch made on the same form.
 private struct FormRowPaint: View {
@@ -333,6 +373,10 @@ enum LookChrome {
         bar.titleTextAttributes = attributes(inline)
         bar.largeTitleTextAttributes = attributes(large)
         UITabBarItem.appearance().setTitleTextAttributes(attributes(tab), for: .normal)
+        // Today's look never touches the bar, unless it has the new one to undo.
+        let paintsTabs = look == .pqp || tabsPainted
+        tabsPainted = look == .pqp
+        if paintsTabs { paint(UITabBar.appearance(), with: tabs(look)) }
 
         // An appearance proxy only reaches bars made after it, and the look can
         // change under a bar that is already on screen.
@@ -340,7 +384,7 @@ enum LookChrome {
             guard let scene = scene as? UIWindowScene else { continue }
             for window in scene.windows {
                 window.traitOverrides.appLook = look
-                refresh(window, inline: inline, large: large)
+                refresh(window, tabs: paintsTabs ? .some(tabs(look)) : nil, inline: inline, large: large)
             }
         }
     }
@@ -383,11 +427,34 @@ enum LookChrome {
         font.map { [.font: $0] }
     }
 
-    private static func refresh(_ view: UIView, inline: UIFont?, large: UIFont?) {
+    private static var tabsPainted = false
+
+    /// The count on a tab: the look's coral with its dark ink, or the system's
+    /// red and white. Only the badge is named, so the bar keeps its own glass.
+    private static func tabs(_ look: AppLook) -> UITabBarAppearance? {
+        guard look == .pqp else { return nil }
+        let bar = UITabBarAppearance()
+        for layout in [bar.stackedLayoutAppearance, bar.inlineLayoutAppearance, bar.compactInlineLayoutAppearance] {
+            for state in [layout.normal, layout.selected] {
+                state.badgeBackgroundColor = UIColor(Palette.countFill)
+                state.badgeTextAttributes = [.foregroundColor: UIColor(Palette.onCount)]
+                state.titleTextAttributes = attributes(Typography.uiText(10, weight: .semibold)) ?? [:]
+            }
+        }
+        return bar
+    }
+
+    private static func paint(_ bar: UITabBar, with appearance: UITabBarAppearance?) {
+        bar.standardAppearance = appearance ?? UITabBarAppearance()
+        bar.scrollEdgeAppearance = appearance
+    }
+
+    private static func refresh(_ view: UIView, tabs: UITabBarAppearance??, inline: UIFont?, large: UIFont?) {
         if let bar = view as? UINavigationBar {
             bar.titleTextAttributes = attributes(inline)
             bar.largeTitleTextAttributes = attributes(large)
         }
-        for child in view.subviews { refresh(child, inline: inline, large: large) }
+        if let tabs, let bar = view as? UITabBar { paint(bar, with: tabs) }
+        for child in view.subviews { refresh(child, tabs: tabs, inline: inline, large: large) }
     }
 }

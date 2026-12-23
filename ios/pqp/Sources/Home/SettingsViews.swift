@@ -45,7 +45,7 @@ struct AccountSettingsView: View {
         NavigationStack {
             Form {
                 Group {
-                    Section("Profile") {
+                    Section(quiet: "Profile") {
                         AvatarRow()
                         TextField("Display name", text: $displayName)
                         if let tag = session.currentUser?.tag {
@@ -53,7 +53,7 @@ struct AccountSettingsView: View {
                             // app. Deliberately labelled apart from the public link
                             // below: two name fields in one form is a design smell,
                             // so each has to say what it is for.
-                            LabeledContent("Tag", value: tag)
+                            LabeledContent("Tag") { FormQuiet { Text(verbatim: tag) } }
                         }
                         HandleRow()
                     }
@@ -62,7 +62,7 @@ struct AccountSettingsView: View {
                         AppearanceSection()
                     }
 
-                    Section("Who can message you") {
+                    Section(quiet: "Who can message you") {
                         Picker("Direct messages", selection: $dmPrivacy) {
                             ForEach(privacyOptions, id: \.0) { Text($0.1).tag($0.0) }
                         }
@@ -70,7 +70,7 @@ struct AccountSettingsView: View {
                         .labelsHidden()
                     }
 
-                    Section("Notifications") {
+                    Section(quiet: "Notifications") {
                         Picker("Default", selection: Binding(
                             get: { preferences.notifications?.default ?? "all" },
                             set: { value in
@@ -137,15 +137,17 @@ struct AccountSettingsView: View {
                             }
                             .accessibilityIdentifier("settings.showTranscripts")
                         } header: {
-                            Text("Voice messages")
+                            FormQuiet {
+                                Text("Voice messages")
+                            }
                         } footer: {
-                            Text("The text shows up under the audio, for people who would rather read.")
+                            FormNote("The text shows up under the audio, for people who would rather read.")
                         }
                     }
 
                     VideoQualitySection()
 
-                    Section("Blocked") {
+                    Section(quiet: "Blocked") {
                         if blocked.isEmpty {
                             Text("Nobody blocked.").foregroundStyle(Palette.paperMuted)
                         }
@@ -317,7 +319,9 @@ private struct AppearanceSection: View {
                 Text("Couldn't save the look. Try again.").foregroundStyle(Palette.danger)
             }
         } header: {
-            Text("Appearance")
+            FormQuiet {
+                Text("Appearance")
+            }
         }
         .disabled(busy)
     }
@@ -375,10 +379,10 @@ private struct VideoQualitySection: View {
                 }
             }
             if let screen = report.screen {
-                LabeledContent("Screen going out", value: Self.line(screen))
+                LabeledContent("Screen going out") { FormQuiet { Text(verbatim: Self.line(screen)) } }
             }
             if let camera = report.camera {
-                LabeledContent("Camera going out", value: Self.line(camera))
+                LabeledContent("Camera going out") { FormQuiet { Text(verbatim: Self.line(camera)) } }
             }
             if report.screen == nil, report.camera == nil {
                 Text("Turn your camera on or share your screen during a call to see what is really going out.")
@@ -386,9 +390,11 @@ private struct VideoQualitySection: View {
                     .foregroundStyle(Palette.paperMuted)
             }
         } header: {
-            Text("Video")
+            FormQuiet {
+                Text("Video")
+            }
         } footer: {
-            Text("One choice for your camera and your screen share. Auto asks the camera for 720p and lets the connection decide from there. A fixed choice asks for that size and sends your screen at that size too. Your screen is captured at 720p on a phone whatever you pick, so 1080p and 720p send the same picture with more bits behind it. The picture still drops below your choice when the link cannot carry it.")
+            FormNote("One choice for your camera and your screen share. Auto asks the camera for 720p and lets the connection decide from there. A fixed choice asks for that size and sends your screen at that size too. Your screen is captured at 720p on a phone whatever you pick, so 1080p and 720p send the same picture with more bits behind it. The picture still drops below your choice when the link cannot carry it.")
         }
     }
 
@@ -735,7 +741,7 @@ struct ServerSettingsView: View {
         NavigationStack {
             Form {
                 Group {
-                    Section("Name") {
+                    Section(quiet: "Name") {
                         TextField("Community name", text: $name)
                         Button("Rename") { Task { await rename() } }
                             .disabled(!isOwner || name.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -746,7 +752,7 @@ struct ServerSettingsView: View {
                     }
 
                     if isOwner {
-                        Section("Message retention") {
+                        Section(quiet: "Message retention") {
                             Picker("Delete messages older than", selection: Binding(
                                 get: { retention },
                                 set: { value in
@@ -763,7 +769,7 @@ struct ServerSettingsView: View {
                                 .foregroundStyle(Palette.paperMuted)
                         }
 
-                        Section("SSO email domain") {
+                        Section(quiet: "SSO email domain") {
                             TextField("acme.com", text: $ssoDomain)
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.never)
@@ -774,7 +780,7 @@ struct ServerSettingsView: View {
                         }
                     }
 
-                    Section("Audit log") {
+                    Section(quiet: "Audit log") {
                         if audit.isEmpty {
                             Text("Nothing recorded yet.").foregroundStyle(Palette.paperMuted)
                         }
@@ -795,7 +801,7 @@ struct ServerSettingsView: View {
                     }
 
                     if isOwner {
-                        Section("Data") {
+                        Section(quiet: "Data") {
                             Button(exporting ? "Exporting…" : "Export community data") {
                                 Task { await export() }
                             }
@@ -807,7 +813,7 @@ struct ServerSettingsView: View {
                             }
                         }
 
-                        Section("Transfer ownership") {
+                        Section(quiet: "Transfer ownership") {
                             if transferCandidates.isEmpty {
                                 Text("Nobody else is in this community.")
                                     .foregroundStyle(Palette.paperMuted)
@@ -828,7 +834,7 @@ struct ServerSettingsView: View {
                         Section {
                             Button("Delete community", role: .destructive) { confirmingDelete = true }
                         } footer: {
-                            Text("Every channel, message, and invite is deleted for everyone.")
+                            FormNote("Every channel, message, and invite is deleted for everyone.")
                         }
                     }
                 }

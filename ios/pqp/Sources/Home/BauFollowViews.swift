@@ -308,7 +308,7 @@ struct BauFollowSheet: View {
                     }
 
                     if !model.mine.isEmpty {
-                        Section("What you already follow here") {
+                        Section(quiet: "What you already follow here") {
                             ForEach(model.mine) { follow in
                                 BauFollowRow(
                                     follow: follow,
@@ -688,7 +688,7 @@ struct BauFollowersSheet: View {
                         }
 
                         if !data.blocked.isEmpty {
-                            Section("Blocked servers") {
+                            Section(quiet: "Blocked servers") {
                                 ForEach(data.blocked) { blocked in
                                     HStack {
                                         Text(verbatim: blocked.serverName)

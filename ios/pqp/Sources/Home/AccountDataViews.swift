@@ -44,16 +44,18 @@ struct YourDataSection: View {
                     .foregroundStyle(Palette.danger)
             }
         } header: {
-            Text("Your data")
+            FormQuiet {
+                Text("Your data")
+            }
         } footer: {
-            Text("It includes your profile, your settings, every message you wrote, the communities you are in, and who you have blocked. It does not include messages other people wrote, including their side of your direct messages. Those are their words, not your data, and you can still read them here in the app.")
+            FormNote("It includes your profile, your settings, every message you wrote, the communities you are in, and who you have blocked. It does not include messages other people wrote, including their side of your direct messages. Those are their words, not your data, and you can still read them here in the app.")
         }
 
         Section {
             Button("Delete my account", role: .destructive) { onRequestDelete() }
                 .accessibilityIdentifier("settings.data.delete")
         } footer: {
-            Text("Permanent. There is no undo and no backup to restore from.")
+            FormNote("Permanent. There is no undo and no backup to restore from.")
         }
     }
 
@@ -121,7 +123,7 @@ struct DeleteAccountView: View {
                         Text("This cannot be undone. We keep no backup you can be restored from, and nobody at pqp can bring your account back.")
                     }
 
-                    Section("What is deleted") {
+                    Section(quiet: "What is deleted") {
                         Text("Your profile, handle, avatar and settings.")
                         Text("Every message you have written, everywhere, including in direct messages. Other people will see gaps where your messages were.")
                         Text("Your files and images, and the reactions you left.")
@@ -135,9 +137,11 @@ struct DeleteAccountView: View {
                         Text("Bans you issued. Removing them would let everybody you banned back into communities you no longer have anything to do with.")
                         Text("Reports other people filed about you, with your name removed. We are not able to let an account be deleted as a way of clearing its own record.")
                     } header: {
-                        Text("What is kept, and why")
+                        FormQuiet {
+                            Text("What is kept, and why")
+                        }
                     } footer: {
-                        Text("All of these are pruned on their own schedule. The privacy policy explains them in full.")
+                        FormNote("All of these are pruned on their own schedule. The privacy policy explains them in full.")
                     }
 
                     if !blocking.isEmpty {
@@ -151,13 +155,15 @@ struct DeleteAccountView: View {
                                 }
                             }
                         } header: {
-                            Text("Do one of these first, for each community you own")
+                            FormQuiet {
+                                Text("Do one of these first, for each community you own")
+                            }
                         } footer: {
-                            Text("Other people are still in these communities, so we will not delete them out from under them. In each community's settings, either hand it to another member or delete the community yourself.")
+                            FormNote("Other people are still in these communities, so we will not delete them out from under them. In each community's settings, either hand it to another member or delete the community yourself.")
                         }
                     }
 
-                    Section("Type your handle to confirm") {
+                    Section(quiet: "Type your handle to confirm") {
                         // `verbatim` on purpose: this is a value to copy, not words
                         // to read. The fallback phrase is English even in
                         // Portuguese because the server compares against that exact
