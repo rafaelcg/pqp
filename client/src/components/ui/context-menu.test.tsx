@@ -205,3 +205,77 @@ describe("ContextMenu phone sheet", () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("a long press only opens the menu", () => {
+  const pointer = (type: string, pointerType: string) =>
+    Object.assign(
+      new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }),
+      { pointerType },
+    );
+  const onSelect = vi.fn();
+
+  async function hold(sheetOnPhone: boolean, pointerType = "touch") {
+    onSelect.mockReset();
+    render(
+      <ContextMenu items={[{ id: "delete", label: "Apagar", onSelect }]} sheetOnPhone={sheetOnPhone}>
+        <div data-testid="target">mensagem</div>
+      </ContextMenu>,
+    );
+    const target = host!.querySelector("[data-testid=target]")!;
+    await act(async () => {
+      target.dispatchEvent(pointer("pointerdown", pointerType));
+    });
+    await openAt(target);
+    return row("delete")!;
+  }
+  /** What a browser replays where the finger lifts. */
+  async function lift(item: HTMLElement) {
+    const touchend = new Event("touchend", { bubbles: true, cancelable: true });
+    await act(async () => {
+      host!.dispatchEvent(touchend);
+      item.dispatchEvent(pointer("pointerup", "touch"));
+      item.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    return touchend;
+  }
+
+  beforeEach(() => localStorage.setItem("pqp-redesign", "on"));
+
+  it.each([true, false])("the lift runs nothing and leaves it open (sheet: %s)", async (sheet) => {
+    phoneWidth = true;
+    const item = await hold(sheet);
+    const touchend = await lift(item);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(menu()).not.toBeNull();
+    // Cancelled, so a browser sends no mouse press or click after it.
+    expect(touchend.defaultPrevented).toBe(true);
+    // The next touch is a choice.
+    await act(async () => {
+      item.dispatchEvent(pointer("pointerdown", "touch"));
+      item.dispatchEvent(pointer("pointerup", "touch"));
+      item.click();
+    });
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("a key right after the hold still chooses", async () => {
+    const item = await hold(true);
+    await key(item, "Enter");
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("a mouse can still press, drag to a row and let go", async () => {
+    const item = await hold(false, "mouse");
+    await act(async () => {
+      item.dispatchEvent(pointer("pointerup", "mouse"));
+    });
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("changes nothing with the redesign off", async () => {
+    localStorage.setItem("pqp-redesign", "off");
+    const touchend = await lift(await hold(true));
+    expect(touchend.defaultPrevented).toBe(false);
+    expect(onSelect).toHaveBeenCalled();
+  });
+});

@@ -12,10 +12,12 @@ import {
   useState,
   type ComponentType,
   type ReactNode,
+  type SyntheticEvent,
 } from "react";
 import { BELOW_SM_QUERY } from "@/lib/breakpoints";
 import { horizontalShiftIntoView } from "@/lib/context-menu-placement";
 import { isRedesignOn } from "@/lib/redesign";
+import { createSpentPress } from "@/lib/spent-press";
 import { cn } from "@/lib/utils";
 import { Icon, type IconKind } from "@/components/ui/icon";
 import {
@@ -188,9 +190,17 @@ export function ContextMenu({
   const placementObserverRef = useRef<MutationObserver | null>(null);
   useEffect(() => () => placementObserverRef.current?.disconnect(), []);
 
+  const fingerRef = useRef(false);
   const recordPointer = useCallback((event: { clientY: number }) => {
     pointerYRef.current = event.clientY;
   }, []);
+  const recordPress = useCallback(
+    (event: { clientY: number; pointerType: string }) => {
+      recordPointer(event);
+      fingerRef.current = event.pointerType !== "mouse";
+    },
+    [recordPointer],
+  );
 
   const placeContent = useCallback((node: HTMLDivElement | null) => {
     if (!node) {
@@ -235,25 +245,39 @@ export function ContextMenu({
     setAlignOffset(openAbove ? -height : 0);
   }, []);
 
-  // The sheet rises under the cursor that asked for it, where a floating menu
-  // opens beside it. Radix selects whatever item a button is let go over, so
-  // on a narrow window the release of the right-click that opened the sheet
-  // chose a row nobody pressed ("Apagar" sits in that list). The press that
-  // opened the sheet is spent: its release selects nothing. A finger never
-  // gets here, since its release goes to the row it went down on.
-  const openingPressRef = useRef(false);
+  // Under the redesign the press that opened the menu chooses nothing when it
+  // is let go, whatever ended up under it (`lib/spent-press.ts`): a finger
+  // after a long press, or the release of the right click that raised the
+  // sheet. Radix would run the row it lands on, and "Apagar" is in that list.
+  // It holds until a new touch, press or key. A mouse over a floating menu is
+  // left alone: press, drag to a row and let go is a way to choose there.
+  const [spentPress] = useState(() =>
+    typeof document === "undefined" ? null : createSpentPress(document),
+  );
+  useEffect(() => () => spentPress?.end(), [spentPress]);
   const handleOpenChange = useCallback(
     (open: boolean) => {
-      openingPressRef.current =
-        open &&
+      const risesUnderPointer =
         sheetOnPhone &&
-        isRedesignOn() &&
         typeof window !== "undefined" &&
         (window.matchMedia?.(BELOW_SM_QUERY).matches ?? false);
+      if (open && isRedesignOn() && (fingerRef.current || risesUnderPointer)) {
+        spentPress?.begin();
+      } else {
+        spentPress?.end();
+      }
       onOpenChange?.(open);
     },
-    [onOpenChange, sheetOnPhone],
+    [onOpenChange, sheetOnPhone, spentPress],
   );
+  const dropIfSpent = (event: SyntheticEvent) => {
+    if (spentPress?.isSpent()) {
+      // Prevented, so Radix's handler on the row skips it, and stopped, so
+      // the click never reaches the row at all.
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
 
   const strip = reactions ?? [];
   const hasStrip = strip.length > 0;
@@ -270,7 +294,7 @@ export function ContextMenu({
         asChild
         disabled={triggerDisabled}
         onContextMenu={recordPointer}
-        onPointerDown={recordPointer}
+        onPointerDown={recordPress}
       >
         {children}
       </ContextMenuPrimitive.Trigger>
@@ -296,17 +320,8 @@ export function ContextMenu({
             hasStrip ? "min-w-[16.5rem]" : "min-w-[11.5rem]",
           )}
           onCloseAutoFocus={(e) => e.preventDefault()}
-          // A press that starts inside the sheet is a new one, and counts.
-          onPointerDownCapture={() => {
-            openingPressRef.current = false;
-          }}
-          onPointerUpCapture={(event) => {
-            if (openingPressRef.current) {
-              openingPressRef.current = false;
-              // Radix's own handler on the item skips a prevented event.
-              event.preventDefault();
-            }
-          }}
+          onPointerUpCapture={dropIfSpent}
+          onClickCapture={dropIfSpent}
         >
           {sheetOnPhone && (
             // The sheet's grab handle, drawn only (the scrim or Escape
