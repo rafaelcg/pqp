@@ -537,6 +537,7 @@ private fun ShareScreenRow(state: VoiceState, controller: VoiceController) {
                 .fillMaxWidth()
                 .padding(start = Spacing.gutter, end = Spacing.sm, bottom = Spacing.xs),
             horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             button()

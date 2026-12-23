@@ -651,3 +651,20 @@ on the web arrives when the app comes to the front. All of it is in
 yellow. Danger, and "Sem som" beside a running share, are the coral. The lime
 is for what can be pressed or is on. `LookTokensTest` measures every text pair
 at 4.5:1, in both brightnesses, on the ground it is drawn on.
+
+**A filled button is lime with dark ink, in both brightnesses.** Material's
+`Button` takes `primary`, which in light is the dark green made for text, so
+every filled `Button` passes `colors = pqpButtonColors()`, and a hand-drawn one
+(a play disc, a FAB, a vote) uses `lookTokens.accentFill` and `onAccentFill`.
+Text buttons and links keep `primary`. The story editor and the watch party
+screens have not been moved yet.
+
+**In a call.** Somebody speaking has the ring and their name in the accent. A
+camera tile puts the name on a small plate, because no single ink reads over
+every picture, and the tile of whoever speaks takes the ring. "Transmitindo sem
+som" is a filled coral tag that waits a second and a half, since the phone's
+sound joins after the picture. A ringing call is a card in the page's colours
+hanging under the clock, with the web's breathing ring round the caller.
+
+**A group with no picture** shows two faces with one initial each, the front one
+ringed in the ground's colour, so neither letter is cut.

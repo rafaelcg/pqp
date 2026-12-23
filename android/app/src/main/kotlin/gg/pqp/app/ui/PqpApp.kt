@@ -658,7 +658,7 @@ private fun SignedInNav(
             IncomingCallBanner(
                 callState,
                 calls,
-                if (ringHoldsStatusBar) Modifier.background(lookBarGround()).statusBarsPadding() else Modifier,
+                Modifier.background(lookBarGround()).then(if (ringHoldsStatusBar) Modifier.statusBarsPadding() else Modifier),
             )
             ConnectionBanner(
                 state = connection,
