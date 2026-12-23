@@ -20,6 +20,7 @@ struct ChatView: View {
     @Environment(WatchPartyHostController.self) private var watchPartyHost
     @Environment(VoiceNotePlayer.self) private var notePlayer
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appLook) private var appLook
     /// Popping this screen from the watch-party theater's own back chevron,
     /// which stands in for the system nav bar's while that bar's fill (and
     /// its back button) is hidden under the film. See `watchTheater`.
@@ -259,6 +260,7 @@ struct ChatView: View {
                 lowLatencyAvailable: watchPartyLiveHlsConfig.lowLatency.available
             )
             WatchStageView(channel: voiceChannel, hostCardShown: card != .hidden, onBack: { dismiss() })
+                .pinnedDark()
                 .ignoresSafeArea(edges: .horizontal)
         }
     }
@@ -429,6 +431,18 @@ struct ChatView: View {
         .animation(Motion.standard, value: model.editing?.id)
         .animation(Motion.standard, value: model.error)
         .toolbar {
+            // The bar background above makes SwiftUI rebuild the bar and drop the
+            // title's own type, so the new look draws this one title itself. A
+            // forum post already does (`ForumPostChrome`).
+            if appLook == .pqp, forumPost == nil, !watchTheater {
+                ToolbarItem(placement: .principal) {
+                    Text(verbatim: title)
+                        .font(Typography.barTitle)
+                        .foregroundStyle(Palette.paper)
+                        .lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
             // Who gets a seat from here, and why a host's own party does not:
             // see `offersJoin`.
             if let voiceChannel, offersJoin(voiceChannel) {
@@ -1571,6 +1585,7 @@ struct ChatView: View {
 /// One smiley, not a smiley and a "GIF": emoji and GIFs are the same errand
 /// ("put something expressive in this message") and they now share one sheet.
 struct Composer: View {
+    @Environment(\.appLook) private var look
     @Binding var text: String
     let isSending: Bool
     /// Slow mode is counting down. The draft stays editable; only sending is
@@ -1642,7 +1657,14 @@ struct Composer: View {
                     .accessibilityLabel("Add photo")
                 }
 
-                TextField(placeholder, text: $text, axis: .vertical)
+                // The system's own placeholder grey is too faint on the new
+                // look's light field. Nil keeps it, which is classic.
+                TextField(
+                    placeholder,
+                    text: $text,
+                    prompt: look == .pqp ? Text(placeholder).foregroundStyle(Palette.paperMuted) : nil,
+                    axis: .vertical
+                )
                     // Stable identifiers: a SwiftUI TextField's accessibility
                     // label is its placeholder, which vanishes once the field
                     // has text — so a UI test that queries by "Message" stops
@@ -1677,7 +1699,7 @@ struct Composer: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(Palette.border, lineWidth: 1)
+                    .strokeBorder(Palette.cardEdge, lineWidth: 1)
             )
             }
 
@@ -1686,9 +1708,9 @@ struct Composer: View {
                     Image(systemName: "arrow.up")
                         .accessibilityHidden(true)
                         .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(Palette.inkDeep)
+                        .foregroundStyle(Palette.onSignal)
                         .frame(width: 40, height: 40)
-                        .background(Circle().fill(Palette.signal))
+                        .background(Circle().fill(Palette.signalFill))
                 }
                 .accessibilityIdentifier("composer.send")
                 .accessibilityLabel("Send")
@@ -1717,19 +1739,34 @@ struct Composer: View {
 struct DaySeparator: View {
     let date: Date
 
+    @Environment(\.appLook) private var look
+
     var body: some View {
         HStack(spacing: 12) {
-            Rectangle().fill(Palette.border).frame(height: 1)
-            Text(DayLabels.label(for: date))
-                .font(Typography.caption)
-                .foregroundStyle(Palette.paperMuted)
-                .lineLimit(1)
-                .fixedSize()
-            Rectangle().fill(Palette.border).frame(height: 1)
+            if look == .pqp {
+                // The new look has no hairlines: a quiet pill, centred.
+                label
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Palette.surface))
+                    .frame(maxWidth: .infinity)
+            } else {
+                Rectangle().fill(Palette.border).frame(height: 1)
+                label
+                Rectangle().fill(Palette.border).frame(height: 1)
+            }
         }
         .padding(.vertical, 10)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("chat.day")
+    }
+
+    private var label: some View {
+        Text(DayLabels.label(for: date))
+            .font(Typography.caption)
+            .foregroundStyle(Palette.paperMuted)
+            .lineLimit(1)
+            .fixedSize()
     }
 }
 
@@ -1750,7 +1787,14 @@ struct MessageRow: View {
     /// A webhook has no account behind it, so there is nobody to open.
     private var isPerson: Bool { !message.isWebhook }
 
+    @Environment(\.appLook) private var look
     @Environment(SessionStore.self) private var session
+    /// The new look puts a message that names the reader on a warm ground.
+    /// Classic has never marked one, and still does not.
+    private var namesMe: Bool {
+        look == .pqp && !message.blocked
+            && MentionText.names(session.currentUser?.username, in: message.body)
+    }
     /// The card for a Baú post link in this message; `.loading` until asked.
     @State private var bauState: BauCardState = .loading
 
@@ -1815,7 +1859,7 @@ struct MessageRow: View {
                         }
                         if isOriginalPoster && !message.isWebhook {
                             Text("OP")
-                                .font(.system(size: 9, weight: .bold))
+                                .font(Typography.text(9, .bold))
                                 .tracking(0.6)
                                 .foregroundStyle(Palette.signal)
                                 .padding(.horizontal, 4)
@@ -1825,12 +1869,12 @@ struct MessageRow: View {
                         }
                         if message.isWebhook {
                             Text("WEBHOOK")
-                                .font(.system(size: 9, weight: .bold))
+                                .font(Typography.text(9, .bold))
                                 .tracking(0.6)
-                                .foregroundStyle(Palette.inkDeep)
+                                .foregroundStyle(Palette.onSignal)
                                 .padding(.horizontal, 4)
                                 .padding(.vertical, 1.5)
-                                .background(Capsule().fill(Palette.signal))
+                                .background(Capsule().fill(Palette.signalFill))
                         }
                         Text(message.createdAt, format: .dateTime.hour().minute())
                             .font(Typography.caption)
@@ -1871,7 +1915,7 @@ struct MessageRow: View {
                     // text eats the long press, and the long press is now how
                     // the whole action menu is reached. "Copy text" is in that
                     // menu, which is the errand selection was serving anyway.
-                    MessageBodyText(body: displayBody)
+                    MessageBodyText(body: MissedCallText.shown(displayBody))
                         .font(Typography.body)
                         .foregroundStyle(Palette.paper)
                 }
@@ -1911,7 +1955,7 @@ struct MessageRow: View {
 
                 if message.editedAt != nil {
                     Text("edited")
-                        .font(.system(size: 10))
+                        .font(Typography.text(10))
                         .foregroundStyle(Palette.paperMuted)
                 }
 
@@ -1926,7 +1970,21 @@ struct MessageRow: View {
 
             Spacer(minLength: 0)
         }
-        .padding(.vertical, isGrouped ? 1 : 6)
+        .padding(.vertical, isGrouped && !namesMe ? 1 : 6)
+        .background {
+            if namesMe {
+                RoundedRectangle(cornerRadius: Metrics.cornerRadius, style: .continuous)
+                    .fill(Palette.mentionRow)
+                    .overlay(alignment: .leading) {
+                        Capsule()
+                            .fill(Palette.mentionBar)
+                            .frame(width: 3)
+                            .padding(.vertical, 10)
+                            .padding(.leading, 3)
+                    }
+                    .padding(.horizontal, -10)
+            }
+        }
         // A pending message is dimmed rather than hidden, so the text is
         // visibly "yours already" while the round trip completes.
         .opacity(message.isPending ? 0.55 : 1)
@@ -1989,6 +2047,7 @@ struct MessageBodyText: View {
             parsed[run.range].foregroundColor = Palette.signal
             parsed[run.range].underlineStyle = .single
         }
+        if LookStore.shared.look == .pqp { MentionText.mark(&parsed) }
         return parsed
     }
 
@@ -2045,6 +2104,7 @@ struct MessageBodyText: View {
 }
 
 struct ReplyChip: View {
+    @Environment(\.appLook) private var look
     let reply: MessageReplyRef
 
     var body: some View {
@@ -2061,7 +2121,7 @@ struct ReplyChip: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.surface)
+            RoundedRectangle(cornerRadius: look == .pqp ? 10 : 6, style: .continuous).fill(Palette.surface)
         )
     }
 }
@@ -2173,7 +2233,7 @@ struct AttachmentChip: View {
                     .foregroundStyle(Palette.paper)
                     .lineLimit(1)
                 Text(ByteCountFormatter.string(fromByteCount: Int64(attachment.byteSize), countStyle: .file))
-                    .font(.system(size: 10))
+                    .font(Typography.text(10))
                     .foregroundStyle(Palette.paperMuted)
             }
             if attachment.isPlayable {
@@ -2203,16 +2263,16 @@ struct ReactionRow: View {
             ForEach(reactions, id: \.emoji) { reaction in
                 Button { onTap(reaction.emoji) } label: {
                 HStack(spacing: 4) {
-                    Text(reaction.emoji).font(.system(size: 13))
+                    Text(reaction.emoji).font(Typography.text(13))
                     Text(verbatim: "\(reaction.count)")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(reaction.me ? Palette.signal : Palette.paperMuted)
+                        .font(Typography.text(11, .semibold))
+                        .foregroundStyle(reaction.me ? Palette.signal : Palette.reactionCount)
                 }
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background(
                     Capsule()
-                        .fill(Palette.surface)
+                        .fill(reaction.me ? Palette.reactionMine : Palette.surface)
                         .overlay(
                             Capsule().strokeBorder(
                                 reaction.me ? Palette.signal : .clear,
@@ -2367,11 +2427,11 @@ struct ChanceCard: View {
         return Text(verbatim: "\(value)")
             .font(Typography.title(16))
             .monospacedDigit()
-            .foregroundStyle(crit20 ? Palette.signal : crit1 ? Palette.danger : Palette.ink)
+            .foregroundStyle(crit20 ? Palette.dieHigh : crit1 ? Palette.dieLow : Palette.dieInk)
             .frame(width: 36, height: 36)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Palette.paper)
+                    .fill(Palette.dieFace)
             )
     }
 
@@ -2384,13 +2444,13 @@ struct ChanceCard: View {
             Text(rank)
                 .font(Typography.caption)
             Text(pip)
-                .font(.system(size: 16))
+                .font(Typography.text(16))
         }
-        .foregroundStyle(red ? Palette.danger : Palette.ink)
+        .foregroundStyle(red ? Palette.dieLow : Palette.dieInk)
         .frame(width: 36, height: 52)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Palette.paper)
+                .fill(Palette.dieFace)
         )
     }
 

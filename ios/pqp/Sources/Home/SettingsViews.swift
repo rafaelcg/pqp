@@ -22,6 +22,8 @@ struct AccountSettingsView: View {
     /// Chamar a atenção is offered in Settings only while its flag is on.
     @State private var nudgeAvailable = false
     @State private var transcriptionAvailable = false
+    /// `pqp_look`: whether the new look is offered to an account without it.
+    @State private var newLookOffered = false
 
     // Resolved through `String(localized:)` rather than left as bare literals:
     // `Text(someString)` is the *verbatim* initialiser, so a picker built from
@@ -42,144 +44,157 @@ struct AccountSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Profile") {
-                    AvatarRow()
-                    TextField("Display name", text: $displayName)
-                    if let tag = session.currentUser?.tag {
-                        // `name#1234`, which is how somebody adds you INSIDE the
-                        // app. Deliberately labelled apart from the public link
-                        // below: two name fields in one form is a design smell,
-                        // so each has to say what it is for.
-                        LabeledContent("Tag", value: tag)
-                    }
-                    HandleRow()
-                }
-
-                Section("Who can message you") {
-                    Picker("Direct messages", selection: $dmPrivacy) {
-                        ForEach(privacyOptions, id: \.0) { Text($0.1).tag($0.0) }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                }
-
-                Section("Notifications") {
-                    Picker("Default", selection: Binding(
-                        get: { preferences.notifications?.default ?? "all" },
-                        set: { value in
-                            var notifications = preferences.notifications ?? NotificationPreferences()
-                            notifications.default = value
-                            preferences.notifications = notifications
+                Group {
+                    Section(quiet: "Profile") {
+                        AvatarRow()
+                        TextField("Display name", text: $displayName)
+                        if let tag = session.currentUser?.tag {
+                            // `name#1234`, which is how somebody adds you INSIDE the
+                            // app. Deliberately labelled apart from the public link
+                            // below: two name fields in one form is a design smell,
+                            // so each has to say what it is for.
+                            LabeledContent("Tag") { FormQuiet { Text(verbatim: tag) } }
                         }
-                    )) {
-                        ForEach(levels, id: \.0) { Text($0.1).tag($0.0) }
+                        HandleRow()
                     }
-                    Toggle("Mute microphone when joining voice", isOn: Binding(
-                        get: { preferences.muteOnJoin ?? false },
-                        set: { preferences.muteOnJoin = $0 }
-                    ))
-                    Toggle("Show link previews", isOn: Binding(
-                        get: { preferences.showLinkEmbeds ?? true },
-                        set: { preferences.showLinkEmbeds = $0 }
-                    ))
-                    if nudgeAvailable {
-                        // Both directions at once, so "off" cannot be used to
-                        // poke people who cannot poke back.
-                        Toggle(isOn: Binding(
-                            get: { NudgeRules.allowed(preferences) },
-                            set: { preferences.allowNudges = $0 }
-                        )) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Let people nudge me")
-                                Text("Off, nobody shakes your phone and you can't nudge anybody either.")
-                                    .font(Typography.caption)
-                                    .foregroundStyle(Palette.paperMuted)
+
+                    if newLookOffered || AppLook(appearance: session.preferences.appearance?.value) == .pqp {
+                        AppearanceSection()
+                    }
+
+                    Section(quiet: "Who can message you") {
+                        Picker("Direct messages", selection: $dmPrivacy) {
+                            ForEach(privacyOptions, id: \.0) { Text($0.1).tag($0.0) }
+                        }
+                        .pickerStyle(.inline)
+                        .labelsHidden()
+                    }
+
+                    Section(quiet: "Notifications") {
+                        Picker("Default", selection: Binding(
+                            get: { preferences.notifications?.default ?? "all" },
+                            set: { value in
+                                var notifications = preferences.notifications ?? NotificationPreferences()
+                                notifications.default = value
+                                preferences.notifications = notifications
                             }
-                        }
-                        .accessibilityIdentifier("settings.allowNudges")
-                    }
-                }
-
-                // Where transcription exists at all (the flag, and storage for the
-                // notes): a deployment without it has no switches for a thing that
-                // does not happen.
-                if transcriptionAvailable {
-                    Section {
-                        Toggle(isOn: Binding(
-                            get: { preferences.transcribesMyNotes },
-                            set: { preferences = preferences.settingTranscription(mine: $0) }
                         )) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Transcribe my voice messages")
-                                Text("Anyone who can hear them can read the text. The audio goes through a transcription service. It applies to the next messages you send; the ones already sent stay as they are.")
-                                    .font(Typography.caption)
-                                    .foregroundStyle(Palette.paperMuted)
-                            }
+                            ForEach(levels, id: \.0) { Text($0.1).tag($0.0) }
                         }
-                        .accessibilityIdentifier("settings.transcribeMine")
-                        Toggle(isOn: Binding(
-                            get: { preferences.showsTranscripts },
-                            set: { preferences = preferences.settingTranscription(show: $0) }
-                        )) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Show transcripts")
-                                Text("Shows the text under the voice messages you receive. Off, you see no transcripts at all.")
-                                    .font(Typography.caption)
-                                    .foregroundStyle(Palette.paperMuted)
-                            }
-                        }
-                        .accessibilityIdentifier("settings.showTranscripts")
-                    } header: {
-                        Text("Voice messages")
-                    } footer: {
-                        Text("The text shows up under the audio, for people who would rather read.")
-                    }
-                }
-
-                VideoQualitySection()
-
-                Section("Blocked") {
-                    if blocked.isEmpty {
-                        Text("Nobody blocked.").foregroundStyle(Palette.paperMuted)
-                    }
-                    ForEach(blocked) { user in
-                        HStack {
-                            Text(user.displayName)
-                            Spacer()
-                            Button("Unblock") {
-                                Task {
-                                    // Through the shared store, so the person
-                                    // is back in every list at once.
-                                    if (try? await session.blocked.unblock(user.id, using: session.api)) != nil {
-                                        blocked.removeAll { $0.id == user.id }
-                                    }
+                        Toggle("Mute microphone when joining voice", isOn: Binding(
+                            get: { preferences.muteOnJoin ?? false },
+                            set: { preferences.muteOnJoin = $0 }
+                        ))
+                        Toggle("Show link previews", isOn: Binding(
+                            get: { preferences.showLinkEmbeds ?? true },
+                            set: { preferences.showLinkEmbeds = $0 }
+                        ))
+                        if nudgeAvailable {
+                            // Both directions at once, so "off" cannot be used to
+                            // poke people who cannot poke back.
+                            Toggle(isOn: Binding(
+                                get: { NudgeRules.allowed(preferences) },
+                                set: { preferences.allowNudges = $0 }
+                            )) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Let people nudge me")
+                                    Text("Off, nobody shakes your phone and you can't nudge anybody either.")
+                                        .font(Typography.caption)
+                                        .foregroundStyle(Palette.paperMuted)
                                 }
                             }
-                            .foregroundStyle(Palette.signal)
+                            .accessibilityIdentifier("settings.allowNudges")
                         }
                     }
-                }
 
-                if let error {
-                    Section { Text(error).foregroundStyle(Palette.danger) }
-                }
-
-                Section {
-                    Button(saving ? "Saving…" : (saved ? "Saved" : "Save changes")) {
-                        Task { await save() }
+                    // Where transcription exists at all (the flag, and storage for the
+                    // notes): a deployment without it has no switches for a thing that
+                    // does not happen.
+                    if transcriptionAvailable {
+                        Section {
+                            Toggle(isOn: Binding(
+                                get: { preferences.transcribesMyNotes },
+                                set: { preferences = preferences.settingTranscription(mine: $0) }
+                            )) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Transcribe my voice messages")
+                                    Text("Anyone who can hear them can read the text. The audio goes through a transcription service. It applies to the next messages you send; the ones already sent stay as they are.")
+                                        .font(Typography.caption)
+                                        .foregroundStyle(Palette.paperMuted)
+                                }
+                            }
+                            .accessibilityIdentifier("settings.transcribeMine")
+                            Toggle(isOn: Binding(
+                                get: { preferences.showsTranscripts },
+                                set: { preferences = preferences.settingTranscription(show: $0) }
+                            )) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Show transcripts")
+                                    Text("Shows the text under the voice messages you receive. Off, you see no transcripts at all.")
+                                        .font(Typography.caption)
+                                        .foregroundStyle(Palette.paperMuted)
+                                }
+                            }
+                            .accessibilityIdentifier("settings.showTranscripts")
+                        } header: {
+                            FormQuiet {
+                                Text("Voice messages")
+                            }
+                        } footer: {
+                            FormNote("The text shows up under the audio, for people who would rather read.")
+                        }
                     }
-                    .disabled(saving)
+
+                    VideoQualitySection()
+
+                    Section(quiet: "Blocked") {
+                        if blocked.isEmpty {
+                            Text("Nobody blocked.").foregroundStyle(Palette.paperMuted)
+                        }
+                        ForEach(blocked) { user in
+                            HStack {
+                                Text(user.displayName)
+                                Spacer()
+                                Button("Unblock") {
+                                    Task {
+                                        // Through the shared store, so the person
+                                        // is back in every list at once.
+                                        if (try? await session.blocked.unblock(user.id, using: session.api)) != nil {
+                                            blocked.removeAll { $0.id == user.id }
+                                        }
+                                    }
+                                }
+                                .foregroundStyle(Palette.signal)
+                            }
+                        }
+                    }
+
+                    if let error {
+                        Section { Text(error).foregroundStyle(Palette.danger) }
+                    }
+
+                    Section {
+                        Button(saving ? "Saving…" : (saved ? "Saved" : "Save changes")) {
+                            Task { await save() }
+                        }
+                        .disabled(saving)
+                    }
+
+                    YourDataSection(exportFile: $exportFile) { confirmingDeletion = true }
+
+                    AboutSection()
                 }
-
-                YourDataSection(exportFile: $exportFile) { confirmingDeletion = true }
-
-                AboutSection()
+                .lookFormRows()
             }
             .scrollContentBackground(.hidden)
             .background(Palette.ink)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
-            .task { nudgeAvailable = await session.api.funConfig().nudge }
+            .task {
+                let config = await session.api.funConfig()
+                nudgeAvailable = config.nudge
+                newLookOffered = config.pqpLook
+            }
             .task {
                 // The global value, which is what a conversation reads; the
                 // switches are about the account, not one server.
@@ -269,6 +284,72 @@ struct AccountSettingsView: View {
     }
 }
 
+/// Which look the app paints, and how bright. On the ACCOUNT, so it is the
+/// web's choice too, and applied as it is tapped, with no save button.
+private struct AppearanceSection: View {
+    @Environment(SessionStore.self) private var session
+    @State private var busy = false
+    @State private var failed = false
+
+    private var look: AppLook { AppLook(appearance: session.preferences.appearance?.value) }
+
+    var body: some View {
+        Section {
+            Toggle(isOn: Binding(get: { look == .pqp }, set: { choose($0) })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("New pqp look")
+                    Text("Green lists, new type and light or dark. It changes on the web too.")
+                        .font(Typography.caption)
+                        .foregroundStyle(Palette.paperMuted)
+                }
+            }
+            .accessibilityIdentifier("settings.newLook")
+            if look == .pqp {
+                Picker("Brightness", selection: Binding(
+                    get: { AppBrightness(theme: session.preferences.theme) },
+                    set: { value in write { try await session.saveLook(theme: value.rawValue) } }
+                )) {
+                    Text("Same as the phone").tag(AppBrightness.system)
+                    Text("Light").tag(AppBrightness.light)
+                    Text("Dark").tag(AppBrightness.dark)
+                }
+                .accessibilityIdentifier("settings.brightness")
+            }
+            if failed {
+                Text("Couldn't save the look. Try again.").foregroundStyle(Palette.danger)
+            }
+        } header: {
+            FormQuiet {
+                Text("Appearance")
+            }
+        }
+        .disabled(busy)
+    }
+
+    private func choose(_ on: Bool) {
+        guard let account = session.currentUser?.id else { return }
+        let current = session.preferences.appearance?.value
+        write {
+            if on {
+                try await session.saveLook(appearance: AppLook.pqpAppearance)
+                LookStore.remember(previous: current, for: account)
+            } else {
+                try await session.saveLook(appearance: LookStore.previousAppearance(for: account))
+            }
+        }
+    }
+
+    private func write(_ change: @escaping @MainActor () async throws -> Void) {
+        guard !busy else { return }
+        busy = true
+        failed = false
+        Task {
+            do { try await change() } catch { failed = error.userFacingMessage != nil }
+            busy = false
+        }
+    }
+}
+
 /// Camera and screen-share quality, plus what is actually going out.
 ///
 /// ITS OWN VIEW WITH NO SAVE BUTTON, unlike everything above it in this form.
@@ -298,10 +379,10 @@ private struct VideoQualitySection: View {
                 }
             }
             if let screen = report.screen {
-                LabeledContent("Screen going out", value: Self.line(screen))
+                LabeledContent("Screen going out") { FormQuiet { Text(verbatim: Self.line(screen)) } }
             }
             if let camera = report.camera {
-                LabeledContent("Camera going out", value: Self.line(camera))
+                LabeledContent("Camera going out") { FormQuiet { Text(verbatim: Self.line(camera)) } }
             }
             if report.screen == nil, report.camera == nil {
                 Text("Turn your camera on or share your screen during a call to see what is really going out.")
@@ -309,9 +390,11 @@ private struct VideoQualitySection: View {
                     .foregroundStyle(Palette.paperMuted)
             }
         } header: {
-            Text("Video")
+            FormQuiet {
+                Text("Video")
+            }
         } footer: {
-            Text("One choice for your camera and your screen share. Auto asks the camera for 720p and lets the connection decide from there. A fixed choice asks for that size and sends your screen at that size too. Your screen is captured at 720p on a phone whatever you pick, so 1080p and 720p send the same picture with more bits behind it. The picture still drops below your choice when the link cannot carry it.")
+            FormNote("One choice for your camera and your screen share. Auto asks the camera for 720p and lets the connection decide from there. A fixed choice asks for that size and sends your screen at that size too. Your screen is captured at 720p on a phone whatever you pick, so 1080p and 720p send the same picture with more bits behind it. The picture still drops below your choice when the link cannot carry it.")
         }
     }
 
@@ -657,102 +740,105 @@ struct ServerSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Name") {
-                    TextField("Community name", text: $name)
-                    Button("Rename") { Task { await rename() } }
-                        .disabled(!isOwner || name.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-
-                if let community {
-                    CommunitySettingsSections(model: community, rules: communityRules)
-                }
-
-                if isOwner {
-                    Section("Message retention") {
-                        Picker("Delete messages older than", selection: Binding(
-                            get: { retention },
-                            set: { value in
-                                retention = value
-                                Task { await setRetention(value) }
-                            }
-                        )) {
-                            ForEach(retentionOptions, id: \.1) { option in
-                                Text(option.1).tag(option.0)
-                            }
-                        }
-                        Text("Pinned messages are never touched.")
-                            .font(Typography.caption)
-                            .foregroundStyle(Palette.paperMuted)
+                Group {
+                    Section(quiet: "Name") {
+                        TextField("Community name", text: $name)
+                        Button("Rename") { Task { await rename() } }
+                            .disabled(!isOwner || name.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
 
-                    Section("SSO email domain") {
-                        TextField("acme.com", text: $ssoDomain)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                        Button("Save domain") { Task { await saveSso() } }
-                        Text("Anyone with a verified email at this domain can join without an invite.")
-                            .font(Typography.caption)
-                            .foregroundStyle(Palette.paperMuted)
-                    }
-                }
-
-                Section("Audit log") {
-                    if audit.isEmpty {
-                        Text("Nothing recorded yet.").foregroundStyle(Palette.paperMuted)
-                    }
-                    ForEach(audit.prefix(30)) { entry in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: "\(entry.actorName ?? String(localized: "A departed account")) "
-                             + AuditLabels.describe(entry.action))
-                                .font(Typography.callout)
-                            Text(entry.createdAt, format: .dateTime.day().month().hour().minute())
-                                .font(Typography.caption)
-                                .foregroundStyle(Palette.paperMuted)
-                        }
-                    }
-                }
-
-                if let error {
-                    Section { Text(error).foregroundStyle(Palette.danger) }
-                }
-
-                if isOwner {
-                    Section("Data") {
-                        Button(exporting ? "Exporting…" : "Export community data") {
-                            Task { await export() }
-                        }
-                        .disabled(exporting)
-                        if let exportSummary {
-                            Text(exportSummary)
-                                .font(Typography.caption)
-                                .foregroundStyle(Palette.paperMuted)
-                        }
+                    if let community {
+                        CommunitySettingsSections(model: community, rules: communityRules)
                     }
 
-                    Section("Transfer ownership") {
-                        if transferCandidates.isEmpty {
-                            Text("Nobody else is in this community.")
-                                .foregroundStyle(Palette.paperMuted)
-                        } else {
-                            Picker("New owner", selection: $transferTo) {
-                                Text("Choose someone").tag("")
-                                ForEach(transferCandidates) { member in
-                                    Text(member.displayName).tag(member.id)
+                    if isOwner {
+                        Section(quiet: "Message retention") {
+                            Picker("Delete messages older than", selection: Binding(
+                                get: { retention },
+                                set: { value in
+                                    retention = value
+                                    Task { await setRetention(value) }
+                                }
+                            )) {
+                                ForEach(retentionOptions, id: \.1) { option in
+                                    Text(option.1).tag(option.0)
                                 }
                             }
-                            Button("Transfer", role: .destructive) {
-                                Task { await transfer() }
-                            }
-                            .disabled(transferTo.isEmpty)
+                            Text("Pinned messages are never touched.")
+                                .font(Typography.caption)
+                                .foregroundStyle(Palette.paperMuted)
+                        }
+
+                        Section(quiet: "SSO email domain") {
+                            TextField("acme.com", text: $ssoDomain)
+                                .autocorrectionDisabled()
+                                .textInputAutocapitalization(.never)
+                            Button("Save domain") { Task { await saveSso() } }
+                            Text("Anyone with a verified email at this domain can join without an invite.")
+                                .font(Typography.caption)
+                                .foregroundStyle(Palette.paperMuted)
                         }
                     }
 
-                    Section {
-                        Button("Delete community", role: .destructive) { confirmingDelete = true }
-                    } footer: {
-                        Text("Every channel, message, and invite is deleted for everyone.")
+                    Section(quiet: "Audit log") {
+                        if audit.isEmpty {
+                            Text("Nothing recorded yet.").foregroundStyle(Palette.paperMuted)
+                        }
+                        ForEach(audit.prefix(30)) { entry in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: "\(entry.actorName ?? String(localized: "A departed account")) "
+                                 + AuditLabels.describe(entry.action))
+                                    .font(Typography.callout)
+                                Text(entry.createdAt, format: .dateTime.day().month().hour().minute())
+                                    .font(Typography.caption)
+                                    .foregroundStyle(Palette.paperMuted)
+                            }
+                        }
+                    }
+
+                    if let error {
+                        Section { Text(error).foregroundStyle(Palette.danger) }
+                    }
+
+                    if isOwner {
+                        Section(quiet: "Data") {
+                            Button(exporting ? "Exporting…" : "Export community data") {
+                                Task { await export() }
+                            }
+                            .disabled(exporting)
+                            if let exportSummary {
+                                Text(exportSummary)
+                                    .font(Typography.caption)
+                                    .foregroundStyle(Palette.paperMuted)
+                            }
+                        }
+
+                        Section(quiet: "Transfer ownership") {
+                            if transferCandidates.isEmpty {
+                                Text("Nobody else is in this community.")
+                                    .foregroundStyle(Palette.paperMuted)
+                            } else {
+                                Picker("New owner", selection: $transferTo) {
+                                    Text("Choose someone").tag("")
+                                    ForEach(transferCandidates) { member in
+                                        Text(member.displayName).tag(member.id)
+                                    }
+                                }
+                                Button("Transfer", role: .destructive) {
+                                    Task { await transfer() }
+                                }
+                                .disabled(transferTo.isEmpty)
+                            }
+                        }
+
+                        Section {
+                            Button("Delete community", role: .destructive) { confirmingDelete = true }
+                        } footer: {
+                            FormNote("Every channel, message, and invite is deleted for everyone.")
+                        }
                     }
                 }
+                .lookFormRows()
             }
             .scrollContentBackground(.hidden)
             .background(Palette.ink)

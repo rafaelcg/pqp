@@ -218,6 +218,27 @@ final class SessionStore {
         return saved
     }
 
+    /// Writes the look or its brightness and holds what the server stored, which
+    /// is what paints it (`LookStore.setting`).
+    func saveLook(appearance: String? = nil, theme: String? = nil) async throws {
+        let accountId = currentUser?.id
+        let saved = try await api.setLook(appearance: appearance, theme: theme)
+        guard currentUser?.id == accountId else { return }
+        // Only what this wrote: another save may have landed in the meantime,
+        // and this answer can be older than that one.
+        var held = preferences
+        if appearance != nil { held.appearance = saved.appearance }
+        if theme != nil { held.theme = saved.theme }
+        currentUser?.preferences = held
+        looksSaved += 1
+    }
+
+    /// How many look saves have landed, so a read that began before one knows
+    /// its look is out of date.
+    @ObservationIgnored private var looksSaved = 0
+    @ObservationIgnored private var refreshesStarted = 0
+    @ObservationIgnored private var newestRefreshLanded = 0
+
     /// The channel a `ChatModel` currently has open, or nil.
     ///
     /// Reported by `ChatModel.open`/`close` — the model is the only thing that
@@ -801,9 +822,21 @@ final class SessionStore {
     /// Re-reads `/api/me` after a profile edit so the change is visible without
     /// signing out and back in.
     func refreshCurrentUser() async {
-        if let user = try? await api.currentUser() {
-            currentUser = user
+        refreshesStarted += 1
+        let mine = refreshesStarted
+        let looksBefore = looksSaved
+        guard var user = try? await api.currentUser() else { return }
+        // Coming to the front twice in a row starts two of these, and the first
+        // can answer last.
+        guard mine > newestRefreshLanded else { return }
+        newestRefreshLanded = mine
+        if looksSaved != looksBefore, user.id == currentUser?.id {
+            var fresh = user.preferences ?? UserPreferences()
+            fresh.appearance = preferences.appearance
+            fresh.theme = preferences.theme
+            user.preferences = fresh
         }
+        currentUser = user
     }
 
     /// Ends the Clerk session for real, whatever state it is in.

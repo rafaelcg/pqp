@@ -85,11 +85,11 @@ struct ForumSolutionCard: View {
                 Image(systemName: "checkmark.circle")
                     .font(.system(size: 11, weight: .bold))
                 Text("SOLUTION")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(Typography.text(11, .bold))
                     .tracking(0.8)
                 if let markedBy {
                     Text(verbatim: "· \(markedBy)")
-                        .font(.system(size: 11))
+                        .font(Typography.text(11))
                         .lineLimit(1)
                         .opacity(0.8)
                         .accessibilityIdentifier("forum.solution.markedBy")
@@ -181,7 +181,7 @@ struct ForumUnreadDivider: View {
             // Its own key: "New" is already "Novo" elsewhere, and replies
             // are feminine ("Novas").
             Text("forum.divider.new")
-                .font(.system(size: 11, weight: .bold))
+                .font(Typography.text(11, .bold))
                 .foregroundStyle(Palette.danger)
                 .fixedSize()
         }
@@ -201,12 +201,12 @@ struct ForumJumpPill: View {
                 Image(systemName: "arrow.down")
                     .font(.system(size: 12, weight: .bold))
                 Text(count == 1 ? String(localized: "1 new") : String(localized: "\(count) new"))
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(Typography.text(14, .semibold))
             }
-            .foregroundStyle(Palette.inkDeep)
+            .foregroundStyle(Palette.onSignal)
             .padding(.horizontal, 16)
             .frame(height: 36)
-            .background(Capsule().fill(Palette.signal))
+            .background(Capsule().fill(Palette.signalFill))
             .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
         }
         .buttonStyle(.plain)
@@ -394,7 +394,7 @@ struct ForumTagToggle: View {
             HStack(spacing: 5) {
                 ForumTagGlyph(tag: tag, size: 13)
                 Text(verbatim: tag.displayName)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(Typography.text(14, .medium))
                 if tag.moderated {
                     Image(systemName: "shield.lefthalf.filled")
                         .font(.system(size: 10))

@@ -116,14 +116,14 @@ struct CallRatingPrompt: View {
             // `verbatim`, so a digit does not become a "%lld" key in the string
             // catalogue for somebody to helpfully translate later.
             Text(verbatim: "\(score)")
-                .font(.system(size: 15, weight: .semibold))
+                .font(Typography.text(15, .semibold))
                 // Tabular so the row does not shift when the selection moves.
                 .monospacedDigit()
-                .foregroundStyle(rating == score ? Palette.inkDeep : Palette.paperMuted)
+                .foregroundStyle(rating == score ? Palette.onSignal : Palette.paperMuted)
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .background(
                     RoundedRectangle(cornerRadius: Metrics.cornerRadiusSmall)
-                        .fill(rating == score ? Palette.signal : Color.clear)
+                        .fill(rating == score ? Palette.signalFill : Color.clear)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: Metrics.cornerRadiusSmall)

@@ -413,7 +413,7 @@ struct UserProfileSheet: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Palette.paper)
+                    .foregroundStyle(Palette.onPicture)
                     .padding(8)
                     .background(Circle().fill(.black.opacity(0.35)))
             }
@@ -947,18 +947,18 @@ private struct ProfilePrimaryButton: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if isBusy {
-                    ProgressView().tint(Palette.inkDeep)
+                    ProgressView().tint(Palette.onSignal)
                 } else {
                     Image(systemName: systemImage).font(.system(size: 15, weight: .semibold))
                 }
                 Text(title).font(Typography.bodyMedium)
             }
-            .foregroundStyle(isDestructive ? Palette.paper : Palette.inkDeep)
+            .foregroundStyle(isDestructive ? Palette.paper : Palette.onSignal)
             .frame(maxWidth: .infinity)
             .frame(height: 50)
             .background(
                 RoundedRectangle(cornerRadius: Metrics.cornerRadiusSmall, style: .continuous)
-                    .fill(isDestructive ? Palette.surfaceRaised : Palette.signal)
+                    .fill(isDestructive ? Palette.surfaceRaised : Palette.signalFill)
             )
         }
         .buttonStyle(.plain)
@@ -1053,14 +1053,14 @@ struct TimeoutComposer: View {
                     } label: {
                         Text("Time out \(name)")
                             .font(Typography.bodyMedium)
-                            .foregroundStyle(Palette.paper)
+                            .foregroundStyle(Palette.onLiveBadge)
                             .frame(maxWidth: .infinity)
                             .frame(height: 50)
                             .background(
                                 RoundedRectangle(
                                     cornerRadius: Metrics.cornerRadiusSmall,
                                     style: .continuous
-                                ).fill(Palette.danger)
+                                ).fill(Palette.dangerFill)
                             )
                     }
                     .buttonStyle(.plain)

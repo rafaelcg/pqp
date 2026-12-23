@@ -76,6 +76,7 @@ struct JamWallView: View {
                 song: route.song, channel: model.channel, server: model.server,
                 zoomSpace: zoomSpace, wall: model
             )
+            .pinnedDarkScreen()
         }
         .sheet(isPresented: $showingNewSong) {
             JamNewSongSheet { draft in

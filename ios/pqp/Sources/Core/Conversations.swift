@@ -242,6 +242,17 @@ enum ConversationList {
 
 // MARK: - The preview line
 
+/// The record of a missed call is an ordinary message whose body the server
+/// writes in English (`MISSED_CALL_BODY` in `server/src/ws/voice.ts`). Drawn in
+/// the reader's language; the stored text, and a copy of it, stay as they are.
+enum MissedCallText {
+    static let body = "\u{1F4DE} Missed call"
+
+    static func shown(_ text: String) -> String {
+        text == body ? "\u{1F4DE} " + String(localized: "Missed call") : text
+    }
+}
+
 enum MessagePreviewText {
     static let maxCharacters = 140
 
@@ -261,7 +272,7 @@ enum MessagePreviewText {
         } else if message.isAttachment {
             body = message.isGif ? String(localized: "Sent a GIF") : String(localized: "Sent a file")
         } else {
-            body = message.preview
+            body = MissedCallText.shown(message.preview)
         }
         if let viewerId, message.authorId == viewerId {
             return String(localized: "you: \(body)")

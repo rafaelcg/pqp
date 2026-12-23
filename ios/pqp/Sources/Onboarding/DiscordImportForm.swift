@@ -60,9 +60,9 @@ struct DiscordImportForm: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(verbatim: "\(number)")
                 .font(.caption.weight(.bold).monospacedDigit())
-                .foregroundStyle(Palette.inkDeep)
+                .foregroundStyle(Palette.onSignal)
                 .frame(width: 20, height: 20)
-                .background(Circle().fill(Palette.signal.opacity(0.85)))
+                .background(Circle().fill(Palette.signalFill.opacity(0.85)))
                 .accessibilityHidden(true)
             Text(text)
                 .font(FirstRunType.footnote)
@@ -107,7 +107,7 @@ struct DiscordImportForm: View {
                 Task { await loadPreview() }
             } label: {
                 HStack(spacing: 8) {
-                    if busy { ProgressView().tint(Palette.inkDeep) }
+                    if busy { ProgressView().tint(Palette.onSignal) }
                     Text(busy ? "Reading template…" : "Preview")
                 }
             }
@@ -192,7 +192,7 @@ struct DiscordImportForm: View {
                     Task { await apply() }
                 } label: {
                     HStack(spacing: 8) {
-                        if busy { ProgressView().tint(Palette.inkDeep) }
+                        if busy { ProgressView().tint(Palette.onSignal) }
                         Text(busy ? "Creating…" : "Create this community")
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)

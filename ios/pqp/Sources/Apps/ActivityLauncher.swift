@@ -79,7 +79,7 @@ struct ActivityLauncherSheet: View {
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 3) {
                 Text("New: activities in the channel")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(Typography.text(15, .semibold))
                     .foregroundStyle(Palette.paper)
                 Text("Start one and the crew joins from this channel, on the phone or the computer.")
                     .font(Typography.callout)
@@ -137,7 +137,7 @@ struct ActivityLauncherSheet: View {
             ActivityGlyph(icon: tile.app.icon, live: tile.running, size: 46)
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: name)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(Typography.text(16, .semibold))
                     .foregroundStyle(Palette.paper)
                 Text(verbatim: tile.app.summary())
                     .font(Typography.callout)
@@ -221,13 +221,13 @@ struct ActivityLauncherSheet: View {
         Button(action: action) {
             ZStack {
                 Text(title).opacity(busy ? 0 : 1)
-                if busy { ProgressView().tint(Palette.inkDeep) }
+                if busy { ProgressView().tint(Palette.onSignal) }
             }
             .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(Palette.inkDeep)
+            .foregroundStyle(Palette.onSignal)
             .padding(.horizontal, 16)
             .frame(minWidth: 76, minHeight: 36)
-            .background(Capsule().fill(enabled ? Palette.signal : Palette.surfaceRaised))
+            .background(Capsule().fill(enabled ? Palette.signalFill : Palette.surfaceRaised))
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

@@ -291,73 +291,76 @@ struct BauFollowSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Text("New free posts arrive as a card in the channel you pick, signed by this community. Members-only posts never go out.")
-                        .font(Typography.callout)
-                        .foregroundStyle(Palette.paperMuted)
-                }
-
-                if model.listIsStale {
+                Group {
                     Section {
-                        Text("Could not load what you already follow here. Try again.")
-                            .foregroundStyle(Palette.danger)
-                            .accessibilityIdentifier("bau.follow.stale")
-                        Button("Try again") { Task { await model.start(session: session) } }
+                        Text("New free posts arrive as a card in the channel you pick, signed by this community. Members-only posts never go out.")
+                            .font(Typography.callout)
+                            .foregroundStyle(Palette.paperMuted)
                     }
-                }
 
-                if !model.mine.isEmpty {
-                    Section("What you already follow here") {
-                        ForEach(model.mine) { follow in
-                            BauFollowRow(
-                                follow: follow,
-                                title: follow.targetServerName,
-                                subtitle: "# \(follow.targetChannelName)",
-                                iconName: follow.targetServerName,
-                                iconUrl: nil,
-                                busy: model.busyRowId != nil || model.listIsStale,
-                                onUnfollow: { Task { await model.unfollow(follow, session: session) } },
-                                onResume: { Task { await model.resume(follow, session: session) } }
-                            )
+                    if model.listIsStale {
+                        Section {
+                            Text("Could not load what you already follow here. Try again.")
+                                .foregroundStyle(Palette.danger)
+                                .accessibilityIdentifier("bau.follow.stale")
+                            Button("Try again") { Task { await model.start(session: session) } }
+                        }
+                    }
+
+                    if !model.mine.isEmpty {
+                        Section(quiet: "What you already follow here") {
+                            ForEach(model.mine) { follow in
+                                BauFollowRow(
+                                    follow: follow,
+                                    title: follow.targetServerName,
+                                    subtitle: "# \(follow.targetChannelName)",
+                                    iconName: follow.targetServerName,
+                                    iconUrl: nil,
+                                    busy: model.busyRowId != nil || model.listIsStale,
+                                    onUnfollow: { Task { await model.unfollow(follow, session: session) } },
+                                    onResume: { Task { await model.resume(follow, session: session) } }
+                                )
+                            }
+                        }
+                    }
+
+                    switch model.load {
+                    case .loading:
+                        Section { HStack { Spacer(); ProgressView().tint(Palette.signal); Spacer() } }
+                    case .failed:
+                        Section {
+                            Text("Could not load your servers. Try again.")
+                                .foregroundStyle(Palette.danger)
+                                .accessibilityIdentifier("bau.follow.loadFailed")
+                            Button("Try again") { Task { await model.reload(session: session) } }
+                        }
+                    case .off:
+                        Section {
+                            Text("This Baú no longer accepts follows.")
+                                .foregroundStyle(Palette.paperMuted)
+                                .accessibilityIdentifier("bau.follow.off")
+                        }
+                    case .ready:
+                        if let picker = model.picker { destinationSections(picker) }
+                    }
+
+                    if let notice = model.notice {
+                        Section {
+                            Text(notice)
+                                .foregroundStyle(Palette.success)
+                                .accessibilityIdentifier("bau.follow.notice")
+                                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                        }
+                    }
+                    if let error = model.error {
+                        Section {
+                            Text(error)
+                                .foregroundStyle(Palette.danger)
+                                .accessibilityIdentifier("bau.follow.error")
                         }
                     }
                 }
-
-                switch model.load {
-                case .loading:
-                    Section { HStack { Spacer(); ProgressView().tint(Palette.signal); Spacer() } }
-                case .failed:
-                    Section {
-                        Text("Could not load your servers. Try again.")
-                            .foregroundStyle(Palette.danger)
-                            .accessibilityIdentifier("bau.follow.loadFailed")
-                        Button("Try again") { Task { await model.reload(session: session) } }
-                    }
-                case .off:
-                    Section {
-                        Text("This Baú no longer accepts follows.")
-                            .foregroundStyle(Palette.paperMuted)
-                            .accessibilityIdentifier("bau.follow.off")
-                    }
-                case .ready:
-                    if let picker = model.picker { destinationSections(picker) }
-                }
-
-                if let notice = model.notice {
-                    Section {
-                        Text(notice)
-                            .foregroundStyle(Palette.success)
-                            .accessibilityIdentifier("bau.follow.notice")
-                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
-                    }
-                }
-                if let error = model.error {
-                    Section {
-                        Text(error)
-                            .foregroundStyle(Palette.danger)
-                            .accessibilityIdentifier("bau.follow.error")
-                    }
-                }
+                .lookFormRows()
             }
             .animation(reduceMotion ? nil : Motion.standard, value: model.notice)
             .animation(reduceMotion ? nil : Motion.standard, value: model.mine)
@@ -441,16 +444,16 @@ struct BauFollowSheet: View {
                     HStack {
                         Spacer()
                         if model.isSubmitting {
-                            ProgressView().tint(Palette.inkDeep)
+                            ProgressView().tint(Palette.onSignal)
                         } else {
                             Text("Follow").font(Typography.bodyMedium)
                         }
                         Spacer()
                     }
                     .frame(minHeight: 44)
-                    .foregroundStyle(Palette.inkDeep)
+                    .foregroundStyle(Palette.onSignal)
                 }
-                .listRowBackground(picker.canSubmit ? Palette.signal : Palette.signal.opacity(0.35))
+                .listRowBackground(picker.canSubmit ? Palette.signalFill : Palette.signalFill.opacity(0.35))
                 .disabled(!picker.canSubmit || model.isSubmitting)
                 .accessibilityIdentifier("bau.follow.submit")
             }
@@ -492,10 +495,10 @@ struct BauFollowRow: View {
                 if follow.isPaused {
                     Text("Paused")
                         .font(Typography.label)
-                        .foregroundStyle(Palette.inkDeep)
+                        .foregroundStyle(Palette.onSignal)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(Capsule().fill(Palette.warning))
+                        .background(Capsule().fill(Palette.warningFill))
                         .accessibilityIdentifier("bau.follow.paused")
                 }
             }
@@ -628,85 +631,88 @@ struct BauFollowersSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if model.loadFailed {
-                    Section {
-                        Text("Could not load the followers. Try again.")
-                            .foregroundStyle(Palette.danger)
-                        Button("Try again") { Task { await model.load(session: session) } }
-                    }
-                }
-                if let data = model.data {
-                    if data.flagOn {
+                Group {
+                    if model.loadFailed {
                         Section {
-                            Toggle(isOn: Binding(
-                                get: { data.allowed },
-                                set: { next in Task { await model.setAllowed(next, session: session) } }
-                            )) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("Allow other servers to follow this Baú")
-                                        .foregroundStyle(Palette.paper)
-                                    Text("Free posts arrive as cards in the channels people choose. In a public community any member can set it up; otherwise only people who manage the server. Members-only posts never go out.")
-                                        .font(Typography.caption)
-                                        .foregroundStyle(Palette.paperMuted)
-                                }
-                            }
-                            .tint(Palette.signal)
-                            .disabled(model.busyKey != nil || model.loadFailed)
-                            .accessibilityIdentifier("bau.follow.allow")
+                            Text("Could not load the followers. Try again.")
+                                .foregroundStyle(Palette.danger)
+                            Button("Try again") { Task { await model.load(session: session) } }
                         }
                     }
+                    if let data = model.data {
+                        if data.flagOn {
+                            Section {
+                                Toggle(isOn: Binding(
+                                    get: { data.allowed },
+                                    set: { next in Task { await model.setAllowed(next, session: session) } }
+                                )) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("Allow other servers to follow this Baú")
+                                            .foregroundStyle(Palette.paper)
+                                        Text("Free posts arrive as cards in the channels people choose. In a public community any member can set it up; otherwise only people who manage the server. Members-only posts never go out.")
+                                            .font(Typography.caption)
+                                            .foregroundStyle(Palette.paperMuted)
+                                    }
+                                }
+                                .tint(Palette.signal)
+                                .disabled(model.busyKey != nil || model.loadFailed)
+                                .accessibilityIdentifier("bau.follow.allow")
+                            }
+                        }
 
-                    Section {
-                        Text("Servers that receive your free posts as cards. You see server names, never people.")
-                            .font(Typography.callout)
-                            .foregroundStyle(Palette.paperMuted)
-                        Text("\(data.count) followers")
-                            .font(Typography.bodyMedium)
-                            .foregroundStyle(Palette.paper)
-                            .accessibilityIdentifier("bau.followers.count")
-                    }
-
-                    if data.followers.isEmpty {
                         Section {
-                            Text("No server follows this Baú yet.")
+                            Text("Servers that receive your free posts as cards. You see server names, never people.")
+                                .font(Typography.callout)
                                 .foregroundStyle(Palette.paperMuted)
+                            Text("\(data.count) followers")
+                                .font(Typography.bodyMedium)
+                                .foregroundStyle(Palette.paper)
+                                .accessibilityIdentifier("bau.followers.count")
                         }
-                    } else {
-                        Section {
-                            ForEach(model.visibleFollowers) { follower in
-                                followerRow(follower)
-                            }
-                            if model.hasMore {
-                                Button("Show more") { model.showMore() }
-                                    .accessibilityIdentifier("bau.followers.more")
-                            }
-                        }
-                    }
 
-                    if !data.blocked.isEmpty {
-                        Section("Blocked servers") {
-                            ForEach(data.blocked) { blocked in
-                                HStack {
-                                    Text(verbatim: blocked.serverName)
-                                        .foregroundStyle(Palette.paper)
-                                    Spacer()
-                                    Button("Unblock") { Task { await model.unblock(blocked, session: session) } }
-                                        .buttonStyle(.borderless)
-                                        .tint(Palette.signal)
-                                        .disabled(model.busyKey != nil)
-                                        .accessibilityIdentifier("bau.followers.unblock")
+                        if data.followers.isEmpty {
+                            Section {
+                                Text("No server follows this Baú yet.")
+                                    .foregroundStyle(Palette.paperMuted)
+                            }
+                        } else {
+                            Section {
+                                ForEach(model.visibleFollowers) { follower in
+                                    followerRow(follower)
                                 }
-                                .frame(minHeight: 44)
+                                if model.hasMore {
+                                    Button("Show more") { model.showMore() }
+                                        .accessibilityIdentifier("bau.followers.more")
+                                }
                             }
                         }
-                    }
-                } else if !model.loadFailed {
-                    Section { HStack { Spacer(); ProgressView().tint(Palette.signal); Spacer() } }
-                }
 
-                if let error = model.error {
-                    Section { Text(error).foregroundStyle(Palette.danger) }
+                        if !data.blocked.isEmpty {
+                            Section(quiet: "Blocked servers") {
+                                ForEach(data.blocked) { blocked in
+                                    HStack {
+                                        Text(verbatim: blocked.serverName)
+                                            .foregroundStyle(Palette.paper)
+                                        Spacer()
+                                        Button("Unblock") { Task { await model.unblock(blocked, session: session) } }
+                                            .buttonStyle(.borderless)
+                                            .tint(Palette.signal)
+                                            .disabled(model.busyKey != nil)
+                                            .accessibilityIdentifier("bau.followers.unblock")
+                                    }
+                                    .frame(minHeight: 44)
+                                }
+                            }
+                        }
+                    } else if !model.loadFailed {
+                        Section { HStack { Spacer(); ProgressView().tint(Palette.signal); Spacer() } }
+                    }
+
+                    if let error = model.error {
+                        Section { Text(error).foregroundStyle(Palette.danger) }
+                    }
                 }
+                .lookFormRows()
             }
             .scrollContentBackground(.hidden)
             .background(Palette.ink)
@@ -757,10 +763,10 @@ struct BauFollowersSheet: View {
             if follower.isPaused {
                 Text("Paused")
                     .font(Typography.label)
-                    .foregroundStyle(Palette.inkDeep)
+                    .foregroundStyle(Palette.onSignal)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .background(Capsule().fill(Palette.warning))
+                    .background(Capsule().fill(Palette.warningFill))
             }
             Menu {
                 Button("Remove") { Task { await model.remove(follower, block: false, session: session) } }
@@ -861,46 +867,49 @@ struct ChannelBauFollowsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Text("The Baús this channel follows. New free posts arrive here as cards.")
-                        .font(Typography.callout)
-                        .foregroundStyle(Palette.paperMuted)
-                }
-                if model.loadFailed {
+                Group {
                     Section {
-                        Text("Could not load what this channel follows.")
-                            .foregroundStyle(Palette.danger)
-                        Button("Try again") { Task { await model.load(session: session) } }
-                            .accessibilityIdentifier("channel.follows.retry")
-                    }
-                }
-                if model.isLoading && model.follows.isEmpty && !model.loadFailed {
-                    Section { HStack { Spacer(); ProgressView().tint(Palette.signal); Spacer() } }
-                } else if model.follows.isEmpty && !model.loadFailed {
-                    Section {
-                        Text("This channel does not follow any Baú yet. Open a Baú and tap the bell to follow it here.")
+                        Text("The Baús this channel follows. New free posts arrive here as cards.")
+                            .font(Typography.callout)
                             .foregroundStyle(Palette.paperMuted)
-                            .accessibilityIdentifier("channel.follows.empty")
                     }
-                } else if !model.follows.isEmpty {
-                    Section {
-                        ForEach(model.follows) { follow in
-                            BauFollowRow(
-                                follow: follow,
-                                title: String(localized: "Baú of \(follow.sourceServerName)"),
-                                subtitle: "",
-                                iconName: follow.sourceServerName,
-                                iconUrl: follow.sourceServerIconUrl,
-                                busy: model.busyId != nil,
-                                onUnfollow: { Task { await model.unfollow(follow, session: session) } },
-                                onResume: { Task { await model.resume(follow, session: session) } }
-                            )
+                    if model.loadFailed {
+                        Section {
+                            Text("Could not load what this channel follows.")
+                                .foregroundStyle(Palette.danger)
+                            Button("Try again") { Task { await model.load(session: session) } }
+                                .accessibilityIdentifier("channel.follows.retry")
                         }
                     }
+                    if model.isLoading && model.follows.isEmpty && !model.loadFailed {
+                        Section { HStack { Spacer(); ProgressView().tint(Palette.signal); Spacer() } }
+                    } else if model.follows.isEmpty && !model.loadFailed {
+                        Section {
+                            Text("This channel does not follow any Baú yet. Open a Baú and tap the bell to follow it here.")
+                                .foregroundStyle(Palette.paperMuted)
+                                .accessibilityIdentifier("channel.follows.empty")
+                        }
+                    } else if !model.follows.isEmpty {
+                        Section {
+                            ForEach(model.follows) { follow in
+                                BauFollowRow(
+                                    follow: follow,
+                                    title: String(localized: "Baú of \(follow.sourceServerName)"),
+                                    subtitle: "",
+                                    iconName: follow.sourceServerName,
+                                    iconUrl: follow.sourceServerIconUrl,
+                                    busy: model.busyId != nil,
+                                    onUnfollow: { Task { await model.unfollow(follow, session: session) } },
+                                    onResume: { Task { await model.resume(follow, session: session) } }
+                                )
+                            }
+                        }
+                    }
+                    if let error = model.error {
+                        Section { Text(error).foregroundStyle(Palette.danger) }
+                    }
                 }
-                if let error = model.error {
-                    Section { Text(error).foregroundStyle(Palette.danger) }
-                }
+                .lookFormRows()
             }
             .scrollContentBackground(.hidden)
             .background(Palette.ink)

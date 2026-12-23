@@ -346,8 +346,8 @@ struct VoiceView: View {
                 !model.canSpeak
                     ? VoiceSpeakRule.Notice.listenOnly.text
                     : (model.isServerMuted
-                        ? "Muted by a moderator"
-                        : (model.isMuted ? "Unmute" : "Mute"))
+                        ? String(localized: "Muted by a moderator")
+                        : (model.isMuted ? String(localized: "Unmute") : String(localized: "Mute")))
             )
             .opacity(model.canSpeak ? 1 : 0.4)
             .disabled(!model.canToggleMute)
@@ -427,9 +427,9 @@ struct VoiceView: View {
             } label: {
                 Image(systemName: "phone.down.fill")
                     .font(.system(size: side / 3))
-                    .foregroundStyle(Palette.inkDeep)
+                    .foregroundStyle(Palette.onDanger)
                     .frame(width: side, height: side)
-                    .background(Circle().fill(Palette.danger))
+                    .background(Circle().fill(Palette.dangerFill))
             }
             .accessibilityIdentifier("voice.leave")
             .accessibilityLabel("Leave")
@@ -477,7 +477,7 @@ private struct VoiceCameraTile: View {
                                         style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: Metrics.cornerRadiusSmall, style: .continuous)
-                    .strokeBorder(showsSpeaking ? Palette.success : Palette.border,
+                    .strokeBorder(showsSpeaking ? Palette.success : Palette.cardEdge,
                                   lineWidth: showsSpeaking ? 2 : 1)
             )
             .overlay(alignment: .bottomLeading) {
@@ -493,7 +493,7 @@ private struct VoiceCameraTile: View {
                             .foregroundStyle(Palette.danger)
                     }
                     Text(name)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(Typography.text(10, .medium))
                         .foregroundStyle(Palette.paper)
                         .lineLimit(1)
                 }
@@ -612,7 +612,7 @@ private struct PeerRow: View {
             // hiding that makes "I can't hear Sam" unexplainable.
             HStack(spacing: 5) {
                 Circle().fill(stateColor).frame(width: 6, height: 6)
-                Text(peer.connection)
+                Text(PeerConnectionText.label(for: peer.connection))
                     .font(Typography.caption)
                     .foregroundStyle(Palette.paperMuted)
             }
@@ -650,5 +650,17 @@ private struct PeerRow: View {
         .padding(.bottom, expanded ? 34 : 0)
         .pqpSurface()
         .onTapGesture { withAnimation(Motion.standard) { expanded.toggle() } }
+    }
+}
+
+/// What a person's row says about the line to them. The state itself is the
+/// voice clients' own word and is compared, so only what is drawn is translated.
+enum PeerConnectionText {
+    static func label(for state: String) -> String {
+        switch state {
+        case "connected": String(localized: "connected")
+        case "failed": String(localized: "failed")
+        default: String(localized: "connecting")
+        }
     }
 }

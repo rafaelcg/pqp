@@ -181,7 +181,7 @@ struct VoiceNoteCard: View {
                     }
                 } label: {
                     Text("Transcribe")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(Typography.text(13, .medium))
                         .foregroundStyle(Palette.paperSubtle)
                         .underline()
                         .frame(minHeight: 28)
@@ -213,13 +213,13 @@ struct VoiceNoteCard: View {
             }
         } label: {
             ZStack {
-                Circle().fill(isPending ? Palette.border : Palette.signal)
+                Circle().fill(isPending ? Palette.border : Palette.signalFill)
                 if isCurrent && player.isLoading && player.isPlaying {
-                    ProgressView().controlSize(.small).tint(Palette.inkDeep)
+                    ProgressView().controlSize(.small).tint(Palette.onSignal)
                 } else {
                     Image(systemName: isCurrent && player.isPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(isPending ? Palette.paperMuted : Palette.inkDeep)
+                        .foregroundStyle(isPending ? Palette.paperMuted : Palette.onSignal)
                         // A play glyph is optically left-heavy; nudge it into the
                         // middle of the disc.
                         .offset(x: isCurrent && player.isPlaying ? 0 : 1)
@@ -244,7 +244,7 @@ struct VoiceNoteCard: View {
                     player.cycleRate()
                 } label: {
                     Text(Self.rateLabel(player.rate))
-                        .font(.system(size: 11, weight: .bold))
+                        .font(Typography.text(11, .bold))
                         .foregroundStyle(Palette.paper)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
@@ -257,7 +257,7 @@ struct VoiceNoteCard: View {
             }
 
             Text(timeLabel)
-                .font(.system(size: 11).monospacedDigit())
+                .font(Typography.text(11).monospacedDigit())
                 .foregroundStyle(Palette.paperSubtle)
                 .accessibilityIdentifier("voice.time")
 

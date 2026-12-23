@@ -200,11 +200,11 @@ struct ExpressionContent: View {
                 } label: {
                     Text(candidate.label)
                         .font(Typography.caption)
-                        .foregroundStyle(tab == candidate ? Palette.inkDeep : Palette.paperMuted)
+                        .foregroundStyle(tab == candidate ? Palette.onSignal : Palette.paperMuted)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 7)
                         .background(
-                            Capsule().fill(tab == candidate ? Palette.signal : Palette.surface)
+                            Capsule().fill(tab == candidate ? Palette.signalFill : Palette.surface)
                         )
                 }
                 .buttonStyle(.plain)
@@ -409,7 +409,7 @@ private struct EmojiGrid: View {
             onPick(emoji)
         } label: {
             Text(emoji)
-                .font(.system(size: 30))
+                .font(Typography.text(30))
                 .frame(maxWidth: .infinity, minHeight: 46)
         }
         .buttonStyle(.plain)

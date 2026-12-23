@@ -187,6 +187,46 @@ so settled members are not asked again by an update). Walked end to end by
 `FirstRunV2UITests` against a local server with fresh `PQP_DEV_USER` accounts;
 the rules are pinned by `OnboardingV2Tests`.
 
+## The look: today's app and the new pqp
+
+There are two looks, and the account decides which. `appearance: "pqp"` in the
+preferences on `GET /api/me` paints the new one (green lists, neutral reading
+surfaces, Onest and Parkinsans, light and dark). Every other value, a value this
+build has never heard of, and no value at all keep today's app, which is always
+dark.
+
+- **Where it lives.** `Design/Look.swift` has the look, the store and the UIKit
+  part; `Design/Theme.swift` has every colour, font and size. A screen never asks
+  which look is on: it uses `Palette`, `Typography` and `Metrics`, and each token
+  answers for the look, light or dark, and page or green frame (`.appFrame`).
+- **Fill and ink are different roles.** `Palette.signal` is lime *text*, which is
+  dark green on a light page. A lime *fill* is `signalFill` with `onSignal` on
+  it; the same goes for `dangerFill` and `onDanger`. Using `signal` as a fill
+  looks right in dark and unreadable in light.
+- **Following the account.** The look comes with the account at launch and every
+  time the app comes forward. The last one is cached, so a launch does not flash.
+- **The switch** is in Ajustes, under Aparência, only when `GET /api/fun/config`
+  says `pqpLook: true` or the account already has the look. It sends only
+  `appearance` and `theme`. A whole save of the other preferences leaves both
+  out, so it cannot undo a look picked on the web.
+- **Light, dark, system** is the account's `theme`. With no `theme`, the phone is
+  dark, where the web follows the system: the app was dark-only until now.
+- **Dark by design.** Jam, stories and the watch party stage stay dark in light
+  (`pinnedDark`, `pinnedDarkScreen`). A new screen over a film needs the same.
+- **Sheets** take their traits from the window, not from the view that opened
+  them, so `LookChrome` puts the look on the window as well.
+- **Type** scales with Dynamic Type. Rows that have a fixed height in today's app
+  grow in the new one (`lookRowHeight`).
+- **Forms.** Section titles and values on the right go in `FormQuiet` (or
+  `Section(quiet:)`), notes in `FormNote`: the system's grey is too faint on the
+  light page. Never set `foregroundStyle` on the whole form, it takes the lime
+  and the red off the buttons.
+- The fonts are in `Resources/Fonts`, both SIL OFL 1.1, with their licences.
+
+`LookTests` holds today's palette to the value and every text pair of the new one
+to 4.5:1. `danger` in dark and `success` in light are one step off the web's
+colours for that reason.
+
 ## Attachments
 
 Sending a photo is the server's three-step dance: mint a presigned PUT, send the

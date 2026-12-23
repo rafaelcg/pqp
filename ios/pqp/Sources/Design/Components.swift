@@ -8,12 +8,12 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Typography.bodyMedium)
-            .foregroundStyle(Palette.inkDeep)
+            .foregroundStyle(Palette.onSignal)
             .frame(maxWidth: .infinity)
-            .frame(height: 52)
+            .lookRowHeight(52)
             .background(
                 RoundedRectangle(cornerRadius: Metrics.cornerRadius, style: .continuous)
-                    .fill(isEnabled ? Palette.signal : Palette.surfaceRaised)
+                    .fill(isEnabled ? Palette.signalFill : Palette.surfaceRaised)
             )
             .opacity(isEnabled ? 1 : 0.6)
             // Scale rather than opacity for the press: on a dark ground an
@@ -29,7 +29,7 @@ struct SecondaryButtonStyle: ButtonStyle {
             .font(Typography.bodyMedium)
             .foregroundStyle(Palette.paper)
             .frame(maxWidth: .infinity)
-            .frame(height: 52)
+            .lookRowHeight(52)
             .background(
                 RoundedRectangle(cornerRadius: Metrics.cornerRadius, style: .continuous)
                     .fill(Palette.surfaceRaised)
@@ -67,6 +67,15 @@ struct Avatar: View {
     /// not the feature. Passed as the raw string the API sent — a nil or junk
     /// URL just means the monogram shows, never a broken frame.
     var url: String? = nil
+    /// A server's mark. The new look draws it as a rounded square, so a place
+    /// and a person are told apart by their shape.
+    var isServer: Bool = false
+
+    static func outline(size: CGFloat, isServer: Bool) -> AnyShape {
+        isServer && LookStore.shared.look == .pqp
+            ? AnyShape(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous))
+            : AnyShape(Circle())
+    }
 
     private var initials: String { Avatar.initials(of: name) }
 
@@ -133,12 +142,12 @@ struct Avatar: View {
                     Color.clear
                 }
                 .frame(width: size, height: size)
-                .clipShape(Circle())
+                .clipShape(Avatar.outline(size: size, isServer: isServer))
             }
         }
         .overlay(
             Circle()
-                .strokeBorder(Palette.signal, lineWidth: isSpeaking ? 2.5 : 0)
+                .strokeBorder(Palette.speaking, lineWidth: isSpeaking ? 2.5 : 0)
                 .padding(-3)
         )
         .animation(Motion.standard, value: isSpeaking)
@@ -147,25 +156,36 @@ struct Avatar: View {
     private var monogram: some View {
         Text(initials)
             .font(.system(size: size * 0.38, weight: .bold, design: .rounded))
-            .foregroundStyle(Palette.inkDeep)
+            .foregroundStyle(Palette.onSignal)
             .frame(width: size, height: size)
             .background(
-                Circle().fill(
+                Avatar.outline(size: size, isServer: isServer).fill(
                     Color(hue: hue, saturation: 0.55, brightness: 0.82)
                 )
             )
     }
 }
 
-/// Uppercase section heading, matching the web sidebar's rhythm.
+/// A section heading, matching the web sidebar's rhythm.
 struct SectionLabel: View {
     let text: String
 
     var body: some View {
-        Text(text.uppercased())
-            .font(Typography.label)
-            .tracking(1.2)
+        SectionLabelText(text: text)
             .foregroundStyle(Palette.paperMuted)
+    }
+}
+
+/// The type of a section heading without its colour: spaced capitals in
+/// classic, the words as written in the new look.
+struct SectionLabelText: View {
+    @Environment(\.appLook) private var look
+    let text: String
+
+    var body: some View {
+        Text(look == .pqp ? text : text.uppercased())
+            .font(Typography.section)
+            .tracking(look == .pqp ? 0 : 1.2)
     }
 }
 

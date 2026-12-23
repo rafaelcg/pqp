@@ -106,7 +106,7 @@ struct MessageActionsOverlay: View {
                     onDismiss()
                 } label: {
                     Text(emoji)
-                        .font(.system(size: 27))
+                        .font(Typography.text(27))
                         // Equal shares of the row, which is what makes six
                         // emoji a row rather than a ragged grid.
                         .frame(maxWidth: .infinity, minHeight: 48)

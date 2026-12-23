@@ -158,13 +158,13 @@ struct CopyButton: View {
                     .contentTransition(.opacity)
             }
             .font(.callout.weight(.semibold))
-            .foregroundStyle(prominent ? Palette.inkDeep : Palette.paper)
+            .foregroundStyle(prominent ? Palette.onSignal : Palette.paper)
             .padding(.horizontal, 14)
             .frame(minHeight: 44)
             .frame(maxWidth: prominent ? .infinity : nil)
             .background(
                 RoundedRectangle(cornerRadius: Metrics.cornerRadius, style: .continuous)
-                    .fill(prominent ? (copied ? Palette.success : Palette.signal) : Palette.surfaceRaised)
+                    .fill(prominent ? (copied ? Palette.success : Palette.signalFill) : Palette.surfaceRaised)
             )
             .scaleEffect(copied && !reduceMotion ? 1.02 : 1)
         }
@@ -204,7 +204,7 @@ struct ServerIconTile: View {
                 .fill(Color(hue: Avatar.hue(seed: name), saturation: 0.5, brightness: 0.78))
             Text(initial)
                 .font(.system(size: size * 0.44, weight: .heavy, design: .rounded))
-                .foregroundStyle(Palette.inkDeep)
+                .foregroundStyle(Palette.onSignal)
             if let url = Avatar.resolve(iconUrl) {
                 AsyncImage(url: url) { image in
                     image.resizable().scaledToFill()
@@ -655,10 +655,10 @@ struct ArrivalToast: View {
                 Button(action: onDismiss) {
                     Text("Got it")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Palette.inkDeep)
+                        .foregroundStyle(Palette.onSignal)
                         .padding(.horizontal, 12)
                         .frame(minHeight: 32)
-                        .background(Capsule().fill(Palette.signal))
+                        .background(Capsule().fill(Palette.signalFill))
                 }
                 .buttonStyle(PressableStyle())
                 .accessibilityIdentifier("arrival.dismiss")

@@ -139,7 +139,7 @@ struct FirstRunCard: View {
         Button(action: action) {
             Text(title)
                 .font(Typography.caption)
-                .foregroundStyle(primary ? Palette.inkDeep : Palette.paper)
+                .foregroundStyle(primary ? Palette.onSignal : Palette.paper)
                 .lineLimit(1)
                 .padding(.horizontal, 12)
                 .frame(height: 32)
@@ -148,7 +148,7 @@ struct FirstRunCard: View {
                         cornerRadius: Metrics.cornerRadiusSmall,
                         style: .continuous
                     )
-                    .fill(primary ? Palette.signal : Palette.surfaceRaised)
+                    .fill(primary ? Palette.signalFill : Palette.surfaceRaised)
                 )
         }
         .buttonStyle(.plain)

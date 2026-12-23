@@ -5,7 +5,8 @@ import UIKit
 /// (`client/src/lib/apps/theme-tokens.ts`, docs/DESIGN.md): the role tokens, not
 /// every custom property. An allowlist the app can style itself from, resolved
 /// here from the phone's own `Palette` so an activity looks like the app around
-/// it. The app is dark everywhere (`PqpApp` pins it), so the scheme is `dark`.
+/// it. The pane an app runs in is dark in both looks (`ActivitiesHost`), so the
+/// scheme is `dark`.
 enum AppTheme {
     /// At most `AppLimits.themeMaxTokens`, each value under 256 characters.
     static func tokens() -> [String: String] {
@@ -23,9 +24,9 @@ enum AppTheme {
             "--color-text-tertiary": css(Palette.paperMuted),
             "--color-accent": css(Palette.signal),
             "--color-accent-hover": css(Palette.signalDim),
-            "--color-on-accent": css(Palette.inkDeep),
+            "--color-on-accent": css(Palette.onSignal),
             "--color-danger": css(Palette.danger),
-            "--color-on-danger": css(Palette.inkDeep),
+            "--color-on-danger": css(Palette.onDanger),
             "--color-warning": css(Palette.warning),
             "--color-success": css(Palette.success),
             "--color-accent-soft": css(Palette.signal, alpha: 0.16),
@@ -50,9 +51,13 @@ enum AppTheme {
     }
 
     /// `rgb(r g b)` or `rgb(r g b / a)`, which every WebKit this app runs on reads.
-    static func css(_ color: Color, alpha: Double? = nil) -> String {
+    static func css(_ color: Color, alpha: Double? = nil, look: AppLook = LookStore.shared.look) -> String {
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, a: CGFloat = 0
-        UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &a)
+        let traits = UITraitCollection { traits in
+            traits.userInterfaceStyle = .dark
+            traits.appLook = look
+        }
+        UIColor(color).resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: &a)
         let r = Int((red * 255).rounded()), g = Int((green * 255).rounded()), b = Int((blue * 255).rounded())
         guard let alpha else { return "rgb(\(r) \(g) \(b))" }
         return "rgb(\(r) \(g) \(b) / \(String(format: "%.2f", alpha)))"

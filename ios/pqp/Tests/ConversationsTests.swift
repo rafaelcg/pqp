@@ -312,4 +312,10 @@ final class ConversationsTests: XCTestCase {
         XCTAssertEqual(ConversationTime.label(for: yesterday, now: now, calendar: calendar, locale: locale), String(localized: "yesterday"))
         XCTAssertEqual(ConversationTime.label(for: old, now: now, calendar: calendar, locale: locale), "03/09")
     }
+
+    /// The server writes this record in English, as an ordinary message.
+    func testOnlyTheMissedCallRecordIsRedrawn() {
+        XCTAssertEqual(MissedCallText.shown("\u{1F4DE} Missed call"), "\u{1F4DE} " + String(localized: "Missed call"))
+        XCTAssertEqual(MissedCallText.shown("Missed call, sorry"), "Missed call, sorry")
+    }
 }
