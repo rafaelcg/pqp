@@ -146,6 +146,7 @@ fun ConversationsScreen(
                 // Material's `primaryContainer` default, which on this palette
                 // is `SignalDim`, and `SignalDim` is reserved for the pressed
                 // state of something lime.
+                shape = lookTokens.fabShape,
                 containerColor = lookTokens.accentFill,
                 contentColor = lookTokens.onAccentFill,
                 modifier = Modifier.testTag("dms.new"),

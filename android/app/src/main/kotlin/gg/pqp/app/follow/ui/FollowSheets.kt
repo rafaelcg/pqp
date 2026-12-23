@@ -72,6 +72,7 @@ import gg.pqp.app.follow.FollowFailure
 import gg.pqp.app.follow.FollowPermissions
 import gg.pqp.app.follow.PickerLoadError
 import gg.pqp.app.ui.components.Avatar
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
@@ -242,6 +243,7 @@ fun BauFollowSheet(model: BauFollowViewModel, serverName: String) {
                         onClick = model::submit,
                         enabled = picker.canSubmit,
                         modifier = Modifier.testTag("bau.follow.submit"),
+                        colors = pqpButtonColors(),
                     ) {
                         Text(stringResource(if (picker.busy) R.string.follow_submitting else R.string.follow_submit))
                     }

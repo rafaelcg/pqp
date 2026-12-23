@@ -52,6 +52,7 @@ import gg.pqp.app.jam.JamRequestFailure
 import gg.pqp.app.jam.JamRequestsUi
 import gg.pqp.app.jam.JamTrack
 import gg.pqp.app.jam.JamWriteFailure
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Spacing
 import kotlinx.coroutines.delay
@@ -215,6 +216,7 @@ private fun RequestRow(
                 onClick = onAccept,
                 enabled = !busy,
                 modifier = Modifier.semantics { contentDescription = acceptFor }.testTag("jam.request.accept.${track.id}"),
+                colors = pqpButtonColors(),
             ) {
                 Text(stringResource(R.string.jam_requests_accept))
             }

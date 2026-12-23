@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import gg.pqp.app.R
 import gg.pqp.app.jam.JamBidi
 import gg.pqp.app.jam.JamNoticeRules
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.Spacing
 
 /**
@@ -63,7 +64,7 @@ fun JamWaitingStrip(songs: List<JamNoticeRules.WaitingSong>, onSee: () -> Unit, 
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
-        Button(onClick = onSee, modifier = Modifier.testTag("jam.waiting.see")) {
+        Button(onClick = onSee, modifier = Modifier.testTag("jam.waiting.see"), colors = pqpButtonColors()) {
             Text(stringResource(R.string.jam_waiting_see), softWrap = false)
         }
     }
@@ -120,7 +121,7 @@ fun JamInboxSheet(songs: List<JamNoticeRules.WaitingSong>, onOpen: (String) -> U
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Button(onClick = { onOpen(song.songId) }) { Text(stringResource(R.string.jam_inbox_open), softWrap = false) }
+                    Button(onClick = { onOpen(song.songId) }, colors = pqpButtonColors()) { Text(stringResource(R.string.jam_inbox_open), softWrap = false) }
                 }
             }
         }

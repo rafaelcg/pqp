@@ -48,6 +48,7 @@ import gg.pqp.app.core.Backend
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlinx.coroutines.launch
 
 /**
@@ -324,7 +325,7 @@ private fun VideoAttachment(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
+                    .background(lookTokens.accentFill),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -332,7 +333,7 @@ private fun VideoAttachment(
                     // The Column already carries the label. A second one here
                     // makes TalkBack announce the same video twice.
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = lookTokens.onAccentFill,
                     modifier = Modifier
                         .size(Sizes.iconAction)
                         // Optical centring. A triangle's centre of area sits

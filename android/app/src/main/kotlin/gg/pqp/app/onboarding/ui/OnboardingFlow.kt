@@ -143,8 +143,10 @@ import gg.pqp.app.onboarding.updateMe
 import gg.pqp.app.push.DeepLinkTarget
 import gg.pqp.app.push.PushController
 import gg.pqp.app.ui.components.Avatar
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -1602,6 +1604,7 @@ private fun InlineField(
             shape = MaterialTheme.shapes.small,
             contentPadding = ButtonDefaults.ContentPadding,
             modifier = Modifier.heightIn(min = 56.dp),
+            colors = pqpButtonColors(),
         ) {
             Text(action)
         }
@@ -1770,12 +1773,12 @@ private fun DiscordPreview(plan: DiscordImportPlan, busy: Boolean, onApply: () -
             Text(stringResource(R.string.onboarding_room_import_back))
         }
         Spacer(Modifier.weight(1f))
-        Button(onClick = onApply, enabled = !busy, shape = MaterialTheme.shapes.small) {
+        Button(onClick = onApply, enabled = !busy, shape = MaterialTheme.shapes.small, colors = pqpButtonColors()) {
             if (busy) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(16.dp),
                     strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = lookTokens.onAccentFill,
                 )
                 Spacer(Modifier.width(Spacing.sm))
             }
@@ -1943,7 +1946,7 @@ private fun InviteLinkBox(url: String, haptics: OnboardingHaptics, onCopied: () 
                         contentColor = MaterialTheme.colorScheme.onSurface,
                     )
                 } else {
-                    ButtonDefaults.buttonColors()
+                    pqpButtonColors()
                 },
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {

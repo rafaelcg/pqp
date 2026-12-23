@@ -67,6 +67,7 @@ import gg.pqp.app.core.ApiException
 import gg.pqp.app.core.Backend
 import gg.pqp.app.core.ServerSummary
 import gg.pqp.app.social.ui.pqpSheetShape
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
@@ -372,6 +373,7 @@ private fun Body(
                 onClick = onRetrySlug,
                 enabled = !busy && slug.isNotBlank(),
                 modifier = Modifier.padding(top = Spacing.xs).testTag("community.slug.retry"),
+                colors = pqpButtonColors(),
             ) { Text(stringResource(R.string.community_try_again)) }
         }
     }

@@ -94,8 +94,10 @@ import gg.pqp.app.jam.JamText
 import gg.pqp.app.jam.JamWriteFailure
 import gg.pqp.app.jam.PhotoProblem
 import gg.pqp.app.onboarding.ui.rememberReduceMotion
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -285,9 +287,10 @@ fun JamEditSheet(song: JamSongSummary, editor: JamSongEditor, onDismiss: () -> U
                     onClick = { editor.save(song) },
                     enabled = !plan.empty && !ui.uploading && !ui.saving && !showTitleError && !showArtistError,
                     modifier = Modifier.heightIn(min = 48.dp).width(120.dp).testTag("jam.edit.save"),
+                    colors = pqpButtonColors(),
                 ) {
                     if (ui.saving) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = lookTokens.onAccentFill)
                     } else {
                         Text(stringResource(R.string.jam_edit_save), fontWeight = FontWeight.Bold)
                     }

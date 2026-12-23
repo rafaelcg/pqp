@@ -27,6 +27,7 @@ import gg.pqp.app.R
 import gg.pqp.app.social.DmSummary
 import gg.pqp.app.social.PublicUser
 import gg.pqp.app.ui.components.Avatar
+import gg.pqp.app.ui.theme.AppLook
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.TabularFigures
 import gg.pqp.app.ui.theme.lookTokens
@@ -128,7 +129,9 @@ fun ConversationAvatar(
             seed = participants[0].id,
             modifier = modifier,
         )
-        else -> Box(modifier = modifier.size(size)) {
+        else -> if (lookTokens.look == AppLook.Pqp) {
+            FacePair(back = participants[1], front = participants[0], size = size, ringColor = ringColor, modifier = modifier)
+        } else Box(modifier = modifier.size(size)) {
             Avatar(
                 name = participants[1].displayName,
                 url = participants[1].avatarUrl,
@@ -152,6 +155,39 @@ fun ConversationAvatar(
         }
     }
 }
+
+/**
+ * Two faces that overlap at the edge and not in the middle (the web's group
+ * picture). Smaller than in today's look and one initial each: the front one
+ * covers a corner of the back one, never its letter.
+ */
+@Composable
+private fun FacePair(back: PublicUser, front: PublicUser, size: Dp, ringColor: Color, modifier: Modifier) {
+    val face = size * 0.64f
+    Box(modifier = modifier.size(size)) {
+        Avatar(
+            name = back.displayName,
+            url = back.avatarUrl,
+            size = face,
+            seed = back.id,
+            letters = 1,
+            modifier = Modifier.align(Alignment.TopEnd),
+        )
+        // The ring stands outside the face, in the colour of the ground, and
+        // hangs over the edge so the face itself still touches the corner.
+        Box(
+            Modifier
+                .align(Alignment.BottomStart)
+                .offset(x = -FaceRing, y = FaceRing)
+                .background(ringColor, CircleShape)
+                .padding(FaceRing),
+        ) {
+            Avatar(name = front.displayName, url = front.avatarUrl, size = face, seed = front.id, letters = 1)
+        }
+    }
+}
+
+private val FaceRing = 2.dp
 
 /**
  * A number in the corner of something.

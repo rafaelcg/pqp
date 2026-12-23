@@ -39,6 +39,7 @@ import gg.pqp.app.reports.ReportDraft
 import gg.pqp.app.reports.ReportReason
 import gg.pqp.app.reports.ReportTarget
 import gg.pqp.app.reports.createReport
+import gg.pqp.app.ui.components.pqpButtonColors
 import kotlinx.coroutines.launch
 
 /**
@@ -102,6 +103,7 @@ fun ReportSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("report.done"),
+                    colors = pqpButtonColors(),
                 ) { Text(stringResource(R.string.report_done)) }
                 return@Column
             }
@@ -216,6 +218,7 @@ fun ReportSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("report.send"),
+                colors = pqpButtonColors(),
             ) {
                 Text(
                     stringResource(

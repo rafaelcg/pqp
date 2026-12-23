@@ -59,6 +59,7 @@ import gg.pqp.app.bau.BauEmbedGate
 import gg.pqp.app.bau.BauYoutubeEmbed
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import java.util.UUID
 
 /**
@@ -141,13 +142,13 @@ internal fun BauYoutubeCard(
                             modifier = Modifier
                                 .size(56.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
+                                .background(lookTokens.accentFill),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = PqpIcons.Play,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
+                                tint = lookTokens.onAccentFill,
                             )
                         }
                     }

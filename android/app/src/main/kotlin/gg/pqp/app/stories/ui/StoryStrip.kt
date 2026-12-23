@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -71,10 +70,12 @@ import gg.pqp.app.stories.StoryOutboxRules
 import gg.pqp.app.stories.StoryStrip
 import gg.pqp.app.stories.StoryStripItem
 import gg.pqp.app.ui.components.Avatar
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.Motion
 import gg.pqp.app.ui.theme.Palette
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlin.math.roundToInt
 
 /**
@@ -306,14 +307,14 @@ private fun OwnBubble(
                         .offset(x = 2.dp, y = 2.dp)
                         .size(22.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
+                        .background(lookTokens.accentFill)
                         .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
                         .testTag("stories.compose"),
                 ) {
                     Icon(
                         PqpIcons.Add,
                         contentDescription = stringResource(R.string.stories_compose_title),
-                        tint = MaterialTheme.colorScheme.onPrimary,
+                        tint = lookTokens.onAccentFill,
                         modifier = Modifier.size(14.dp),
                     )
                 }
@@ -490,10 +491,7 @@ fun StoryFirstRunRow(me: Me?, onPost: () -> Unit, modifier: Modifier = Modifier)
                 Button(
                     onClick = onPost,
                     shape = MaterialTheme.shapes.small,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
+                    colors = pqpButtonColors(),
                     contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.xs),
                 ) { Text(stringResource(R.string.stories_empty_cta)) }
             }

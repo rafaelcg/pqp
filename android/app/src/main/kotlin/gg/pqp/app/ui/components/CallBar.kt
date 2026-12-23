@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import gg.pqp.app.R
+import gg.pqp.app.ui.theme.AppLook
 import gg.pqp.app.ui.theme.Motion
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
@@ -68,6 +70,7 @@ import gg.pqp.app.voice.VoiceState
 import gg.pqp.app.voice.gameAudioSupported
 import gg.pqp.app.voice.muteControlEnabled
 import gg.pqp.app.voice.serverMutedPeers
+import kotlinx.coroutines.delay
 
 /**
  * The persistent "you are in a call" strip.
@@ -478,13 +481,8 @@ private fun ShareScreenRow(state: VoiceState, controller: VoiceController) {
         // said no, and the button they pressed is still there.
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = Spacing.gutter, end = Spacing.sm, bottom = Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val sharing = state.sharingScreen
+    val sharing = state.sharingScreen
+    val button: @Composable () -> Unit = {
         FilledTonalButton(
             onClick = {
                 if (sharing) {
@@ -520,6 +518,37 @@ private fun ShareScreenRow(state: VoiceState, controller: VoiceController) {
                 maxLines = 1,
             )
         }
+    }
+
+    // The phone's sound joins a beat after the picture. The coral waits for
+    // it, or every share would open with a warning that is about to be wrong.
+    var soundHadItsChance by remember { mutableStateOf(false) }
+    LaunchedEffect(sharing) {
+        soundHadItsChance = false
+        if (sharing) {
+            delay(SOUND_JOINS_MILLIS)
+            soundHadItsChance = true
+        }
+    }
+    if (sharing && !state.sharingScreenAudio && soundHadItsChance && lookTokens.look == AppLook.Pqp) {
+        // Falls to its own line on a narrow phone or at a large font.
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = Spacing.gutter, end = Spacing.sm, bottom = Spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            button()
+            NoSoundTag()
+        }
+    } else Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = Spacing.gutter, end = Spacing.sm, bottom = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        button()
         Spacer(Modifier.width(Spacing.md))
         Text(
             text = stringResource(
@@ -540,6 +569,38 @@ private fun ShareScreenRow(state: VoiceState, controller: VoiceController) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+private const val SOUND_JOINS_MILLIS = 1_500L
+
+/**
+ * "Transmitindo sem som" as the coral strip the web puts under a share. The
+ * person sharing cannot hear that nobody hears it, so it is the one line in
+ * the call that is filled.
+ */
+@Composable
+private fun NoSoundTag() {
+    Row(
+        modifier = Modifier
+            .background(lookTokens.dangerFill, MaterialTheme.shapes.small)
+            .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = PqpIcons.ServerMuted,
+            contentDescription = null,
+            tint = lookTokens.onDangerFill,
+            modifier = Modifier.size(Sizes.iconInline),
+        )
+        Spacer(Modifier.width(Spacing.xs))
+        Text(
+            text = stringResource(R.string.voice_sharing_without_audio),
+            style = MaterialTheme.typography.labelMedium,
+            color = lookTokens.onDangerFill,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

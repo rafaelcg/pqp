@@ -48,6 +48,7 @@ import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
 import gg.pqp.app.ui.theme.TabularFigures
+import gg.pqp.app.ui.theme.lookTokens
 import gg.pqp.app.voicenotes.NotePlayback
 import gg.pqp.app.voicenotes.PlaybackSpeeds
 import gg.pqp.app.voicenotes.QueueEntry
@@ -164,7 +165,7 @@ fun VoiceNoteCard(
                 modifier = Modifier
                     .size(PLAY_SIZE)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
+                    .background(lookTokens.accentFill)
                     .clickable(onClickLabel = playLabel) { notes.toggle(entry) }
                     .testTag("voice-note-play"),
                 contentAlignment = Alignment.Center,
@@ -172,7 +173,7 @@ fun VoiceNoteCard(
                 Icon(
                     imageVector = if (playing) PqpIcons.Pause else PqpIcons.Play,
                     contentDescription = playLabel,
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = lookTokens.onAccentFill,
                     modifier = Modifier
                         .size(Sizes.iconInline)
                         // Optical centring, as on the video card: a play

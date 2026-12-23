@@ -80,9 +80,12 @@ import gg.pqp.app.jam.JamWallUiState
 import gg.pqp.app.jam.JamWallViewModel
 import gg.pqp.app.onboarding.ui.rememberReduceMotion
 import gg.pqp.app.ui.components.ChromeDivider
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.components.pqpTopBarColors
+import gg.pqp.app.ui.theme.AppLook
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlinx.coroutines.launch
 import kotlin.math.max
 
@@ -143,6 +146,13 @@ fun JamWallScreen(
                 val label = stringResource(R.string.jam_wall_record)
                 ExtendedFloatingActionButton(
                     onClick = record,
+                    shape = lookTokens.fabShape,
+                    // Material's own container in today's look, which the new one keeps for "pressed".
+                    containerColor = if (lookTokens.look == AppLook.Pqp) {
+                        lookTokens.accentFill
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    },
                     icon = { Icon(PqpIcons.Mic, contentDescription = null) },
                     text = { Text(stringResource(R.string.jam_wall_record_short), fontWeight = FontWeight.Bold) },
                     modifier = Modifier.testTag("jam.wall.record").semantics { contentDescription = label },
@@ -332,7 +342,7 @@ private fun SearchStatus(state: JamWallUiState, onRetry: () -> Unit) {
                 color = colors.error,
                 textAlign = TextAlign.Center,
             )
-            Button(onClick = onRetry, modifier = Modifier.testTag("jam.search.retry")) { Text(stringResource(R.string.jam_retry)) }
+            Button(onClick = onRetry, modifier = Modifier.testTag("jam.search.retry"), colors = pqpButtonColors()) { Text(stringResource(R.string.jam_retry)) }
         }
         JamSearchState.Idle -> Unit
     }
@@ -578,7 +588,7 @@ private fun EmptyWall(onRecord: () -> Unit, canRecord: Boolean) {
         )
         if (canRecord) {
             Spacer(Modifier.height(Spacing.lg))
-            Button(onClick = onRecord, modifier = Modifier.testTag("jam.empty.record")) {
+            Button(onClick = onRecord, modifier = Modifier.testTag("jam.empty.record"), colors = pqpButtonColors()) {
                 Icon(PqpIcons.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.jam_empty_cta), fontWeight = FontWeight.Bold)
@@ -596,7 +606,7 @@ private fun WallMessage(title: String, action: String, onAction: () -> Unit) {
     ) {
         Text(title, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
         Spacer(Modifier.height(Spacing.md))
-        Button(onClick = onAction) { Text(action) }
+        Button(onClick = onAction, colors = pqpButtonColors()) { Text(action) }
     }
 }
 

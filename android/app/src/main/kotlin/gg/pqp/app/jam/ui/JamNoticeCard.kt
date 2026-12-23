@@ -54,6 +54,7 @@ import gg.pqp.app.jam.JamNoticeStore
 import gg.pqp.app.jam.JamNoticeToast
 import gg.pqp.app.jam.JamTakeNotice
 import gg.pqp.app.jam.JamTakeNoticeKind
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Spacing
 import kotlinx.coroutines.delay
@@ -207,7 +208,7 @@ private fun NoticeCard(notice: JamTakeNotice, more: Int, onOpen: () -> Unit, onD
         action = {
             val label = stringResource(if (take) R.string.jam_notice_reply else R.string.jam_notice_open)
             if (take) {
-                Button(onClick = onOpen, contentPadding = ActionPadding, modifier = Modifier.fillMaxWidth().testTag("jam.notice.open")) {
+                Button(onClick = onOpen, contentPadding = ActionPadding, modifier = Modifier.fillMaxWidth().testTag("jam.notice.open"), colors = pqpButtonColors()) {
                     Text(label, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             } else {
@@ -254,6 +255,7 @@ private fun NoticeToast(toast: JamNoticeToast, store: JamNoticeStore, onOpenSong
                 },
                 contentPadding = ActionPadding,
                 modifier = Modifier.fillMaxWidth().testTag("jam.notice.toast.open"),
+                colors = pqpButtonColors(),
             ) { Text(stringResource(R.string.jam_notice_toast_see), maxLines = 2) }
         },
     ) {

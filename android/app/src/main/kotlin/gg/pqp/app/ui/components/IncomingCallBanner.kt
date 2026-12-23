@@ -1,16 +1,27 @@
 package gg.pqp.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -19,14 +30,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import gg.pqp.app.R
+import gg.pqp.app.ui.theme.AppLook
+import gg.pqp.app.ui.theme.LookPage
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
@@ -59,13 +75,16 @@ fun IncomingCallBanner(state: CallState, calls: CallController, modifier: Modifi
                 .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
-            state.incoming.forEach { call ->
-                IncomingCallCard(
-                    call = call,
-                    onAccept = { calls.accept(call.conversationId) },
-                    onDecline = { calls.decline(call.conversationId) },
-                    onDismiss = { calls.dismiss(call.conversationId) },
-                )
+            // A card over the page, on the green strip it hangs from.
+            LookPage {
+                state.incoming.forEach { call ->
+                    IncomingCallCard(
+                        call = call,
+                        onAccept = { calls.accept(call.conversationId) },
+                        onDecline = { calls.decline(call.conversationId) },
+                        onDismiss = { calls.dismiss(call.conversationId) },
+                    )
+                }
             }
         }
     }
@@ -87,9 +106,18 @@ private fun IncomingCallCard(
     val withMicrophone = rememberMicrophoneGate()
     val label = "${call.caller.displayName}: $subtitle"
 
+    val novo = lookTokens.look == AppLook.Pqp
+
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.medium,
+        // One step up from the page in both brightnesses: `surfaceContainer` is
+        // that step in light, and too close to the green around it in dark.
+        color = if (novo && !isSystemInDarkTheme()) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        shape = if (novo) MaterialTheme.shapes.large else MaterialTheme.shapes.medium,
+        border = if (novo) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("call.incoming")
@@ -104,7 +132,10 @@ private fun IncomingCallCard(
             ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(name = call.caller.displayName, url = call.caller.avatarUrl, size = Sizes.avatarRow)
+            Box(contentAlignment = Alignment.Center) {
+                Avatar(name = call.caller.displayName, url = call.caller.avatarUrl, size = Sizes.avatarRow)
+                if (novo) RingingHalo()
+            }
             Spacer(Modifier.width(Spacing.md))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -117,7 +148,8 @@ private fun IncomingCallCard(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    // At a large font "Chamada de grupo recebida" needs the second line.
+                    maxLines = if (novo) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -135,6 +167,7 @@ private fun IncomingCallCard(
                     modifier = Modifier.size(Sizes.iconAction),
                 )
             }
+            if (novo) Spacer(Modifier.width(Spacing.xs))
             FilledIconButton(
                 onClick = onDecline,
                 colors = IconButtonDefaults.filledIconButtonColors(
@@ -159,4 +192,21 @@ private fun IncomingCallCard(
             }
         }
     }
+}
+
+/** The web's ring round a caller's face: it breathes, the face does not. */
+@Composable
+private fun RingingHalo() {
+    val breath by rememberInfiniteTransition(label = "ringing").animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 800), RepeatMode.Reverse),
+        label = "ringing-alpha",
+    )
+    Box(
+        Modifier
+            .requiredSize(Sizes.avatarRow + 6.dp)
+            .alpha(breath)
+            .border(2.dp, lookTokens.online, CircleShape),
+    )
 }

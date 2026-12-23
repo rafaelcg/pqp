@@ -620,6 +620,11 @@ private fun SignedInNav(
         )
     }
 
+    // With no call bar above it, the ringing card is the first thing on the
+    // screen and stands under the clock. The new look only: today's draws it
+    // behind the status bar, and stays as it is.
+    val ringHoldsStatusBar = lookTokens.look == AppLook.Pqp && callState.isRinging && !voiceState.isActive
+
     val onSettingsScreen = nav.currentBackStackEntryAsState().value
         ?.destination?.hasRoute<YouRoute>() == true
 
@@ -650,19 +655,23 @@ private fun SignedInNav(
 
             // Above the NavHost and below the call bar: a ring is not part of any
             // screen, and it must not be hidden by the one that happens to be open.
-            IncomingCallBanner(callState, calls)
+            IncomingCallBanner(
+                callState,
+                calls,
+                if (ringHoldsStatusBar) Modifier.background(lookBarGround()).statusBarsPadding() else Modifier,
+            )
             ConnectionBanner(
                 state = connection,
                 refusedRepeatedly = RealtimeClient.refusedForGood(refusals),
                 onRetry = session.realtime::retryNow,
                 onCheck = { checkingConnection = true },
                 onSignInAgain = session::signOut,
-                modifier = if (voiceState.isActive) Modifier else Modifier.background(lookBarGround()).statusBarsPadding(),
+                modifier = if (voiceState.isActive || ringHoldsStatusBar) Modifier else Modifier.background(lookBarGround()).statusBarsPadding(),
             )
         }
         gg.pqp.app.jam.ui.JamNoticeHost(
             store = jamNotices,
-            topInset = !voiceState.isActive && !connectionBannerShowing,
+            topInset = !voiceState.isActive && !connectionBannerShowing && !ringHoldsStatusBar,
             onOpenSong = { songId ->
                 noticeScope.launch {
                     openJamSongById(nav, session, songId, context, notify = { forwardNotice = it }, openWeb = openWeb)
@@ -674,7 +683,7 @@ private fun SignedInNav(
             modifier = Modifier
                 .weight(1f)
                 .then(
-                    if (voiceState.isActive || connectionBannerShowing || jamNoticeShowing) {
+                    if (voiceState.isActive || connectionBannerShowing || jamNoticeShowing || ringHoldsStatusBar) {
                         Modifier.consumeWindowInsets(WindowInsets.statusBars)
                     } else {
                         Modifier
@@ -1143,14 +1152,16 @@ private fun SignedInNav(
                 composable<FriendsRoute> {
                     val social = SocialRepository.of(session)
                     val emptyTitle = stringResource(R.string.dms_empty_conversation)
-                    gg.pqp.app.social.ui.FriendsScreen(
-                        social = social,
-                        api = session.api,
-                        onOpenConversation = { conversation ->
-                            nav.navigate(ConversationRoute(conversation.channelId, conversation.titleOr(emptyTitle)))
-                        },
-                        onBack = { nav.popBackStack() },
-                    )
+                    LookFrame {
+                        gg.pqp.app.social.ui.FriendsScreen(
+                            social = social,
+                            api = session.api,
+                            onOpenConversation = { conversation ->
+                                nav.navigate(ConversationRoute(conversation.channelId, conversation.titleOr(emptyTitle)))
+                            },
+                            onBack = { nav.popBackStack() },
+                        )
+                    }
                 }
             }
             }

@@ -74,6 +74,7 @@ import gg.pqp.app.core.PermissionsSnapshot
 import gg.pqp.app.core.SessionStore
 import gg.pqp.app.core.serverPermissions
 import gg.pqp.app.ui.components.ChromeDivider
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.components.pqpTopBarColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
@@ -199,6 +200,7 @@ fun BauComposeDialog(
                                 onClick = model::post,
                                 enabled = !state.posting,
                                 modifier = Modifier.padding(end = Spacing.sm).testTag("bau.compose.post"),
+                                colors = pqpButtonColors(),
                             ) {
                                 if (state.posting) {
                                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)

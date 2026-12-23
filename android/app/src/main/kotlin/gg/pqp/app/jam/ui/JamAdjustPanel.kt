@@ -90,8 +90,10 @@ import gg.pqp.app.jam.JamWriteFailure
 import gg.pqp.app.jam.TakeEdits
 import gg.pqp.app.jam.record.JamTakeEdit
 import gg.pqp.app.onboarding.ui.rememberReduceMotion
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -251,9 +253,10 @@ fun JamAdjustBar(
                     onClick = onSave,
                     enabled = edited && !busy,
                     modifier = Modifier.heightIn(min = 44.dp).testTag("jam.adjust.save"),
+                    colors = pqpButtonColors(),
                 ) {
                     if (busy) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.onPrimary)
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = lookTokens.onAccentFill)
                     } else {
                         Text(stringResource(R.string.jam_adjust_save), fontWeight = FontWeight.Bold, softWrap = false)
                     }
