@@ -292,6 +292,10 @@ two looks: this one for `"pqp"`, and its own look for every other value,
 unknown ones included. Builds from before that ignore the key. How it works:
 [`ANDROID_DESIGN.md`](./ANDROID_DESIGN.md), "The new pqp look".
 
+**On iOS.** The same rule: `"pqp"` paints this look, every other value today's
+app, and older builds ignore the key. Two colours are one step off the web's so
+small text reaches 4.5:1. How it works: [`IOS.md`](./IOS.md), "The look".
+
 ## Later stages (upside, not scoped here)
 
 - **User custom themes** as a constrained set of token values. A form, not a stylesheet.
