@@ -22,6 +22,7 @@ import {
   takeInviteRef,
 } from "@/lib/handle-intent";
 import { useTranslation, type MessageKey, type Translator } from "@/lib/i18n";
+import { inviteJoinErrorKey, normalizeInviteCode } from "@/lib/onboarding";
 import {
   createInvite,
   deleteInvite,
@@ -98,17 +99,6 @@ function inviteLinkBase(): string {
 
 function inviteLink(code: string): string {
   return `${inviteLinkBase()}${encodeURIComponent(code)}`;
-}
-
-/** Accepts a bare code or a pasted `/app/invite/<code>` link. */
-function normalizeCode(input: string): string {
-  const segments = input.trim().split(/[/\\]/).filter(Boolean);
-  const last = segments[segments.length - 1] ?? "";
-  try {
-    return decodeURIComponent(last);
-  } catch {
-    return last;
-  }
 }
 
 function formatExpiry(t: Translator["t"], expiresAt: string | null): string {
@@ -323,7 +313,7 @@ export function InvitePanel({
       onClose();
     } catch (err) {
       stashInviteRef(storage, trimmed, ref);
-      setError(err instanceof Error ? err.message : t("invite.join.failed"));
+      setError(t(inviteJoinErrorKey(err)));
     } finally {
       setBusy(false);
     }
@@ -606,7 +596,11 @@ export function InvitePanel({
               </span>
               <Input
                 value={code}
-                onChange={(e) => setCode(normalizeCode(e.target.value))}
+                onChange={(e) => {
+                  setCode(normalizeInviteCode(e.target.value));
+                  // The error was about what was in the box a moment ago.
+                  setError(null);
+                }}
                 placeholder={t("invite.join.placeholder")}
                 autoFocus
               />

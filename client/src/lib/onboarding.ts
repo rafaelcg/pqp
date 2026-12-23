@@ -235,6 +235,24 @@ export function normalizeInviteCode(input: string): string {
 }
 
 /**
+ * What to say when a join fails, in the person's language. The API answers a
+ * dead code in English ("Invite not found", "Invite expired"), so its sentence
+ * is never shown: they all mean "ask for another one". A failure that is not
+ * about the code (offline, rate limited, the API down) must not blame it.
+ */
+export function inviteJoinErrorKey(error: unknown): MessageKey {
+  if (
+    !(error instanceof ApiError) ||
+    error.status >= 500 ||
+    error.status === 429 ||
+    error.status === 401
+  ) {
+    return "invite.join.retry";
+  }
+  return /banned/i.test(error.message) ? "invite.join.banned" : "invite.join.failed";
+}
+
+/**
  * What the room step's invite door ended in.
  *
  * - `opened`: joined, and the room is open behind the wizard. Finish.

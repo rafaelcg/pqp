@@ -624,7 +624,7 @@ test("captures the design council screens", async ({ browser }) => {
       await page.keyboard.press("Escape");
       // A confirm dialog in place: deleting your own message.
       await page.getByText(PAPO.find(([who]) => who === VIEWER)![1]).click({ button: "right" });
-      await page.getByRole("menuitem", { name: "Excluir mensagem" }).click();
+      await page.getByRole("menuitem", { name: "Apagar mensagem" }).click();
       await expect(page.getByRole("dialog")).toBeVisible();
       await page.waitForTimeout(400);
       await shoot(page, `18-confirm-dialog-${theme}`);
@@ -1037,7 +1037,7 @@ test("captures the design council screens", async ({ browser }) => {
         await hideDevBanner(phonePage);
       }
       await phonePage.getByText(PAPO.find(([who]) => who === VIEWER)![1]).click({ button: "right" });
-      await phonePage.getByRole("menuitem", { name: "Excluir mensagem" }).click();
+      await phonePage.getByRole("menuitem", { name: "Apagar mensagem" }).click();
       await expect(phonePage.getByRole("dialog")).toBeVisible();
       await phonePage.waitForTimeout(500);
       await shoot(phonePage, `19-phone-sheet-${theme}`);

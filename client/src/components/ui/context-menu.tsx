@@ -238,7 +238,7 @@ export function ContextMenu({
   // The sheet rises under the cursor that asked for it, where a floating menu
   // opens beside it. Radix selects whatever item a button is let go over, so
   // on a narrow window the release of the right-click that opened the sheet
-  // chose a row nobody pressed ("Excluir" sits in that list). The press that
+  // chose a row nobody pressed ("Apagar" sits in that list). The press that
   // opened the sheet is spent: its release selects nothing. A finger never
   // gets here, since its release goes to the row it went down on.
   const openingPressRef = useRef(false);
