@@ -52,6 +52,7 @@ import {
   CALL_CONTROL_REDESIGN,
   CALL_TILE_REDESIGN,
   PHONE_TILE,
+  PHONE_TILE_GAP,
   PHONE_TILE_ICON,
   TILE_BUTTON_REDESIGN,
   TILE_GLASS_REDESIGN,
@@ -4880,6 +4881,9 @@ export function CallControls({
               // the tiles under it stayed right. Full width here puts it back
               // against the same left edge as the message below it.
               "w-full @min-[35rem]:w-auto",
+              // Text at 200% on a phone: the names are in the chat's header
+              // and on the pictures, and the line is worth more to the picture.
+              phoneBar && "@max-[16rem]:hidden",
               // Sized to its content: what the row has spare goes to the
               // pill, and past the pill's cap to the gap before the tiles.
               pushToTalk
@@ -4931,11 +4935,16 @@ export function CallControls({
               cn("max-w-full flex-wrap justify-center gap-0.5 rounded-[1.625rem] bg-ink-2/90 px-1.5 py-1.5 shadow-lg ring-1 ring-ink-4/60 backdrop-blur", CALL_BAR_REDESIGN, "redesign:gap-1")
             : cn("max-w-full flex-wrap justify-center gap-2 rounded-[1.625rem] bg-ink-2/90 px-2.5 py-1.5 shadow-lg ring-1 ring-ink-4/60 backdrop-blur @max-[40rem]:gap-1", CALL_BAR_REDESIGN, "redesign:px-2 redesign:py-2"),
         // The last word on the phone: the whole width, one row, never two.
-        phoneBar && "@container w-full flex-nowrap justify-between gap-1 @max-[40rem]:gap-1 @max-[24rem]:gap-1 redesign:gap-1 redesign:px-1.5 redesign:py-1.5",
+        phoneBar && cn("@container w-full flex-nowrap justify-between redesign:px-1.5 redesign:py-1.5", PHONE_TILE_GAP),
         phoneBar && collapsed && "redesign:px-0 redesign:py-0",
+        // Beside the people (a window from 35rem of bar up to the desktop
+        // frame, or 200% zoom) the row has a width of its own. It is a size
+        // container, so an automatic width came out as nothing and pushed
+        // every control, hang-up included, off the right edge.
+        phoneBar && collapsed && "@min-[35rem]:w-[min(416px,100%)]",
         // Floating over the picture, everything around it shrinks to fit, and
         // tiles that share a row have no width of their own to fit to.
-        phoneBar && !collapsed && "w-[min(416px,calc(100vw-24px))]",
+        phoneBar && !collapsed && "w-[min(416px,100cqw)]",
       )}
     >
       {/* Every control in this bar used to carry a `title` beside its
@@ -4972,7 +4981,7 @@ export function CallControls({
               rather than flicking to "unmuted" for a frame and snapping back
               on the next roster. The wrapper span is what the tooltip
               hovers, since a disabled button drops pointer events. */}
-          <span className={cn("inline-flex", phoneBar && "min-w-[44px] flex-1 basis-0")}>
+          <span className={cn("inline-flex", phoneBar && "min-w-0 flex-1 basis-0")}>
             <button
               type="button"
               aria-pressed={micShownOff}
@@ -5297,7 +5306,7 @@ export function CallControls({
         </Tooltip>
       )}
       {appsOnBar && !appsFolded && (
-        <span ref={callAppsAnchor} className={cn("inline-flex", phoneBar && "min-w-[44px] flex-1 basis-0")}>
+        <span ref={callAppsAnchor} className={cn("inline-flex", phoneBar && "min-w-0 flex-1 basis-0")}>
           <Tooltip
             label={t("apps.name")}
             detail={callApps.running ? t("apps.launcher.running") : undefined}

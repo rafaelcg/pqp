@@ -425,6 +425,29 @@ export function appColumnStageTarget(
   return Math.min(picture, Math.round(container * share));
 }
 
+/** The last two or three messages, above the message box, on a phone. */
+export const PHONE_CALL_CHAT_LINES_PX = 140;
+
+/**
+ * An upright phone in a call with pictures, under the redesign, before anybody
+ * drags. The stage's own rule left the chat exactly its header and its message
+ * box, which there also holds the call's controls, so a message sent in the
+ * call could not be read. Here the last messages get a place first and the
+ * picture takes the rest, up to half the pane.
+ *
+ * With little room (a small phone, 200% text) the messages give way before the
+ * picture does, and neither ever pushes the controls off the screen.
+ */
+export function phoneCallStageTarget(container: number, chatNeed: number): number {
+  const room = Math.max(0, container - CALL_SPLIT_DIVIDER_PX - chatNeed);
+  return Math.round(
+    Math.max(
+      Math.min(room, MIN_STAGE_HEIGHT_PX),
+      Math.min(room - PHONE_CALL_CHAT_LINES_PX, container / 2),
+    ),
+  );
+}
+
 /** Below this column height the tile's share of it shrinks (`appColumnStageTarget`). */
 export const APP_COLUMN_SHORT_PX = 600;
 

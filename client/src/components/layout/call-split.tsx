@@ -35,6 +35,7 @@ import {
   clampSplit,
   fitToPictureDelta,
   nudgeSplit,
+  phoneCallStageTarget,
   redesignCallSide,
   effectiveOrientation,
   resolveCollapsed,
@@ -544,8 +545,27 @@ export function CallSplit({
   // off the screen, which is the whole thing this is for. There the stage
   // simply takes under half and there is no divider to offer.
   const phoneShort = phoneNarrow && !resizable && container > 0;
+  // A phone in an ordinary call under the redesign: see `phoneCallStageTarget`.
+  // Not while the controls float on the picture (held sideways): there the
+  // picture has the screen.
+  const barFloats = useStageBarFloats(stagePaneRef);
+  const phoneCall =
+    (kind === "room" || kind === "dm") &&
+    !appColumn.active &&
+    shape === "expanded" &&
+    collapsed === "none" &&
+    !sideBySide &&
+    !barFloats &&
+    fraction === null &&
+    chatNeed > 0 &&
+    container > 0 &&
+    width > 0 &&
+    width < PHONE_PANE_MAX_WIDTH_PX;
   const sizedByChoice =
-    (resizable && (fraction !== null || phoneFloor)) || phoneShort || appDefault;
+    (resizable && (fraction !== null || phoneFloor)) ||
+    phoneShort ||
+    appDefault ||
+    phoneCall;
   // A stage still on its own height rule that leaves the composer too little
   // room. Held at the height it had when that happened, and released only once
   // that height fits again, rather than re-measured: once the pane sizes it,
@@ -560,7 +580,6 @@ export function CallSplit({
   // and the chat takes what is left. Squeezing it for the composer shrank
   // it to nothing. The music bar is the exception, and the stage's own
   // height rule takes care of it (`--chat-music-h` below).
-  const barFloats = useStageBarFloats(stagePaneRef);
   const canSqueeze =
     !sizedByChoice &&
     !sideBySide &&
@@ -628,6 +647,8 @@ export function CallSplit({
         : // No divider and no minimums to share: the composer keeps what it
           // needs, the stage takes the rest.
           Math.max(0, Math.min(squeezedFrom ?? 0, container - chatNeed))
+      : phoneCall
+      ? phoneCallStageTarget(container, chatNeed)
       : phoneShort
       ? phoneShortStageHeight(container)
       : appDefault
@@ -1093,8 +1114,8 @@ function SplitDivider({
             // boundary with the two collapse buttons now, and a child claiming
             // the whole length of its own parent would push them off the end.
             sideBySide
-              ? "w-5 flex-1 cursor-col-resize border-x border-y-0 before:inset-y-0 before:-inset-x-1.5"
-              : "h-5 flex-1 cursor-row-resize before:inset-x-0 before:-inset-y-1.5",
+              ? "w-5 flex-1 cursor-col-resize border-x border-y-0 before:inset-y-0 before:-inset-x-1.5 redesign:w-[20px]"
+              : "h-5 flex-1 cursor-row-resize before:inset-x-0 before:-inset-y-1.5 redesign:h-[20px]",
             dragging ? "bg-accent/25" : "hover:bg-ink-3",
             // Under the redesign the bar is a hairline, the way an editor's
             // pane edge is: 1px of border inside the same 20px hit area (so
@@ -1131,7 +1152,9 @@ function SplitDivider({
           <span
             aria-hidden="true"
             className={cn(
-              "rounded-full transition-colors redesign:hidden",
+              // A finger has no cursor or tooltip to say it moves, so the
+              // grip stays there under the redesign too.
+              "rounded-full transition-colors redesign:hidden redesign:pointer-coarse:block redesign:pointer-coarse:bg-[color:var(--color-border-strong)]",
               sideBySide ? "h-14 w-1.5" : "h-1.5 w-14",
               dragging ? "bg-accent" : "bg-paper-muted/60 group-hover:bg-paper",
             )}

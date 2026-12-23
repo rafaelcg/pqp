@@ -27,13 +27,17 @@ export const CALL_CONTROL_REDESIGN = {
 } as const;
 
 /**
- * THE PHONE'S BAR: six tiles share one row at 360 px, each at least 44 px of
- * finger, with the name under the picture. In pixels, not rem: at 200% text a
+ * THE PHONE'S BAR: six tiles share one row from 320 px up, each at least 44 px
+ * of finger there, with the name under the picture. They share what the row
+ * has and never ask for more, so with 200% text on the smallest phone a tile
+ * goes a few pixels under 44 rather than pushing hang-up off the edge. In pixels, not rem: at 200% text a
  * tile that grew with the letters pushed hang-up onto a second row, and a
  * tile's name is hidden there instead (it stays its accessible name).
  */
 export const PHONE_TILE =
-  "h-[52px] min-w-[44px] flex-1 basis-0 flex-col gap-0.5 rounded-[16px]";
+  "h-[52px] min-w-0 flex-1 basis-0 flex-col gap-0.5 rounded-[16px]";
+/** The row's gap: 4 px, giving way to the tiles where the row is short of them. */
+export const PHONE_TILE_GAP = "gap-[clamp(1px,calc((100cqw-300px)/10),4px)]";
 export const PHONE_TILE_ICON = "h-[22px] w-[22px] redesign:h-[22px] redesign:w-[22px]";
 
 /** The floating bar on the open stage: a popover's surface, edge and lift. */
