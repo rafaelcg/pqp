@@ -85,9 +85,11 @@ import gg.pqp.app.ui.screens.ChatLanding
 import gg.pqp.app.ui.screens.ChatMessageAction
 import gg.pqp.app.ui.screens.ChatScreen
 import gg.pqp.app.ui.screens.ComposerNoticeBar
+import gg.pqp.app.ui.theme.AppLook
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 
 /**
  * One post on a phone (UX §2.4, mock 08): full screen, the question first,
@@ -175,6 +177,7 @@ fun ForumPostScreen(
                 Column {
                     state.acceptedAnswer?.let { answer ->
                         SolutionCard(
+                            authorId = answer.authorId,
                             authorName = answer.authorName,
                             excerpt = answer.excerpt,
                             deleted = answer.deleted,
@@ -447,6 +450,7 @@ private fun ResolvedBadge() {
 /** The green "Solução" card under the question (UX §2.4 #25). */
 @Composable
 private fun SolutionCard(
+    authorId: String?,
     authorName: String?,
     excerpt: String?,
     deleted: Boolean,
@@ -499,7 +503,14 @@ private fun SolutionCard(
         }
         Row(verticalAlignment = Alignment.Top) {
             val name = authorName ?: stringResource(R.string.forum_deleted_author)
-            Avatar(name = name, url = null, size = 20.dp, cornerRadius = 5.dp)
+            Avatar(
+                name = name,
+                url = null,
+                size = 20.dp,
+                cornerRadius = 5.dp,
+                // Today's look has always coloured this one by name.
+                seed = authorId?.takeIf { lookTokens.look == AppLook.Pqp } ?: name,
+            )
             Spacer(Modifier.width(Spacing.sm))
             Text(
                 text = androidx.compose.ui.text.buildAnnotatedString {

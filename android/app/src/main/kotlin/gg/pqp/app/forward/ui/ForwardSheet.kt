@@ -323,7 +323,7 @@ private fun ServerHeader(group: ForwardServerGroup) {
             bottom = Spacing.xs,
         ),
     ) {
-        Avatar(name = group.serverName, url = group.iconUrl, size = 20.dp, cornerRadius = 6.dp)
+        Avatar(name = group.serverName, url = group.iconUrl, size = 20.dp, cornerRadius = 6.dp, place = true)
         Spacer(Modifier.width(Spacing.sm))
         Text(
             text = group.serverName.uppercase(),

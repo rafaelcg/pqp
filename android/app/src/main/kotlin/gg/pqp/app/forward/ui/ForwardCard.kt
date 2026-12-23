@@ -119,6 +119,7 @@ fun ForwardCardContent(
                 url = model.serverIconUrl,
                 size = 20.dp,
                 cornerRadius = 6.dp,
+                place = true,
             )
             Spacer(Modifier.size(Spacing.sm))
             Text(

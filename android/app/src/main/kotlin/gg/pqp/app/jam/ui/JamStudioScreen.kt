@@ -127,6 +127,7 @@ import gg.pqp.app.jam.record.StudioNotice
 import gg.pqp.app.jam.record.StudioPhase
 import gg.pqp.app.onboarding.ui.rememberReduceMotion
 import gg.pqp.app.ui.components.ChromeDivider
+import gg.pqp.app.ui.components.PqpSwitch
 import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.components.pqpTopBarColors
 import gg.pqp.app.ui.theme.PqpIcons
@@ -798,7 +799,7 @@ private fun CountInRow(model: JamStudioViewModel, ui: JamStudioUi) {
                 Text(stringResource(R.string.jam_rec_count_in), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(stringResource(R.string.jam_rec_count_in_hint), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
             }
-            androidx.compose.material3.Switch(
+            PqpSwitch(
                 checked = on,
                 onCheckedChange = { model.setCountIn(if (it) 1 else 0) },
                 modifier = Modifier.testTag("jam.studio.countIn"),

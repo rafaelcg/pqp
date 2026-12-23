@@ -457,6 +457,7 @@
 
     <!-- Conversations -->
     <string name="dms_title">Messages</string>
+    <string name="dms_missed_call">📞 Missed call</string>
     <string name="dms_empty">No conversations yet. Start one and it shows up here.</string>
     <string name="dms_new">New message</string>
     <string name="dms_no_messages">No messages yet</string>

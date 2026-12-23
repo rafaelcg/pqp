@@ -65,6 +65,7 @@ class LookTokensTest {
             assertEquals(Palette.Signal, t.speaking)
             assertNull("a monogram takes its owner's colour", t.monogram)
             assertEquals(Palette.InkDeep, t.onMonogram)
+            assertEquals(Palette.InkDeep, t.onPerson)
             assertTrue(t.sectionCaps)
             assertEquals(PqpTypography.labelSmall, t.sectionStyle)
             assertEquals(RoundedCornerShape(10.dp), t.rowShape)
@@ -139,6 +140,31 @@ class LookTokensTest {
                             println("%-5s %-5s %-22s %.2f".format(if (dark) "dark" else "light", where, "$name on mention row", r))
                             if (r < 4.5) low += "$dark $name on mention row %.2f".format(r)
                         }
+                }
+            }
+        }
+        assertEquals(emptyList<String>(), low)
+    }
+
+    /** The speaking ring, and what a switch is told apart by (`PqpSwitch`). */
+    @Test
+    fun `every edge of the new look reads at 3 to 1`() {
+        val low = mutableListOf<String>()
+        listOf(true, false).forEach { dark ->
+            val paint = lookPaint(AppLook.Pqp, dark)
+            listOf("page" to paint.page, "frame" to paint.frame).forEach { (where, ground) ->
+                val s = ground.scheme
+                val t = ground.tokens
+                listOf(
+                    Triple("speaking on ground", t.speaking, s.surface),
+                    Triple("speaking on container", t.speaking, s.surfaceContainer),
+                    Triple("switch on, edge", s.primary, s.surface),
+                    Triple("switch on, knob", t.onAccentFill, t.accentFill),
+                    Triple("switch off, edge", s.onSurfaceVariant, s.surface),
+                    Triple("switch off, knob", s.onSurfaceVariant, s.surfaceContainerHigh),
+                ).forEach { (name, ink, on) ->
+                    val r = ratio(ink, on)
+                    if (r < 3.0) low += "$dark $where $name %.2f".format(r)
                 }
             }
         }

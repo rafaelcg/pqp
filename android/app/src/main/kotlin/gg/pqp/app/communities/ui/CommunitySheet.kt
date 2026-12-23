@@ -32,7 +32,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -67,6 +66,7 @@ import gg.pqp.app.core.ApiException
 import gg.pqp.app.core.Backend
 import gg.pqp.app.core.ServerSummary
 import gg.pqp.app.social.ui.pqpSheetShape
+import gg.pqp.app.ui.components.PqpSwitch
 import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
@@ -508,7 +508,7 @@ private fun SwitchRow(
                 )
             }
             Spacer(Modifier.width(Spacing.md))
-            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+            PqpSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
         }
         if (note != null) {
             Text(

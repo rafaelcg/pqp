@@ -70,6 +70,7 @@ import gg.pqp.app.jam.JamWho
 import gg.pqp.app.onboarding.ui.rememberReduceMotion
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlinx.coroutines.launch
 
 /** What a tile needs to take part in the tile-to-song shared element transition; null where there is none. */
@@ -276,11 +277,11 @@ fun JamTile(
                         text = pluralStringResource(R.plurals.jam_requests_count, waiting, waiting),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.ExtraBold,
-                        color = colors.onPrimary,
+                        color = lookTokens.onAccentFill,
                         maxLines = 1,
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(colors.primary)
+                            .background(lookTokens.accentFill)
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                             .testTag("jam.tile.waiting.${song.id}"),
                     )
@@ -290,10 +291,10 @@ fun JamTile(
                         text = stringResource(R.string.jam_tile_new),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = colors.onPrimary,
+                        color = lookTokens.onAccentFill,
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(colors.primary)
+                            .background(lookTokens.accentFill)
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                     )
                 }

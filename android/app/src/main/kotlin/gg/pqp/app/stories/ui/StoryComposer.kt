@@ -30,7 +30,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -87,6 +86,7 @@ import gg.pqp.app.stories.editor.StoryBaseImage
 import gg.pqp.app.stories.editor.StoryBaseVideo
 import gg.pqp.app.stories.editor.StoryEditor
 import gg.pqp.app.stories.storyAudiences
+import gg.pqp.app.ui.components.PqpSwitch
 import gg.pqp.app.ui.theme.Palette
 import gg.pqp.app.ui.theme.Spacing
 import kotlinx.coroutines.async
@@ -753,7 +753,7 @@ private fun AudienceSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(checked = replies, onCheckedChange = onReplies, modifier = Modifier.testTag("stories.audience.replies"))
+                PqpSwitch(checked = replies, onCheckedChange = onReplies, modifier = Modifier.testTag("stories.audience.replies"))
             }
             Button(
                 onClick = onPost,

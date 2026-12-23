@@ -294,7 +294,9 @@ The rule now is the iOS client's: **hue is derived from a stable djb2 hash of a
 seed; saturation and value are fixed at 0.55 / 0.82.** Every monogram in the app
 is therefore a bright colour of the same weight with `InkDeep` initials on it,
 so a list reads as one designed set. The same person is the same colour on every
-screen, between launches, and on iOS when the seed is the same id.
+screen and between launches. It is NOT the iOS colour, as this once said: today's
+look keeps 32 bits of the hash and iOS keeps 64. The new look uses `personColor`,
+which is iOS's own.
 
 djb2 rather than `String.hashCode` because `hashCode` clusters on short similar
 strings, and a server list of near-identical names came out three shades of one
@@ -650,7 +652,8 @@ on the web arrives when the app comes to the front. All of it is in
 **Rules.** Green is the frame, never the page. A mention and a running app are
 yellow. Danger, and "Sem som" beside a running share, are the coral. The lime
 is for what can be pressed or is on. `LookTokensTest` measures every text pair
-at 4.5:1, in both brightnesses, on the ground it is drawn on.
+at 4.5:1, in both brightnesses, on the ground it is drawn on, and the speaking
+ring and the switch at 3:1.
 
 **A filled button is lime with dark ink, in both brightnesses.** Material's
 `Button` takes `primary`, which in light is the dark green made for text, so
@@ -665,6 +668,18 @@ every picture, and the tile of whoever speaks takes the ring. "Transmitindo sem
 som" is a filled coral tag that waits a second and a half, since the phone's
 sound joins after the picture. A ringing call is a card in the page's colours
 hanging under the clock, with the web's breathing ring round the caller.
+
+**A person with no picture** has their own colour, the one iOS gives them:
+`personColor(userId)`, dark ink on it. A server stays on the neutral plate
+(`Avatar(place = true)`), so always pass the user id as `seed` for a person and
+`place = true` for a server.
+
+**A switch** is `PqpSwitch`, never Material's `Switch`: lime with a dark knob
+when on, and an edge that can be seen when off.
+
+**At a large font** the bottom bar stops growing at 150%, sooner on a
+narrow phone, and the tabs of Amigos
+become as wide as their words and scroll.
 
 **A group with no picture** shows two faces with one initial each, the front one
 ringed in the ground's colour, so neither letter is cut.

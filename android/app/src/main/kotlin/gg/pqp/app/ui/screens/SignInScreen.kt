@@ -94,7 +94,7 @@ private fun InviteHeader(preview: InvitePreview, modifier: Modifier = Modifier) 
         modifier = modifier.riseIn(delayMillis = 60),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(name = preview.serverName, url = preview.iconUrl, size = 48.dp, cornerRadius = 13.dp)
+        Avatar(name = preview.serverName, url = preview.iconUrl, size = 48.dp, cornerRadius = 13.dp, place = true)
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f, fill = false)) {
             Text(

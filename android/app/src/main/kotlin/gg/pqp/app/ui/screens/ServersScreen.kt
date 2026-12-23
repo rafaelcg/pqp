@@ -536,6 +536,7 @@ private fun ServerRow(
                 size = Sizes.avatarServer,
                 cornerRadius = 14.dp,
                 seed = server.id,
+                place = true,
             )
             // Channel unread, at the icon's other corner (the Baú owns the top one):
             // a lime count when somebody pinged this person, otherwise a dot.

@@ -117,6 +117,7 @@ import gg.pqp.app.core.runSuspendCatching
 import gg.pqp.app.push.VisibleChannel
 import gg.pqp.app.reports.ReportTarget
 import gg.pqp.app.reports.ui.ReportSheet
+import gg.pqp.app.social.MissedCallText
 import gg.pqp.app.ui.chat.ChanceCard
 import gg.pqp.app.ui.chat.ComposerTarget
 import gg.pqp.app.ui.chat.DayLabel
@@ -1552,7 +1553,7 @@ private fun MessageRow(
                 }
                 if (shownBody.isNotEmpty() || message.editedAt != null) {
                     MessageBody(
-                        body = shownBody,
+                        body = MissedCallText.shown(shownBody, stringResource(R.string.dms_missed_call)),
                         editedMark = message.editedAt?.let { stringResource(R.string.chat_edited) },
                         selfUsername = selfUsername,
                     )
@@ -2505,7 +2506,10 @@ private fun PinnedSheet(
                                     Spacer(Modifier.height(Spacing.xs))
                                     ForwardCard(forward)
                                 } else {
-                                    MessageBody(body = message.body, selfUsername = selfUsername)
+                                    MessageBody(
+                                        body = MissedCallText.shown(message.body, stringResource(R.string.dms_missed_call)),
+                                        selfUsername = selfUsername,
+                                    )
                                 }
                             }
                             if (canUnpin) {

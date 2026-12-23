@@ -442,6 +442,7 @@
 
     <!-- Conversas -->
     <string name="dms_title">Mensagens</string>
+    <string name="dms_missed_call">📞 Chamada perdida</string>
     <string name="dms_empty">Nenhuma conversa ainda. Começa uma e ela aparece aqui.</string>
     <string name="dms_new">Nova mensagem</string>
     <string name="dms_no_messages">Sem mensagens ainda</string>
