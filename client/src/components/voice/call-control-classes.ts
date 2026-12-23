@@ -26,6 +26,16 @@ export const CALL_CONTROL_REDESIGN = {
   pipDock: "redesign:ring-[color:var(--call-dock-pip-ring)]",
 } as const;
 
+/**
+ * THE PHONE'S BAR: six tiles share one row at 360 px, each at least 44 px of
+ * finger, with the name under the picture. In pixels, not rem: at 200% text a
+ * tile that grew with the letters pushed hang-up onto a second row, and a
+ * tile's name is hidden there instead (it stays its accessible name).
+ */
+export const PHONE_TILE =
+  "h-[52px] min-w-[44px] flex-1 basis-0 flex-col gap-0.5 rounded-[16px]";
+export const PHONE_TILE_ICON = "h-[22px] w-[22px] redesign:h-[22px] redesign:w-[22px]";
+
 /** The floating bar on the open stage: a popover's surface, edge and lift. */
 export const CALL_BAR_REDESIGN =
   "redesign:bg-[color:var(--call-bar-bg)] redesign:ring-[color:var(--call-bar-border)] redesign:shadow-[var(--call-bar-shadow)] redesign:backdrop-blur-none";

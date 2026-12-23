@@ -5,6 +5,7 @@ import {
   PANE_HEADER_REDESIGN,
   PANE_HEADER_TITLE_REDESIGN,
 } from "@/components/ui/pane-header";
+import { OpenNavBadge, OpenNavGlyph, useOpenNavLabel } from "@/components/layout/phone-menu";
 import type { AuthorGoneCheck } from "@/hooks/use-confirmed-gone-authors";
 import {
   forumTagIconEmoji,
@@ -307,6 +308,7 @@ export function ForumPane({
   onDroppedFilesTaken,
 }: ForumPaneProps) {
   const { t } = useTranslation();
+  const navLabel = useOpenNavLabel(t("chrome.openNav"));
   const forumId = channel.id;
   const isPhone = useMediaQuery(BELOW_MD_QUERY);
 
@@ -1225,14 +1227,17 @@ export function ForumPane({
       <button
         type="button"
         className={cn(
-          "grid h-11 w-11 shrink-0 place-items-center rounded-[var(--radius-control)] hover:bg-surface-2 md:hidden",
+          "relative grid h-11 w-11 shrink-0 place-items-center rounded-[var(--radius-control)] hover:bg-surface-2 md:hidden",
           PANE_HEADER_NAV_REDESIGN,
           "redesign:md:hidden",
         )}
-        aria-label={t("chrome.openNav")}
+        aria-label={navLabel}
         onClick={onOpenNav}
       >
-        <IconSwap off={MenuIcon} on={ListIcon} kind="symbol" offClassName="h-5 w-5" />
+        <OpenNavGlyph>
+          <IconSwap off={MenuIcon} on={ListIcon} kind="symbol" offClassName="h-5 w-5" />
+        </OpenNavGlyph>
+        <OpenNavBadge />
       </button>
       <div className="flex min-w-0 flex-1 items-center gap-2 redesign:gap-3">
         {compactList ? (

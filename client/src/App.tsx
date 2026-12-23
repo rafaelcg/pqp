@@ -182,6 +182,13 @@ import {
 import type { ProfileModerationContext } from "@/components/user/profile-relations";
 import { HeaderSearch } from "@/components/search/header-search";
 import { ServerRail } from "@/components/layout/server-rail";
+import {
+  OpenNavBadge,
+  openNavLabel,
+  PhoneMenuProvider,
+  usePhoneMenu,
+  type PhoneMenuNav,
+} from "@/components/layout/phone-menu";
 import { AgeGateDialog } from "@/components/user/age-gate-dialog";
 import { CargosHint } from "@/components/layout/cargos-hint";
 import {
@@ -707,6 +714,7 @@ import {
   usePhoneWidth,
   type PhoneTab,
 } from "@/lib/phone-tabs";
+import { menuWaiting } from "@/lib/phone-menu";
 import { PhoneTabBar } from "@/components/conversations/phone-tab-bar";
 import {
   PhoneServersScreen,
@@ -859,6 +867,7 @@ import { applyMemberStatuses, mergeMemberStatuses } from "@/lib/member-roster";
 import {
   useChannelNotifications,
   useNotifyOfferReady,
+  useNotificationState,
 } from "@/hooks/use-notifications";
 import { useCustomStatus } from "@/hooks/use-custom-status";
 import { useUserStatus } from "@/hooks/use-status";
@@ -11486,6 +11495,25 @@ function MainAppContent({
   );
   const [phoneServersOpen, setPhoneServersOpen] = useState(false);
 
+  /**
+   * THE PHONE MENU (the redesign, below `md`): the rail leaves the page and
+   * lives in the menu, beside the channel list. With the bottom tabs on, that
+   * same menu IS the Servidores tab, so there is one way to the servers and
+   * not two (`docs/DESIGN.md`, "The phone").
+   */
+  const phoneMenu = redesign && phoneWidth;
+  const notificationsNow = useNotificationState();
+  const phoneShellRef = useRef<HTMLDivElement | null>(null);
+  /** Where the Servidores tab returns to from the conversations. */
+  const lastServerIdRef = useRef<string | null>(null);
+  if (selectedServerId) {
+    lastServerIdRef.current = selectedServerId;
+  }
+  const phoneMenuServerId =
+    servers.find((server) => server.id === lastServerIdRef.current)?.id ??
+    servers[0]?.id ??
+    null;
+
   /** A tab was tapped: remember it, and show that tab's root screen. */
   const selectPhoneTab = useCallback(
     (tab: PhoneTab) => {
@@ -11499,6 +11527,13 @@ function MainAppContent({
           selectHome();
         }
         setMobileNavOpen(true);
+      } else if (tab === "servidores" && phoneMenu && phoneMenuServerId) {
+        setPhoneServersOpen(false);
+        if (selection.kind !== "server") {
+          setSelection({ kind: "server", serverId: phoneMenuServerId });
+          void loadChannels(phoneMenuServerId);
+        }
+        setMobileNavOpen(true);
       } else if (tab === "servidores") {
         setPhoneServersOpen(true);
         setMobileNavOpen(false);
@@ -11507,7 +11542,7 @@ function MainAppContent({
         setMobileNavOpen(false);
       }
     },
-    [selection.kind, selectHome],
+    [selection.kind, selectHome, phoneMenu, phoneMenuServerId, loadChannels],
   );
 
   // The first time the phone shell is on screen, open the landing tab on its
@@ -11516,6 +11551,8 @@ function MainAppContent({
   // boot to finish its own first navigation (the first server's landing
   // channel opens on the first ready socket), or that would land on top.
   const phoneLandedRef = useRef(false);
+  /** The same fact as state: until it lands, Back is nobody's. */
+  const [phoneLanded, setPhoneLanded] = useState(false);
   // Set further down, once the party facts are known: a live party's own
   // phone layout outranks the tabs, so the landing must not open a list on
   // top of the film.
@@ -11540,6 +11577,7 @@ function MainAppContent({
         return;
       }
       phoneLandedRef.current = true;
+      setPhoneLanded(true);
       // The path the page was OPENED on, not where the app has routed since.
       const opened = phoneOpenedPathRef.current;
       const openedOnConversation = /^\/app\/dm\/[^/]+/.test(opened);
@@ -11569,6 +11607,33 @@ function MainAppContent({
         });
       }
     : null;
+
+  // A live party's phone layout has no tabs; the menu is a drawer there.
+  const phoneMenuTabs = phoneShellAllowed && !phonePartyLayout;
+  /** One of the tabs' own root screens is up: nothing to go back to. */
+  const phoneAtRoot =
+    !directoryOpen &&
+    !whatsNewOpen &&
+    (phoneTab === "tu" || phoneServersOpen || mobileNavOpen);
+  usePhoneMenu({
+    root: phoneShellRef,
+    enabled: phoneMenu && bootstrapReady,
+    open: mobileNavOpen,
+    tabs: phoneMenuTabs,
+    holdsBack: phoneMenuTabs ? phoneLanded && !phoneAtRoot : mobileNavOpen,
+    routed: () => routeRef.current ?? "",
+    onOpen: () => setMobileNavOpen(true),
+    onClose: () => setMobileNavOpen(false),
+    onBack: () => {
+      if (directoryOpen) {
+        setDirectoryOpen(false);
+      } else if (whatsNewOpen) {
+        setWhatsNewOpen(false);
+      } else {
+        setMobileNavOpen(phoneMenuTabs);
+      }
+    },
+  });
 
   // Read before the early returns below, for `musicBarInComposer`.
   const stageDrawsMusic = useStageMusicPanel(voiceState.voiceChannelId);
@@ -12171,6 +12236,33 @@ function MainAppContent({
     (phoneTab === "tu" ||
       (phoneTab === "servidores" && (phoneServersOpen || mobileNavOpen)) ||
       (phoneTab === "conversas" && mobileNavOpen));
+
+  // The Conversas tab is the conversations' own screen: the list alone, with
+  // no rail beside it. Everywhere else the menu is rail and list together.
+  const phoneListAlone =
+    phoneShell && selection.kind === "dm" && !whatsNewOpen;
+  const phoneMenuNav: PhoneMenuNav | null = phoneMenu
+    ? {
+        back: phoneShell,
+        waiting: menuWaiting({
+          serverIds: servers.map((server) => server.id),
+          openServerId: selectedServerId,
+          serverUnread,
+          serverBauUnread: communityHomeUnreadByServer,
+          isServerMuted: (serverId) =>
+            resolveNotificationLevel(notificationsNow, serverId, null) === "none",
+          conversations,
+          conversationUnread: unread,
+          openConversationId: selection.kind === "dm" ? selectedChannelId : null,
+          isConversationMuted: (channelId) =>
+            resolveNotificationLevel(notificationsNow, null, channelId) === "none",
+          requests: waitingOnYou({
+            friendRequests: friends.data.incoming.length,
+            pendingDepoimentos: friends.pendingDepoimentos.length,
+          }),
+        }),
+      }
+    : null;
 
   // The old look's: the redesign draws no unsolicited strip.
   const partyNewcomerStrip =
@@ -13315,7 +13407,7 @@ function MainAppContent({
         <button
           type="button"
           className={cn("relative mr-2 shrink-0 rounded-md p-1.5 hover:bg-ink-3 md:hidden", PANE_HEADER_ACTION_REDESIGN, "redesign:mr-0 redesign:flex redesign:items-center redesign:justify-center redesign:p-0 redesign:md:hidden")}
-          aria-label={phoneShell ? t("phoneTabs.back") : t("chrome.openNav")}
+          aria-label={openNavLabel(phoneMenuNav, t, phoneShell ? t("phoneTabs.back") : t("chrome.openNav"))}
           data-phone-back={phoneShell ? "" : undefined}
           onClick={() => setMobileNavOpen(true)}
         >
@@ -13327,13 +13419,15 @@ function MainAppContent({
           {/* On a narrow window without the phone tabs the rail (and the
               update indicator at its foot) is behind this button: a dot says
               there is something in there. */}
-          {!phoneShell && updateOffered && (
+          <OpenNavBadge
+            fallback={!phoneShell && updateOffered && (
             <span
               aria-hidden="true"
               data-update-menu-dot=""
               className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-signal ring-2 ring-ink redesign:right-1 redesign:top-1 redesign:bg-accent redesign:ring-pane-main"
             />
-          )}
+            )}
+          />
         </button>
         {/* The channel list's own fold control lives in ITS header now,
             beside settings, members and invite (see `channelSidebarToggle`
@@ -13722,11 +13816,12 @@ function MainAppContent({
               partyOwnsHeader ? (
                 <button
                   type="button"
-                  className="mr-2 rounded-md p-1.5 hover:bg-ink-3 md:hidden"
-                  aria-label={t("chrome.openNav")}
+                  className="relative mr-2 rounded-md p-1.5 hover:bg-ink-3 md:hidden"
+                  aria-label={openNavLabel(phoneMenuNav, t, t("chrome.openNav"))}
                   onClick={() => setMobileNavOpen(true)}
                 >
                   <Menu className="h-5 w-5" />
+                  <OpenNavBadge className="-right-1 -top-1" />
                 </button>
               ) : undefined
             }
@@ -14695,8 +14790,12 @@ function MainAppContent({
     >
     {/* `app-shell`, not `overflow-hidden`: see index.css. A hidden box is
         still a scroll container that script can move, and it was moved. */}
+    <PhoneMenuProvider value={phoneMenuNav}>
     <div
+      ref={phoneShellRef}
       className={cn("app-shell animate-fade-in relative flex h-full", FRAME_REDESIGN)}
+      data-phone-menu={phoneMenu ? (mobileNavOpen ? "open" : "closed") : undefined}
+      data-phone-rail={phoneMenu && !phoneListAlone ? "" : undefined}
       data-phone-tabs={phoneShell ? "" : undefined}
       data-phone-bar={phoneBarVisible ? "" : undefined}
     >
@@ -14956,8 +15055,10 @@ function MainAppContent({
         streamAlertInfo={streamAlerts.byServer}
         onServerMenuOpen={streamAlerts.ensure}
         liveServerIds={watchParties.liveServerIds}
-        phoneHidden={partyPhoneLayout || phoneShell}
-        mobileNavOpen={phoneShell ? false : mobileNavOpen}
+        phoneHidden={partyPhoneLayout || phoneShell || phoneMenu}
+        mobileNavOpen={phoneShell && !phoneMenu ? false : mobileNavOpen}
+        phoneMenu={phoneMenu}
+        conversationsElsewhere={phoneMenu && phoneShell}
         servers={servers}
         selectedServerId={whatsNewOpen ? null : selectedServerId}
         serverUnread={serverUnread}
@@ -15518,11 +15619,12 @@ function MainAppContent({
           <div className="flex flex-1 flex-col items-start justify-center gap-4 p-8">
             <button
               type="button"
-              className="rounded-md p-2 hover:bg-ink-3 md:hidden"
-              aria-label={t("empty.openNav")}
+              className="relative rounded-md p-2 hover:bg-ink-3 md:hidden"
+              aria-label={openNavLabel(phoneMenuNav, t, t("empty.openNav"))}
               onClick={() => setMobileNavOpen(true)}
             >
               <Menu className="h-6 w-6" />
+              <OpenNavBadge />
             </button>
             <p className="font-display text-3xl font-bold">
               {servers.length === 0
@@ -16828,6 +16930,7 @@ function MainAppContent({
       />
 
     </div>
+    </PhoneMenuProvider>
     </ProfilePopoverProvider>
     </FeatureHintProvider>
     </BringFriendsServerProvider>

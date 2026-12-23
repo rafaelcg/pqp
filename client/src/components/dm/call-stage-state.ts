@@ -172,16 +172,31 @@ export const STAGE_TALL_RESERVE_PX = 230;
 const STAGE_HEIGHT_TALL_LESS_MUSIC =
   "h-[max(calc(max(68svh,280px)_-_var(--chat-music-h,0px)),calc(max(68svh,280px)_/_2))]";
 
+/**
+ * A shared screen on an upright phone, under the redesign. The screen is wide
+ * and the phone is not, so the tall rule was half black bars over a sliver of
+ * chat; this fits the picture with its controls and gives the rest back.
+ */
+const STAGE_HEIGHT_PHONE_SHARE =
+  "redesign:portrait:max-md:h-[40svh] redesign:portrait:max-md:min-h-[240px]";
+
 export function stageHeightClass(input: {
   anyVideo: boolean;
   musicPictureOnly: boolean;
   /** The chat's music bar is under a sideways picture. */
   musicGivesWay?: boolean;
+  /** A shared screen is what the stage is showing. */
+  screenShare?: boolean;
 }): string {
   if (!input.anyVideo || input.musicPictureOnly) {
     return STAGE_HEIGHT_SHORT;
   }
-  return input.musicGivesWay ? STAGE_HEIGHT_TALL_LESS_MUSIC : STAGE_HEIGHT_TALL;
+  if (input.musicGivesWay) {
+    return STAGE_HEIGHT_TALL_LESS_MUSIC;
+  }
+  return input.screenShare
+    ? `${STAGE_HEIGHT_TALL} ${STAGE_HEIGHT_PHONE_SHARE}`
+    : STAGE_HEIGHT_TALL;
 }
 
 /** Prefix so a camera solo does not collide with that peer's screen share. */

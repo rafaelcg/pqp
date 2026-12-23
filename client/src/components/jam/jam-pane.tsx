@@ -55,6 +55,7 @@ import { useJamPublicMe } from "@/lib/jam-public-store";
 import { JamPublicShelf, useJamPublicShelf } from "./jam-public-shelf";
 import { JamPublicWaitingStrip } from "./jam-public-waiting";
 import { JamSongPanel } from "./jam-song-panel";
+import { OpenNavBadge, OpenNavGlyph, useOpenNavLabel } from "@/components/layout/phone-menu";
 import { JamStartSheet, type JamStartResult } from "./jam-start-sheet";
 import { JamStudio } from "./jam-studio";
 import { JamInviteTile, JamTile } from "./jam-tile";
@@ -123,6 +124,7 @@ export function JamPane({
   headerActions,
 }: JamPaneProps) {
   const { t } = useTranslation();
+  const navLabel = useOpenNavLabel(t("chrome.openNav"));
   const channelId = channel.id;
   const state = useJamChannel(channelId);
   const config = useJamConfig(server.id);
@@ -832,11 +834,14 @@ export function JamPane({
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-[var(--radius-control)] hover:bg-surface-2 md:hidden"
-              aria-label={t("chrome.openNav")}
+              className="relative grid h-11 w-11 shrink-0 place-items-center rounded-[var(--radius-control)] hover:bg-surface-2 md:hidden"
+              aria-label={navLabel}
               onClick={onOpenNav}
             >
-              <MenuIcon className="h-5 w-5" aria-hidden />
+              <OpenNavGlyph>
+                <MenuIcon className="h-5 w-5" aria-hidden />
+              </OpenNavGlyph>
+              <OpenNavBadge />
             </button>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <span

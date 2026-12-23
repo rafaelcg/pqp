@@ -5479,6 +5479,77 @@ html[data-pre] [data-home-hero] .animate-rise {
   }
 }
 
+/*
+ * THE PHONE MENU (docs/DESIGN.md, "The phone"): under the redesign, below
+ * `md`, the server rail is not a column of the page. It sits in the menu,
+ * edge to edge with the channel list, and the two slide as one sheet.
+ * `data-phone-menu` is "open" or "closed"; `data-phone-rail` says the rail is
+ * part of what opens (it is not in the Conversas tab, which is a list alone).
+ * Shut, both are `visibility: hidden` once they are off the screen, so
+ * nothing in them takes focus or is read out.
+ */
+@media (max-width: 47.999rem) {
+  :root[data-redesign] [data-phone-menu] {
+    --phone-menu-ease: cubic-bezier(0.16, 1, 0.3, 1);
+    --phone-rail: 4.5rem;
+  }
+
+  :root[data-redesign] [data-phone-menu] > nav[data-frame="rail"] {
+    position: fixed;
+    inset-block: 0;
+    left: env(safe-area-inset-left);
+    z-index: 30;
+    width: var(--phone-rail);
+    height: auto;
+    padding-top: calc(0.75rem + env(safe-area-inset-top));
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  }
+  :root[data-redesign] [data-phone-menu]:not([data-phone-rail]) > nav[data-frame="rail"] {
+    display: none;
+  }
+  :root[data-redesign] [data-phone-bar] > nav[data-frame="rail"] {
+    bottom: calc(4rem + env(safe-area-inset-bottom));
+    padding-bottom: 0.75rem;
+  }
+
+  :root[data-redesign] [data-phone-menu]
+    :is(aside[data-immersive-hide]:not([data-member-sidebar]):not([data-channel-rail]), aside[data-whats-new-list]) {
+    padding-top: env(safe-area-inset-top);
+    border-right-width: 0;
+  }
+  :root[data-redesign] [data-phone-rail]
+    :is(aside[data-immersive-hide]:not([data-member-sidebar]):not([data-channel-rail]), aside[data-whats-new-list]) {
+    left: calc(var(--phone-rail) + env(safe-area-inset-left));
+    width: min(100% - var(--phone-rail) - env(safe-area-inset-left), 26rem);
+  }
+  /* With the bottom tabs the menu is a whole screen, never a drawer. */
+  :root[data-redesign] [data-phone-rail][data-phone-tabs]
+    aside[data-immersive-hide]:not([data-member-sidebar]):not([data-channel-rail]) {
+    width: calc(100% - var(--phone-rail) - env(safe-area-inset-left));
+  }
+
+  /* One sheet: the rail and the list travel the same distance together. */
+  :root[data-redesign] [data-phone-menu]
+    :is(nav[data-frame="rail"], aside[data-immersive-hide]:not([data-member-sidebar]):not([data-channel-rail]), aside[data-whats-new-list]) {
+    transition:
+      translate var(--duration-slow, 300ms) var(--phone-menu-ease),
+      visibility 0s;
+  }
+  :root[data-redesign] [data-phone-menu="closed"]
+    :is(nav[data-frame="rail"], aside[data-immersive-hide]:not([data-member-sidebar]):not([data-channel-rail]), aside[data-whats-new-list]) {
+    translate: -100vw 0;
+    visibility: hidden;
+    transition-delay: 0s, var(--duration-slow, 300ms);
+  }
+}
+
+@media (max-width: 47.999rem) and (prefers-reduced-motion: reduce) {
+  :root[data-redesign] [data-phone-menu]
+    :is(nav[data-frame="rail"], aside[data-immersive-hide]:not([data-member-sidebar]):not([data-channel-rail]), aside[data-whats-new-list]) {
+    transition: none;
+  }
+}
+
 .safe-pb {
   padding-bottom: max(var(--safe-pb-min, 0.75rem), env(safe-area-inset-bottom));
 }

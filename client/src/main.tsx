@@ -69,6 +69,7 @@ import { recoverFromChunkLoadError } from "./lib/chunk-reload";
 import { isBusyNow } from "./lib/in-call-state";
 import { ensureOsCanExcludeCallAudio } from "./lib/screen-capture-audio";
 import { installFileDropGuard } from "./lib/file-drop";
+import "./lib/pop-first";
 import { installShareAudioProbe } from "./lib/share-audio-probe";
 import { installShareHealth } from "./lib/share-health";
 import { setStaleChunkBannerVisible } from "./lib/stale-chunk-state";

@@ -1,11 +1,13 @@
 import { Check, SlidersHorizontal } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
   type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { Tooltip, useFullscreenPortalHost } from "@/components/ui/tooltip";
@@ -143,6 +145,7 @@ export function VideoQualityMenu({
   buttonClassName,
   iconClassName,
   idleClassName = CALL_CONTROL_REDESIGN.idle,
+  foldedInto,
 }: {
   value: VideoQuality;
   open: boolean;
@@ -179,11 +182,26 @@ export function VideoQualityMenu({
   iconClassName?: string;
   /** The redesign's resting look: a well on the stage, a ghost in the dock. */
   idleClassName?: string;
+  /**
+   * The phone's bar keeps this in "Mais": no button of its own is drawn, and
+   * the panel hangs from, and hands focus back to, the button in here.
+   */
+  foldedInto?: RefObject<HTMLElement | null>;
 }) {
   const { t } = useTranslation();
-  const rootRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const setRoot = useCallback((node: HTMLElement | null) => {
+    rootRef.current = node;
+  }, []);
+  useLayoutEffect(() => {
+    if (foldedInto) {
+      const host = foldedInto.current?.querySelector("button") ?? null;
+      buttonRef.current = host;
+      rootRef.current = host;
+    }
+  });
   const portalHost = useFullscreenPortalHost();
   // Where the panel sits, in viewport pixels. It is portalled out of the bar:
   // in the composer's strip the stage above is a separate box whose own
@@ -408,7 +426,7 @@ export function VideoQualityMenu({
     usingSfu && !isSharingScreen && participantCount > LARGE_ROOM_PARTICIPANTS;
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={foldedInto ? undefined : setRoot} className={foldedInto ? "contents" : "relative"}>
       {open && typeof document !== "undefined" && createPortal(
         <div
           ref={panelRef}
@@ -636,6 +654,7 @@ export function VideoQualityMenu({
       {/* The tooltip carries the same sentence the old `title` did, minus the
           one-second wait and plus keyboard focus. It closes on the press that
           opens the menu, so the two never stack on top of each other. */}
+      {!foldedInto && (
       <Tooltip label={label}>
       <button
         ref={buttonRef}
@@ -669,6 +688,7 @@ export function VideoQualityMenu({
         <IconSwap off={SlidersHorizontal} on={SlidersHorizontalFill} offClassName={iconClassName} className={iconClassName} />
       </button>
       </Tooltip>
+      )}
     </div>
   );
 }

@@ -1,11 +1,13 @@
 import {
   useEffect,
+  useId,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 import {
   ArrowsClockwise,
+  CaretDown,
   EyeSlash,
   MonitorArrowUp,
   SpeakerSlash,
@@ -16,6 +18,8 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { RadioGroup } from "@/components/ui/radio-group";
+import { useMediaQuery } from "@/components/ui/use-media-query";
+import { usePhoneWidth } from "@/lib/phone-tabs";
 import type { CallReconnect } from "@/lib/call-reconnect";
 import { desktopShareCapabilities } from "@/lib/desktop";
 import { detectPlatform, readPlatformSignals } from "@/lib/downloads";
@@ -59,6 +63,8 @@ function StageStrip({
   icon,
   title,
   body,
+  brief,
+  compact = false,
   children,
   onDismiss,
   dismissLabel,
@@ -69,11 +75,92 @@ function StageStrip({
   icon: ReactNode;
   title: string;
   body?: string;
+  /** Compact only: the few words that stay under the title. */
+  brief?: string;
+  /**
+   * One line and its action, with the rest a tap away: on a phone and beside
+   * a picture that is already small, these rows were taking the picture's
+   * and the chat's height (`docs/DESIGN.md`, "The phone").
+   */
+  compact?: boolean;
   children?: ReactNode;
   onDismiss?: () => void;
   dismissLabel?: string;
   "data-testid": string;
 }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  if (compact) {
+    const onAlert =
+      tone === "alert" &&
+      "text-[color:var(--call-alert-ink)] hover:bg-[color:var(--call-alert-hover)] hover:text-[color:var(--call-alert-ink)] focus-visible:ring-[color:var(--call-alert-ink)]";
+    return (
+      <div
+        role="status"
+        data-tone={tone}
+        data-compact=""
+        className={cn(
+          "w-full rounded-[var(--call-tile-radius)] py-1 pl-3 pr-1 motion-safe:animate-rise",
+          tone === "alert"
+            ? "bg-[color:var(--call-alert-bg)] text-[color:var(--call-alert-ink)]"
+            : "bg-[color:var(--call-tile-bg)] text-text shadow-[inset_0_0_0_1px_var(--call-tile-edge)]",
+        )}
+        {...rest}
+      >
+        <div className="flex flex-wrap items-center justify-end gap-x-1">
+          <span className={cn("mr-1.5 shrink-0", tone === "quiet" && "text-text-secondary")}>
+            {icon}
+          </span>
+          <p className="min-w-[7rem] flex-1 text-sm leading-tight text-pretty">
+            <span className="block font-semibold">{title}</span>
+            {brief && !open && (
+              <span className={cn("block text-xs", tone === "quiet" && "text-text-secondary")}>
+                {brief}
+              </span>
+            )}
+          </p>
+          <span className="flex shrink-0 items-center gap-0.5">
+            {children}
+            {body && (
+              <IconButton
+                label={t("voice.stage.details")}
+                size="md"
+                aria-expanded={open}
+                aria-controls={bodyId}
+                onClick={() => setOpen((now) => !now)}
+                className={cn("pointer-coarse:h-11 pointer-coarse:w-11", onAlert)}
+              >
+                <CaretDown
+                  weight="bold"
+                  aria-hidden="true"
+                  className={cn("motion-safe:transition-transform", open && "rotate-180")}
+                />
+              </IconButton>
+            )}
+            {onDismiss && dismissLabel && (
+              <IconButton
+                label={dismissLabel}
+                size="md"
+                onClick={onDismiss}
+                className={cn("pointer-coarse:h-11 pointer-coarse:w-11", onAlert)}
+              >
+                <X weight="bold" aria-hidden="true" />
+              </IconButton>
+            )}
+          </span>
+        </div>
+        {body && open && (
+          <p
+            id={bodyId}
+            className={cn("pb-2 pr-2 pt-1 text-sm text-pretty", tone === "quiet" && "text-text-secondary")}
+          >
+            {body}
+          </p>
+        )}
+      </div>
+    );
+  }
   return (
     <div
       role="status"
@@ -124,6 +211,12 @@ function StageStrip({
     </div>
   );
 }
+
+/**
+ * Below 80rem the stage shares the window with two columns and the chat, and
+ * a strip that wraps to three lines took a third of the picture.
+ */
+const TIGHT_STAGE_QUERY = "(max-width: 79.999rem)";
 
 /** The button on the solid strip: the strip's own ink, turned inside out. */
 const ALERT_ACTION =
@@ -176,6 +269,7 @@ export function OwnShareNoSoundStrip({
 }) {
   const { t } = useTranslation();
   const fix = useShareNoSoundFix(serverId);
+  const compact = useMediaQuery(TIGHT_STAGE_QUERY, false);
   const copy = SHARE_NO_SOUND_FIX_COPY[fix];
   const advice =
     reason ?? t(copy.key, copy.context ? { context: copy.context } : undefined);
@@ -186,6 +280,7 @@ export function OwnShareNoSoundStrip({
       icon={<Icon icon={SpeakerSlash} size="lg" />}
       title={t("voice.stage.noSound.title")}
       body={`${t("voice.stage.noSound.body")} ${advice}`}
+      compact={compact}
       onDismiss={onDismiss}
       dismissLabel={t("common.close")}
     >
@@ -204,7 +299,7 @@ export function OwnShareNoSoundStrip({
           className={ALERT_ACTION}
           onClick={onShareAgain}
         >
-          {t("voice.stage.noSound.again")}
+          {t(compact ? "voice.stage.noSound.againShort" : "voice.stage.noSound.again")}
         </Button>
       ) : null}
     </StageStrip>
@@ -227,6 +322,7 @@ export function PeerShareNoSoundStrip({
       icon={<Icon icon={SpeakerSlash} size="lg" />}
       title={t("voice.stage.noSoundPeer.title", { name })}
       body={t("voice.stage.noSoundPeer.body", { name })}
+      compact={useMediaQuery(TIGHT_STAGE_QUERY, false)}
       onDismiss={onDismiss}
       dismissLabel={t("common.close")}
     />
@@ -361,6 +457,7 @@ export function ReconnectStrip({
   onCheck: () => void;
 }) {
   const { t } = useTranslation();
+  const compact = usePhoneWidth();
   return (
     <StageStrip
       data-testid="stage-reconnect"
@@ -368,8 +465,21 @@ export function ReconnectStrip({
       icon={<Icon icon={WifiSlash} kind="symbol" size="lg" />}
       title={t("voice.stage.reconnect.title")}
       body={t(RECONNECT_BODY[state])}
+      brief={t("voice.stage.reconnect.stay")}
+      compact={compact}
     >
-      <ReconnectActions onRetry={onRetry} onCheck={onCheck} />
+      {compact ? (
+        <Button
+          size="sm"
+          data-testid={onRetry ? "stage-reconnect-retry" : undefined}
+          className="min-h-11"
+          onClick={onRetry ?? onCheck}
+        >
+          {t(onRetry ? "connection.retryNow" : "connection.check")}
+        </Button>
+      ) : (
+        <ReconnectActions onRetry={onRetry} onCheck={onCheck} />
+      )}
     </StageStrip>
   );
 }
