@@ -1521,6 +1521,13 @@ connection dropped, an error, the idle hangup warning, a notice, a timeout.
   for news that arrives on its own (a toast) or for the result of a write
   the person just made (`InlineStatus`).
 
+### PqpMark
+
+`pqp-mark.tsx`. The new mark, "balloon cut", as one-colour paths and a
+`PqpWordmark`. Only the signed-in new look draws it: the default community
+cover (`HeroMosaic mark="balloon"`) and the Jam holding screen. Favicon, PWA,
+public pages and native apps still carry the old one.
+
 ### BetaTag
 
 `beta-tag.tsx`. The pill next to the wordmark. Two variants: `default` on app
