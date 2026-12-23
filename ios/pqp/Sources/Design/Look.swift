@@ -276,6 +276,26 @@ struct FormQuiet<Content: View>: View {
     }
 }
 
+/// The words of a destructive button on a form row. In classic they are left
+/// to the system; its red is too faint on the new look's rows, so there they
+/// take the look's own danger. Set on the button's label: the role's red wins
+/// over a style set on the button.
+struct FormDanger: View {
+    @Environment(\.appLook) private var look
+    @Environment(\.isEnabled) private var isEnabled
+    private let text: Text
+
+    init(_ key: LocalizedStringKey) { text = Text(key) }
+
+    var body: some View {
+        if look == .pqp {
+            text.foregroundStyle(Palette.danger.opacity(isEnabled ? 1 : 0.45))
+        } else {
+            text
+        }
+    }
+}
+
 /// The small print under a section. The look's default font would draw it at
 /// reading size.
 struct FormNote: View {

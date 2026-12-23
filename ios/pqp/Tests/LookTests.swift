@@ -208,6 +208,15 @@ final class LookTests: XCTestCase {
         print("LOWEST CONTRAST \(lowest)")
     }
 
+    /// Destructive words on a form row (`FormDanger`).
+    func testDestructiveWordsOnAFormRowCanBeRead() {
+        for style in [UIUserInterfaceStyle.dark, .light] {
+            let ratio = contrast(resolve(Palette.danger, .pqp, style), resolve(Palette.surface, .pqp, style))
+            XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(style == .dark ? "dark" : "light"): \(ratio)")
+            print("FORM DANGER \(style == .dark ? "dark" : "light") \(ratio)")
+        }
+    }
+
     func testAppsAreToldTheDarkPage() {
         // The look is named: the host app may have the new one saved.
         XCTAssertEqual(AppTheme.css(Palette.ink, look: .classic), "rgb(9 14 18)")

@@ -515,7 +515,9 @@ struct BauFollowRow: View {
                         .tint(Palette.signal)
                         .accessibilityIdentifier("bau.follow.resume")
                 }
-                Button("Unfollow", role: .destructive, action: onUnfollow)
+                Button(role: .destructive, action: onUnfollow) {
+                    FormDanger("Unfollow")
+                }
                     .accessibilityIdentifier("bau.follow.unfollow")
             }
             .buttonStyle(.borderless)
