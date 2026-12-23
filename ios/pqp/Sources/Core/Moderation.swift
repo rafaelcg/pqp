@@ -86,7 +86,8 @@ enum Moderation {
     /// The timeout durations offered, matching `TIMEOUT_PRESET_MINUTES` in
     /// shared and the four the web client shows. Any value in range is still
     /// accepted by the API; these are what a menu is willing to say.
-    static let timeoutPresets: [(minutes: Int, label: String)] = [
+    /// Not `String`: `Text` prints a `String` as it is, untranslated.
+    static let timeoutPresets: [(minutes: Int, label: LocalizedStringResource)] = [
         (5, "5 minutes"),
         (60, "1 hour"),
         (60 * 24, "1 day"),

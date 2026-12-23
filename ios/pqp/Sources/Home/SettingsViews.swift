@@ -629,8 +629,10 @@ private struct AvatarRow: View {
                         .accessibilityIdentifier("settings.avatar.pick")
 
                         if session.currentUser?.avatarUrl != nil {
-                            Button("Remove", role: .destructive) {
+                            Button(role: .destructive) {
                                 Task { await clear() }
+                            } label: {
+                                FormDanger("Remove")
                             }
                             .font(Typography.caption)
                             .disabled(busy)
@@ -824,15 +826,19 @@ struct ServerSettingsView: View {
                                         Text(member.displayName).tag(member.id)
                                     }
                                 }
-                                Button("Transfer", role: .destructive) {
+                                Button(role: .destructive) {
                                     Task { await transfer() }
+                                } label: {
+                                    FormDanger("Transfer")
                                 }
                                 .disabled(transferTo.isEmpty)
                             }
                         }
 
                         Section {
-                            Button("Delete community", role: .destructive) { confirmingDelete = true }
+                            Button(role: .destructive) { confirmingDelete = true } label: {
+                                FormDanger("Delete community")
+                            }
                         } footer: {
                             FormNote("Every channel, message, and invite is deleted for everyone.")
                         }

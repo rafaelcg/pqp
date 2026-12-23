@@ -52,7 +52,9 @@ struct YourDataSection: View {
         }
 
         Section {
-            Button("Delete my account", role: .destructive) { onRequestDelete() }
+            Button(role: .destructive) { onRequestDelete() } label: {
+                FormDanger("Delete my account")
+            }
                 .accessibilityIdentifier("settings.data.delete")
         } footer: {
             FormNote("Permanent. There is no undo and no backup to restore from.")
