@@ -1,6 +1,6 @@
 import { NUDGE_FRESH_MS, type NudgeRefusalReason } from "@pqp/shared";
 import { Flag, Trash2, Vibrate, X } from "lucide-react";
-import { memo, useState } from "react";
+import { memo, useState, type KeyboardEvent } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
 import { clearNudgeNotice, useNudgeChannelState } from "@/lib/nudge";
@@ -22,6 +22,11 @@ export interface NudgeLineProps {
   /** The sender for theirs, the other person for mine. */
   name: string;
   registerRow?: (messageId: string, node: HTMLElement | null) => void;
+  /** The transcript's one tab stop is on this row. */
+  isActive?: boolean;
+  onFocusRow?: () => void;
+  /** The list's arrow keys: every row must pass them on or focus gets stuck. */
+  onNavigate?: (event: KeyboardEvent<HTMLElement>, messageId: string) => void;
   onDelete?: () => void;
   onReport?: () => void;
 }
@@ -32,6 +37,9 @@ export const NudgeLine = memo(function NudgeLine({
   mine,
   name,
   registerRow,
+  isActive = false,
+  onFocusRow,
+  onNavigate,
   onDelete,
   onReport,
 }: NudgeLineProps) {
@@ -52,10 +60,13 @@ export const NudgeLine = memo(function NudgeLine({
         data-message-id={messageId}
         data-testid="nudge-line"
         data-nudge-mine={mine ? "true" : "false"}
-        tabIndex={-1}
+        tabIndex={isActive ? 0 : -1}
+        onFocus={onFocusRow}
+        onKeyDown={(event) => onNavigate?.(event, messageId)}
         aria-label={text}
         className={cn(
-          "group relative flex items-center justify-center px-5 py-1.5",
+          "group relative flex items-center justify-center rounded-md px-5 py-1.5",
+          "focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-signal/60 redesign:focus-visible:ring-accent",
           fresh && "nudge-line-in",
         )}
       >

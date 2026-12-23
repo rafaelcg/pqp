@@ -226,6 +226,7 @@ import {
 } from "@/lib/utils";
 import { MessageListSkeleton } from "@/components/ui/skeleton";
 import { NudgeLine, NudgeNotice } from "@/components/chat/nudge-line";
+import { nextRowIndex } from "@/lib/row-navigation";
 import { AppSessionTimelineRow } from "@/components/apps/app-session-timeline-row";
 import type {
   AuthorGoneCheck,
@@ -1790,22 +1791,14 @@ export const MessageList = memo(function MessageList({
       if (index === -1) {
         return;
       }
-      let nextIndex: number;
-      switch (event.key) {
-        case "ArrowDown":
-          nextIndex = Math.min(index + 1, rowIds.length - 1);
-          break;
-        case "ArrowUp":
-          nextIndex = Math.max(index - 1, 0);
-          break;
-        case "Home":
-          nextIndex = 0;
-          break;
-        case "End":
-          nextIndex = rowIds.length - 1;
-          break;
-        default:
-          return;
+      const nextIndex = nextRowIndex(
+        event.key,
+        index,
+        rowIds.length,
+        (at) => rowNodes.current.get(rowIds[at]!)?.getAttribute("aria-hidden") === "true",
+      );
+      if (nextIndex === null) {
+        return;
       }
       event.preventDefault();
       const nextId = rowIds[nextIndex];
@@ -3060,10 +3053,19 @@ export const MessageList = memo(function MessageList({
             serverId={serverId ?? null}
             createdAt={row.message.createdAt}
             authorName={row.message.authorName}
+            mine={row.message.authorId === currentUserId}
             appSession={row.message.appSession}
             viewerId={currentUserId}
             authors={authors}
             registerRow={registerRow}
+            isActive={rowId === effectiveActiveId}
+            onFocusRow={stableRowCallback(
+              rowId,
+              "focusRow",
+              [],
+              () => () => setActiveMessageId(rowId),
+            )}
+            onNavigate={handleRowNavigate}
           />
         </RowShell>
       );
@@ -3083,6 +3085,14 @@ export const MessageList = memo(function MessageList({
             mine={mine}
             name={name}
             registerRow={registerRow}
+            isActive={rowId === effectiveActiveId}
+            onFocusRow={stableRowCallback(
+              rowId,
+              "focusRow",
+              [],
+              () => () => setActiveMessageId(rowId),
+            )}
+            onNavigate={handleRowNavigate}
             onDelete={
               onDeleteMessage
                 ? stableRowCallback(
@@ -6457,7 +6467,7 @@ function EditComposer({
         className="w-full resize-none rounded-md border border-ink-4 bg-ink-3 px-2.5 py-1.5 text-[length:var(--chat-font-size)] text-paper outline-none focus:border-signal/60 redesign:rounded-[var(--radius-card)] redesign:border-[color:var(--composer-border)] redesign:bg-[color:var(--composer-bg)] redesign:px-3 redesign:py-2 redesign:text-text redesign:focus:border-[color:var(--composer-border-focus)]"
       />
       <p className="mt-1 text-[11px] text-paper-muted redesign:mt-1.5 redesign:text-xs redesign:text-text-tertiary">
-        Enter to save · Escape to cancel
+        {t("chat.editHint")}
       </p>
     </div>
   );

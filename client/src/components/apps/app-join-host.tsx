@@ -246,6 +246,7 @@ export function AppJoinHost({ serverId, viewerId, people }: AppJoinHostProps) {
           face={face}
           app={sheetApp}
           starterName={nameOf(session?.startedBy)}
+          startedByViewer={viewerId !== null && session?.startedBy === viewerId}
           countLine={session && app ? countLine(session, app, t as T) : null}
           viewer={viewer}
           asksForId={consentApp?.capabilities.identity === "user-id"}

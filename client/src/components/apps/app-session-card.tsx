@@ -126,18 +126,22 @@ function subtitleText(
   switch (subtitle.kind) {
     case "started":
       if (subtitle.minutes < 1) {
-        return t("apps.card.startedNow", { name: subtitle.name });
+        return subtitle.mine
+          ? t("apps.card.startedNowYou")
+          : t("apps.card.startedNow", { name: subtitle.name });
       }
       if (subtitle.minutes < 60) {
-        return t("apps.card.startedMinutes", {
-          name: subtitle.name,
-          count: subtitle.minutes,
-        });
+        const count = subtitle.minutes;
+        return subtitle.mine
+          ? t("apps.card.startedMinutesYou", { count })
+          : t("apps.card.startedMinutes", { name: subtitle.name, count });
       }
-      return t("apps.card.startedHours", {
-        name: subtitle.name,
-        count: Math.floor(subtitle.minutes / 60),
-      });
+      {
+        const count = Math.floor(subtitle.minutes / 60);
+        return subtitle.mine
+          ? t("apps.card.startedHoursYou", { count })
+          : t("apps.card.startedHours", { name: subtitle.name, count });
+      }
     case "inside":
       return t(subtitle.spectating ? "apps.card.insideWatching" : "apps.card.insideYou");
     case "reconnecting":
@@ -498,10 +502,12 @@ function EndedBody({ model }: { model: EndedCardModel }) {
     <div className="flex items-center gap-2">
       <Avatars people={model.people} more={model.more} ended />
       <span className="text-xs leading-4 text-text-tertiary">
-        {t("apps.card.startedBy", {
-          name: model.starterName,
-          time: formatTime(model.startedAt),
-        })}
+        {model.startedByViewer
+          ? t("apps.card.startedByYou", { time: formatTime(model.startedAt) })
+          : t("apps.card.startedBy", {
+              name: model.starterName,
+              time: formatTime(model.startedAt),
+            })}
       </span>
     </div>
   );
@@ -574,12 +580,14 @@ function Announcer({ model }: { model: CardModel }) {
 }
 
 /** The line above a card, in the log's own voice: "bia começou um app". */
-export function AppSessionSystemLine({ name }: { name: string }) {
+export function AppSessionSystemLine({ name, mine = false }: { name: string; mine?: boolean }) {
   const { t } = useTranslation();
   return (
     <p className="flex items-center gap-1.5 text-[13px] leading-5 text-text-tertiary">
       <Gamepad2 aria-hidden className="h-3.5 w-3.5 shrink-0" />
-      <span className="min-w-0 truncate">{t("apps.card.systemLine", { name })}</span>
+      <span className="min-w-0 truncate">
+        {mine ? t("apps.card.systemLineYou") : t("apps.card.systemLine", { name })}
+      </span>
     </p>
   );
 }

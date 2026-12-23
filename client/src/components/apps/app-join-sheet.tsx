@@ -39,6 +39,8 @@ export interface AppJoinSheetProps {
   app: { name: string; icon: string; notice: string | null };
   /** Who started it. */
   starterName: string;
+  /** The viewer started it. */
+  startedByViewer?: boolean;
   /** "3 dentro, cabem 4" as the card says it. */
   countLine: string | null;
   /** The viewer, to show how they appear. */
@@ -102,7 +104,12 @@ export function AppJoinSheet(props: AppJoinSheetProps) {
         ? (props.endedLine ?? t("apps.join.endedPlain", { app: app.name }))
         : face === "disabled"
           ? t("apps.join.disabledBody", { app: app.name })
-          : [t("apps.join.startedBy", { name: props.starterName }), props.countLine]
+          : [
+              props.startedByViewer
+                ? t("apps.join.startedByYou")
+                : t("apps.join.startedBy", { name: props.starterName }),
+              props.countLine,
+            ]
               .filter(Boolean)
               .join(" ");
 

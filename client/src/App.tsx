@@ -643,6 +643,7 @@ import {
 } from "@/components/watch-party/waitlist/watch-party-approved-toasts";
 import { sendFriendRequest } from "@/components/friends/friends-api";
 import {
+  inviteJoinErrorKey,
   onboardingPath,
   screensFor,
   shouldRunOnboarding,
@@ -10267,9 +10268,7 @@ function MainAppContent({
         setInviteJoin("failed");
         setInviteCodeFromUrl(code);
         setInviteErrorFromUrl(
-          error instanceof ApiError
-            ? error.message
-            : t("invite.join.failed"),
+          t(inviteJoinErrorKey(error)),
         );
         setInviteMode("join");
       }
