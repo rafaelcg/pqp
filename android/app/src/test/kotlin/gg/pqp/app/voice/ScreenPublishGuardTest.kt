@@ -175,6 +175,40 @@ class ScreenPublishGuardTest {
     }
 
     /**
+     * `LiveKitEngine.start` begins with `stop()`, and `stop()` puts the stage
+     * back to refused. So an answer given BEFORE `start` is erased, and every
+     * LiveKit join refused the share of somebody allowed to present. Both ways
+     * into a room have to answer after it.
+     */
+    @Test
+    fun `the stage is told after the engine is started, not wiped by it`() {
+        val source = RepoSources.androidSources.getValue("VoiceController.kt")
+        for (name in listOf("onWelcome", "onTransportChanged")) {
+            val body = source
+                .substringAfter("private fun $name(")
+                .substringBefore("private fun ")
+                .lines()
+                .filterNot { it.trim().startsWith("//") }
+                .joinToString("\n")
+            val start = body.indexOf("engine.start(")
+            assertTrue("$name no longer starts the engine; move this test with it", start >= 0)
+            assertTrue(
+                "$name tells the engine about the stage before start(), which wipes it",
+                body.indexOf("engine.setCanPublishScreen(") > start,
+            )
+        }
+    }
+
+    /** The other half: a yes from the last call must not carry into the next. */
+    @Test
+    fun `stopping the SFU engine puts the stage back to refused`() {
+        val stop = RepoSources.androidSources.getValue("LiveKitEngine.kt")
+            .substringAfter("override fun stop() {")
+            .substringBefore("override fun dispose()")
+        assertTrue(stop.contains("rosterAllowsScreen = false"))
+    }
+
+    /**
      * And the transport interface must keep demanding it, so a third engine
      * cannot be added that silently implements only half the pair.
      */
