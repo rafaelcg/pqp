@@ -147,18 +147,18 @@ struct FriendsView: View {
                     HStack(spacing: 6) {
                         Text(tab.label)
                             .font(Typography.caption)
-                            .foregroundStyle(model.tab == tab ? Palette.inkDeep : Palette.paperMuted)
+                            .foregroundStyle(model.tab == tab ? Palette.onSignal : Palette.paperMuted)
                         if badge > 0 {
                             Text(verbatim: "\(badge)")
-                                .font(.system(size: 11, weight: .bold))
+                                .font(Typography.text(11, .bold))
                                 .monospacedDigit()
-                                .foregroundStyle(model.tab == tab ? Palette.inkDeep : Palette.signal)
+                                .foregroundStyle(model.tab == tab ? Palette.onSignal : Palette.signal)
                         }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
                     .background(
-                        Capsule().fill(model.tab == tab ? Palette.signal : Palette.surface)
+                        Capsule().fill(model.tab == tab ? Palette.signalFill : Palette.surface)
                     )
                 }
                 .buttonStyle(.plain)
@@ -645,7 +645,7 @@ private struct RequestRow<Actions: View>: View {
                     Text(tag).font(Typography.mono).foregroundStyle(Palette.paperMuted)
                 }
                 Text(entry.requestedAt, format: .relative(presentation: .named))
-                    .font(.system(size: 10))
+                    .font(Typography.text(10))
                     .foregroundStyle(Palette.paperMuted)
             }
             Spacer()

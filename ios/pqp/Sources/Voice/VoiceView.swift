@@ -427,9 +427,9 @@ struct VoiceView: View {
             } label: {
                 Image(systemName: "phone.down.fill")
                     .font(.system(size: side / 3))
-                    .foregroundStyle(Palette.inkDeep)
+                    .foregroundStyle(Palette.onDanger)
                     .frame(width: side, height: side)
-                    .background(Circle().fill(Palette.danger))
+                    .background(Circle().fill(Palette.dangerFill))
             }
             .accessibilityIdentifier("voice.leave")
             .accessibilityLabel("Leave")
@@ -477,7 +477,7 @@ private struct VoiceCameraTile: View {
                                         style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: Metrics.cornerRadiusSmall, style: .continuous)
-                    .strokeBorder(showsSpeaking ? Palette.success : Palette.border,
+                    .strokeBorder(showsSpeaking ? Palette.success : Palette.cardEdge,
                                   lineWidth: showsSpeaking ? 2 : 1)
             )
             .overlay(alignment: .bottomLeading) {
@@ -493,7 +493,7 @@ private struct VoiceCameraTile: View {
                             .foregroundStyle(Palette.danger)
                     }
                     Text(name)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(Typography.text(10, .medium))
                         .foregroundStyle(Palette.paper)
                         .lineLimit(1)
                 }

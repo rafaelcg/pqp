@@ -83,16 +83,22 @@ struct NudgeRefusal: Hashable, Sendable {
 /// button.
 struct FunConfig: Codable, Hashable, Sendable {
     var nudge: Bool
+    /// The new look may be offered in Settings (`pqp_look`).
+    var pqpLook: Bool
 
     static let off = FunConfig(nudge: false)
 
-    init(nudge: Bool) { self.nudge = nudge }
+    init(nudge: Bool, pqpLook: Bool = false) {
+        self.nudge = nudge
+        self.pqpLook = pqpLook
+    }
 
-    private enum CodingKeys: String, CodingKey { case nudge }
+    private enum CodingKeys: String, CodingKey { case nudge, pqpLook }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         nudge = ((try? c.decodeIfPresent(Bool.self, forKey: .nudge)) ?? nil) == true
+        pqpLook = ((try? c.decodeIfPresent(Bool.self, forKey: .pqpLook)) ?? nil) == true
     }
 }
 

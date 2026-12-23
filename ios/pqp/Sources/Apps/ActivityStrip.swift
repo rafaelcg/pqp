@@ -29,7 +29,7 @@ struct ActivityStripView: View {
             ActivityGlyph(icon: app?.icon ?? "sparkles", live: true, breathing: breathing)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: appName)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(Typography.text(15, .semibold))
                     .foregroundStyle(Palette.paper)
                     .lineLimit(1)
                 line
@@ -157,18 +157,18 @@ struct ActivityStripView: View {
         } else if let enter = model.enter {
             Button(action: { handler(for: enter)() }) {
                 Text(label(for: enter))
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Palette.inkDeep)
+                    .font(Typography.text(14, .semibold))
+                    .foregroundStyle(Palette.onSignal)
                     .padding(.horizontal, 16)
                     .frame(minHeight: 34)
-                    .background(Capsule().fill(Palette.signal))
+                    .background(Capsule().fill(Palette.signalFill))
             }
             .buttonStyle(StripButtonStyle())
             .accessibilityIdentifier("activity.strip.enter")
         } else if model.seated, model.phase != .lost {
             Button(action: onReopen) {
                 Text("Back to it")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(Typography.text(14, .semibold))
                     .foregroundStyle(Palette.signal)
                     .padding(.horizontal, 14)
                     .frame(minHeight: 34)
@@ -247,7 +247,7 @@ struct ActivityEndedStripView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(appName) ended")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(Typography.text(15, .semibold))
                     .foregroundStyle(Palette.paper)
                     .lineLimit(1)
                 cause

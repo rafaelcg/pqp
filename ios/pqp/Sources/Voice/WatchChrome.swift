@@ -235,12 +235,12 @@ struct WatchOverlay<Quality: View, CameraMenu: View>: View {
         Button(action: onTogglePlay) {
             ZStack {
                 Circle()
-                    .fill(Palette.signal)
+                    .fill(Palette.signalFill)
                     .frame(width: isTheater ? 76 : 64, height: isTheater ? 76 : 64)
                     .shadow(color: Palette.signal.opacity(0.35), radius: 16, y: 4)
                 Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: isTheater ? 28 : 24, weight: .bold))
-                    .foregroundStyle(Palette.inkDeep)
+                    .foregroundStyle(Palette.onSignal)
                     // Play triangles look late when geometrically centred.
                     .offset(x: isPlaying ? 0 : 2)
             }

@@ -97,7 +97,7 @@ struct ForumTagGlyph: View {
                 .accessibilityHidden(true)
         } else if let emoji = tag.emoji, !emoji.isEmpty {
             Text(verbatim: emoji)
-                .font(.system(size: size))
+                .font(Typography.text(size))
                 .accessibilityHidden(true)
         }
     }

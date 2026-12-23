@@ -104,18 +104,18 @@ struct ForumPostChrome: ViewModifier {
                     Image(systemName: "bubble.left.and.bubble.right")
                         .font(.system(size: 12, weight: .semibold))
                     Text(verbatim: model.forumName)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(Typography.text(16, .semibold))
                         .lineLimit(1)
                 }
                 .foregroundStyle(Palette.paper)
                 Text(ForumCopy.replies(replyCount))
-                    .font(.system(size: 11, weight: .medium))
+                    .font(Typography.text(11, .medium))
                     .foregroundStyle(Palette.paperMuted)
             }
             .opacity(headerOnScreen ? 1 : 0)
 
             Text(verbatim: model.post?.title ?? "")
-                .font(.system(size: 16, weight: .semibold))
+                .font(Typography.text(16, .semibold))
                 .foregroundStyle(Palette.paper)
                 .lineLimit(1)
                 .frame(maxWidth: 230)

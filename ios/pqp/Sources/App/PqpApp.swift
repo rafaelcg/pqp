@@ -40,6 +40,7 @@ struct PqpApp: App {
     private let clerk: Clerk?
 
     init() {
+        LookChrome.follow()
         // Must happen before anything touches `Clerk.shared`, which asserts in
         // debug builds if it is unconfigured. With no key the app runs on the
         // dev bypass and Clerk is never consulted.
@@ -64,7 +65,7 @@ struct PqpApp: App {
                 // traps inside SwiftUI's environment lookup with a stack that
                 // never mentions Clerk at all.
                 .modifier(ClerkEnvironment(clerk: clerk))
-                .preferredColorScheme(.dark)
+                .appLookRoot()
                 .tint(Palette.signal)
         }
     }
@@ -145,6 +146,7 @@ struct RootView: View {
                     }
                     if let run = session.firstRun {
                         FirstRunFlowView(run: run, brand: brand)
+                            .pinnedDark()
                             .transition(.asymmetric(
                                 insertion: .opacity,
                                 removal: .opacity.combined(with: .scale(scale: 1.03))
@@ -234,7 +236,7 @@ struct RootView: View {
         )) {
             if let channel = voice.channel {
                 NavigationStack { VoiceView(channel: channel) }
-                    .preferredColorScheme(.dark)
+                    .preferredColorScheme(LookStore.shared.colorScheme)
                     .tint(Palette.signal)
             }
         }
@@ -256,6 +258,14 @@ struct RootView: View {
             .presentationBackground(Palette.ink)
         }
         .animation(Motion.gentle, value: session.phase)
+        // The look is on the account, so it follows whatever last read the
+        // account: the launch, a save in Settings, the refresh below.
+        .onChange(
+            of: LookStore.setting(phase: session.phase, preferences: session.currentUser?.preferences),
+            initial: true
+        ) { _, next in
+            if let next { LookStore.shared.apply(next) }
+        }
         // Before `restore`, so a notification tap that launched the app has
         // somewhere to deliver its target as soon as the session exists.
         .task { push.attach(session: session) }
@@ -301,6 +311,11 @@ struct RootView: View {
             // The realtime heartbeat pauses while suspended — pinging a socket
             // the OS killed during sleep crashed inside CFNetwork on wake.
             Task { await session.realtime.appStateChanged(active: phase == .active) }
+            // Preferences have no socket frame, so a look chosen on the web is
+            // picked up when the phone comes back to the front.
+            if phase == .active, session.phase == .ready {
+                Task { await session.refreshCurrentUser() }
+            }
         }
         // Notifications are set up on arrival at `.ready` and nowhere earlier:
         // `/api/push/config` needs a token, and asking for permission before

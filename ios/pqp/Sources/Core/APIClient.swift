@@ -761,8 +761,30 @@ extension APIClient {
 
     /// Preferences merge one level deep server-side, so the whole notification
     /// object is sent every time — patching a single key would drop the rest.
+    ///
+    /// The look and its brightness are left out: they are written on their own
+    /// (`setLook`), and a form that opened before they changed elsewhere would
+    /// put the old ones back. Absent keys survive the merge.
     func updatePreferences(_ preferences: UserPreferences) async throws -> UserPreferences {
-        let response: PreferencesResponse = try await patch("/api/me/preferences", body: preferences)
+        let response: PreferencesResponse = try await patch(
+            "/api/me/preferences", body: Self.wholeSave(of: preferences)
+        )
+        return response.preferences
+    }
+
+    static func wholeSave(of preferences: UserPreferences) -> UserPreferences {
+        var body = preferences
+        body.appearance = nil
+        body.theme = nil
+        return body
+    }
+
+    /// The look, its brightness, or both. Only the keys given are sent.
+    func setLook(appearance: String? = nil, theme: String? = nil) async throws -> UserPreferences {
+        struct Body: Encodable { let appearance: String?; let theme: String? }
+        let response: PreferencesResponse = try await patch(
+            "/api/me/preferences", body: Body(appearance: appearance, theme: theme)
+        )
         return response.preferences
     }
 

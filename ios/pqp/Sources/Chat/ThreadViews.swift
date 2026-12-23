@@ -52,12 +52,12 @@ struct ThreadChip: View {
 
                 if archived {
                     Text("ARCHIVED")
-                        .font(.system(size: 9, weight: .bold))
+                        .font(Typography.text(9, .bold))
                         .tracking(0.6)
                         .foregroundStyle(Palette.paperMuted)
                 } else if thread.replyCount > 0 {
                     Text(thread.lastActivityAt, format: .relative(presentation: .numeric))
-                        .font(.system(size: 10))
+                        .font(Typography.text(10))
                         .foregroundStyle(Palette.paperMuted)
                         .lineLimit(1)
                 }

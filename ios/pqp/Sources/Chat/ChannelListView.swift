@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ChannelListView: View {
+    @Environment(\.appLook) private var appLook
     @Environment(SessionStore.self) private var session
     /// For a host landing on their party's channel; see `landOnHostStage`.
     @Environment(VoiceModel.self) private var voice
@@ -648,14 +649,19 @@ struct ChannelListView: View {
         .animation(.channelList(reduceMotion: reduceMotion), value: people.isEmpty)
     }
 
+    /// The system lays its own lighter band behind a hidden bar. It is close to
+    /// invisible on classic's ink and plain to see on the green, so there the
+    /// bar is painted with the list's own colour. A banner still runs under it.
+    private var paintsBar: Bool { appLook == .pqp && current.bannerUrl == nil }
+
     private var navigatedList: some View {
         channelScroll
         // Kept for the back button of every screen pushed from here; the bar
         // itself draws `ServerCompactTitle` once the header has scrolled away.
         .navigationTitle(current.name)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(headerCollapsed ? .visible : .hidden, for: .navigationBar)
-        .toolbarBackground(Palette.ink, for: .navigationBar)
+        .toolbarBackground(headerCollapsed || paintsBar ? .visible : .hidden, for: .navigationBar)
+        .toolbarBackground(Palette.frameInk, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 ServerCompactTitle(name: current.name, activity: activity, isPublic: current.isCommunity)
@@ -714,6 +720,8 @@ struct ChannelListView: View {
                 .accessibilityIdentifier("channels.menu")
             }
         }
+        // Below the sheets on purpose: they float over the page.
+        .appFrame(.sidebar)
         .sheet(isPresented: $composingBau) {
             CommunityHomeComposeView(
                 server: current,
@@ -1035,14 +1043,17 @@ struct ChannelListView: View {
     private func destination(for channel: Channel) -> some View {
         if channel.isForum {
             ForumHomeView(forum: channel, server: current)
+                .appFrame(.page)
         } else if channel.isJam {
             JamWallView(
                 channel: channel, server: current,
                 initialSongId: channel.id == initialChannel?.id ? jamSongId : nil,
                 onInitialSongHandled: { jamSongId = nil }
             )
+            .pinnedDarkScreen()
         } else {
             chat(for: channel)
+                .appFrame(.page)
         }
     }
 

@@ -218,6 +218,15 @@ final class SessionStore {
         return saved
     }
 
+    /// Writes the look or its brightness and holds what the server stored, which
+    /// is what paints it (`LookStore.setting`).
+    func saveLook(appearance: String? = nil, theme: String? = nil) async throws {
+        let accountId = currentUser?.id
+        let saved = try await api.setLook(appearance: appearance, theme: theme)
+        guard currentUser?.id == accountId else { return }
+        currentUser?.preferences = saved
+    }
+
     /// The channel a `ChatModel` currently has open, or nil.
     ///
     /// Reported by `ChatModel.open`/`close` — the model is the only thing that

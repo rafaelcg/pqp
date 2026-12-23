@@ -88,6 +88,7 @@ struct ActivitiesHost: ViewModifier {
             }
             .fullScreenCover(item: paneBinding) { runner in
                 ActivityPaneView(runner: runner)
+                    .pinnedDark()
                     .preferredColorScheme(.dark)
                     .tint(Palette.signal)
             }

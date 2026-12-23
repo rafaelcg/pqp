@@ -242,6 +242,7 @@ struct HomeView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background(Palette.ink)
+            .appFrame(.sidebar)
             .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             .task(id: notice.songId) { await probeCardPlace(songId: notice.songId) }
         }
@@ -1412,6 +1413,8 @@ struct HubView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if layout == .hub { profileDock }
         }
+        // Below the sheets on purpose: they float over the page.
+        .appFrame(.sidebar)
         .navigationTitle(layout == .servers ? String(localized: "Servers") : "")
         .navigationBarTitleDisplayMode(layout == .servers ? .large : .inline)
         .toolbar {
@@ -2013,8 +2016,8 @@ struct HubView: View {
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(Palette.paperMuted)
                         .frame(width: 48, height: 48)
-                        .background(Circle().fill(Palette.surface))
-                        .overlay(Circle().strokeBorder(Palette.border, lineWidth: 1))
+                        .background(Avatar.outline(size: 48, isServer: true).fill(Palette.surface))
+                        .overlay(Circle().strokeBorder(Palette.cardEdge, lineWidth: 1))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Create or join a server")
                             .font(Typography.bodyMedium)
@@ -2044,7 +2047,7 @@ struct ServerRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Avatar(name: server.name, seed: server.id, size: 48, url: server.iconUrl)
+            Avatar(name: server.name, seed: server.id, size: 48, url: server.iconUrl, isServer: true)
             VStack(alignment: .leading, spacing: 2) {
                 // Semibold with the tick, like a channel row with something new.
                 Text(server.name)
@@ -2127,7 +2130,7 @@ struct ServerTile: View {
             // fallback, not the feature. `Avatar` already resolves a
             // root-relative path against the API base and falls back on its own,
             // so an icon route that 404s costs nothing.
-            Avatar(name: server.name, seed: server.id, size: 58, url: server.iconUrl)
+            Avatar(name: server.name, seed: server.id, size: 58, url: server.iconUrl, isServer: true)
                 .overlay(alignment: .topTrailing) {
                     if let label = BauBadge.label(count: bauUnread) {
                         // Lime, the brand signal: a new Baú post is news for
@@ -2247,12 +2250,12 @@ struct UnreadBadge: View {
 
     var body: some View {
         Text(verbatim: label)
-            .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(Palette.inkDeep)
+            .font(Typography.text(12, .bold))
+            .foregroundStyle(isMention ? Palette.onCount : Palette.onQuietCount)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
             .background(
-                Capsule().fill(isMention ? Palette.signal : Palette.paperMuted)
+                Capsule().fill(isMention ? Palette.countFill : Palette.paperMuted)
             )
     }
 }

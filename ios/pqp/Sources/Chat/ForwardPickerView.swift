@@ -548,10 +548,10 @@ struct ForwardPickerView: View {
                 } label: {
                     sendLabel
                         .font(Typography.bodyMedium)
-                        .foregroundStyle(Palette.inkDeep)
+                        .foregroundStyle(Palette.onSignal)
                         .padding(.horizontal, 16)
                         .frame(minWidth: 84, minHeight: 44)
-                        .background(Capsule().fill(Palette.signal))
+                        .background(Capsule().fill(Palette.signalFill))
                         .opacity(model.canSend ? 1 : 0.4)
                 }
                 .buttonStyle(.plain)
@@ -569,7 +569,7 @@ struct ForwardPickerView: View {
     @ViewBuilder
     private var sendLabel: some View {
         if model.isSending {
-            ProgressView().tint(Palette.inkDeep)
+            ProgressView().tint(Palette.onSignal)
         } else if model.hasTransientFailure {
             Text("Try again")
         } else if model.pendingTargets.isEmpty {
@@ -643,10 +643,10 @@ struct ForwardToastView: View {
                 Button(action: onView) {
                     Text("View")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Palette.inkDeep)
+                        .foregroundStyle(Palette.onSignal)
                         .padding(.horizontal, 12)
                         .frame(minHeight: 32)
-                        .background(Capsule().fill(Palette.signal))
+                        .background(Capsule().fill(Palette.signalFill))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("forward.toast.view")

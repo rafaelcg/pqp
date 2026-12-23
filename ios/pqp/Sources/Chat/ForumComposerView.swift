@@ -322,11 +322,11 @@ struct ForumComposerView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Title")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(Typography.text(14, .semibold))
                     .foregroundStyle(Palette.paper)
                 Spacer()
                 Text(verbatim: "\(draft.title.count)/\(ForumLimits.titleMax)")
-                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .font(Typography.text(12, .medium).monospacedDigit())
                     .foregroundStyle(draft.title.count >= ForumLimits.titleMax ? Palette.warning : Palette.paperMuted)
                     .accessibilityLabel(Text("\(draft.title.count) of \(ForumLimits.titleMax) characters"))
             }
@@ -368,7 +368,7 @@ struct ForumComposerView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Palette.warning)
                 Text("Similar questions")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(Typography.text(13, .semibold))
                     .foregroundStyle(Palette.paper)
             }
             .padding(.horizontal, 12)
@@ -385,13 +385,13 @@ struct ForumComposerView: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(post.isResolved ? Palette.success : Palette.paperMuted)
                         Text(ForumSimilar.highlighted(post.title, query: similarQuery))
-                            .font(.system(size: 14))
+                            .font(Typography.text(14))
                             .foregroundStyle(Palette.paperSubtle)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                         Spacer(minLength: 6)
                         Text(verbatim: "\(post.replyCount)")
-                            .font(.system(size: 12, weight: .medium).monospacedDigit())
+                            .font(Typography.text(12, .medium).monospacedDigit())
                             .foregroundStyle(Palette.paperMuted)
                     }
                     .padding(.horizontal, 12)
@@ -403,7 +403,7 @@ struct ForumComposerView: View {
             }
             Rectangle().fill(Palette.border).frame(height: 1)
             Text("None of these help? Go ahead and post.")
-                .font(.system(size: 12))
+                .font(Typography.text(12))
                 .foregroundStyle(Palette.paperMuted)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
@@ -420,16 +420,16 @@ struct ForumComposerView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("Tags")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(Typography.text(14, .semibold))
                     .foregroundStyle(Palette.paper)
                 if home.settings.requireTag {
                     Text("at least 1")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(Typography.text(12, .semibold))
                         .foregroundStyle(Palette.warning)
                 }
                 Spacer()
                 Text(verbatim: "\(draft.tagIds.count)/\(ForumLimits.maxTagsPerPost)")
-                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .font(Typography.text(12, .medium).monospacedDigit())
                     .foregroundStyle(Palette.paperMuted)
             }
             if home.composerTags.isEmpty {
@@ -472,13 +472,13 @@ struct ForumComposerView: View {
     private var bodyField: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Details")
-                .font(.system(size: 14, weight: .semibold))
+                .font(Typography.text(14, .semibold))
                 .foregroundStyle(Palette.paper)
             VStack(alignment: .leading, spacing: 0) {
                 ZStack(alignment: .topLeading) {
                     if draft.body.isEmpty {
                         Text("What you tried, what went wrong, a screenshot if you have one")
-                            .font(.system(size: 16))
+                            .font(Typography.text(16))
                             .foregroundStyle(Palette.paperMuted.opacity(0.8))
                             .padding(.horizontal, 5)
                             .padding(.vertical, 8)
@@ -520,7 +520,7 @@ struct ForumComposerView: View {
                     }
                     Spacer()
                     Text("Markdown works")
-                        .font(.system(size: 11))
+                        .font(Typography.text(11))
                         .foregroundStyle(Palette.paperMuted)
                         .padding(.trailing, 10)
                 }
@@ -606,7 +606,7 @@ struct ForumComposerView: View {
         } label: {
             HStack(spacing: 6) {
                 if publishing {
-                    ProgressView().controlSize(.small).tint(Palette.inkDeep)
+                    ProgressView().controlSize(.small).tint(Palette.onSignal)
                     Text("Posting…")
                 } else if holdRemaining > 0 {
                     Text(verbatim: "\(holdRemaining)s")
@@ -616,10 +616,10 @@ struct ForumComposerView: View {
                 }
             }
             .font(.system(size: 15, weight: .bold))
-            .foregroundStyle(canPublish || publishing ? Palette.inkDeep : Palette.paperMuted)
+            .foregroundStyle(canPublish || publishing ? Palette.onSignal : Palette.paperMuted)
             .padding(.horizontal, 14)
             .frame(height: 34)
-            .background(Capsule().fill(canPublish || publishing ? Palette.signal : Palette.surfaceRaised))
+            .background(Capsule().fill(canPublish || publishing ? Palette.signalFill : Palette.surfaceRaised))
         }
         .buttonStyle(.plain)
         // Not `.disabled`: a tap on a not-ready Post says why under each field

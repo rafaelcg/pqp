@@ -91,6 +91,8 @@ struct ConversasView: View {
                 )
             }
         }
+        // Below the sheets on purpose: they float over the page.
+        .appFrame(.sidebar)
         .sheet(isPresented: $showingNew) {
             NovaConversaView(
                 friends: model.friends,
@@ -240,8 +242,8 @@ struct ConversasView: View {
         } label: {
             HStack(spacing: 6) {
                 Text(title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(selected ? Palette.signal : Palette.paperSubtle)
+                    .font(Typography.text(14, .semibold))
+                    .foregroundStyle(selected ? Palette.onSelected : Palette.paperSubtle)
                 if count > 0 {
                     ConversationCountBadge(count: count, compact: true)
                 }
@@ -249,7 +251,7 @@ struct ConversasView: View {
             .padding(.horizontal, 13)
             .padding(.vertical, 7)
             .background(
-                Capsule().fill(selected ? Palette.signal.opacity(0.16) : Palette.surfaceRaised)
+                Capsule().fill(selected ? Palette.selected : Palette.chip)
             )
         }
         .buttonStyle(.plain)
@@ -288,12 +290,12 @@ struct ConversasView: View {
                 Image(systemName: "square.and.pencil")
                     .font(.system(size: 17, weight: .semibold))
                 Text("New conversation")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(Typography.text(16, .semibold))
             }
-            .foregroundStyle(Palette.inkDeep)
+            .foregroundStyle(Palette.onSignal)
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
-            .background(Capsule().fill(Palette.signal))
+            .background(Capsule().fill(Palette.signalFill))
             .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
         }
         .buttonStyle(.plain)
@@ -366,13 +368,13 @@ struct ConversationRowV2: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(conversation.title)
-                        .font(.system(size: 16, weight: isUnread ? .bold : .semibold))
+                        .font(Typography.text(16, isUnread ? .bold : .semibold))
                         .foregroundStyle(Palette.paper)
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     if let last = conversation.lastMessageAt {
                         Text(verbatim: ConversationTime.label(for: last))
-                            .font(.system(size: 12, weight: isUnread ? .semibold : .regular))
+                            .font(Typography.text(12, isUnread ? .semibold : .regular))
                             .foregroundStyle(isUnread ? Palette.signal : Palette.paperMuted)
                             .monospacedDigit()
                     }
@@ -407,18 +409,18 @@ struct ConversationRowV2: View {
                     Text("typing…")
                 }
             }
-            .font(.system(size: 14).italic())
+            .font(Typography.text(14).italic())
             .foregroundStyle(Palette.signal)
             .lineLimit(1)
             .transition(.opacity)
         } else if let line = MessagePreviewText.line(for: conversation, viewerId: viewerId) {
             Text(verbatim: line)
-                .font(.system(size: 14))
+                .font(Typography.text(14))
                 .foregroundStyle(isUnread ? Palette.paperSubtle : Palette.paperMuted)
                 .lineLimit(1)
         } else if conversation.kind == "group" {
             Text("\(conversation.participants.count + 1) people")
-                .font(.system(size: 14))
+                .font(Typography.text(14))
                 .foregroundStyle(Palette.paperMuted)
                 .lineLimit(1)
         }
@@ -473,12 +475,12 @@ struct ConversationCountBadge: View {
 
     var body: some View {
         Text(verbatim: count > 99 ? "99+" : "\(count)")
-            .font(.system(size: compact ? 11 : 12, weight: .bold))
+            .font(Typography.text(compact ? 11 : 12, .bold))
             .monospacedDigit()
-            .foregroundStyle(.white)
+            .foregroundStyle(Palette.onDangerBadge)
             .padding(.horizontal, compact ? 5 : 6)
             .frame(minWidth: compact ? 18 : 21, minHeight: compact ? 18 : 21)
-            .background(Capsule().fill(Palette.danger))
+            .background(Capsule().fill(Palette.dangerFill))
     }
 }
 

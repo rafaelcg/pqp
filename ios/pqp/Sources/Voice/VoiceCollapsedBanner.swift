@@ -19,9 +19,9 @@ struct VoiceCollapsedBanner: View {
             HStack(spacing: 10) {
                 Image(systemName: "speaker.wave.2.fill")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Palette.inkDeep)
+                    .foregroundStyle(Palette.onSignal)
                     .frame(width: 26, height: 26)
-                    .background(Circle().fill(Palette.signal))
+                    .background(Circle().fill(Palette.signalFill))
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(voice.channelName ?? String(localized: "Voice"))
@@ -29,7 +29,7 @@ struct VoiceCollapsedBanner: View {
                         .foregroundStyle(Palette.paper)
                         .lineLimit(1)
                     Text(subtitle)
-                        .font(.system(size: 10))
+                        .font(Typography.text(10))
                         .foregroundStyle(subtitleColor)
                         .lineLimit(1)
                 }
@@ -55,9 +55,9 @@ struct VoiceCollapsedBanner: View {
                 } label: {
                     Image(systemName: "phone.down.fill")
                         .font(.system(size: 12))
-                        .foregroundStyle(Palette.inkDeep)
+                        .foregroundStyle(Palette.onDanger)
                         .frame(width: 26, height: 26)
-                        .background(Circle().fill(Palette.danger))
+                        .background(Circle().fill(Palette.dangerFill))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("voice.bannerLeave")
@@ -70,7 +70,7 @@ struct VoiceCollapsedBanner: View {
                     .fill(Palette.surface)
                     .overlay(
                         RoundedRectangle(cornerRadius: Metrics.cornerRadius, style: .continuous)
-                            .strokeBorder(Palette.border, lineWidth: 1)
+                            .strokeBorder(Palette.cardEdge, lineWidth: 1)
                     )
             )
         }

@@ -48,10 +48,10 @@ struct CallStageView: View {
                 if let message = call.errorMessage {
                     Text(message)
                         .font(Typography.caption)
-                        .foregroundStyle(Palette.paper)
+                        .foregroundStyle(Palette.onLiveBadge)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(Capsule().fill(Palette.danger.opacity(0.9)))
+                        .background(Capsule().fill(Palette.dangerFill.opacity(0.9)))
                         .padding(.bottom, 10)
                         .transition(.opacity)
                 }
@@ -335,9 +335,9 @@ struct CallStageView: View {
             } label: {
                 Image(systemName: "phone.down.fill")
                     .font(.system(size: 21))
-                    .foregroundStyle(Palette.inkDeep)
+                    .foregroundStyle(Palette.onDanger)
                     .frame(width: 62, height: 62)
-                    .background(Circle().fill(Palette.danger))
+                    .background(Circle().fill(Palette.dangerFill))
             }
             .accessibilityIdentifier("call.hangup")
             .accessibilityLabel("Hang up")
@@ -411,7 +411,7 @@ private struct PeerStageTile: View {
                 }
                 if peer.connection != "connected" {
                     Text(peer.connection)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(Typography.text(10, .medium))
                         .foregroundStyle(Palette.warning)
                 }
             }
@@ -482,9 +482,9 @@ struct CallCollapsedBanner: View {
             HStack(spacing: 10) {
                 Image(systemName: "phone.fill")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Palette.inkDeep)
+                    .foregroundStyle(Palette.onSignal)
                     .frame(width: 26, height: 26)
-                    .background(Circle().fill(Palette.signal))
+                    .background(Circle().fill(Palette.signalFill))
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(call.title)
@@ -499,7 +499,7 @@ struct CallCollapsedBanner: View {
                         }
                     } else {
                         Text("Calling…")
-                            .font(.system(size: 10))
+                            .font(Typography.text(10))
                             .foregroundStyle(Palette.paperMuted)
                     }
                 }
@@ -511,9 +511,9 @@ struct CallCollapsedBanner: View {
                 } label: {
                     Image(systemName: "phone.down.fill")
                         .font(.system(size: 12))
-                        .foregroundStyle(Palette.inkDeep)
+                        .foregroundStyle(Palette.onDanger)
                         .frame(width: 26, height: 26)
-                        .background(Circle().fill(Palette.danger))
+                        .background(Circle().fill(Palette.dangerFill))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Hang up")
@@ -561,9 +561,9 @@ struct IncomingCallBanner: View {
             } label: {
                 Image(systemName: "phone.down.fill")
                     .font(.system(size: 15))
-                    .foregroundStyle(Palette.inkDeep)
+                    .foregroundStyle(Palette.onDanger)
                     .frame(width: 42, height: 42)
-                    .background(Circle().fill(Palette.danger))
+                    .background(Circle().fill(Palette.dangerFill))
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("call.decline")
@@ -587,9 +587,9 @@ struct IncomingCallBanner: View {
             } label: {
                 Image(systemName: "phone.fill")
                     .font(.system(size: 15))
-                    .foregroundStyle(Palette.inkDeep)
+                    .foregroundStyle(Palette.onSignal)
                     .frame(width: 42, height: 42)
-                    .background(Circle().fill(Palette.success))
+                    .background(Circle().fill(Palette.successFill))
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("call.accept")

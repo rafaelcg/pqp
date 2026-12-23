@@ -213,7 +213,7 @@ struct OnboardingView: View {
                 begin(.signInOrUp)
             } label: {
                 HStack(spacing: 8) {
-                    if signingIn { ProgressView().tint(Palette.inkDeep) }
+                    if signingIn { ProgressView().tint(Palette.onSignal) }
                     Text("Create account")
                 }
             }

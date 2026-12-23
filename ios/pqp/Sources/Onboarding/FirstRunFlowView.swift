@@ -318,7 +318,7 @@ struct YouStep: View {
                 Task { await submit() }
             } label: {
                 HStack(spacing: 8) {
-                    if saving || waitingForJoin { ProgressView().tint(Palette.inkDeep) }
+                    if saving || waitingForJoin { ProgressView().tint(Palette.onSignal) }
                     primaryLabel
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -931,11 +931,11 @@ struct RoomStep: View {
                 HStack(alignment: collapsed ? .center : .top, spacing: 14) {
                     Image(systemName: door.symbol)
                         .font(.system(size: tileSize * 0.44, weight: .semibold))
-                        .foregroundStyle(isOpen ? Palette.inkDeep : Palette.signal)
+                        .foregroundStyle(isOpen ? Palette.onSignal : Palette.signal)
                         .frame(width: tileSize, height: tileSize)
                         .background(
                             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .fill(isOpen ? Palette.signal : Palette.signal.opacity(0.12))
+                                .fill(isOpen ? Palette.signalFill : Palette.signal.opacity(0.12))
                         )
                         .symbolEffect(.bounce, value: isOpen)
                         .accessibilityHidden(true)
@@ -1024,7 +1024,7 @@ struct RoomStep: View {
                     Task { await create() }
                 } label: {
                     HStack(spacing: 8) {
-                        if busy { ProgressView().tint(Palette.inkDeep) }
+                        if busy { ProgressView().tint(Palette.onSignal) }
                         Text(busy ? "Creating…" : "Create")
                     }
                 }
@@ -1068,7 +1068,7 @@ struct RoomStep: View {
                     Task { await join() }
                 } label: {
                     HStack(spacing: 8) {
-                        if busy { ProgressView().tint(Palette.inkDeep) }
+                        if busy { ProgressView().tint(Palette.onSignal) }
                         Text(busy ? "Going in…" : "Go in")
                     }
                 }

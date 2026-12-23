@@ -208,7 +208,7 @@ struct AgeStep: View {
                     Task { await submit(readback.isoDate) }
                 } label: {
                     HStack(spacing: 8) {
-                        if submitting { ProgressView().tint(Palette.inkDeep) }
+                        if submitting { ProgressView().tint(Palette.onSignal) }
                         Text(submitting ? "Saving…" : "That is right")
                     }
                 }
@@ -227,7 +227,7 @@ struct AgeStep: View {
                     Task { await onContinue() }
                 } label: {
                     HStack(spacing: 8) {
-                        if submitting { ProgressView().tint(Palette.inkDeep) }
+                        if submitting { ProgressView().tint(Palette.onSignal) }
                         Text(submitting ? "Saving…" : "Continue")
                     }
                 }

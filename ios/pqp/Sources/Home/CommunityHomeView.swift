@@ -516,11 +516,11 @@ private struct Chip: View {
     var body: some View {
         Text(text)
             .font(Typography.label)
-            .foregroundStyle(accent ? Palette.inkDeep : Palette.paperMuted)
+            .foregroundStyle(accent ? Palette.onSignal : Palette.paperMuted)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(
-                Capsule().fill(accent ? Palette.signal : Palette.surfaceRaised)
+                Capsule().fill(accent ? Palette.signalFill : Palette.surfaceRaised)
             )
     }
 }
@@ -687,7 +687,7 @@ private struct MediaView: View {
                     .lineLimit(1)
                 if let bytes = media.byteSize {
                     Text(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
-                        .font(.system(size: 10))
+                        .font(Typography.text(10))
                         .foregroundStyle(Palette.paperMuted)
                 }
             }
@@ -727,7 +727,7 @@ private struct PlayBadge: View {
             Text(label).lineLimit(1)
         }
         .font(Typography.caption)
-        .foregroundStyle(Palette.paper)
+        .foregroundStyle(Palette.onPicture)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(Capsule().fill(Color.black.opacity(0.6)))

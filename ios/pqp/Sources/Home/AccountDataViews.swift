@@ -116,68 +116,71 @@ struct DeleteAccountView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Text("This cannot be undone. We keep no backup you can be restored from, and nobody at pqp can bring your account back.")
-                }
-
-                Section("What is deleted") {
-                    Text("Your profile, handle, avatar and settings.")
-                    Text("Every message you have written, everywhere, including in direct messages. Other people will see gaps where your messages were.")
-                    Text("Your files and images, and the reactions you left.")
-                    Text("Your memberships, your conversations, and the list of people you blocked.")
-                    Text("Your sign-in. You will not be able to log back in.")
-                    Text("Any community you own on your own, with nobody else in it.")
-                }
-
-                Section {
-                    Text("Moderation records of actions you took in other people's communities, with your name removed. Deleting an account must not erase the record of how it was used to moderate somebody else.")
-                    Text("Bans you issued. Removing them would let everybody you banned back into communities you no longer have anything to do with.")
-                    Text("Reports other people filed about you, with your name removed. We are not able to let an account be deleted as a way of clearing its own record.")
-                } header: {
-                    Text("What is kept, and why")
-                } footer: {
-                    Text("All of these are pruned on their own schedule. The privacy policy explains them in full.")
-                }
-
-                if !blocking.isEmpty {
+                Group {
                     Section {
-                        ForEach(blocking) { server in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: server.name)
-                                Text(memberLine(server))
-                                    .font(Typography.caption)
-                                    .foregroundStyle(Palette.paperMuted)
-                            }
-                        }
+                        Text("This cannot be undone. We keep no backup you can be restored from, and nobody at pqp can bring your account back.")
+                    }
+
+                    Section("What is deleted") {
+                        Text("Your profile, handle, avatar and settings.")
+                        Text("Every message you have written, everywhere, including in direct messages. Other people will see gaps where your messages were.")
+                        Text("Your files and images, and the reactions you left.")
+                        Text("Your memberships, your conversations, and the list of people you blocked.")
+                        Text("Your sign-in. You will not be able to log back in.")
+                        Text("Any community you own on your own, with nobody else in it.")
+                    }
+
+                    Section {
+                        Text("Moderation records of actions you took in other people's communities, with your name removed. Deleting an account must not erase the record of how it was used to moderate somebody else.")
+                        Text("Bans you issued. Removing them would let everybody you banned back into communities you no longer have anything to do with.")
+                        Text("Reports other people filed about you, with your name removed. We are not able to let an account be deleted as a way of clearing its own record.")
                     } header: {
-                        Text("Do one of these first, for each community you own")
+                        Text("What is kept, and why")
                     } footer: {
-                        Text("Other people are still in these communities, so we will not delete them out from under them. In each community's settings, either hand it to another member or delete the community yourself.")
+                        Text("All of these are pruned on their own schedule. The privacy policy explains them in full.")
+                    }
+
+                    if !blocking.isEmpty {
+                        Section {
+                            ForEach(blocking) { server in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: server.name)
+                                    Text(memberLine(server))
+                                        .font(Typography.caption)
+                                        .foregroundStyle(Palette.paperMuted)
+                                }
+                            }
+                        } header: {
+                            Text("Do one of these first, for each community you own")
+                        } footer: {
+                            Text("Other people are still in these communities, so we will not delete them out from under them. In each community's settings, either hand it to another member or delete the community yourself.")
+                        }
+                    }
+
+                    Section("Type your handle to confirm") {
+                        // `verbatim` on purpose: this is a value to copy, not words
+                        // to read. The fallback phrase is English even in
+                        // Portuguese because the server compares against that exact
+                        // string.
+                        Text(verbatim: expected)
+                            .font(Typography.mono)
+                            .foregroundStyle(Palette.signal)
+                            .textSelection(.enabled)
+                        TextField("", text: $typed)
+                            .font(Typography.mono)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .accessibilityLabel(Text("Type your handle to confirm"))
+                            .accessibilityIdentifier("settings.delete.field")
+                    }
+
+                    if let error {
+                        Section {
+                            Text(error).foregroundStyle(Palette.danger)
+                        }
                     }
                 }
-
-                Section("Type your handle to confirm") {
-                    // `verbatim` on purpose: this is a value to copy, not words
-                    // to read. The fallback phrase is English even in
-                    // Portuguese because the server compares against that exact
-                    // string.
-                    Text(verbatim: expected)
-                        .font(Typography.mono)
-                        .foregroundStyle(Palette.signal)
-                        .textSelection(.enabled)
-                    TextField("", text: $typed)
-                        .font(Typography.mono)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .accessibilityLabel(Text("Type your handle to confirm"))
-                        .accessibilityIdentifier("settings.delete.field")
-                }
-
-                if let error {
-                    Section {
-                        Text(error).foregroundStyle(Palette.danger)
-                    }
-                }
+                .lookFormRows()
             }
             .scrollContentBackground(.hidden)
             .background(Palette.ink)

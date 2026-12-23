@@ -258,12 +258,16 @@ struct StoryStripView: View {
                 model.viewerClosed(seen: seen, reduceMotion: reduceMotion)
                 Task { await model.load() }
             }
+            .pinnedDark()
+            .preferredColorScheme(.dark)
         }
         .fullScreenCover(isPresented: $model.composing) {
             StoryComposer(preselectedServerId: model.scope.serverId, preselectsFriends: model.scope == .friends) {
                 Task { await model.load() }
                 onPosted()
             }
+            .pinnedDark()
+            .preferredColorScheme(.dark)
         }
     }
 
@@ -423,9 +427,9 @@ struct StoryRingCell: View {
                 if posting?.failed == true {
                     Image(systemName: "exclamationmark")
                         .font(.system(size: 11, weight: .heavy))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Palette.onDangerBadge)
                         .frame(width: 20, height: 20)
-                        .background(Circle().fill(Palette.danger))
+                        .background(Circle().fill(Palette.dangerFill))
                         .overlay(Circle().strokeBorder(Palette.ink, lineWidth: 2))
                         .offset(x: 2, y: 2)
                         .accessibilityHidden(true)
@@ -441,9 +445,9 @@ struct StoryRingCell: View {
                 } else if showsPlus {
                     Image(systemName: "plus")
                         .font(.system(size: 11, weight: .heavy))
-                        .foregroundStyle(Palette.inkDeep)
+                        .foregroundStyle(Palette.onSignal)
                         .frame(width: 20, height: 20)
-                        .background(Circle().fill(Palette.signal))
+                        .background(Circle().fill(Palette.signalFill))
                         .overlay(Circle().strokeBorder(Palette.ink, lineWidth: 2))
                         .offset(x: 2, y: 2)
                 } else if hasCall {
@@ -458,7 +462,7 @@ struct StoryRingCell: View {
                 }
             }
             Text(verbatim: label)
-                .font(.system(size: 11, weight: unseen ? .semibold : .regular))
+                .font(Typography.text(11, unseen ? .semibold : .regular))
                 .foregroundStyle(posting?.failed == true ? Palette.danger : (unseen ? Palette.paper : Palette.paperMuted))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -539,9 +543,9 @@ struct StoryFirstRunHint: View {
                 .overlay(alignment: .bottomTrailing) {
                     Image(systemName: "plus")
                         .font(.system(size: 9, weight: .heavy))
-                        .foregroundStyle(Palette.inkDeep)
+                        .foregroundStyle(Palette.onSignal)
                         .frame(width: 16, height: 16)
-                        .background(Circle().fill(Palette.signal))
+                        .background(Circle().fill(Palette.signalFill))
                         .offset(x: 2, y: 2)
                 }
             VStack(alignment: .leading, spacing: 3) {
@@ -557,10 +561,10 @@ struct StoryFirstRunHint: View {
             VStack(spacing: 8) {
                 Button("Post", action: onPost)
                     .font(Typography.caption.weight(.bold))
-                    .foregroundStyle(Palette.inkDeep)
+                    .foregroundStyle(Palette.onSignal)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(Capsule().fill(Palette.signal))
+                    .background(Capsule().fill(Palette.signalFill))
                     .accessibilityIdentifier("stories.hint.post")
                 Button(action: onDismiss) {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .bold))

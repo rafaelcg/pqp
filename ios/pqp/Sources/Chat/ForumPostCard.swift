@@ -58,7 +58,7 @@ enum ForumBadgeKind: Hashable {
 
     var foreground: Color {
         switch self {
-        case .new: Palette.inkDeep
+        case .new: Palette.onSignal
         case .resolved: Palette.success
         case .locked: Palette.paperMuted
         case .pinned, .feed: Palette.signal
@@ -67,7 +67,7 @@ enum ForumBadgeKind: Hashable {
 
     var background: Color {
         switch self {
-        case .new: Palette.signal
+        case .new: Palette.signalFill
         case .resolved: Palette.success.opacity(0.16)
         case .locked: Palette.surfaceRaised
         case .pinned, .feed: Palette.signal.opacity(0.14)
@@ -87,7 +87,7 @@ struct ForumBadge: View {
                     .font(.system(size: 8, weight: .bold))
             }
             Text(kind.title)
-                .font(.system(size: 10, weight: .bold))
+                .font(Typography.text(10, .bold))
                 .tracking(0.5)
         }
         .foregroundStyle(kind.foreground)
@@ -110,7 +110,7 @@ struct ForumTagChip: View {
         HStack(spacing: 4) {
             ForumTagGlyph(tag: tag, size: compact ? 10 : 12)
             Text(verbatim: tag.displayName)
-                .font(.system(size: compact ? 11 : 13, weight: .medium))
+                .font(Typography.text(compact ? 11 : 13, .medium))
                 .lineLimit(1)
         }
         .foregroundStyle(Palette.paperSubtle)
@@ -139,7 +139,7 @@ struct ForumTagRow: View {
             }
             if tags.count > limit {
                 Text(verbatim: "+\(tags.count - limit)")
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .font(Typography.text(11, .medium).monospacedDigit())
                     .foregroundStyle(Palette.paperMuted)
                     .padding(.horizontal, 6)
                     .frame(height: 20)
@@ -247,7 +247,7 @@ struct ForumPostCard: View {
                     .padding(.bottom, 6)
                 }
                 Text(verbatim: post.title)
-                    .font(.system(size: 16, weight: isUnread ? .bold : .semibold))
+                    .font(Typography.text(16, isUnread ? .bold : .semibold))
                     .foregroundStyle(isUnread ? Palette.paper : Palette.paperSubtle)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
@@ -308,7 +308,7 @@ struct ForumPostCard: View {
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             Text(verbatim: authorName)
-                .font(.system(size: 14, weight: .semibold))
+                .font(Typography.text(14, .semibold))
                 .foregroundStyle(Palette.paperSubtle)
         }
     }
@@ -326,7 +326,7 @@ struct ForumPostCard: View {
             HStack(spacing: 6) {
                 if let top = post.topReaction {
                     HStack(spacing: 2) {
-                        Text(verbatim: top.emoji).font(.system(size: 11))
+                        Text(verbatim: top.emoji).font(Typography.text(11))
                         Text(verbatim: "\(top.count)")
                     }
                 }
@@ -435,7 +435,7 @@ struct ForumPinnedRow: View {
                 .frame(width: 24, height: 24)
                 .background(Palette.signal.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             Text(verbatim: post.title)
-                .font(.system(size: 15, weight: unread == .read ? .medium : .bold))
+                .font(Typography.text(15, unread == .read ? .medium : .bold))
                 .foregroundStyle(unread == .read ? Palette.paperSubtle : Palette.paper)
                 .lineLimit(1)
             Spacer(minLength: 4)
