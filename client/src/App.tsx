@@ -11629,6 +11629,9 @@ function MainAppContent({
         setDirectoryOpen(false);
       } else if (whatsNewOpen) {
         setWhatsNewOpen(false);
+        if (phoneMenuTabs && phoneTab === "tu") {
+          setMobileNavOpen(false);
+        }
       } else {
         setMobileNavOpen(phoneMenuTabs);
       }
@@ -15108,6 +15111,10 @@ function MainAppContent({
           setMobileNavOpen(true);
         }}
         onSelectServer={(id) => {
+          // From What's New under the Tu tab, the rail leads to Servidores.
+          if (phoneMenu) {
+            phoneFollowRef.current?.("servidores");
+          }
           setWhatsNewOpen(false);
           setSelection({ kind: "server", serverId: id });
           void loadChannels(id);
@@ -15154,7 +15161,8 @@ function MainAppContent({
           footer={sidebarFooter(false, { userPanel: false })}
         />
       )}
-      {phoneShell && phoneTab === "tu" && (
+      {/* What's New opens from here; under the new look this makes way for it. */}
+      {phoneShell && phoneTab === "tu" && !(phoneMenu && whatsNewOpen) && (
         <PhoneYouScreen
           me={{
             displayName: user?.displayName ?? "",

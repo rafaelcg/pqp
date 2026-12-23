@@ -5528,6 +5528,26 @@ html[data-pre] [data-home-hero] .animate-rise {
     width: calc(100% - var(--phone-rail) - env(safe-area-inset-left));
   }
 
+  /* A phone on its side: the pinned foot left the servers no height at all,
+     so there the whole rail scrolls as one column. */
+  @media (max-height: 30rem) {
+    :root[data-redesign] [data-phone-menu] > nav[data-frame="rail"] {
+      overflow-y: auto;
+    }
+    :root[data-redesign] [data-phone-menu] > nav[data-frame="rail"] > * {
+      flex: none;
+    }
+    :root[data-redesign] [data-phone-menu] > nav[data-frame="rail"] > [data-rail-scroll] {
+      min-height: auto;
+      overflow: visible;
+    }
+  }
+
+  /* What a call floats on its own stage (z up to 60) stays under the menu. */
+  :root[data-redesign] :is([data-phone-menu="open"], [data-phone-menu][data-phone-bar]) main {
+    isolation: isolate;
+  }
+
   /* One sheet: the rail and the list travel the same distance together. */
   :root[data-redesign] [data-phone-menu]
     :is(nav[data-frame="rail"], aside[data-immersive-hide]:not([data-member-sidebar]):not([data-channel-rail]), aside[data-whats-new-list]) {
