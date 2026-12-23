@@ -209,7 +209,9 @@ final class LookTests: XCTestCase {
     }
 
     func testAppsAreToldTheDarkPage() {
-        XCTAssertEqual(AppTheme.css(Palette.ink), "rgb(9 14 18)")
+        // The look is named: the host app may have the new one saved.
+        XCTAssertEqual(AppTheme.css(Palette.ink, look: .classic), "rgb(9 14 18)")
+        XCTAssertEqual(AppTheme.css(Palette.ink, look: .pqp), "rgb(26 29 28)")
     }
 
     // MARK: Type

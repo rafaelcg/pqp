@@ -51,11 +51,11 @@ enum AppTheme {
     }
 
     /// `rgb(r g b)` or `rgb(r g b / a)`, which every WebKit this app runs on reads.
-    static func css(_ color: Color, alpha: Double? = nil) -> String {
+    static func css(_ color: Color, alpha: Double? = nil, look: AppLook = LookStore.shared.look) -> String {
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, a: CGFloat = 0
         let traits = UITraitCollection { traits in
             traits.userInterfaceStyle = .dark
-            traits.appLook = LookStore.shared.look
+            traits.appLook = look
         }
         UIColor(color).resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: &a)
         let r = Int((red * 255).rounded()), g = Int((green * 255).rounded()), b = Int((blue * 255).rounded())
