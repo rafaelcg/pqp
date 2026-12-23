@@ -1131,19 +1131,25 @@ export const ChannelList = memo(function ChannelList({
     onMobileClose?.();
   }
 
+  // Built once per render, and only when a face is not in the member list.
+  let seatedById: Map<string, { displayName: string; avatarUrl: string | null | undefined }> | null =
+    null;
+
   /** Names and faces for an app's row: the member list, or the call's roster. */
   function appPerson(userId: string) {
     const member = memberById.get(userId);
     if (member) {
       return { displayName: member.nickname || member.displayName || "?", avatarUrl: member.avatarUrl };
     }
-    for (const people of Object.values(voiceOccupancy)) {
-      const seated = people.find((one) => one.userId === userId);
-      if (seated) {
-        return { displayName: seated.displayName, avatarUrl: seated.avatarUrl };
+    if (!seatedById) {
+      seatedById = new Map();
+      for (const people of Object.values(voiceOccupancy)) {
+        for (const { userId: id, displayName, avatarUrl } of people) {
+          seatedById.set(id, { displayName, avatarUrl });
+        }
       }
     }
-    return undefined;
+    return seatedById.get(userId);
   }
 
   /**

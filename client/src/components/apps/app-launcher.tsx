@@ -618,12 +618,14 @@ function LauncherPanel(props: PanelProps) {
           own.width > 0 ? own : (button.firstElementChild?.getBoundingClientRect() ?? own);
         const width = Math.min(panelWidth, window.innerWidth - 16);
         const centred = b.left + b.width / 2 - width / 2;
+        // Above the button, and never past the top of the window: on a very
+        // short one it comes down over the bar instead.
+        const maxHeight = Math.max(Math.min(200, window.innerHeight - 16), b.top - 32);
         setPlacement({
           left: Math.max(8, Math.min(centred, window.innerWidth - width - 8)),
-          bottom: window.innerHeight - b.top + 16,
+          bottom: Math.min(window.innerHeight - b.top + 16, window.innerHeight - 8 - maxHeight),
           width,
-          // Never past the top of the window, however low it is.
-          maxHeight: Math.max(200, b.top - 32),
+          maxHeight,
         });
         return;
       }

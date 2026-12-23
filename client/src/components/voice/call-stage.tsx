@@ -4512,7 +4512,7 @@ export function CallControls({
   const appsOnBar = renderCallApps !== null && callApps.available;
   const { fold, ref: foldRef } = useCallBarFold(
     appsOnBar && !narrowBar,
-    [collapsed, voiceState.isCameraOn, voiceState.isSharingScreen, receivingVideo(voiceState), handRaised, audienceLocked, musicDock.open, pipShown, noVideo, listenOnly, showMute, showAudienceToggle, voiceState.canUseSoundboard, voiceState.canManageSoundboard].join(),
+    [collapsed, voiceState.isCameraOn, voiceState.isSharingScreen, receivingVideo(voiceState), Boolean(onToggleRaisedHand), handRaised, audienceLocked, musicDock.open, pipShown, noVideo, listenOnly, showMute, showAudienceToggle, voiceState.canUseSoundboard, voiceState.canManageSoundboard].join(),
   );
   const handFolded =
     (narrowBar || fold >= 2) && Boolean(onToggleRaisedHand) && !handRaised && !audienceLocked;
