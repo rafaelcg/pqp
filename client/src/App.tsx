@@ -290,6 +290,7 @@ import { ConnectionCallbackOverlay } from "@/components/connections/connection-c
 import { VoiceAudioSinks } from "@/components/voice/voice-audio-sinks";
 import type { AudienceModeHostControls } from "@/components/voice/audience-mode";
 import { useVoiceConfig } from "@/hooks/use-voice-config";
+import { useNarrowText } from "@/hooks/use-narrow-text";
 import { useForumConfig } from "@/hooks/use-forum-config";
 import { useAppsSessionsSync } from "@/hooks/use-apps-sessions-sync";
 import { AppLauncher, type AppLauncherMenuTrigger } from "@/components/apps/app-launcher";
@@ -1673,6 +1674,7 @@ function MainAppContent({
 }: MainAppContentProps) {
   const { t, locale } = useTranslation();
   const redesign = useRedesign();
+  useNarrowText();
   const [user, setUser] = useState<User | null>(null);
   // The voice note player remembers its speed per account.
   useEffect(() => {
@@ -13547,7 +13549,7 @@ function MainAppContent({
             on `ChannelList`). */}
         {/* Under the redesign, from `md` up, the topic sits beside the name
             after a rule, as in the mockup; on a phone it stays under it. */}
-        <div className="min-w-0 redesign:max-sm:min-w-[min(4.5rem,72px)] redesign:flex-1 redesign:md:flex redesign:md:items-center redesign:md:gap-3">
+        <div data-chat-title="" className="min-w-0 redesign:max-sm:min-w-[min(4.5rem,72px)] redesign:flex-1 redesign:md:flex redesign:md:items-center redesign:md:gap-3">
           <p className={cn("flex items-center gap-1.5 truncate font-display text-base font-bold", PANE_HEADER_TITLE_REDESIGN, "redesign:gap-2 redesign:md:shrink-0 redesign:md:max-w-[60%]")}>
             {selectedChannel.imageUrl ? (
               <ChannelIcon channel={selectedChannel} className="h-4 w-4" />

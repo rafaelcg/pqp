@@ -5491,6 +5491,49 @@ html[data-pre] [data-home-hero] .animate-rise {
     --spacing: min(0.25rem, 4px);
     --icon-md: min(1.25rem, 24px);
   }
+
+  /* `data-narrow-text` (hooks/use-narrow-text.ts): too few letters fit beside
+     the buttons, so a channel's name takes a line of its own and wraps. */
+  :root[data-redesign][data-narrow-text] [data-chat-header] {
+    --spacing: 4px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    height: auto;
+    min-height: 56px;
+    padding-block: 6px;
+  }
+  :root[data-redesign][data-narrow-text] [data-chat-title] {
+    order: 1;
+    flex: 1 0 100%;
+    padding-inline: 8px;
+  }
+  :root[data-redesign][data-narrow-text] [data-chat-title] > p,
+  :root[data-redesign][data-narrow-text] [data-chat-title] > p > span,
+  :root[data-redesign][data-narrow-text] [data-channel-name] {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* The menu: the servers' column keeps its size, the list gets the rest, and
+     a row's name goes over its buttons instead of under them. */
+  :root[data-redesign][data-narrow-text] [data-phone-menu] {
+    --phone-rail: 72px;
+  }
+  :root[data-redesign][data-narrow-text] [data-phone-menu] > nav[data-frame="rail"],
+  :root[data-redesign][data-narrow-text] [data-phone-menu]
+    aside[data-immersive-hide]:not([data-member-sidebar]):not([data-channel-rail]) {
+    --spacing: 4px;
+    --icon-md: 20px;
+    --rail-tile: 44px;
+  }
+  :root[data-redesign][data-narrow-text] div:has(> [data-channel-row-main]) {
+    flex-wrap: wrap;
+    border-radius: var(--radius-card);
+  }
+  :root[data-redesign][data-narrow-text] [data-channel-row-main] {
+    flex-basis: 100%;
+  }
 }
 
 /*

@@ -17,7 +17,9 @@ vi.stubGlobal("localStorage", {
 
 const {
   phoneCallStageTarget,
+  phoneShareNeed,
   PHONE_CALL_CHAT_LINES_PX,
+  PHONE_SHARE_CHAT_LINE_PX,
   fitToPictureDelta,
   CALL_SPLIT_DEFAULT,
   CALL_SPLIT_DIVIDER_PX,
@@ -780,9 +782,15 @@ describe("phoneCallStageTarget", () => {
     const container = CALL_SPLIT_DIVIDER_PX + need + MIN_STAGE_HEIGHT_PX;
     expect(phoneCallStageTarget(container, need)).toBe(MIN_STAGE_HEIGHT_PX);
   });
-  it("never pushes the controls off the screen", () => {
+  it("gives a share its width on a small phone, and keeps the newest message", () => {
+    const stage = phoneCallStageTarget(576, need, phoneShareNeed(320));
+    expect(stage).toBe(phoneShareNeed(320));
+    const tight = phoneCallStageTarget(500, need, phoneShareNeed(320));
+    expect(500 - CALL_SPLIT_DIVIDER_PX - need - tight).toBe(PHONE_SHARE_CHAT_LINE_PX);
+  });
+  it.each([0, 308])("never pushes the controls off the screen (share need %i)", (share) => {
     for (const container of [150, 230, 300, 400]) {
-      const stage = phoneCallStageTarget(container, need);
+      const stage = phoneCallStageTarget(container, need, share);
       expect(stage).toBeGreaterThanOrEqual(0);
       expect(stage).toBeLessThanOrEqual(Math.max(0, container - CALL_SPLIT_DIVIDER_PX - need));
     }

@@ -1344,6 +1344,7 @@ function ActiveCall({
 }) {
   const { t } = useTranslation();
   const wide = useLgUp();
+  const phoneWidth = usePhoneWidth();
   // Where the collapsed bar goes: the composer's dock when one is mounted
   // around us, our own place otherwise. See `call-dock.tsx`.
   const dockPublish = useCallDockPublisher();
@@ -2270,9 +2271,14 @@ function ActiveCall({
       peerSilentStrip ||
       voiceState.isSharingScreen ||
       ownShareHidden);
+  // A short, wide window with the chat beside the call (a phone held sideways,
+  // a small window): the bar floats, but it is as wide as the stage there and
+  // covered the row of faces. It gets its own band instead.
+  const barBand = statusOn && smallLandscape && !fullscreen.isFullscreen;
   const barReserve =
     barOverlay &&
     (!barFloats ||
+      barBand ||
       stripDrawn ||
       ownShareStripDrawn ||
       (stageRows && !roomStage));
@@ -2897,6 +2903,10 @@ function ActiveCall({
         onCheck={requestConnectionCheck}
       />
     ) : null;
+  // On a phone one row at a time goes under the picture: while the no-sound
+  // row is up, the quality is in "Mais" and stopping is the bar's Tela tile.
+  const qualityRow =
+    voiceState.isSharingScreen && !(phoneWidth && ownSilentRow !== null);
   const stageRowsNode = stageRows ? (
     <div
       data-stage-rows=""
@@ -2917,7 +2927,7 @@ function ActiveCall({
       {ownShareHidden && !hiddenPreviewOnStage && (
         <HiddenPreviewStrip onShow={() => setHideScreenPreview(false)} />
       )}
-      {voiceState.isSharingScreen && (
+      {qualityRow && (
         <ShareQualityRow
           quality={coerceVideoQuality(videoQuality, shareQualities)}
           qualities={shareQualities}
@@ -3282,6 +3292,8 @@ function ActiveCall({
       // while they float on the stage.
       data-bar-floats={barFloats ? "" : undefined}
       data-music-picture={musicPictureOnly ? "" : undefined}
+      // Read by the split: a share gets the height to be read on a phone.
+      data-share-leads={statusOn && !wide && stageShares.length > 0 ? "" : undefined}
       data-chrome-hidden={chrome.hidden ? "true" : "false"}
       className={cn(
         "relative shrink-0 overflow-hidden border-b border-ink-4/60 bg-ink redesign:border-[color:var(--card-border)] redesign:bg-[color:var(--call-stage-bg)]",
@@ -3754,7 +3766,8 @@ function ActiveCall({
             // the preview can sit on a letterboxed share's bottom row, and
             // the row's buttons have to stay pressable on top of it.
             STAGE_LAYER.reactions,
-            compactPeers ? "w-24 sm:w-32" : "w-28 sm:w-40",
+            // `sm:` reads the window, and in that short one the stage is half of it.
+            barBand ? "w-24" : compactPeers ? "w-24 sm:w-32" : "w-28 sm:w-40",
             pipDrag ? "cursor-grabbing" : "cursor-grab",
             !pipDrag &&
               (showStrip || ownShareStripDrawn
@@ -4453,7 +4466,10 @@ export function CallControls({
   // whatever is not pressed every minute in "Mais". Beside an app the column
   // has its own rules.
   const phoneWidth = usePhoneWidth();
-  const phoneBar = redesignOn && phoneWidth && !appColumn.active;
+  // Held sideways too: the stage is half the window there, and the full bar
+  // broke into two lines over the pictures.
+  const smallLandscape = useSmallLandscape();
+  const phoneBar = redesignOn && (phoneWidth || smallLandscape) && !appColumn.active;
   const tileName = (key: MessageKey) =>
     phoneBar ? <PhoneTileName>{t(key)}</PhoneTileName> : null;
   const size = phoneBar

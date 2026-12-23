@@ -433,6 +433,17 @@ export const CALL_CHAT_ROOM_MIN_PANE_PX = 620;
 /** The last two or three messages, above the message box, on a phone. */
 export const PHONE_CALL_CHAT_LINES_PX = 140;
 
+/** What a shared screen leaves of them on a small phone: the newest message. */
+export const PHONE_SHARE_CHAT_LINE_PX = 48;
+
+/**
+ * A share across the whole width of a phone at 16:9, the row of faces under it
+ * and one line about it. At 320 px it was 110 px wide otherwise.
+ */
+export function phoneShareNeed(width: number): number {
+  return Math.round((width * 9) / 16) + 56 + 16 + 56;
+}
+
 /**
  * An upright phone in a call with pictures, under the redesign, before anybody
  * drags. The stage's own rule left the chat exactly its header and its message
@@ -442,13 +453,21 @@ export const PHONE_CALL_CHAT_LINES_PX = 140;
  *
  * With little room (a small phone, 200% text) the messages give way before the
  * picture does, and neither ever pushes the controls off the screen.
+ *
+ * `shareNeed` is the height a shared screen needs to be read
+ * (`phoneShareNeed`). For that the messages give way down to one line.
  */
-export function phoneCallStageTarget(container: number, chatNeed: number): number {
+export function phoneCallStageTarget(
+  container: number,
+  chatNeed: number,
+  shareNeed = 0,
+): number {
   const room = Math.max(0, container - CALL_SPLIT_DIVIDER_PX - chatNeed);
   return Math.round(
     Math.max(
       Math.min(room, MIN_STAGE_HEIGHT_PX),
       Math.min(room - PHONE_CALL_CHAT_LINES_PX, container / 2),
+      Math.min(room - PHONE_SHARE_CHAT_LINE_PX, shareNeed),
     ),
   );
 }

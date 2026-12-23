@@ -39,6 +39,7 @@ import {
   CALL_CHAT_ROOM_MIN_PANE_PX,
   CALL_CHAT_ROOM_PX,
   phoneCallStageTarget,
+  phoneShareNeed,
   redesignCallSide,
   effectiveOrientation,
   resolveCollapsed,
@@ -223,15 +224,17 @@ function usePaneSize(ref: RefObject<HTMLDivElement | null>): PaneSize {
  * the chat hidden. The composer then carries no controls and gives up no
  * room for them.
  */
-function useStageBarFloats(paneRef: RefObject<HTMLDivElement | null>): boolean {
-  const [floats, setFloats] = useState(false);
+function useStageMark(
+  paneRef: RefObject<HTMLDivElement | null>,
+  attribute: "data-bar-floats" | "data-share-leads",
+): boolean {
+  const [marked, setMarked] = useState(false);
   useEffect(() => {
     const pane = paneRef.current;
     if (!pane) {
       return;
     }
-    const read = () =>
-      setFloats(pane.querySelector("[data-bar-floats]") !== null);
+    const read = () => setMarked(pane.querySelector(`[${attribute}]`) !== null);
     read();
     if (typeof MutationObserver === "undefined") {
       return;
@@ -241,11 +244,11 @@ function useStageBarFloats(paneRef: RefObject<HTMLDivElement | null>): boolean {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["data-bar-floats"],
+      attributeFilter: [attribute],
     });
     return () => observer.disconnect();
-  }, [paneRef]);
-  return floats;
+  }, [attribute, paneRef]);
+  return marked;
 }
 
 /**
@@ -566,7 +569,8 @@ export function CallSplit({
   // A phone in an ordinary call under the redesign: see `phoneCallStageTarget`.
   // Not while the controls float on the picture (held sideways): there the
   // picture has the screen.
-  const barFloats = useStageBarFloats(stagePaneRef);
+  const barFloats = useStageMark(stagePaneRef, "data-bar-floats");
+  const shareLeads = useStageMark(stagePaneRef, "data-share-leads");
   const phoneCall =
     redesignOn &&
     (kind === "room" || kind === "dm") &&
@@ -667,7 +671,7 @@ export function CallSplit({
           // needs, the stage takes the rest.
           Math.max(0, Math.min(squeezedFrom ?? 0, container - chatNeed))
       : phoneCall
-      ? phoneCallStageTarget(container, chatNeed)
+      ? phoneCallStageTarget(container, chatNeed, shareLeads ? phoneShareNeed(width) : 0)
       : phoneShort
       ? phoneShortStageHeight(container)
       : appDefault
