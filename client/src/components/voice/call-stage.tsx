@@ -242,6 +242,7 @@ import {
   MUSIC_SHRUNK_PIN,
   planStage,
   screensDrawnOnStage,
+  narrowStageLead,
   stageGridColumns,
   tileClickFullscreens,
   STAGE_TILE_LIMIT_NARROW,
@@ -1623,6 +1624,8 @@ function ActiveCall({
   // THE STAGE SAYS WHAT IS HAPPENING TO THE CALL (`stage-status.tsx`), under
   // the redesign. A watch party has its own words for all of it.
   const statusOn = redesign && !watchPartyChrome && !isWatchPartyChannel;
+  /** The presenter's labels stay off the picture on a narrow stage. */
+  const quietPresenter = statusOn && !wide;
   const pictureCarriesAudio = useReceivedShareAudio(
     focusedIsLocal ? null : screenStream,
   );
@@ -3119,12 +3122,18 @@ function ActiveCall({
   ) => {
     const columns = stageGridColumns(gridTiles.length, wide);
     const clickFull = tileClickFullscreens(gridTiles.length);
-    return (
+    const lead =
+      redesign && !wide && !roomPins && !watchPartyChrome
+        ? narrowStageLead(gridTiles, pinnedTileId)
+        : null;
+    const grid = (
       <ul
         data-testid="stage-grid"
-        data-columns={columns}
+        data-columns={lead ? lead.columns : columns}
+        data-stage-lead={lead ? (lead.beside ? "beside" : "under") : undefined}
         className={cn(
           "grid h-full w-full",
+          lead && "stage-lead",
           // One publisher owns the stage edge to edge, the way a single
           // share always has. Padding is what separates tiles from each
           // other, so with nothing to separate it is only a border of
@@ -3135,7 +3144,7 @@ function ActiveCall({
           gridTiles.length === 1 && statusOn && !roomPins && "p-3",
           gridTiles.length > 1 && roomPins && "redesign:p-0",
         )}
-        style={{
+        style={lead ? ({ "--lead-columns": lead.columns, "--lead-rest": lead.rest } as CSSProperties) : {
           gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
           // The featured row (a pin, or the one screen a crowded room
           // is watching) gets twice the height of the rows under it.
@@ -3148,7 +3157,7 @@ function ActiveCall({
         }}
       >
         {gridTiles.map((tile, index) => {
-          const wideRow = gridFeatured && index === 0 && columns > 1;
+          const wideRow = !lead && gridFeatured && index === 0 && columns > 1;
           const videoRef = index === 0 ? primaryVideoRef : undefined;
           const pinned = pinnedTileId === tile.id;
           if (tile.kind === "music") {
@@ -3253,6 +3262,13 @@ function ActiveCall({
           );
         })}
       </ul>
+    );
+    // Always there under the redesign, so a tile joining or leaving never
+    // remounts the pictures.
+    return redesign ? (
+      <div className={lead ? "stage-lead-box" : "contents"}>{grid}</div>
+    ) : (
+      grid
     );
   };
 
@@ -3888,7 +3904,18 @@ function ActiveCall({
                 what the presenter-UI plan set out to remove. */}
             {presenterName && screenStream && !watchPartyChrome && (
               <>
-                <span className={cn(STAGE_OVERLAY_PILL, "text-signal")}>
+                <span
+                  className={cn(
+                    STAGE_OVERLAY_PILL,
+                    "text-signal",
+                    // A narrow stage has no room for these over a picture: the
+                    // tile says whose it is and the row under it stops ours.
+                    // Kept for a screen reader; a silent share is still shown.
+                    quietPresenter &&
+                      (focusedIsLocal || focusedShareHasAudio || peerSilentStrip) &&
+                      "sr-only",
+                  )}
+                >
                   {focusedIsLocal
                     ? t("voice.share.youPresenting")
                     : t("voice.share.peerPresenting", { name: presenterName })}
@@ -3926,7 +3953,10 @@ function ActiveCall({
                     of that tap, `restrictOwnAudio`). It brings its own pill,
                     dark here whatever the theme. */}
                 {focusedIsLocal && !(ownSilentStrip && stageRows) && (
-                  <ShareSoundIndicator on={focusedShareHasAudio} className="ml-0 bg-black/70" />
+                  <ShareSoundIndicator
+                    on={focusedShareHasAudio}
+                    className={cn("ml-0 bg-black/70", quietPresenter && focusedShareHasAudio && "sr-only")}
+                  />
                 )}
                 {focusedIsLocal &&
                   focusedShareHasAudio &&
@@ -5585,7 +5615,7 @@ function TileOverlay({
           revealed,
         )}
       >
-        {onPin && redesign && <TilePinButton name={name} pinned={pinned} onToggle={onPin} />}
+        {onPin && redesign && <span className={TINY_PICTURE_HIDES}><TilePinButton name={name} pinned={pinned} onToggle={onPin} /></span>}
         {moreItems.length > 0 && (
           <Menu
             items={moreItems}
@@ -5604,6 +5634,7 @@ function TileOverlay({
           </Menu>
         )}
         {onToggleFullscreen && (
+          <span className={TINY_PICTURE_HIDES}>
           <Tooltip
             label={
               isFullscreen
@@ -5627,11 +5658,18 @@ function TileOverlay({
               )}
             </button>
           </Tooltip>
+          </span>
         )}
       </div>
     </div>
   );
 }
+
+/**
+ * A picture too narrow for three buttons keeps "⋯". Fullscreen is a tap on
+ * the picture there, and pinning is what fullscreen does better.
+ */
+const TINY_PICTURE_HIDES = "contents redesign:@max-[128px]/picture:hidden";
 
 /**
  * Pin, as its own button beside "⋯" on a camera or a share: making a picture
@@ -6872,7 +6910,7 @@ export function ScreenTileFrame({
   const nameChip = showName ? (
     // Steps aside on a very narrow picture (a third tile on a phone), where
     // its floor pushed the mute button under "⋯".
-    <span className="min-w-[4.5rem] truncate rounded-md bg-ink/70 px-1.5 py-0.5 text-[10px] text-paper @max-[12rem]/picture:hidden redesign:min-w-0 redesign:rounded-full redesign:bg-[color:var(--call-badge-bg)] redesign:px-2 redesign:text-xs redesign:text-[color:var(--call-badge-text)]">
+    <span className="min-w-[4.5rem] truncate rounded-md bg-ink/70 px-1.5 py-0.5 text-[10px] text-paper @max-[12rem]/picture:hidden redesign:@max-[14rem]/picture:hidden redesign:min-w-0 redesign:rounded-full redesign:bg-[color:var(--call-badge-bg)] redesign:px-2 redesign:text-xs redesign:text-[color:var(--call-badge-text)]">
       {tile.isSelf ? t("voice.share.yourScreen") : tile.presenterName}
     </span>
   ) : null;
@@ -6891,9 +6929,13 @@ export function ScreenTileFrame({
       ) : mirrorGuard ? (
         <div
           data-self-mirror-guard=""
-          className="flex h-full w-full flex-col items-center justify-center gap-2 overflow-hidden bg-ink-2 px-4 text-center"
+          className="@container/guard h-full w-full bg-ink-2"
         >
-          <p className="line-clamp-4 text-xs text-paper-muted">
+        <div
+          // On a small picture the button stands above the tile's own row.
+          className="flex h-full w-full flex-col items-center justify-center gap-2 overflow-hidden px-4 text-center redesign:@max-[400px]/guard:justify-end redesign:@max-[400px]/guard:gap-1.5 redesign:@max-[400px]/guard:px-3 redesign:@max-[400px]/guard:pb-[calc(3rem+var(--tile-row-lift,0px))]"
+        >
+          <p className="line-clamp-4 text-xs text-paper-muted redesign:@max-[400px]/guard:line-clamp-2 redesign:@max-[230px]/guard:sr-only">
             {t("voice.share.mirrorGuard")}
           </p>
           <Button
@@ -6904,6 +6946,7 @@ export function ScreenTileFrame({
           >
             {t("voice.share.mirrorShowAnyway")}
           </Button>
+        </div>
         </div>
       ) : useHls && tile.hlsUrl ? (
         <HlsWatchPlayer

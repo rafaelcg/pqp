@@ -673,6 +673,15 @@ the `[data-phone-menu]` block in `index.css` (place and motion).
   the tabs, Back in a conversation returns to the list, and Back on a tab's
   root leaves the app.
 
+**Large text.** On a phone the buttons of the channel header, the call chat's
+header and the message box stop growing at their default pixel size
+(`--spacing` and `--icon-md` are capped there, "LARGE TEXT ON A PHONE" in
+`index.css`). The text keeps growing.
+
+**Narrowing the window** keeps what is on screen: only a phone's first landing
+opens a list (`phoneTabAfterNarrowing`). With no servers, the Servidores screen
+offers creating, using an invite and bringing one from Discord.
+
 ### The phone shell
 
 The phone tab bar (`conversations/phone-tab-bar.tsx`) and its three screens
@@ -890,6 +899,11 @@ redesign:
 ## Components
 
 Everything in `client/src/components/ui/`. Import from `@/components/ui/<name>`.
+
+**A narrow stage with one share** (below `lg`): the share takes the room and
+the faces are a small row under it, or a column beside it when the stage is
+wide and short (`narrowStageLead`, `.stage-lead`). The presenter's labels are
+not drawn over the picture there, except that a share has no sound.
 
 ### Button
 

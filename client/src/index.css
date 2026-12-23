@@ -5480,6 +5480,20 @@ html[data-pre] [data-home-hero] .animate-rise {
 }
 
 /*
+ * LARGE TEXT ON A PHONE (redesign): text grows with the reader's setting, the
+ * buttons round it do not. A 44px button at 200% was 88px, so a channel's
+ * header lost its last two off the edge and the message box had 32px left to
+ * type in. At the default size nothing here changes a pixel.
+ */
+@media (max-width: 47.999rem) {
+  :root[data-redesign]
+    :is([data-chat-header] > *, [data-chat-composer], [data-testid="call-split-chat-header"]) {
+    --spacing: min(0.25rem, 4px);
+    --icon-md: min(1.25rem, 24px);
+  }
+}
+
+/*
  * THE PHONE MENU (docs/DESIGN.md, "The phone"): under the redesign, below
  * `md`, the server rail is not a column of the page. It sits in the menu,
  * edge to edge with the channel list, and the two slide as one sheet.
@@ -5833,8 +5847,44 @@ html[data-pre] [data-home-hero] .animate-rise {
  * attribute; the shell columns (rail, channel list, DM list, roster) carry
  * the marker. One rule here so the layout files need no state of their own.
  */
-html[data-immersive-stage] [data-immersive-hide] {
+html[data-immersive-stage]
+  [data-immersive-hide]:not([data-phone-menu="open"] *) {
+  /* An open phone menu is what the person asked to see: hidden, only its dim
+     was left over the call. */
   display: none !important;
+}
+
+/*
+ * A narrow stage with one main picture (`narrowStageLead`): it takes the room
+ * and the others are a small row under it, or a column beside it when the
+ * stage is wider than a screen's own shape.
+ */
+.stage-lead-box {
+  container: stage-lead / size;
+  width: 100%;
+  height: 100%;
+}
+.stage-lead {
+  grid-template-columns: repeat(var(--lead-columns), minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  grid-auto-rows: clamp(48px, 24cqh, 112px);
+  /* What a floating call bar still covers above the row of faces. */
+  --lead-row-lift: max(0px, var(--tile-row-lift, 0px) - clamp(48px, 24cqh, 112px) - 0.5rem);
+}
+.stage-lead > :first-child {
+  grid-column: 1 / -1;
+  --tile-row-lift: var(--lead-row-lift);
+}
+@container stage-lead (min-aspect-ratio: 17/10) {
+  .stage-lead[data-stage-lead="beside"] {
+    grid-template-columns: minmax(0, 1fr) clamp(72px, 26cqw, 200px);
+    grid-template-rows: repeat(var(--lead-rest), minmax(0, 1fr));
+  }
+  .stage-lead[data-stage-lead="beside"] > :first-child {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    --tile-row-lift: inherit;
+  }
 }
 
 /*

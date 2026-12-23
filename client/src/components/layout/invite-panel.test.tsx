@@ -91,4 +91,47 @@ describe("the join box", () => {
     await submit();
     expect(alert()).toBe(translateMessage("invite.join.retry"));
   });
+
+  /** One key at a time, as a keyboard reports it. */
+  function type(value: string) {
+    for (let end = 1; end <= value.length; end += 1) {
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input(),
+          value.slice(0, end),
+        );
+        input().dispatchEvent(
+          new InputEvent("input", { bubbles: true, inputType: "insertText" }),
+        );
+      });
+    }
+  }
+
+  it("takes a link typed by hand, and Enter joins", async () => {
+    api.joinInvite.mockResolvedValue({ serverId: "s1" });
+    const link = "https://pqp.gg/app/invite/NDrM6E8?ref=convite";
+    type(link);
+    expect(input().value).toBe(link);
+    await act(async () =>
+      input().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    expect(api.joinInvite).toHaveBeenCalledTimes(1);
+    expect(api.joinInvite.mock.calls[0]).toEqual(["NDrM6E8", "convite"]);
+  });
+
+  it("cuts a typed link down to its code when the box is left", () => {
+    type("pqp.gg/app/invite/NDrM6E8");
+    act(() => input().dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    expect(input().value).toBe("NDrM6E8");
+  });
+
+  it("keeps where a pasted link came from, and not for another code", async () => {
+    api.joinInvite.mockResolvedValue({ serverId: "s1" });
+    paste("https://pqp.gg/app/invite/NDrM6E8?ref=convite");
+    await submit();
+    expect(api.joinInvite.mock.calls[0]).toEqual(["NDrM6E8", "convite"]);
+    paste("OTHER12");
+    await submit();
+    expect(api.joinInvite.mock.calls[1]).toEqual(["OTHER12", null]);
+  });
 });

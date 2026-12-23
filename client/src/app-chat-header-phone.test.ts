@@ -17,7 +17,7 @@ describe("the channel header on a phone", () => {
   });
 
   it("keeps a minimum width for the channel name", () => {
-    expect(source).toContain("min-w-0 redesign:max-sm:min-w-[4.5rem] redesign:flex-1");
+    expect(source).toContain("min-w-0 redesign:max-sm:min-w-[min(4.5rem,72px)] redesign:flex-1");
   });
 
   it("turns the join pill into its glyph, with the words kept for readers", () => {

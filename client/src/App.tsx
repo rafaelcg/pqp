@@ -711,6 +711,7 @@ import {
 import {
   arrivedForPerson,
   landingPhoneTab,
+  phoneTabAfterNarrowing,
   readStoredPhoneTab,
   storePhoneTab,
   usePhoneWidth,
@@ -11525,6 +11526,15 @@ function MainAppContent({
     servers[0]?.id ??
     null;
 
+  // The empty servers screen did its job: the server just made or joined shows,
+  // not the screen it was joined from.
+  const hasServers = servers.length > 0;
+  useEffect(() => {
+    if (redesign && hasServers) {
+      setPhoneServersOpen(false);
+    }
+  }, [redesign, hasServers]);
+
   /** A tab was tapped: remember it, and show that tab's root screen. */
   const selectPhoneTab = useCallback(
     (tab: PhoneTab) => {
@@ -11573,6 +11583,55 @@ function MainAppContent({
   const phoneOpenedPathRef = useRef(
     typeof window === "undefined" ? "" : window.location.pathname,
   );
+  /** The app ran wide since it was last a phone (redesign). */
+  const ranWideRef = useRef(false);
+  const leftPhoneRef = useRef<string | null>(null);
+  const onScreen = `${selection.kind}|${selectedServerId ?? ""}|${selectedChannelId ?? ""}|${voiceState.voiceChannelId ?? ""}`;
+  useEffect(() => {
+    if (!redesign || !bootstrapReady) {
+      return;
+    }
+    if (!phoneWidth) {
+      if (!ranWideRef.current) {
+        ranWideRef.current = true;
+        leftPhoneRef.current = phoneLandedRef.current ? onScreen : null;
+      }
+      return;
+    }
+    if (!ranWideRef.current) {
+      return;
+    }
+    ranWideRef.current = false;
+    const next = phoneTabAfterNarrowing({
+      left: leftPhoneRef.current,
+      now: onScreen,
+      onServer: selection.kind === "server",
+      conversationOpen: selectedChannelId !== null,
+    });
+    phoneLandedRef.current = true;
+    setPhoneLanded(true);
+    if (next.kind === "keep") {
+      return;
+    }
+    if (next.kind === "list" && phoneShellAllowed) {
+      selectPhoneTab("conversas");
+      return;
+    }
+    setPhoneServersOpen(false);
+    setMobileNavOpen(false);
+    if (next.kind === "stay") {
+      setPhoneTab(next.tab);
+    }
+  }, [
+    redesign,
+    bootstrapReady,
+    phoneWidth,
+    phoneShellAllowed,
+    onScreen,
+    selection.kind,
+    selectedChannelId,
+    selectPhoneTab,
+  ]);
   useEffect(() => {
     if (
       !phoneShellAllowed ||
@@ -13488,7 +13547,7 @@ function MainAppContent({
             on `ChannelList`). */}
         {/* Under the redesign, from `md` up, the topic sits beside the name
             after a rule, as in the mockup; on a phone it stays under it. */}
-        <div className="min-w-0 redesign:max-sm:min-w-[4.5rem] redesign:flex-1 redesign:md:flex redesign:md:items-center redesign:md:gap-3">
+        <div className="min-w-0 redesign:max-sm:min-w-[min(4.5rem,72px)] redesign:flex-1 redesign:md:flex redesign:md:items-center redesign:md:gap-3">
           <p className={cn("flex items-center gap-1.5 truncate font-display text-base font-bold", PANE_HEADER_TITLE_REDESIGN, "redesign:gap-2 redesign:md:shrink-0 redesign:md:max-w-[60%]")}>
             {selectedChannel.imageUrl ? (
               <ChannelIcon channel={selectedChannel} className="h-4 w-4" />
@@ -15200,6 +15259,9 @@ function MainAppContent({
             setMobileNavOpen(true);
           }}
           onCreateServer={() => setShowCreateServer(true)}
+          onImportDiscord={() =>
+            setPendingCreate({ mode: "import", source: null })
+          }
           onJoinServer={() => setInviteMode("join")}
           onOpenCommunities={
             communitiesEnabled

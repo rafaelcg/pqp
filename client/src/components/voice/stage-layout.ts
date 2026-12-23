@@ -386,6 +386,32 @@ export function stageGridColumns(count: number, wide: boolean): number {
 }
 
 /**
+ * A NARROW STAGE WITH ONE SHARE (redesign): the share leads and the faces are
+ * a small row beside or under it (`.stage-lead` in index.css picks by the
+ * stage's own shape). An equal grid made a screen as small as a face, which on
+ * a phone is a screen nobody can read. A pinned picture leads the same way.
+ * Two shares are a comparison and keep the grid.
+ *
+ * `beside` is whether the faces may stand in one column at the picture's side:
+ * past three they would be slivers.
+ */
+export function narrowStageLead(
+  tiles: readonly { id: string; kind: string }[],
+  pinnedTileId: string | null,
+): { columns: number; rest: number; beside: boolean } | null {
+  const first = tiles[0];
+  if (!first || tiles.length < 2) {
+    return null;
+  }
+  const shares = tiles.filter((tile) => tile.kind === "screen").length;
+  if (first.id !== pinnedTileId && !(first.kind === "screen" && shares === 1)) {
+    return null;
+  }
+  const rest = tiles.length - 1;
+  return { columns: Math.min(rest, 3), rest, beside: rest <= 3 };
+}
+
+/**
  * A click on the picture opens that tile fullscreen only once the stage holds
  * more than one.
  *
