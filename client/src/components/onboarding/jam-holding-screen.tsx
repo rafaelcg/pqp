@@ -2,6 +2,8 @@ import { Music2 } from "lucide-react";
 import { isolate } from "@/lib/bidi";
 import { useTranslation } from "@/lib/i18n";
 import { useJamHandoverCover, type JamHandover } from "@/lib/jam-handover";
+import { PqpWordmark } from "@/components/ui/pqp-mark";
+import { useRedesign } from "@/lib/redesign";
 import { cn } from "@/lib/utils";
 
 /**
@@ -31,6 +33,7 @@ export function JamHoldingScreen({
   behindSheet?: boolean;
   className?: string;
 }) {
+  const redesign = useRedesign();
   const { t } = useTranslation();
   const cover = useJamHandoverCover(handover.target === "new" ? null : handover.target);
   const label = t(handover.target === "new" ? "jam.handover.openingNew" : "jam.handover.opening");
@@ -56,7 +59,13 @@ export function JamHoldingScreen({
         />
       )}
       <span className="relative font-brand text-[22px] leading-none tracking-tight">
-        pqp <span className="text-accent">jam</span>
+        {redesign ? (
+          // The tails hang under the baseline, as the letters' own do.
+          <PqpWordmark className="mr-1.5 inline-block h-[1.05em] w-auto align-[-0.385em]" />
+        ) : (
+          "pqp "
+        )}
+        <span className="text-accent">jam</span>
       </span>
       <div
         className={cn(
