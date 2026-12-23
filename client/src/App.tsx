@@ -11588,7 +11588,7 @@ function MainAppContent({
   const leftPhoneRef = useRef<string | null>(null);
   const onScreen = `${selection.kind}|${selectedServerId ?? ""}|${selectedChannelId ?? ""}|${voiceState.voiceChannelId ?? ""}`;
   useEffect(() => {
-    if (!redesign || !bootstrapReady || connection !== "online") {
+    if (!redesign || !bootstrapReady) {
       return;
     }
     if (!phoneWidth) {
@@ -11625,7 +11625,6 @@ function MainAppContent({
   }, [
     redesign,
     bootstrapReady,
-    connection,
     phoneWidth,
     phoneShellAllowed,
     onScreen,

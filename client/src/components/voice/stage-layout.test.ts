@@ -753,6 +753,14 @@ describe("narrowStageLead", () => {
     expect(narrowStageLead([cam("a"), cam("b")], null)).toBeNull();
     expect(narrowStageLead([share, { id: "p2", kind: "screen" }, cam("a")], null)).toBeNull();
   });
+  it("gets a pin first from planStage, wherever the tile stood", () => {
+    const face = (key: string) => ({ key, isSelf: false, hasCamera: true, stream: {} as MediaStream });
+    const input = { screens: [{ peerId: "p1", isSelf: false }], people: [face("a"), face("b")] };
+    const last = planStage(input as never).tiles.at(-1)!;
+    const pinned = planStage({ ...input, pinnedTileId: last.id } as never);
+    expect(pinned.tiles[0]!.id).toBe(last.id);
+    expect(narrowStageLead(pinned.tiles, last.id)).not.toBeNull();
+  });
   it("lets a pinned face lead", () => {
     expect(narrowStageLead([cam("a"), share], "a")).toEqual({ columns: 1, rest: 1, beside: true });
   });
