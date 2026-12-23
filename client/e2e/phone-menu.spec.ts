@@ -35,7 +35,7 @@ test("servers and channels are one menu, and Back stays on the channel picked", 
   const page: Page = await context.newPage();
   await page.addInitScript((s) => {
     localStorage.setItem("pqp:dev-user-suffix", s);
-    localStorage.setItem("pqp-redesign", "on");
+    localStorage.setItem("pqp-appearance", "pqp");
   }, suffix);
   const textOf = (made: { channels: { id: string; type: string }[] }) =>
     made.channels.find((one) => one.type === "text")!.id;

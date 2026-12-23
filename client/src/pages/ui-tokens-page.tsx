@@ -92,7 +92,7 @@ import {
 import { isDesktopApp } from "@/lib/desktop";
 import { isDevAuthBypassEnabled } from "@/lib/dev-auth";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
-import { setRedesignChoice, useRedesign } from "@/lib/redesign";
+import { setRedesignPreview, useRedesign } from "@/lib/redesign";
 import { SettingsKitSheet } from "@/pages/ui-settings-kit-sheet";
 import { ShellSheet } from "@/pages/ui-shell-sheet";
 
@@ -200,7 +200,7 @@ function ThemeControls() {
       <div className="max-w-md rounded-[var(--radius-card)] border border-border bg-surface-1 p-2">
         <Switch
           checked={redesign}
-          onCheckedChange={setRedesignChoice}
+          onCheckedChange={setRedesignPreview}
           label={t("settings.beta.redesign.label")}
           description={t("settings.beta.redesign.description")}
         />

@@ -8,7 +8,7 @@ vi.mock("./preferences", () => ({
   preferenceWrittenSince: vi.fn(() => false),
 }));
 
-import { adoptAppearancePreference, setRetroLook } from "./appearance";
+import { adoptAppearancePreference, getLook, setRetroLook } from "./appearance";
 import { chooseLook } from "./choose-look";
 import {
   REDESIGN_STORAGE_KEY,
@@ -35,6 +35,8 @@ describe("the redesign toggle", () => {
   });
   afterEach(() => {
     setUrl("");
+    setRetroLook(false);
+    adoptAppearancePreference("signal");
   });
 
   it("is off with no choice and the flag off, and draws nothing", () => {
@@ -50,20 +52,27 @@ describe("the redesign toggle", () => {
     expect(attr()).toBe(false);
   });
 
-  it("lets the person's choice win over the flag in both directions", () => {
+  it("lets the person's choice win over the flag, and back", () => {
     setRedesignFlag(true);
     setRedesignChoice(false);
     expect(localStorage.getItem(REDESIGN_STORAGE_KEY)).toBe("off");
     expect(attr()).toBe(false);
-    setRedesignFlag(false);
     setRedesignChoice(true);
     expect(attr()).toBe(true);
+    // The flag gave the layout to this look, so the look stays.
+    expect(getLook()).toBe("signal");
+  });
+
+  it("ignores a choice stored by an older build once the flag is off", () => {
+    localStorage.setItem(REDESIGN_STORAGE_KEY, "on");
+    expect(isRedesignOn()).toBe(false);
   });
 
   it("lets the URL win over the choice, for one page", () => {
     setRedesignChoice(true);
     setUrl("?redesign=0");
     expect(isRedesignOn()).toBe(false);
+    expect(getLook()).toBe("pqp");
     setRedesignChoice(false);
     setUrl("?redesign=1");
     expect(isRedesignOn()).toBe(true);
@@ -119,20 +128,51 @@ describe("the redesign toggle", () => {
       expect(isRedesignOffered()).toBe(false);
     });
 
-    it("leaves the redesign on for somebody who had it before", () => {
+    it("never leaves a half look behind, whatever an older build stored", () => {
+      for (const stored of ["on", "off"]) {
+        localStorage.setItem(REDESIGN_STORAGE_KEY, stored);
+        chooseLook("pqp");
+        expect(attr()).toBe(true);
+        chooseLook("ocean");
+        expect(attr()).toBe(false);
+      }
+    });
+
+    it("the switch goes to pqp (novo) and back to the look before it", () => {
+      chooseLook("ocean");
       setRedesignChoice(true);
+      expect([getLook(), attr()]).toEqual(["pqp", true]);
+      setRedesignChoice(false);
+      expect([getLook(), attr()]).toEqual(["ocean", false]);
+      setRedesignChoice(true);
+      expect([getLook(), attr()]).toEqual(["pqp", true]);
+      // Off in the switch, then the look picked in Aparência: the whole thing.
+      setRedesignChoice(false);
       chooseLook("pqp");
-      chooseLook("signal");
       expect(attr()).toBe(true);
     });
 
-    it("lets the switch win over the look", () => {
+    it("goes back to Modo 2005, and to the default look with nothing noted", () => {
+      setRetroLook(true);
+      setRedesignChoice(true);
+      expect(getLook()).toBe("pqp");
+      setRedesignChoice(false);
+      expect([getLook(), attr()]).toEqual(["retro", false]);
+      setRetroLook(false);
+      adoptAppearancePreference("pqp");
+      localStorage.removeItem("pqp:look-before-pqp");
+      setRedesignChoice(false);
+      expect([getLook(), attr()]).toEqual(["signal", false]);
+    });
+
+    it("with the flag on too, off is off and on is on", () => {
+      setRedesignFlag(true);
+      chooseLook("ocean");
       chooseLook("pqp");
       setRedesignChoice(false);
-      expect(attr()).toBe(false);
-      chooseLook("signal");
-      chooseLook("pqp");
-      expect(attr()).toBe(false);
+      expect([getLook(), attr()]).toEqual(["ocean", false]);
+      setRedesignChoice(true);
+      expect([getLook(), attr()]).toEqual(["ocean", true]);
     });
 
     it("follows the look the account brings to another device", () => {
@@ -151,16 +191,17 @@ describe("the redesign toggle", () => {
     // The boot script cannot import the rule, so run the copy it carries.
     it.each([
       ["pqp", null, "", true],
-      ["pqp", "off", "", false],
+      ["pqp", "off", "", true],
       ["pqp", "on", "", true],
       ["pqp", null, "?redesign=0", false],
       ["signal", null, "", false],
-      ["signal", "on", "", true],
+      ["signal", "on", "", false],
+      ["signal", null, "?redesign=1", true],
     ])("boots %s with choice %s and %s the same way", (look, choice, search, on) => {
       const html = readFileSync("index.html", "utf8");
       const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
         .map((match) => match[1])
-        .find((body) => body.includes("pqp-redesign"));
+        .find((body) => body.includes("dataset.redesign"));
       expect(script).toBeTruthy();
       localStorage.clear();
       if (choice) localStorage.setItem(REDESIGN_STORAGE_KEY, choice);

@@ -31,7 +31,7 @@ const relay = vi.hoisted(() => ({
 vi.mock("@/hooks/use-apps-config", () => ({ useAppsConfig: () => config.state }));
 vi.mock("@/hooks/use-md-up", () => ({ useMdUp: () => true }));
 vi.mock("@/lib/apps/api", () => ({ endAppSessionRequest: vi.fn(async () => true) }));
-vi.mock("@/lib/desktop", () => ({ isDesktopApp: () => false }));
+vi.mock("@/lib/desktop", () => ({ isDesktopApp: () => false, getDesktop: () => undefined }));
 vi.mock("@/lib/apps/pane-share", () => ({
   supportsRegionCapture: () => capture.region,
   openPaneCapture: vi.fn(async () => ({ stream: capture.stream, cropped: capture.cropped })),

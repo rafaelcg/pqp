@@ -3,7 +3,7 @@ import { act, useState, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import { Tabs, type TabItem, type TabsLegacyKeys, type TabsSize, type TabsVariant } from "@/components/ui/tabs";
-import { setRedesignChoice } from "@/lib/redesign";
+import { setRedesignPreview } from "@/lib/redesign";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -234,7 +234,7 @@ describe("Tabs legacy keyboard models, toggle off", () => {
   });
 
   it("is ignored under the redesign, which has the one roving model", () => {
-    setRedesignChoice(true);
+    setRedesignPreview(true);
     try {
       const onChange = vi.fn();
       const host = draw(<LegacyHarness legacy="plain" onChange={onChange} />);
@@ -245,7 +245,7 @@ describe("Tabs legacy keyboard models, toggle off", () => {
       expect(onChange).toHaveBeenLastCalledWith("c");
       expect(b).toBeDefined();
     } finally {
-      setRedesignChoice(false);
+      setRedesignPreview(false);
     }
   });
 });

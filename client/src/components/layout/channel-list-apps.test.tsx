@@ -12,7 +12,7 @@ import {
   takeAppOpen,
 } from "@/lib/apps/app-sessions-store";
 import { sectionCollapseKey } from "@/lib/collapsed-categories";
-import { resetRedesignForTests, setRedesignChoice } from "@/lib/redesign";
+import { resetRedesignForTests, setRedesignPreview } from "@/lib/redesign";
 import { ChannelList } from "./channel-list";
 
 /**
@@ -131,7 +131,7 @@ describe("a running app in the channel list", () => {
     resetRedesignForTests();
     onSelectChannel.mockReset();
     await appsConfig(true);
-    setRedesignChoice(true);
+    setRedesignPreview(true);
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -185,7 +185,7 @@ describe("a running app in the channel list", () => {
 
   it("draws nothing with the redesign off", () => {
     applyCatchUp(SERVER, [], [{ channelId: MESA, session: session([BIA]) }], 0);
-    setRedesignChoice(false);
+    setRedesignPreview(false);
     mount();
     expect(row(MESA)).toBeNull();
   });

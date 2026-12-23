@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PushPin } from "@phosphor-icons/react";
 import { Copy, Pin } from "lucide-react";
+import { resetRedesignForTests, setRedesignPreview } from "@/lib/redesign";
 import { ContextMenu, type ContextMenuItemDef } from "./context-menu";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -46,6 +47,7 @@ afterEach(() => {
   host?.remove();
   root = null;
   host = null;
+  resetRedesignForTests();
   document.documentElement.removeAttribute("data-redesign");
   localStorage.clear();
   vi.unstubAllGlobals();
@@ -183,7 +185,7 @@ describe("ContextMenu phone sheet", () => {
 
   it("does not let the release of the opening press choose a row", async () => {
     phoneWidth = true;
-    localStorage.setItem("pqp-redesign", "on");
+    setRedesignPreview(true);
     const onSelect = vi.fn();
     render(
       <ContextMenu items={[{ id: "delete", label: "Apagar", onSelect }]} sheetOnPhone>
@@ -239,7 +241,7 @@ describe("a long press only opens the menu", () => {
     return touchend;
   }
 
-  beforeEach(() => localStorage.setItem("pqp-redesign", "on"));
+  beforeEach(() => setRedesignPreview(true));
 
   it.each([true, false])("the lift runs nothing and leaves it open (sheet: %s)", async (sheet) => {
     phoneWidth = true;
@@ -273,7 +275,7 @@ describe("a long press only opens the menu", () => {
   });
 
   it("changes nothing with the redesign off", async () => {
-    localStorage.setItem("pqp-redesign", "off");
+    setRedesignPreview(false);
     const touchend = await lift(await hold(true));
     expect(touchend.defaultPrevented).toBe(false);
     expect(onSelect).toHaveBeenCalled();

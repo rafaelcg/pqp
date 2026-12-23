@@ -236,12 +236,24 @@ roles they stand for and no rule matches. A menu or dialog drawn inside a frame
 goes back to the page's colours. A new green column needs only the attribute.
 
 **With the redesign.** This look and the redesign (`docs/DESIGN.md`, "The
-redesign (Salas)") are one visual. While `pqp` is the look on screen the
-redesign is on, unless the person used the "Novo visual" switch in that
-browser, which always wins. Nothing is written when the look is picked, so
-picking another look gives back what the person had before, and the pair
-follows the account to other devices. `isRedesignOn` in `lib/redesign.ts` is
-the rule, and the boot script in `index.html` repeats it.
+redesign (Salas)") are one thing to a person. While `pqp` is the look on screen
+the redesign is on, always, and it follows the account to other devices.
+
+- Picking "pqp (novo)" in Aparência gives the full new look.
+- Picking any other look gives that look in its normal layout.
+- The palette button on the rail and Settings > Beta > Novo visual move between
+  "pqp (novo)" and the look used before it (`pqp:look-before-pqp`, this browser;
+  the default look when nothing was noted).
+- A `pqp-redesign` value stored by an older build decides none of this, so it
+  cannot leave new shapes with old colours or the reverse.
+- `?redesign=1` / `?redesign=0` win for one visit. A click on the switch drops
+  them from the address.
+- Where the runtime flag `redesign` alone is on, every look has the new layout,
+  and the switch turns the layout off and on for this device without touching
+  the look, as before.
+
+`isRedesignOn` in `lib/redesign.ts` is the rule, and the boot script in
+`index.html` repeats it.
 
 A custom property is resolved where it is declared. A redesign token derived
 from a role on `:root` (`--card-bg`, `--button-*`, `--menu-*`) would carry the
