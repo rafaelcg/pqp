@@ -392,6 +392,11 @@
     <string name="you_title">Tu</string>
     <string name="you_backend">Servidor</string>
     <string name="you_version">Versão</string>
+    <string name="appearance_title">Aparência</string>
+    <string name="appearance_classic">Clássico</string>
+    <string name="appearance_pqp">pqp (novo)</string>
+    <string name="appearance_hint">Muda o pqp em todos os teus aparelhos.</string>
+    <string name="appearance_failed">Não deu pra salvar. Tenta de novo.</string>
     <string name="you_voice_title">Voz</string>
     <string name="you_blocked_users">Pessoas bloqueadas</string>
 

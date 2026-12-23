@@ -85,7 +85,11 @@ data class NudgeRefusal(val reason: NudgeRefusalReason, val retryAfterMs: Long =
 
 /** `GET /api/fun/config`. Off unless the server says on. */
 @Serializable
-data class FunConfig(val nudge: Boolean = false)
+data class FunConfig(
+    val nudge: Boolean = false,
+    /** Whether the new pqp look is offered. Never whether it is painted: see `gg.pqp.app.look`. */
+    val pqpLook: Boolean = false,
+)
 
 suspend fun ApiClient.funConfig(): FunConfig =
     decode(execute(Request.Builder().url(url("/api/fun/config")).get()))

@@ -3,7 +3,6 @@ package gg.pqp.app.ui.theme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalTonalElevationEnabled
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -95,7 +94,7 @@ object Palette {
  * `LocalTonalElevationEnabled` is switched off below so no component can quietly
  * reintroduce the overlay and drift a surface off the ramp.
  */
-private val DarkColors = darkColorScheme(
+internal val DarkColors = darkColorScheme(
     primary = Palette.Signal,
     onPrimary = Palette.InkDeep,
     primaryContainer = Palette.SignalDim,
@@ -126,7 +125,7 @@ private val DarkColors = darkColorScheme(
     scrim = Color(0xCC05080C),
 )
 
-private val LightColors = lightColorScheme(
+internal val LightColors = lightColorScheme(
     primary = Palette.LightSignal,
     onPrimary = Color.White,
     primaryContainer = Palette.LightSignalDim,
@@ -175,7 +174,7 @@ private val LightColors = lightColorScheme(
  * Every Material component reads these, so setting them here is most of the
  * shape work in the app done once.
  */
-private val PqpShapes = Shapes(
+internal val PqpShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(14.dp),
@@ -307,6 +306,7 @@ val LocalIsDark = staticCompositionLocalOf { true }
 @Composable
 fun PqpTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    look: AppLook = AppLook.Classic,
     content: @Composable () -> Unit,
 ) {
     CompositionLocalProvider(
@@ -319,11 +319,6 @@ fun PqpTheme(
         // stops components from disagreeing with it.
         LocalTonalElevationEnabled provides false,
     ) {
-        MaterialTheme(
-            colorScheme = if (darkTheme) DarkColors else LightColors,
-            typography = PqpTypography,
-            shapes = PqpShapes,
-            content = content,
-        )
+        ProvideLook(lookPaint(look, darkTheme), content)
     }
 }

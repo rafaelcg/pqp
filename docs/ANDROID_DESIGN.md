@@ -611,3 +611,43 @@ It could not be isolated further because the debug cleartext exemption is
 `localhost`-only, so the tunnel cannot be taken out of the picture without
 editing `network_security_config.xml`. Worth ten minutes from whoever next has
 a physical device on the same network.
+
+---
+
+## The new pqp look
+
+A second look beside the one this document describes. It is a look, not a
+layout: every screen, gesture and row stays where it was. What it means and
+where its colours come from is `docs/THEMING.md`, stage 5.6. The web's
+`[data-appearance="pqp"]` blocks in `client/src/index.css` are the source of
+truth, and `PqpNovo` in `ui/theme/AppLook.kt` holds them converted to sRGB with
+the CSS name beside each one. A change there is a change here.
+
+**Who sees it.** The look is on the account: `preferences.appearance === "pqp"`.
+Any other value, including one this build has never heard of, is today's look.
+Tu → Aparência offers the choice only while `GET /api/fun/config` says
+`pqpLook: true`, or to an account that already has the look. Leaving it gives
+back the look the account had before, because the web has more of them than
+this app. The server sends no frame when a preference changes, so a look picked
+on the web arrives when the app comes to the front. All of it is in
+`gg.pqp.app.look`.
+
+**Light and dark** follow the phone in both looks. There is no in-app switch.
+
+**How a screen gets it.** Three things, in this order:
+
+1. `MaterialTheme` as always. Most screens need nothing else.
+2. `lookTokens` for a decision a Material role cannot carry: the fill of a
+   button (in light the accent ROLE is a dark green, for text, while a button
+   stays lime), the yellow of a mention, the shape of a badge. Each token's
+   value in today's look is the expression the screen used to spell out, and
+   `LookTokensTest` pins them.
+3. `LookFrame { }` around a list of places or people, a bar or the call strip:
+   the green columns. Use `LookPage { }` around a menu or a sheet opened from inside
+   one, which goes back to the page's colours. In today's look both are the
+   page's own scheme.
+
+**Rules.** Green is the frame, never the page. A mention and a running app are
+yellow. Danger, and "Sem som" beside a running share, are the coral. The lime
+is for what can be pressed or is on. `LookTokensTest` measures every text pair
+at 4.5:1, in both brightnesses, on the ground it is drawn on.

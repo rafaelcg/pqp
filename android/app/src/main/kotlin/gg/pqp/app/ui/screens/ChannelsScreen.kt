@@ -50,6 +50,7 @@ import gg.pqp.app.jam.JamRowSummary
 import gg.pqp.app.jam.JamSeenStore
 import gg.pqp.app.jam.SessionJamBackend
 import gg.pqp.app.ui.screens.channels.renameChannel
+import gg.pqp.app.ui.theme.LookPage
 import gg.pqp.app.ui.theme.Sizes
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -127,6 +128,7 @@ import gg.pqp.app.ui.screens.channels.serverUnread
 import gg.pqp.app.ui.screens.channels.UnreadLedger
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import gg.pqp.app.voice.VoiceController
 import gg.pqp.app.watch.WatchLiveStore
 import gg.pqp.app.watch.WatchPartyListBlock
@@ -850,61 +852,63 @@ fun ChannelsScreen(
         )
     }
 
-    if (publicAccessOpen && server != null) {
-        CommunitySheet(
-            api = session.api,
-            server = server,
-            onChanged = { session.refreshServers() },
-            onDismiss = { publicAccessOpen = false },
-        )
-    }
-    if (organizing && list != null) {
-        ChannelOrganizerDialog(
-            layout = mixedLayoutOf(list, includeJam = jamOn),
-            baseVersion = layoutConfig.version,
-            onDismiss = { organizing = false },
-            save = ::saveLayout,
-            createCategory = { name -> createCategory(name) to freshLayoutVersion() },
-            renameCategory = { category, name -> renameCategory(category, name) to freshLayoutVersion() },
-        )
-    }
-    if (creatingCategory) {
-        CategoryNameDialog(
-            title = stringResource(R.string.channels_create_category),
-            confirm = stringResource(R.string.channels_create),
-            initial = "",
-            onDismiss = { creatingCategory = false },
-            onConfirm = { name ->
-                creatingCategory = false
-                scope.launch {
-                    try {
-                        createCategory(name)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        layoutNotice = e.message ?: failedText
+    LookPage {
+        if (publicAccessOpen && server != null) {
+            CommunitySheet(
+                api = session.api,
+                server = server,
+                onChanged = { session.refreshServers() },
+                onDismiss = { publicAccessOpen = false },
+            )
+        }
+        if (organizing && list != null) {
+            ChannelOrganizerDialog(
+                layout = mixedLayoutOf(list, includeJam = jamOn),
+                baseVersion = layoutConfig.version,
+                onDismiss = { organizing = false },
+                save = ::saveLayout,
+                createCategory = { name -> createCategory(name) to freshLayoutVersion() },
+                renameCategory = { category, name -> renameCategory(category, name) to freshLayoutVersion() },
+            )
+        }
+        if (creatingCategory) {
+            CategoryNameDialog(
+                title = stringResource(R.string.channels_create_category),
+                confirm = stringResource(R.string.channels_create),
+                initial = "",
+                onDismiss = { creatingCategory = false },
+                onConfirm = { name ->
+                    creatingCategory = false
+                    scope.launch {
+                        try {
+                            createCategory(name)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            layoutNotice = e.message ?: failedText
+                        }
                     }
-                }
-            },
-        )
-    }
-    newChannelIn?.let { (category, type) ->
-        ChannelNameDialog(
-            onDismiss = { newChannelIn = null },
-            onConfirm = { name ->
-                newChannelIn = null
-                scope.launch { createChannelIn(category, type, name) }
-            },
-        )
-    }
-    layoutNotice?.let { text ->
-        AlertDialog(
-            onDismissRequest = { layoutNotice = null },
-            confirmButton = {
-                TextButton(onClick = { layoutNotice = null }) { Text(stringResource(R.string.channels_got_it)) }
-            },
-            text = { Text(text) },
-        )
+                },
+            )
+        }
+        newChannelIn?.let { (category, type) ->
+            ChannelNameDialog(
+                onDismiss = { newChannelIn = null },
+                onConfirm = { name ->
+                    newChannelIn = null
+                    scope.launch { createChannelIn(category, type, name) }
+                },
+            )
+        }
+        layoutNotice?.let { text ->
+            AlertDialog(
+                onDismissRequest = { layoutNotice = null },
+                confirmButton = {
+                    TextButton(onClick = { layoutNotice = null }) { Text(stringResource(R.string.channels_got_it)) }
+                },
+                text = { Text(text) },
+            )
+        }
     }
 }
 
@@ -933,23 +937,25 @@ private fun AddChannelButton(category: Channel, onAdd: (Channel, String) -> Unit
                 modifier = Modifier.size(16.dp),
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.channels_add_text)) },
-                leadingIcon = { Icon(PqpIcons.TextChannel, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                onClick = {
-                    open = false
-                    onAdd(category, "text")
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.channels_add_voice)) },
-                leadingIcon = { Icon(PqpIcons.VoiceChannel, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                onClick = {
-                    open = false
-                    onAdd(category, "voice")
-                },
-            )
+        LookPage {
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.channels_add_text)) },
+                    leadingIcon = { Icon(PqpIcons.TextChannel, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    onClick = {
+                        open = false
+                        onAdd(category, "text")
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.channels_add_voice)) },
+                    leadingIcon = { Icon(PqpIcons.VoiceChannel, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    onClick = {
+                        open = false
+                        onAdd(category, "voice")
+                    },
+                )
+            }
         }
     }
 }
@@ -970,7 +976,7 @@ private fun ServerMenu(
                 Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.35f * (1f - shown))),
+                    .background(gg.pqp.app.ui.screens.channels.bannerDisc(shown)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -981,35 +987,37 @@ private fun ServerMenu(
                 )
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            onOrganize?.let { organize ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.channels_organize)) },
-                    modifier = Modifier.testTag("channels.organize"),
-                    onClick = {
-                        open = false
-                        organize()
-                    },
-                )
-            }
-            onCreateCategory?.let { create ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.channels_create_category)) },
-                    onClick = {
-                        open = false
-                        create()
-                    },
-                )
-            }
-            onPublicAccess?.let { publicAccess ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.community_menu)) },
-                    modifier = Modifier.testTag("channels.publicAccess"),
-                    onClick = {
-                        open = false
-                        publicAccess()
-                    },
-                )
+        LookPage {
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                onOrganize?.let { organize ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.channels_organize)) },
+                        modifier = Modifier.testTag("channels.organize"),
+                        onClick = {
+                            open = false
+                            organize()
+                        },
+                    )
+                }
+                onCreateCategory?.let { create ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.channels_create_category)) },
+                        onClick = {
+                            open = false
+                            create()
+                        },
+                    )
+                }
+                onPublicAccess?.let { publicAccess ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.community_menu)) },
+                        modifier = Modifier.testTag("channels.publicAccess"),
+                        onClick = {
+                            open = false
+                            publicAccess()
+                        },
+                    )
+                }
             }
         }
     }
@@ -1179,7 +1187,7 @@ private fun CreateCategoryRow(onClick: () -> Unit, modifier: Modifier = Modifier
             .fillMaxWidth()
             .height(40.dp)
             .padding(horizontal = Spacing.railInset)
-            .clip(MaterialTheme.shapes.small)
+            .clip(lookTokens.rowShape)
             .clickable(onClick = onClick)
             .padding(horizontal = Spacing.md)
             .testTag("channels.createCategory"),

@@ -3,6 +3,7 @@ package gg.pqp.app.social.ui
 import android.content.Intent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -98,11 +99,13 @@ import gg.pqp.app.ui.components.ChromeDivider
 import gg.pqp.app.ui.screens.SheetAction
 import gg.pqp.app.ui.screens.channels.mutedChannelIds
 import gg.pqp.app.ui.components.pqpLargeTopBarColors
+import gg.pqp.app.ui.theme.LookPage
 import gg.pqp.app.ui.theme.Motion
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
 import gg.pqp.app.ui.theme.TabularFigures
+import gg.pqp.app.ui.theme.lookTokens
 import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -273,9 +276,9 @@ fun ConversasScreen(
                         )
                     },
                     text = { Text(stringResource(R.string.conversas_new)) },
-                    shape = MaterialTheme.shapes.large,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = lookTokens.fabShape,
+                    containerColor = lookTokens.accentFill,
+                    contentColor = lookTokens.onAccentFill,
                     modifier = Modifier.testTag("dms.new"),
                 )
             }
@@ -405,36 +408,38 @@ fun ConversasScreen(
         }
     }
 
-    acting?.let { conversation ->
-        ConversationActionsSheet(
-            conversation = conversation,
-            pinned = conversation.channelId in pinnedIds,
-            muted = conversation.channelId in mutedIds,
-            onPin = { acting = null; togglePin(conversation) },
-            onMute = { acting = null; toggleMute(conversation) },
-            onClose = { acting = null; closing = conversation },
-            onDismiss = { acting = null },
-        )
-    }
+    LookPage {
+        acting?.let { conversation ->
+            ConversationActionsSheet(
+                conversation = conversation,
+                pinned = conversation.channelId in pinnedIds,
+                muted = conversation.channelId in mutedIds,
+                onPin = { acting = null; togglePin(conversation) },
+                onMute = { acting = null; toggleMute(conversation) },
+                onClose = { acting = null; closing = conversation },
+                onDismiss = { acting = null },
+            )
+        }
 
-    closing?.let { conversation ->
-        val title = conversationTitle(conversation)
-        AlertDialog(
-            onDismissRequest = { closing = null },
-            title = { Text(stringResource(R.string.dms_close_prompt, title)) },
-            text = { Text(stringResource(R.string.dms_close_explanation)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        closing = null
-                        scope.launch { social.closeConversation(conversation.channelId) }
-                    },
-                ) { Text(stringResource(R.string.dms_close)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { closing = null }) { Text(stringResource(R.string.cancel)) }
-            },
-        )
+        closing?.let { conversation ->
+            val title = conversationTitle(conversation)
+            AlertDialog(
+                onDismissRequest = { closing = null },
+                title = { Text(stringResource(R.string.dms_close_prompt, title)) },
+                text = { Text(stringResource(R.string.dms_close_explanation)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            closing = null
+                            scope.launch { social.closeConversation(conversation.channelId) }
+                        },
+                    ) { Text(stringResource(R.string.dms_close)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { closing = null }) { Text(stringResource(R.string.cancel)) }
+                },
+            )
+        }
     }
 }
 
@@ -445,7 +450,7 @@ private fun SearchBox(query: String, onQuery: (String) -> Unit) {
         value = query,
         onValueChange = { onQuery(it.take(64)) },
         singleLine = true,
-        shape = MaterialTheme.shapes.small,
+        shape = lookTokens.searchShape,
         textStyle = MaterialTheme.typography.bodyLarge,
         leadingIcon = {
             Icon(PqpIcons.Search, contentDescription = null, modifier = Modifier.size(Sizes.iconInline))
@@ -523,12 +528,16 @@ private fun FilterChips(
                 // solid lime object on the screen stays the Nova conversa
                 // button.
                 colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                    selectedContainerColor = lookTokens.chipSelected,
                     selectedLabelColor = MaterialTheme.colorScheme.primary,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    containerColor = lookTokens.chip,
                     labelColor = MaterialTheme.colorScheme.onSurface,
                 ),
-                border = null,
+                border = if (filter == entry && lookTokens.chipSelectedEdge != Color.Transparent) {
+                    BorderStroke(1.5.dp, lookTokens.chipSelectedEdge)
+                } else {
+                    null
+                },
                 modifier = Modifier.testTag("conversas.filter.${entry.name.lowercase()}"),
             )
         }
@@ -619,7 +628,7 @@ private fun ConversaRow(
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TabularFigures),
                         // The accent says "this one is new" without a word.
                         color = if (unread > 0) {
-                            MaterialTheme.colorScheme.primary
+                            lookTokens.news
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -728,10 +737,10 @@ private fun EmptyConversas(onAddFriend: () -> Unit, onInvite: () -> Unit) {
         Spacer(Modifier.height(Spacing.xl))
         Button(
             onClick = onAddFriend,
-            shape = MaterialTheme.shapes.small,
+            shape = lookTokens.rowShape,
             colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                containerColor = lookTokens.accentFill,
+                contentColor = lookTokens.onAccentFill,
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -744,7 +753,7 @@ private fun EmptyConversas(onAddFriend: () -> Unit, onInvite: () -> Unit) {
         Spacer(Modifier.height(Spacing.sm))
         OutlinedButton(
             onClick = onInvite,
-            shape = MaterialTheme.shapes.small,
+            shape = lookTokens.rowShape,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("conversas.empty.invite"),
@@ -776,8 +785,8 @@ private fun SectionLabel(text: String, pinned: Boolean) {
             Spacer(Modifier.width(Spacing.xs + 2.dp))
         }
         Text(
-            text = text.uppercase(),
-            style = MaterialTheme.typography.labelSmall,
+            text = if (lookTokens.sectionCaps) text.uppercase() else text,
+            style = lookTokens.sectionStyle,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag(if (pinned) "conversas.section.pinned" else "conversas.section.recent"),

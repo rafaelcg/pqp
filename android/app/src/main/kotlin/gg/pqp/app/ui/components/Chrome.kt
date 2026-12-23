@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -34,6 +36,7 @@ import gg.pqp.app.R
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 
 /**
  * Chrome, in the sense the design doc uses the word: the frame around what a
@@ -73,6 +76,16 @@ fun pqpTopBarColors(): TopAppBarColors = TopAppBarDefaults.topAppBarColors(
 fun pqpLargeTopBarColors(): TopAppBarColors = pqpTopBarColors()
 
 /**
+ * A filled button. Material's own colours in today's look; in the new one the
+ * fill stays lime in light too, where `primary` is a dark green for text.
+ */
+@Composable
+fun pqpButtonColors(): ButtonColors = ButtonDefaults.buttonColors(
+    containerColor = lookTokens.accentFill,
+    contentColor = lookTokens.onAccentFill,
+)
+
+/**
  * The hairline that separates chrome from content.
  *
  * One pixel of `outline`, and it is the only line in the app. Rows inside a
@@ -85,12 +98,12 @@ fun ChromeDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
         modifier = modifier,
         thickness = Sizes.hairline,
-        color = MaterialTheme.colorScheme.outline,
+        color = lookTokens.hairline,
     )
 }
 
 /**
- * An uppercase section rule: the channel-list categories, the friends screen's
+ * A section rule, in capitals in today's look and set as words in the new one: the channel-list categories, the friends screen's
  * groupings, anything the web app sets in caps in a sidebar.
  *
  * Uppercased here rather than at the call site so a translated string cannot
@@ -114,8 +127,8 @@ fun SectionLabel(
             ),
     ) {
         Text(
-            text = text.uppercase(),
-            style = MaterialTheme.typography.labelSmall,
+            text = if (lookTokens.sectionCaps) text.uppercase() else text,
+            style = lookTokens.sectionStyle,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         trailing?.let {
@@ -184,7 +197,7 @@ fun EmptyState(
         )
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(Spacing.xl))
-            Button(onClick = onAction, contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.md)) {
+            Button(onClick = onAction, contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.md), colors = pqpButtonColors()) {
                 Text(actionLabel)
             }
         }
