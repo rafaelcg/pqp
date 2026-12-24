@@ -20,6 +20,11 @@ use crate::db::{Db, Statement};
 
 const CHANNEL: &str = "pqp_cluster";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Frames waiting to be read. A process this far behind is better off starting
+/// over than remembering: `resumed` puts right whatever it missed.
+const BACKLOG: usize = 4096;
+/// For fetching a frame that was too big to send.
+const SPILL_TIMEOUT: Duration = Duration::from_secs(5);
 const RETRY_FIRST: Duration = Duration::from_millis(500);
 const RETRY_LAST: Duration = Duration::from_secs(30);
 
@@ -67,7 +72,7 @@ impl Bus {
     pub async fn listen(&self, db: Arc<Db>, resumed: impl Fn(), receive: impl Fn(Frame)) {
         let mut pause = RETRY_FIRST;
         loop {
-            let (send, mut payloads) = mpsc::unbounded_channel();
+            let (send, mut payloads) = mpsc::channel(BACKLOG);
             let connecting = db.listen(CHANNEL, send);
             match tokio::time::timeout(CONNECT_TIMEOUT, connecting).await {
                 Ok(Ok(client)) => {
@@ -77,7 +82,9 @@ impl Bus {
                     resumed();
                     // Ends when the connection does: it holds the sender.
                     while let Some(payload) = payloads.recv().await {
-                        self.dispatch(&client, &payload, &receive).await;
+                        if !self.dispatch(&client, &payload, &receive).await {
+                            break;
+                        }
                     }
                     self.connected.store(false, Ordering::Relaxed);
                     crate::event!("bus.error", message = "connection lost");
@@ -90,12 +97,15 @@ impl Bus {
         }
     }
 
-    async fn dispatch(&self, client: &Client, payload: &str, receive: &impl Fn(Frame)) {
+    /// False when the connection no longer answers.
+    async fn dispatch(&self, client: &Client, payload: &str, receive: &impl Fn(Frame)) -> bool {
         let envelope = match serde_json::from_str(payload) {
             Ok(Envelope::Spilled { spill }) => {
-                let row = client
-                    .query_typed(SPILLED.sql, &[(&spill, Type::UUID)])
-                    .await;
+                let params = [(&spill as _, Type::UUID)];
+                let fetch = client.query_typed(SPILLED.sql, &params);
+                let Ok(row) = tokio::time::timeout(SPILL_TIMEOUT, fetch).await else {
+                    return false;
+                };
                 let text = row
                     .ok()
                     .and_then(|rows| rows.first().map(|row| row.get::<_, String>(0)));
@@ -103,7 +113,7 @@ impl Bus {
                     Some(text) => serde_json::from_str(&text),
                     None => {
                         crate::event!("bus.spillMissing", id = spill);
-                        return;
+                        return true;
                     }
                 }
             }
@@ -117,12 +127,13 @@ impl Bus {
                 .collect(),
             Ok(Envelope::Spilled { .. }) | Err(_) => {
                 crate::event!("bus.badFrame", bytes = payload.len());
-                return;
+                return true;
             }
         };
         for frame in frames {
             self.frames.fetch_add(1, Ordering::Relaxed);
             receive(frame);
         }
+        true
     }
 }
