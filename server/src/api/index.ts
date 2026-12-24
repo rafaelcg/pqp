@@ -14549,6 +14549,11 @@ router.get("/api/invites/:code", async ({ user }, { code }) => {
 // ---------------------------------------------------------------- dispatch
 
 const WRITE_METHODS = new Set(["POST", "PATCH", "DELETE"]);
+/**
+ * The methods a time-out holds back. PUT is here and not above: the settings
+ * screens send short bursts of it, which the write bucket is not sized for.
+ */
+const TIMEOUT_GATED_METHODS = new Set([...WRITE_METHODS, "PUT"]);
 
 const EMBED_IMAGE_PATH = /^\/api\/embeds\/([0-9a-f]{64})\/image$/;
 
@@ -15894,7 +15899,7 @@ export async function handleApi(
   // also how a timed-out member keeps the ability to report the fight they are
   // in. `findTimeoutForRequest` owns both rules — see the comment on
   // `TIMEOUT_EXEMPT_SUFFIXES` for the two writes that stay open.
-  if (WRITE_METHODS.has(method)) {
+  if (TIMEOUT_GATED_METHODS.has(method)) {
     // Same reasoning as the `resolveAuthSession` call above: a gate that
     // runs ahead of every route, labelled as what it is rather than folded
     // into "other".

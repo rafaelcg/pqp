@@ -454,6 +454,34 @@ describeDb("staff ladder", () => {
     expect((await call(member, "PATCH", base, { topic: "ours" })).status).toBe(200);
   });
 
+  it("holds a timed-out manager's PUT writes like the other write methods", async () => {
+    const { serverId } = await makeServer();
+    const managerId = await roleId(serverId, "manager");
+    const assign = `/api/servers/${serverId}/members/${member.id}/roles/${managerId}`;
+    expect((await call(owner, "PUT", assign)).status).toBe(200);
+    const extra = await upsertUser({
+      clerkId: "clerk_extra",
+      displayName: "Extra",
+      avatarUrl: null,
+    });
+    await getPool().query(
+      `INSERT INTO server_members (server_id, user_id, role) VALUES ($1, $2, 'member')`,
+      [serverId, extra.id],
+    );
+    const vip = await roleId(serverId, "vip");
+    const give = `/api/servers/${serverId}/members/${extra.id}/roles/${vip}`;
+    expect((await call(member, "PUT", give)).status).toBe(200);
+
+    const issued = await call(owner, "POST", `/api/servers/${serverId}/timeouts`, {
+      userId: member.id,
+      minutes: 60,
+    });
+    expect(issued.status).toBeLessThan(300);
+    expect((await call(member, "PUT", give)).status).toBe(403);
+    expect((await call(member, "DELETE", give)).status).toBe(403);
+    expect((await call(owner, "PUT", give)).status).toBe(200);
+  });
+
   it("refuses assigning Owner and editing a peer Admin cargo", async () => {
     const { serverId } = await makeServer();
     const ownerRole = await roleId(serverId, "owner");
