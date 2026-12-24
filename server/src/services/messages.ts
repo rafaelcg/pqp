@@ -848,6 +848,7 @@ async function insertMessage(
   const authorName = nickRow.rows[0]?.nickname || author.display_name;
 
   const client = await getPool().connect();
+  let destroyClient = false;
   try {
     await client.query("BEGIN");
 
@@ -965,14 +966,16 @@ async function insertMessage(
     };
   } catch (error) {
     // On a connection that stopped answering, a ROLLBACK only waits out a
-    // second timeout before the sender hears anything. `release` destroys a
-    // connection in that state, and Postgres rolls back when it closes.
-    if (!(error instanceof DatabaseUnavailableError) && !isPoisoningQueryError(error)) {
+    // second timeout before the sender hears anything. Destroy it instead:
+    // Postgres rolls back when it closes.
+    destroyClient =
+      error instanceof DatabaseUnavailableError || isPoisoningQueryError(error) !== null;
+    if (!destroyClient) {
       await client.query("ROLLBACK");
     }
     throw error;
   } finally {
-    client.release();
+    client.release(destroyClient);
   }
 }
 

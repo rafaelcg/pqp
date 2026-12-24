@@ -2497,8 +2497,8 @@ export type PostChannelMessageResult =
  * From there on only its own `DatabaseUnavailableError` counts, which it throws
  * for exactly the failures that stored nothing.
  *
- * NEVER translates a failure after the message is stored. A first review of this change correctly flagged that wrapping the
- * whole function meant a failure in a post-creation step (recording
+ * NEVER translates a failure after the message is stored. A first review of
+ * this change correctly flagged that wrapping the whole function meant a failure in a post-creation step (recording
  * mentions, the thread-chip update) also came back as `database-unavailable`
  * — which the client treats as retriable — even though the message had
  * already landed, so a retry would double-post. `progress.message` is the

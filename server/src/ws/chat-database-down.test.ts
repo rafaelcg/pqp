@@ -171,6 +171,18 @@ describeDb("a chat send while the database goes away", () => {
 
           const where = `${kind} at query ${at}: ${struck.slice(0, 80)}`;
           const stored = await isStored(result.nonce);
+          // Nor may the failed send leave a connection inside its transaction
+          // for the next borrower.
+          // Polled: a destroyed connection takes a moment to go away.
+          await expect
+            .poll(async () => {
+              const open = await getPool().query(
+                `SELECT 1 FROM pg_stat_activity
+                  WHERE datname = current_database() AND state LIKE 'idle in transaction%'`,
+              );
+              return open.rows.length;
+            }, { message: where })
+            .toBe(0);
           const types = result.answers.map((frame) => `${frame.type}:${frame.reason ?? ""}`);
           if (!stored) {
             refusals += 1;
