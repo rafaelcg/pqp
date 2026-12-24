@@ -921,7 +921,9 @@ The flag gives the layout to every look. The person's own switch, Settings >
 Beta > Novo visual or the palette button on the rail (`pqp-redesign` on the
 device), turns it off and on again there. With the flag off that key decides
 nothing: the layout comes with the look `pqp` and the switch moves between
-`pqp` and the look before it (`docs/THEMING.md`, stage 5.6). `?redesign=1` or
+`pqp` and the look before it (`docs/THEMING.md`, stage 5.6). The switch is
+named for what it does: "Layout novo" with the flag on, "Novo visual" (which
+turns on "pqp (novo)") with it off. `?redesign=1` or
 `?redesign=0` on the URL wins over everything until the page is reloaded
 without it (the design council capture uses it). On, `<html>` carries
 `data-redesign` and the `redesign:` Tailwind variant applies. Off, nothing on
