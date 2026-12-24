@@ -97,6 +97,7 @@ vi.mock("./status.js", () => ({
 }));
 
 const { handleWsConnection, isPingFrame } = await import("./index.js");
+const { forceDbBreakerStateForTests, resetDbBreakerForTests } = await import("../db.js");
 
 function fakeSocket() {
   const handlers = new Map<string, (...args: never[]) => void>();
@@ -136,6 +137,24 @@ async function connected() {
   });
   return fake;
 }
+
+describe("a send while the database refuses queries", () => {
+  it("does not wait behind a frame that is stuck on the database", async () => {
+    const fake = await connected();
+    seen.length = 0;
+    // Stuck for 2 s, as a query sent before the breaker opened would be.
+    fake.deliver({ type: "set-voice-state", muted: true, deafened: false });
+    forceDbBreakerStateForTests("open");
+    try {
+      fake.deliver({ type: "message-create", channelId: randomUUID(), body: "oi" });
+      await vi.waitFor(() => expect(seen.map((s) => s.type)).toEqual(["message-create"]), {
+        timeout: 500,
+      });
+    } finally {
+      resetDbBreakerForTests();
+    }
+  });
+});
 
 describe("websocket per-socket message ordering", () => {
   beforeEach(() => {

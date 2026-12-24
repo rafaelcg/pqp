@@ -116,7 +116,7 @@ export async function createCharacterAccount(
 
   try {
     for (let attempt = 0; attempt < 5; attempt++) {
-      const { username, discriminator } = await deriveHandle(input.displayName);
+      const { username, discriminator } = await deriveHandle(input.displayName, client);
       try {
         await client.query("BEGIN");
         const inserted = await client.query<DbUser>(

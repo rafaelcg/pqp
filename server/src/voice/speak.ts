@@ -69,7 +69,11 @@ export async function resolveVoicePublish(
     | undefined,
   channelId: string,
   userId: string,
-  options: { audience?: AudienceRoom | null } = {},
+  options: {
+    audience?: AudienceRoom | null;
+    /** This member's bits in this channel, when the caller just read them. */
+    permissions?: bigint;
+  } = {},
 ): Promise<VoicePublishGrant> {
   if (!channel || channel.kind !== "server" || !channel.server_id) {
     return {
@@ -87,17 +91,19 @@ export async function resolveVoicePublish(
   // for, and every caller here already holds the row (the token mint resolved
   // access with it; the live re-check just fetched it). A caller with only an
   // id keeps the old behaviour.
-  const perms = await computeMemberPermissions(
-    channel.server_id,
-    userId,
-    channel.type === undefined
-      ? channelId
-      : {
-          id: channelId,
-          type: channel.type ?? null,
-          parent_id: channel.parent_id ?? null,
-        },
-  );
+  const perms =
+    options.permissions ??
+    (await computeMemberPermissions(
+      channel.server_id,
+      userId,
+      channel.type === undefined
+        ? channelId
+        : {
+            id: channelId,
+            type: channel.type ?? null,
+            parent_id: channel.parent_id ?? null,
+          },
+    ));
   const canStream = canStartWatchPartyStream({
     channelType: channel.type ?? "voice",
     permissions: perms,

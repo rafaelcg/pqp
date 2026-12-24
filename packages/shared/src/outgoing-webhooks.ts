@@ -146,13 +146,19 @@ export const outgoingWebhookSchema = z.object({
   url: z.string(),
   channelIds: z.array(z.string().guid()),
   /**
-   * Text and forum channels on this server that still exist, including ones
-   * this viewer cannot see. Absent ids in `channelIds` are gone. Defaulted so
-   * a response from an API that predates the field still parses.
+   * Text and forum channels on this server that still exist and that this
+   * viewer can see. Defaulted so a response from an API that predates the
+   * field still parses.
    */
   channels: z
     .array(z.object({ id: z.string().guid(), name: z.string() }))
     .default([]),
+  /**
+   * The ones that exist and this viewer cannot see: an id, never a name. An
+   * id in neither list is gone. An API that predates this field names them in
+   * `channels`.
+   */
+  hiddenChannelIds: z.array(z.string().guid()).default([]),
   skipUserIds: z.array(z.string().guid()),
   skipUsers: z.array(outgoingWebhookSkipUserSchema),
   secretHint: z.string(),

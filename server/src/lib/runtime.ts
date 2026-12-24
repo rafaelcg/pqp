@@ -63,6 +63,7 @@ export interface PoolStats {
  * its own saturation check, is untouched by a diagnostic it does not use.
  */
 export type { PoolCheckoutStats } from "./pool-checkouts.js";
+import { nestedCheckoutCount } from "./pool-hold.js";
 import type { PoolCheckoutStats } from "./pool-checkouts.js";
 import type { AdmissionStats } from "./admission.js";
 import type { SharedDeflateStats } from "./ws-shared-deflate.js";
@@ -223,6 +224,12 @@ export interface RuntimeMetrics {
       opened: number;
       rejected: number;
     };
+    /**
+     * Times code asked the pool for a connection while holding one, since boot
+     * (`lib/pool-hold.ts`). Belongs at zero: at `PG_POOL_MAX` at once it
+     * deadlocks the pool.
+     */
+    nestedCheckouts: number;
   };
 }
 
@@ -446,7 +453,7 @@ export function runtimeSnapshot(): RuntimeMetrics {
     wsAuth: safeWsAuthStats(),
     wsSharedDeflate: safeWsSharedDeflateStats(),
     eventLoop: eventLoopLagSnapshot(),
-    db: { breaker: safeDbBreakerStats() },
+    db: { breaker: safeDbBreakerStats(), nestedCheckouts: nestedCheckoutCount() },
   };
 }
 

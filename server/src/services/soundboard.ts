@@ -663,7 +663,7 @@ export async function claimSoundboardSound(input: {
     if (isUniqueViolation(error)) {
       // Another claim of the same key committed first. Answer with its row;
       // that claim is the one that created it.
-      const existing = await getPool().query<SoundRow>(
+      const existing = await client.query<SoundRow>(
         `SELECT id, server_id, name, emoji, storage_key, content_type, bytes,
                 duration_ms, volume
            FROM soundboard_sounds

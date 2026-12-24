@@ -136,6 +136,7 @@ import {
   dbQueryTotal,
   dbTxByPath,
 } from "../lib/db-tx-metrics.js";
+import { attachmentPinMetrics } from "./attachments.js";
 import { readCacheMetrics } from "../lib/read-cache.js";
 import { userStats, type UserStatsMetrics } from "./user-stats.js";
 import { callRatingAudioHealthCounts, callRatingSummary } from "./call-ratings.js";
@@ -570,6 +571,12 @@ export interface AdminMetrics {
     size: number;
     bytes: number;
   };
+  /**
+   * The copy made at send while `attachment_pin_copy` is on, in this process
+   * since it started: copies, files refused because the copy failed, and the
+   * time the copies took. `refused` belongs at zero.
+   */
+  attachmentPin: { copied: number; refused: number; totalMs: number; maxMs: number };
   /**
    * What the channel-presence fan-out is doing since the last deploy: frames
    * that went out as a delta against frames that went out as a whole viewer
@@ -1872,6 +1879,7 @@ async function computeAdminMetrics(): Promise<CachedMetrics> {
     dbTx: { byPath: dbTxByPath() },
     dbQueries: { total: dbQueryTotal(), byRoute: dbQueriesByRoute() },
     readCache: readCacheMetrics(),
+    attachmentPin: attachmentPinMetrics(),
     userStats: userStats.metrics(),
     presence: getPresenceFanoutStats(),
     voice: {
