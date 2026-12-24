@@ -7,7 +7,7 @@ import type { LegalDocument } from "./document";
 export const cookiesEn: LegalDocument = {
   locale: "en",
   path: "/cookies",
-  title: "Cookie Notice — pqp",
+  title: "Cookie Notice · pqp",
   description:
     "Exactly which cookies, local storage keys and caches pqp.gg puts on your device, and which third parties your browser contacts.",
   heading: "Cookie notice",

@@ -296,6 +296,7 @@ import {
   getRoomTransport,
   getVoicePeer,
   isRoomPinnedLocally,
+  isVoiceSeatRetired,
   leaveVoiceByResumeToken,
   notifyVoiceModeration,
   listVoiceRaisedHandUserIds,
@@ -1735,10 +1736,11 @@ async function requireServerChannel(channelId: string) {
 
 /**
  * `requireServerChannel` for a route that reads or writes something a
- * channel's members see (a webhook's name and URL, a delivery target). A
- * manager whose view of the channel is denied gets the same 404 a channel they
- * cannot see gets everywhere else, so a deny overwrite is not undone by
- * MANAGE_CHANNELS, and the answer does not say the channel exists.
+ * channel's members see (its settings, who may enter, a webhook's name and
+ * URL, a delivery target). A manager whose view of the channel is denied gets
+ * the same 404 a channel they cannot see gets everywhere else, so a deny
+ * overwrite is not undone by MANAGE_CHANNELS, and the answer does not say the
+ * channel exists.
  */
 async function requireVisibleServerChannel(channelId: string, userId: string) {
   const channel = await requireServerChannel(channelId);
@@ -4021,6 +4023,43 @@ router.post("/api/watch-party/waitlist/approvals/ack", async ({ req, user }) => 
   return { ok: true };
 });
 
+/**
+ * The rules `join-voice-room` applies at the door, asked again for a media
+ * token. The seat was granted at some point in the past (a resume token lives
+ * for hours), and the media server only ever consults the token it is shown,
+ * so what has changed since then has to be read here.
+ *
+ * `resumedPeerId` is the peer id when the resume token was the proof; the
+ * other two proofs are themselves a seat that is still held.
+ */
+async function requireVoiceEntry(
+  channel: Awaited<ReturnType<typeof requireChannel>>,
+  userId: string,
+  resumedPeerId: string | null,
+): Promise<void> {
+  if (resumedPeerId && (await isVoiceSeatRetired(resumedPeerId, channel.id))) {
+    throw new Forbidden("Unknown or mismatched voice peer");
+  }
+  if (channel.kind !== "server" || !channel.server_id) {
+    if (await isDmSendBlocked(channel.id, userId)) {
+      throw new Forbidden("You cannot join this call");
+    }
+    return;
+  }
+  const timeout = await findTimeoutForChannel(userId, channel.id);
+  if (timeout) {
+    throw new Forbidden(timeoutMessage(timeout));
+  }
+  const permissions = await computeMemberPermissions(
+    channel.server_id,
+    userId,
+    channel,
+  );
+  if (!hasPermission(permissions, Permission.CONNECT)) {
+    throw new Forbidden("You cannot join this call");
+  }
+}
+
 router.post("/api/voice/token", async ({ req, user }) => {
   if (!isLiveKitConfigured()) {
     throw new HttpError(503, "SFU backend not configured");
@@ -4067,6 +4106,7 @@ router.post("/api/voice/token", async ({ req, user }) => {
   }
 
   const channel = await requireChannelAccess(body.voiceChannelId, user.id);
+  await requireVoiceEntry(channel, user.id, proven ? body.peerId : null);
   // Resolved at mint time, not copied from the join: a role edit between the
   // two must land in the token. The SFU only ever consults the grant.
   //
@@ -8377,7 +8417,7 @@ router.post(
 router.get(
   "/api/channels/:channelId/voice-transport",
   async ({ user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -8391,7 +8431,7 @@ router.get(
 );
 
 router.patch("/api/channels/:channelId", async ({ req, user }, { channelId }) => {
-  const channel = await requireServerChannel(channelId!);
+  const channel = await requireVisibleServerChannel(channelId!, user.id);
   await requirePermission(
     channel.server_id,
     user.id,
@@ -8427,6 +8467,17 @@ router.patch("/api/channels/:channelId", async ({ req, user }, { channelId }) =>
   });
   if (!updated) {
     throw new NotFound("Channel not found");
+  }
+  // Whoever closes a channel keeps the view they had a moment ago, as the
+  // creator of a private channel does. Otherwise a manager who is not on the
+  // list shuts themself out with this very request, and can neither add
+  // anybody nor open it again.
+  if (
+    privacyChanged &&
+    updated.is_private &&
+    !(await canAccessChannel(channelId!, user.id))
+  ) {
+    await addChannelMember(channelId!, user.id);
   }
   if (privacyChanged) {
     // A song public from this channel stops being public at the moment the channel closes.
@@ -8504,7 +8555,7 @@ router.patch("/api/channels/:channelId", async ({ req, user }, { channelId }) =>
 });
 
 router.delete("/api/channels/:channelId", async ({ user }, { channelId }) => {
-  const channel = await requireServerChannel(channelId!);
+  const channel = await requireVisibleServerChannel(channelId!, user.id);
   await requirePermission(
     channel.server_id,
     user.id,
@@ -8547,7 +8598,7 @@ router.delete("/api/channels/:channelId", async ({ user }, { channelId }) => {
 router.patch(
   "/api/channels/:channelId/move",
   async ({ req, user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -8596,7 +8647,7 @@ router.patch(
 router.get(
   "/api/channels/:channelId/members",
   async ({ user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -8609,7 +8660,7 @@ router.get(
 router.post(
   "/api/channels/:channelId/members",
   async ({ req, user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -8629,7 +8680,7 @@ router.post(
 router.delete(
   "/api/channels/:channelId/members/:userId",
   async ({ user }, { channelId, userId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -11808,11 +11859,7 @@ router.get(
   async ({ user }, { serverId }) => {
     await requireServerMember(serverId!, user.id);
     const channels = await listChannels(serverId!, user.id);
-    return getPermissionsSnapshot(
-      serverId!,
-      user.id,
-      channels.map((channel) => channel.id),
-    );
+    return getPermissionsSnapshot(serverId!, user.id, channels);
   },
 );
 
@@ -12076,7 +12123,7 @@ function pingChannels(
 router.get(
   "/api/channels/:channelId/overwrites",
   async ({ user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -12089,7 +12136,7 @@ router.get(
 router.put(
   "/api/channels/:channelId/overwrites",
   async ({ req, user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -12159,7 +12206,7 @@ router.put(
 router.delete(
   "/api/channels/:channelId/overwrites/:targetType/:targetId",
   async ({ user }, { channelId, targetType, targetId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -14509,6 +14556,11 @@ router.get("/api/invites/:code", async ({ user }, { code }) => {
 // ---------------------------------------------------------------- dispatch
 
 const WRITE_METHODS = new Set(["POST", "PATCH", "DELETE"]);
+/**
+ * The methods a time-out holds back. PUT is here and not above: the settings
+ * screens send short bursts of it, which the write bucket is not sized for.
+ */
+const TIMEOUT_GATED_METHODS = new Set([...WRITE_METHODS, "PUT"]);
 
 const EMBED_IMAGE_PATH = /^\/api\/embeds\/([0-9a-f]{64})\/image$/;
 
@@ -14545,8 +14597,13 @@ async function serveEmbedImage(
       sendError(res, 404, "Not found", req);
       return;
     }
+    // Somebody else's bytes on our origin: an `<img>` draws them, and opening
+    // the address on its own must not run anything (an SVG is a document).
     res.writeHead(200, {
+      ...SECURITY_HEADERS,
       "content-type": contentType,
+      "content-security-policy":
+        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
       "cache-control": "public, max-age=86400",
     });
     res.end(response.body);
@@ -15849,7 +15906,7 @@ export async function handleApi(
   // also how a timed-out member keeps the ability to report the fight they are
   // in. `findTimeoutForRequest` owns both rules — see the comment on
   // `TIMEOUT_EXEMPT_SUFFIXES` for the two writes that stay open.
-  if (WRITE_METHODS.has(method)) {
+  if (TIMEOUT_GATED_METHODS.has(method)) {
     // Same reasoning as the `resolveAuthSession` call above: a gate that
     // runs ahead of every route, labelled as what it is rather than folded
     // into "other".

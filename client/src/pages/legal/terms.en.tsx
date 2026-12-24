@@ -8,7 +8,7 @@ import type { LegalDocument } from "./document";
 export const termsEn: LegalDocument = {
   locale: "en",
   path: "/terms",
-  title: "Terms of Service — pqp",
+  title: "Terms of Service · pqp",
   description:
     "Terms for using the hosted pqp.gg service: what pqp actually is, eligibility (18+), acceptable use, moderation, reporting and takedowns.",
   heading: "Terms of Service",

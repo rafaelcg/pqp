@@ -409,6 +409,102 @@ describeDb("staff ladder", () => {
     ).toBe(404);
   });
 
+  it("answers 404 on every settings route of a channel the manager cannot view", async () => {
+    const { serverId } = await makeServer();
+    const managerId = await roleId(serverId, "manager");
+    await call(
+      owner,
+      "PUT",
+      `/api/servers/${serverId}/members/${member.id}/roles/${managerId}`,
+    );
+    const made = await call<{ channel: { id: string } }>(
+      owner,
+      "POST",
+      `/api/servers/${serverId}/channels`,
+      { name: "founders", type: "voice", isPrivate: true },
+    );
+    const base = `/api/channels/${made.body.channel.id}`;
+    const view = serializePermissions(Permission.VIEW_CHANNEL);
+    const rule = { targetType: "member", targetId: member.id, allow: view, deny: "0" };
+    const everyone = await getPool().query<{ id: string }>(
+      `SELECT id FROM roles WHERE server_id = $1 AND is_everyone`,
+      [serverId],
+    );
+    const routes: Array<[string, string, unknown?]> = [
+      ["GET", `${base}/voice-transport`],
+      ["PATCH", base, { isPrivate: false }],
+      ["PATCH", `${base}/move`, { parentId: null, index: 0 }],
+      ["GET", `${base}/members`],
+      ["POST", `${base}/members`, { userId: member.id }],
+      ["DELETE", `${base}/members/${owner.id}`],
+      ["GET", `${base}/overwrites`],
+      ["PUT", `${base}/overwrites`, rule],
+      ["DELETE", `${base}/overwrites/role/${everyone.rows[0]!.id}`],
+      ["DELETE", base],
+    ];
+    for (const [method, path, body] of routes) {
+      const answer = await call(member, method, path, body);
+      expect([method, path, answer.status]).toEqual([method, path, 404]);
+    }
+    expect((await call(member, "GET", `${base}/messages`)).status).toBe(404);
+
+    // Let in by somebody who can see it, the same manager can run it.
+    expect((await call(owner, "PUT", `${base}/overwrites`, rule)).status).toBe(200);
+    expect((await call(member, "GET", `${base}/overwrites`)).status).toBe(200);
+    expect((await call(member, "PATCH", base, { topic: "ours" })).status).toBe(200);
+  });
+
+  it("leaves a manager in the channel they close", async () => {
+    const { serverId } = await makeServer();
+    const managerId = await roleId(serverId, "manager");
+    await call(
+      owner,
+      "PUT",
+      `/api/servers/${serverId}/members/${member.id}/roles/${managerId}`,
+    );
+    const made = await call<{ channel: { id: string } }>(
+      owner,
+      "POST",
+      `/api/servers/${serverId}/channels`,
+      { name: "open", type: "text" },
+    );
+    const base = `/api/channels/${made.body.channel.id}`;
+    expect((await call(member, "PATCH", base, { isPrivate: true })).status).toBe(200);
+    expect((await call(member, "GET", `${base}/members`)).status).toBe(200);
+    expect(
+      (await call(member, "POST", `${base}/members`, { userId: admin.id })).status,
+    ).toBe(201);
+    expect((await call(member, "PATCH", base, { isPrivate: false })).status).toBe(200);
+  });
+
+  it("holds a timed-out manager's PUT writes like the other write methods", async () => {
+    const { serverId } = await makeServer();
+    const managerId = await roleId(serverId, "manager");
+    const assign = `/api/servers/${serverId}/members/${member.id}/roles/${managerId}`;
+    expect((await call(owner, "PUT", assign)).status).toBe(200);
+    const extra = await upsertUser({
+      clerkId: "clerk_extra",
+      displayName: "Extra",
+      avatarUrl: null,
+    });
+    await getPool().query(
+      `INSERT INTO server_members (server_id, user_id, role) VALUES ($1, $2, 'member')`,
+      [serverId, extra.id],
+    );
+    const vip = await roleId(serverId, "vip");
+    const give = `/api/servers/${serverId}/members/${extra.id}/roles/${vip}`;
+    expect((await call(member, "PUT", give)).status).toBe(200);
+
+    const issued = await call(owner, "POST", `/api/servers/${serverId}/timeouts`, {
+      userId: member.id,
+      minutes: 60,
+    });
+    expect(issued.status).toBeLessThan(300);
+    expect((await call(member, "PUT", give)).status).toBe(403);
+    expect((await call(member, "DELETE", give)).status).toBe(403);
+    expect((await call(owner, "PUT", give)).status).toBe(200);
+  });
+
   it("refuses assigning Owner and editing a peer Admin cargo", async () => {
     const { serverId } = await makeServer();
     const ownerRole = await roleId(serverId, "owner");
