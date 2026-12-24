@@ -170,6 +170,8 @@ interface Pair {
   rust: Api;
 }
 const running = new Set<Api>();
+/** Whatever else has to be closed, however a phase ends. */
+const closers: (() => void)[] = [];
 
 /** `env.ts` reads `.env` files; a set variable wins, even an empty one. */
 function blankedDotenv(): Record<string, string> {
@@ -326,6 +328,7 @@ async function strict(url: string, clerkUrl: string, db: import("pg").Client): P
 
 async function outage(url: string, clerkUrl: string): Promise<void> {
   const relay = await startRelay(new URL(url));
+  closers.push(() => relay.close());
   const pair = await startPair(relay.url, clerkUrl, { DEV_AUTH_BYPASS: "true" });
   const read: Case = {
     name: "outage: a read while Postgres is gone",
@@ -347,7 +350,6 @@ async function outage(url: string, clerkUrl: string): Promise<void> {
   await until("both breakers to close", 30_000, () => both(200, "bans"));
   await compare(pair, { ...read, name: "outage: after", status: 200 });
   await stop(pair);
-  relay.close();
 }
 
 async function drain(url: string, clerkUrl: string): Promise<void> {
@@ -361,7 +363,9 @@ async function drain(url: string, clerkUrl: string): Promise<void> {
     headers: { authorization: `Bearer ${devToken("owner")}` },
     status: 200,
   });
-  const codes = await Promise.all([pair.node.exited, pair.rust.exited]);
+  // Both promise to be gone 25 seconds after the signal.
+  const late = sleep(35_000).then(() => "still running" as const);
+  const codes = await Promise.all([pair.node, pair.rust].map((api) => Promise.race([api.exited, late])));
   record(
     { ...HEALTH, name: "drain: both exit 0" },
     codes.every((code) => code === 0) ? [] : [`exit codes: node ${codes[0]}, rust ${codes[1]}`],
@@ -382,12 +386,15 @@ const db = new Client({ connectionString: url });
 
 async function cleanUp(): Promise<void> {
   for (const api of running) api.child.kill("SIGKILL");
+  for (const close of closers) close();
   clerk.close();
   await db.end().catch(() => {});
   await control.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
   await control.end();
 }
-process.on("SIGINT", () => void cleanUp().finally(() => process.exit(130)));
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, () => void cleanUp().finally(() => process.exit(1)));
+}
 
 try {
   // Node applies the schema and creates the accounts, as it does for real.
@@ -436,3 +443,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(`\nEQUAL: ${compared} comparisons, no difference`);
+// The drain phase's 35 second timer is still pending.
+process.exit(0);

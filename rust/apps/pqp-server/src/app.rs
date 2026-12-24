@@ -208,13 +208,13 @@ async fn answer(
     let authorization = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok());
-    let unauthorized = || ApiError::Refused(401, "Unauthorized".into());
+    let unresolved = || ApiError::Refused(503, "Authentication temporarily unavailable".into());
     let clerk_id = app
         .verifier
         .clerk_id(authorization)
         .await
-        .ok_or_else(unauthorized)?;
-    let unresolved = || ApiError::Refused(503, "Authentication temporarily unavailable".into());
+        .map_err(|_| unresolved())?
+        .ok_or(ApiError::Refused(401, "Unauthorized".into()))?;
     let account = match identity::load(&app.db, &clerk_id).await {
         Ok(Some(account)) => account,
         // A valid token for an account Node has not created yet. Saying 401

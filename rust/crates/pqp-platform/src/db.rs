@@ -39,6 +39,8 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 const KEEPALIVE_IDLE: Duration = Duration::from_secs(10);
 /// How much longer than Postgres we wait before giving up on the reply.
 const REPLY_GRACE: Duration = Duration::from_secs(1);
+/// Per statement at boot, whatever `PG_QUERY_TIMEOUT_MS` says.
+const VERIFY_TIMEOUT: Duration = Duration::from_secs(10);
 const PROBE_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// One statement, written down once: what `verify` checks is what `query` runs.
@@ -210,12 +212,22 @@ impl Db {
             }
         };
         for statement in statements {
-            if let Err(error) = client.prepare_typed(statement.sql, statement.params).await {
-                if error.as_db_error().is_none() {
+            let prepared = client.prepare_typed(statement.sql, statement.params);
+            match tokio::time::timeout(VERIFY_TIMEOUT, prepared).await {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) if error.as_db_error().is_some() => {
+                    return Err(DbError::Query(statement.name, error).to_string());
+                }
+                Ok(Err(error)) => {
                     crate::event!("db.verify.skipped", reason = error);
+                    destroy(client, "connection-error");
                     return Ok(false);
                 }
-                return Err(DbError::Query(statement.name, error).to_string());
+                Err(_) => {
+                    crate::event!("db.verify.skipped", reason = "no reply");
+                    destroy(client, "no-reply");
+                    return Ok(false);
+                }
             }
         }
         Ok(true)

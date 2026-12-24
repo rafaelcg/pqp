@@ -22,6 +22,9 @@ use crate::config::{self, Secret};
 const CLOCK_SKEW_SECONDS: f64 = 5.0;
 /// Clerk's own cache lifetime for signing keys.
 const JWKS_TTL: Duration = Duration::from_secs(300);
+/// A known key keeps working this long while Clerk cannot be reached. Clerk's
+/// library drops its keys at the first failed refresh and refuses everybody.
+const JWKS_STALE_LIMIT: Duration = Duration::from_secs(3_600);
 /// The least time between two fetches, whatever asked for the second: an
 /// unknown `kid`, or a fetch that failed. Clerk's library has no such pause,
 /// which lets anybody with a made-up token spend our API quota.
@@ -82,10 +85,19 @@ struct KeyCache {
 }
 
 impl KeyCache {
-    fn get(&self, kid: &str) -> Option<Jwk> {
-        let fresh = self.fetched_at.is_some_and(|at| at.elapsed() < JWKS_TTL);
-        fresh.then(|| self.keys.get(kid).cloned()).flatten()
+    /// The key, and whether it is due for a refresh.
+    fn get(&self, kid: &str) -> Option<(Jwk, bool)> {
+        let age = self.fetched_at?.elapsed();
+        let key = self.keys.get(kid).filter(|_| age < JWKS_STALE_LIMIT)?;
+        Some((key.clone(), age >= JWKS_TTL))
     }
+}
+
+/// The last time we asked Clerk, and whether it answered.
+#[derive(Clone, Copy)]
+struct Asked {
+    at: Instant,
+    answered: bool,
 }
 
 #[derive(Clone, Deserialize)]
@@ -107,7 +119,7 @@ pub struct Verifier {
     cache: RwLock<KeyCache>,
     /// When we last asked Clerk. Locked for the whole fetch, so a hundred
     /// requests on a cold cache are one call; known keys never wait for it.
-    fetching: Mutex<Option<Instant>>,
+    fetching: Mutex<Option<Asked>>,
 }
 
 impl Verifier {
@@ -131,21 +143,34 @@ impl Verifier {
     }
 
     /// The Clerk id behind an `Authorization` header, or `None` for a 401.
-    pub async fn clerk_id(&self, authorization: Option<&str>) -> Option<String> {
-        let token = authorization?.strip_prefix("Bearer ")?;
+    ///
+    /// `Err` is a 503: we could not get Clerk's keys, which says nothing about
+    /// the token. Node answers 401 there, and an app that hears 401 signs the
+    /// person out. This is the one place this module differs on purpose.
+    pub async fn clerk_id(&self, authorization: Option<&str>) -> Result<Option<String>, Rejection> {
+        let Some(token) = authorization.and_then(|value| value.strip_prefix("Bearer ")) else {
+            return Ok(None);
+        };
         if self.dev_bypass
             && let Some(id) = dev_identity(token)
         {
-            return Some(id);
+            return Ok(Some(id));
         }
         let verified = if token.starts_with(CHARACTER_PREFIX) {
             Err(Rejection::NotPorted("character"))
         } else {
             self.verify(token).await
         };
-        verified
-            .inspect_err(|reason| crate::event!("auth.tokenRejected", reason = reason))
-            .ok()
+        match verified {
+            Ok(id) => Ok(Some(id)),
+            Err(reason) => {
+                crate::event!("auth.tokenRejected", reason = reason);
+                match reason {
+                    Rejection::KeysUnavailable(_) => Err(reason),
+                    _ => Ok(None),
+                }
+            }
+        }
     }
 
     async fn verify(&self, token: &str) -> Result<String, Rejection> {
@@ -162,28 +187,54 @@ impl Verifier {
 
     async fn key(&self, kid: Option<&str>) -> Result<Jwk, Rejection> {
         let kid = kid.ok_or(Rejection::UnknownKey)?;
-        if let Some(key) = self.cached(kid) {
-            return Ok(key);
+        match self.cached(kid) {
+            Some((key, false)) => Ok(key),
+            // Due for a refresh: one request does it and the rest carry on.
+            Some((key, true)) => {
+                if let Ok(mut asked) = self.fetching.try_lock() {
+                    let _ = self.refresh(&mut asked).await;
+                    // Clerk answered without this key: it was withdrawn.
+                    if asked.is_some_and(|last| last.answered) && self.cached(kid).is_none() {
+                        return Err(Rejection::UnknownKey);
+                    }
+                }
+                Ok(key)
+            }
+            None => {
+                let mut asked = self.fetching.lock().await;
+                // Whoever held the lock before us may have brought it.
+                if self.cached(kid).is_none() {
+                    self.refresh(&mut asked).await?;
+                }
+                self.cached(kid)
+                    .map(|(key, _)| key)
+                    .ok_or(Rejection::UnknownKey)
+            }
         }
-        let mut last_asked = self.fetching.lock().await;
-        // Whoever held the lock before us may have brought it.
-        if let Some(key) = self.cached(kid) {
-            return Ok(key);
-        }
-        if last_asked.is_some_and(|at| at.elapsed() < JWKS_COOLDOWN) {
-            return Err(Rejection::UnknownKey);
+    }
+
+    /// Asks Clerk, unless somebody just did.
+    async fn refresh(&self, asked: &mut Option<Asked>) -> Result<(), Rejection> {
+        if let Some(last) = asked.filter(|last| last.at.elapsed() < JWKS_COOLDOWN) {
+            return match last.answered {
+                true => Ok(()),
+                false => Err(Rejection::KeysUnavailable("failed a moment ago".into())),
+            };
         }
         let fetched = self.fetch_keys().await;
-        *last_asked = Some(Instant::now());
+        *asked = Some(Asked {
+            at: Instant::now(),
+            answered: fetched.is_ok(),
+        });
         let keys = fetched.map_err(Rejection::KeysUnavailable)?;
         *self.cache.write().unwrap_or_else(PoisonError::into_inner) = KeyCache {
             keys: keys.into_iter().map(|key| (key.kid.clone(), key)).collect(),
             fetched_at: Some(Instant::now()),
         };
-        self.cached(kid).ok_or(Rejection::UnknownKey)
+        Ok(())
     }
 
-    fn cached(&self, kid: &str) -> Option<Jwk> {
+    fn cached(&self, kid: &str) -> Option<(Jwk, bool)> {
         self.cache
             .read()
             .unwrap_or_else(PoisonError::into_inner)
@@ -204,13 +255,10 @@ impl Verifier {
                 .send()
                 .await;
             match sent {
-                Ok(response) if response.status().is_success() => {
-                    let body = response
-                        .bytes()
-                        .await
-                        .map_err(|e| e.without_url().to_string())?;
-                    return parse_keys(&body);
-                }
+                Ok(response) if response.status().is_success() => match response.bytes().await {
+                    Ok(body) => return parse_keys(&body),
+                    Err(error) => failure = error.without_url().to_string(),
+                },
                 Ok(response) => failure = format!("status {}", response.status().as_u16()),
                 Err(error) => failure = error.without_url().to_string(),
             }
@@ -373,24 +421,35 @@ mod tests {
 
     #[tokio::test]
     async fn the_dev_token_opens_nothing_when_the_bypass_is_off() {
-        assert!(
-            verifier(true)
-                .clerk_id(Some("Bearer dev-local-token"))
-                .await
-                .is_some()
-        );
-        assert!(
-            verifier(false)
-                .clerk_id(Some("Bearer dev-local-token"))
-                .await
-                .is_none()
-        );
-        assert!(
-            verifier(true)
-                .clerk_id(Some("dev-local-token"))
-                .await
-                .is_none()
-        );
+        let ask = async |bypass, header| verifier(bypass).clerk_id(Some(header)).await.unwrap();
+        assert!(ask(true, "Bearer dev-local-token").await.is_some());
+        assert!(ask(false, "Bearer dev-local-token").await.is_none());
+        assert!(ask(true, "dev-local-token").await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_known_key_outlives_a_clerk_outage_but_not_for_ever() {
+        let verifier = verifier(false);
+        let aged = |age: Duration| KeyCache {
+            keys: [(
+                "k".to_owned(),
+                Jwk {
+                    kid: "k".into(),
+                    alg: None,
+                    n: "".into(),
+                    e: "".into(),
+                },
+            )]
+            .into(),
+            fetched_at: Instant::now().checked_sub(age),
+        };
+        *verifier.cache.write().unwrap() = aged(JWKS_TTL);
+        assert!(verifier.key(Some("k")).await.is_ok());
+        *verifier.cache.write().unwrap() = aged(JWKS_STALE_LIMIT);
+        assert!(matches!(
+            verifier.key(Some("k")).await,
+            Err(Rejection::KeysUnavailable(_))
+        ));
     }
 
     /// With Clerk down, requests must not line up behind one another's retries.
@@ -402,10 +461,8 @@ mod tests {
         assert!(matches!(first, Some(Rejection::KeysUnavailable(_))));
         let started = Instant::now();
         for _ in 0..50 {
-            assert_eq!(
-                verifier.key(Some("k")).await.err(),
-                Some(Rejection::UnknownKey)
-            );
+            let again = verifier.key(Some("k")).await.err();
+            assert!(matches!(again, Some(Rejection::KeysUnavailable(_))));
         }
         assert!(started.elapsed() < Duration::from_millis(50));
     }
