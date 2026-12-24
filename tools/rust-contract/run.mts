@@ -1,0 +1,438 @@
+/**
+ * THE CONTRACT HARNESS: the same request to the Node API and to the Rust one,
+ * on one scratch database, and the two answers compared byte for byte.
+ *
+ *   pnpm --filter @pqp/shared build && pnpm --filter @pqp/server build
+ *   cargo build --manifest-path rust/Cargo.toml -p pqp-server
+ *   HARNESS_PG_URL=postgres://pqp:pw@127.0.0.1:5432/postgres \
+ *     node tools/rust-contract/run.mts
+ *
+ * HARNESS_PG_URL is an admin URL to a LOCAL Postgres. The harness creates its
+ * own database and drops it, and refuses any other host.
+ *
+ * What it compares: the status, every header except the ones about the
+ * connection itself, and the raw body. A case also names the status it expects,
+ * so two servers failing in the same way is a failure. A route the Rust binary
+ * says it serves with no 200 case, or with no refusal case, is a failure too.
+ *
+ * The phases: `open` (dev bypass, permissions, odd rows), `strict` (real signed
+ * tokens, CORS list, rate limits), `outage` (Postgres cut off and given back),
+ * `drain` (SIGTERM). `--only open,strict` picks some.
+ *
+ * To see it fail on purpose: `node tools/rust-contract/mutants.mts`.
+ */
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { request } from "node:http";
+import { createRequire } from "node:module";
+import { connect, createServer, type AddressInfo, type Socket } from "node:net";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  ANON_CAPACITY,
+  API_CAPACITY,
+  devToken,
+  HEALTH,
+  openCases,
+  READY,
+  strictCases,
+  type Case,
+} from "./cases.mts";
+import { CLERK_SECRET, mint, startClerk } from "./clerk.mts";
+import { build, CAST, SERVER, type Person } from "./world.mts";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = join(HERE, "..", "..");
+const RUST_BIN = process.env.PQP_SERVER_BIN ?? join(REPO, "rust/target/debug/pqp-server");
+const { Client } = createRequire(join(REPO, "server/package.json"))("pg") as typeof import("pg");
+
+const flag = process.argv.indexOf("--only");
+const PHASES = flag > 0 ? process.argv[flag + 1]!.split(",") : ["open", "strict", "outage", "drain"];
+const VERBOSE = process.argv.includes("--verbose");
+
+if (!process.env.HARNESS_PG_URL) {
+  throw new Error("HARNESS_PG_URL is required (an admin URL to a LOCAL Postgres)");
+}
+const admin = new URL(process.env.HARNESS_PG_URL);
+if (!["127.0.0.1", "localhost", "[::1]"].includes(admin.hostname)) {
+  throw new Error(`refusing a non-local Postgres: ${admin.hostname}`);
+}
+
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+async function until(what: string, ms: number, check: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!(await check())) {
+    if (Date.now() > deadline) throw new Error(`gave up waiting for ${what}`);
+    await sleep(100);
+  }
+}
+
+// ------------------------------------------------------- one request, raw
+
+interface Answer {
+  status: number;
+  headers: Record<string, string>;
+  body: Buffer;
+}
+
+function send(port: number, one: Pick<Case, "method" | "path" | "headers">): Promise<Answer> {
+  return new Promise((done, fail) => {
+    const { method = "GET", path, headers } = one;
+    const req = request({ host: "127.0.0.1", port, method, path, headers, agent: false }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("error", fail);
+      res.on("end", () => {
+        const flat = Object.entries(res.headers).map(([k, v]) => [k, String(v)]);
+        done({
+          status: res.statusCode ?? 0,
+          headers: Object.fromEntries(flat),
+          body: Buffer.concat(chunks),
+        });
+      });
+    });
+    req.setTimeout(20_000, () => req.destroy(new Error(`timed out: ${path}`)));
+    req.on("error", fail);
+    req.end();
+  });
+}
+
+// ------------------------------------------------------------ the comparison
+
+/** About the connection, not the answer. */
+const HOP = ["connection", "keep-alive", "transfer-encoding", "date"];
+
+function differences(one: Case, node: Answer, rust: Answer): string[] {
+  const out: string[] = [];
+  if (node.status !== one.status) out.push(`Node answered ${node.status}, expected ${one.status}`);
+  if (rust.status !== node.status) out.push(`status: node ${node.status}, rust ${rust.status}`);
+  const skip = new Set([...HOP, ...(one.ignoreHeaders ?? [])]);
+  const names = new Set([...Object.keys(node.headers), ...Object.keys(rust.headers)]);
+  for (const name of [...names].sort()) {
+    if (!skip.has(name) && node.headers[name] !== rust.headers[name]) {
+      out.push(`${name}: node ${node.headers[name] ?? "(absent)"}, rust ${rust.headers[name] ?? "(absent)"}`);
+    }
+  }
+  if (!node.body.equals(rust.body)) {
+    const [a, b] = [node.body.toString(), rust.body.toString()];
+    let at = 0;
+    while (a[at] === b[at]) at += 1;
+    const near = (text: string) => JSON.stringify(text.slice(Math.max(0, at - 30), at + 50));
+    out.push(`body differs at ${at}: node ${near(a)}, rust ${near(b)}`);
+  }
+  return out;
+}
+
+const failures: string[] = [];
+let compared = 0;
+const proven = new Map<string, { ok: boolean; refused: boolean }>();
+
+function record(one: Case, problems: string[]): void {
+  compared += 1;
+  if (problems.length > 0) {
+    failures.push(one.name);
+    console.log(`  FAIL  ${one.name}`);
+    for (const problem of problems) console.log(`        ${problem}`);
+  } else if (VERBOSE) {
+    console.log(`  same  ${one.status}  ${one.name}`);
+  }
+  if (one.route) {
+    const seen = proven.get(one.route) ?? { ok: false, refused: false };
+    if (one.status === 200) seen.ok = true;
+    if (one.status === 401 || one.status === 403 || one.status === 404) seen.refused = true;
+    proven.set(one.route, seen);
+  }
+}
+
+async function compare(pair: Pair, one: Case, shape = (answer: Answer) => answer): Promise<void> {
+  // Each side gets its own burst, so the last answer is a limiter's and not a
+  // race between two of them.
+  const last = async (api: Api) => {
+    for (let i = 1; i < (one.times ?? 1); i += 1) await send(api.port, one);
+    return send(api.port, one);
+  };
+  const node = shape(await last(pair.node));
+  const rust = shape(await last(pair.rust));
+  record(one, differences(one, node, rust));
+}
+
+// ------------------------------------------------------------- the two APIs
+
+interface Api {
+  name: string;
+  port: number;
+  child: ChildProcess;
+  lines: string[];
+  exited: Promise<number | null>;
+}
+interface Pair {
+  node: Api;
+  rust: Api;
+}
+const running = new Set<Api>();
+
+/** `env.ts` reads `.env` files; a set variable wins, even an empty one. */
+function blankedDotenv(): Record<string, string> {
+  const files = [".env", "server/.env", "client/.env"].map((name) => join(REPO, name));
+  const names = files
+    .filter((file) => existsSync(file))
+    .flatMap((file) => [...readFileSync(file, "utf8").matchAll(/^\s*(?:export\s+)?([A-Z_0-9]+)\s*=/gm)]);
+  return Object.fromEntries(names.map((match) => [match[1]!, ""]));
+}
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as AddressInfo;
+  await new Promise((done) => server.close(done));
+  return port;
+}
+
+async function start(name: string, command: string, args: string[], env: Record<string, string>): Promise<Api> {
+  const port = await freePort();
+  const child = spawn(command, args, {
+    cwd: join(REPO, "server"),
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env, PORT: String(port) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const lines: string[] = [];
+  const exited = new Promise<number | null>((done) => {
+    child.on("exit", done);
+    child.on("error", (error) => {
+      lines.push(String(error));
+      done(null);
+    });
+  });
+  const api: Api = { name, port, child, lines, exited };
+  running.add(api);
+  void exited.then(() => running.delete(api));
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.on("data", (chunk: Buffer) => lines.push(...chunk.toString().split("\n").filter(Boolean)));
+  }
+  await until(`${name} to listen`, 60_000, async () => {
+    if (!running.has(api)) throw new Error(`${name} exited at boot:\n${lines.slice(-15).join("\n")}`);
+    return send(port, { path: "/health" }).then((answer) => answer.status === 200, () => false);
+  });
+  return api;
+}
+
+async function startPair(databaseUrl: string, clerkUrl: string, extra: Record<string, string>): Promise<Pair> {
+  const env = {
+    ...blankedDotenv(),
+    NODE_ENV: "development",
+    // The bypass signs anybody in: never on an interface the LAN can reach.
+    LISTEN_HOST: "127.0.0.1",
+    DATABASE_URL: databaseUrl,
+    CLERK_SECRET_KEY: CLERK_SECRET,
+    APP_VERSION: "contract",
+    PG_POOL_MAX: "5",
+    ...extra,
+  };
+  const node = await start("node", "node", ["--import", join(HERE, "clerk-preload.mjs"), "dist/index.js"], {
+    ...env,
+    DEV_SEED: "false",
+    WORKER_MODE: "api",
+    CONTRACT_CLERK_URL: clerkUrl,
+  });
+  const rust = await start("rust", RUST_BIN, [], { ...env, CLERK_API_URL: clerkUrl });
+  return { node, rust };
+}
+
+async function stop(pair: Pair): Promise<void> {
+  for (const api of [pair.node, pair.rust]) api.child.kill("SIGKILL");
+  await Promise.all([pair.node.exited, pair.rust.exited]);
+}
+
+/** A TCP relay to Postgres that can be cut, for both processes at once. */
+async function startRelay(target: URL) {
+  const sockets = new Set<Socket>();
+  let cut = false;
+  const server = createServer((inbound) => {
+    if (cut) {
+      inbound.destroy();
+      return;
+    }
+    const outbound = connect(Number(target.port || 5432), target.hostname);
+    for (const [from, to] of [[inbound, outbound], [outbound, inbound]] as const) {
+      sockets.add(from);
+      from.on("error", () => to.destroy());
+      from.on("close", () => {
+        sockets.delete(from);
+        to.destroy();
+      });
+      from.pipe(to);
+    }
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const url = new URL(target);
+  url.hostname = "127.0.0.1";
+  url.port = String((server.address() as AddressInfo).port);
+  return {
+    url: url.toString(),
+    set(down: boolean) {
+      cut = down;
+      if (down) for (const socket of sockets) socket.destroy();
+    },
+    close() {
+      this.set(true);
+      server.close();
+    },
+  };
+}
+
+/** `/ready` carries milliseconds and a live pool: compare everything but. */
+function steadyReady(answer: Answer): Answer {
+  const text = answer.body.toString().replace(/"(ms|inUse)":\d+/g, '"$1":0');
+  return { ...answer, body: Buffer.from(text) };
+}
+
+// ------------------------------------------------------------------- phases
+
+async function open(url: string, clerkUrl: string): Promise<void> {
+  const pair = await startPair(url, clerkUrl, { DEV_AUTH_BYPASS: "true" });
+  await compare(pair, HEALTH);
+  await compare(pair, READY, steadyReady);
+  for (const one of openCases()) await compare(pair, one);
+  await stop(pair);
+}
+
+async function strict(url: string, clerkUrl: string, db: import("pg").Client): Promise<void> {
+  const pair = await startPair(url, clerkUrl, {
+    CORS_ALLOWED_ORIGINS: "https://pqp.gg, https://app.pqp.gg/",
+    CLERK_AUTHORIZED_PARTIES: "https://pqp.gg,https://app.pqp.gg",
+    TRUST_PROXY: "1",
+    RATE_LIMIT_ANON_CAPACITY: String(ANON_CAPACITY),
+    RATE_LIMIT_ANON_REFILL: "0.01",
+    RATE_LIMIT_API_CAPACITY: String(API_CAPACITY),
+    RATE_LIMIT_API_REFILL: "0.01",
+  });
+  // Node creates the accounts; Rust reads them. See identity.rs.
+  const people = ["user_contract", "user_burner"];
+  for (const sub of people) {
+    const authorization = `Bearer ${mint({ sub })}`;
+    const answer = await send(pair.node.port, { path: "/api/me", headers: { authorization } });
+    if (answer.status !== 200) throw new Error(`/api/me as ${sub}: ${answer.status} ${answer.body}`);
+  }
+  await db.query(
+    `WITH people AS (
+       UPDATE users SET age_checked_at = NOW(), age_check_passed = TRUE
+        WHERE clerk_id = ANY($1) RETURNING id)
+     INSERT INTO server_members (server_id, user_id, role) SELECT $2, id, 'member' FROM people`,
+    [people, SERVER],
+  );
+  for (const one of strictCases("user_contract", "user_burner")) await compare(pair, one);
+  await stop(pair);
+}
+
+async function outage(url: string, clerkUrl: string): Promise<void> {
+  const relay = await startRelay(new URL(url));
+  const pair = await startPair(relay.url, clerkUrl, { DEV_AUTH_BYPASS: "true" });
+  const read: Case = {
+    name: "outage: a read while Postgres is gone",
+    path: `/api/servers/${SERVER}/bans`,
+    headers: { authorization: `Bearer ${devToken("owner")}` },
+    status: 503,
+  };
+  const both = async (status: number, body: string) => {
+    const answers = await Promise.all([send(pair.node.port, read), send(pair.rust.port, read)]);
+    return answers.every((answer) => answer.status === status && answer.body.includes(body));
+  };
+  await compare(pair, { ...read, name: "outage: before", status: 200 });
+  relay.set(true);
+  await until("both breakers to open", 30_000, () => both(503, "database_unavailable"));
+  await compare(pair, read);
+  await compare(pair, { ...HEALTH, name: "outage: /health stays green" });
+  await compare(pair, { ...READY, name: "outage: /ready goes red", status: 503 }, steadyReady);
+  relay.set(false);
+  await until("both breakers to close", 30_000, () => both(200, "bans"));
+  await compare(pair, { ...read, name: "outage: after", status: 200 });
+  await stop(pair);
+  relay.close();
+}
+
+async function drain(url: string, clerkUrl: string): Promise<void> {
+  const pair = await startPair(url, clerkUrl, { DEV_AUTH_BYPASS: "true" });
+  for (const api of [pair.node, pair.rust]) api.child.kill("SIGTERM");
+  await sleep(300);
+  await compare(pair, { ...HEALTH, name: "drain: /health goes red first", status: 503 });
+  await compare(pair, {
+    name: "drain: work is still answered",
+    path: `/api/servers/${SERVER}/roles`,
+    headers: { authorization: `Bearer ${devToken("owner")}` },
+    status: 200,
+  });
+  const codes = await Promise.all([pair.node.exited, pair.rust.exited]);
+  record(
+    { ...HEALTH, name: "drain: both exit 0" },
+    codes.every((code) => code === 0) ? [] : [`exit codes: node ${codes[0]}, rust ${codes[1]}`],
+  );
+}
+
+// --------------------------------------------------------------------- main
+
+const name = `pqp_rust_contract_${process.pid}`;
+const control = new Client({ connectionString: admin.toString() });
+await control.connect();
+await control.query(`CREATE DATABASE ${name}`);
+const scratch = new URL(admin);
+scratch.pathname = `/${name}`;
+const url = scratch.toString();
+const clerk = await startClerk();
+const db = new Client({ connectionString: url });
+
+async function cleanUp(): Promise<void> {
+  for (const api of running) api.child.kill("SIGKILL");
+  clerk.close();
+  await db.end().catch(() => {});
+  await control.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+  await control.end();
+}
+process.on("SIGINT", () => void cleanUp().finally(() => process.exit(130)));
+
+try {
+  // Node applies the schema and creates the accounts, as it does for real.
+  const first = await startPair(url, clerk.url, { DEV_AUTH_BYPASS: "true" });
+  const ids = {} as Record<Person, string>;
+  await db.connect();
+  for (const who of CAST) {
+    const headers = { authorization: `Bearer ${devToken(who)}` };
+    const answer = await send(first.node.port, { path: "/api/me", headers });
+    if (answer.status !== 200) throw new Error(`/api/me as ${who}: ${answer.status} ${answer.body}`);
+    const { rows } = await db.query(`SELECT id FROM users WHERE clerk_id = $1`, [`dev_local_user_${who}`]);
+    ids[who] = rows[0].id;
+  }
+  await stop(first);
+  await build(db, ids);
+
+  const phases: Record<string, () => Promise<void>> = {
+    open: () => open(url, clerk.url),
+    strict: () => strict(url, clerk.url, db),
+    outage: () => outage(url, clerk.url),
+    drain: () => drain(url, clerk.url),
+  };
+  for (const phase of PHASES) {
+    const before = compared;
+    await phases[phase]!();
+    console.log(`${phase}: ${compared - before} compared`);
+  }
+
+  if (PHASES.includes("open")) {
+    const served = execFileSync(RUST_BIN, ["routes"], { encoding: "utf8" }).trim().split("\n");
+    for (const route of served) {
+      const seen = proven.get(route);
+      if (!seen?.ok || !seen.refused) {
+        failures.push(route);
+        console.log(`  FAIL  ${route} is served by Rust without a 200 case and a refusal case`);
+      }
+    }
+    console.log(`${served.length} ported routes, each with an answer and a refusal compared`);
+  }
+} finally {
+  await cleanUp();
+}
+
+if (failures.length > 0) {
+  console.log(`\nNOT EQUAL: ${failures.length} of ${compared} differ`);
+  process.exit(1);
+}
+console.log(`\nEQUAL: ${compared} comparisons, no difference`);

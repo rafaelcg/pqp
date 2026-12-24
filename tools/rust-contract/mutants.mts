@@ -1,0 +1,148 @@
+/**
+ * Proof that the harness can fail.
+ *
+ * Copies the Rust workspace aside, breaks one thing in the copy, builds it and
+ * runs `run.mts` against the broken binary. Each break is one somebody could
+ * plausibly write, and each has to turn the harness red. The working tree is
+ * never touched.
+ *
+ *   HARNESS_PG_URL=... node tools/rust-contract/mutants.mts
+ */
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const RUST = join(HERE, "..", "..", "rust");
+
+interface Mutant {
+  what: string;
+  phase: string;
+  file: string;
+  from: string;
+  to: string;
+}
+const SERVER = "apps/pqp-server/src";
+const PLATFORM = "crates/pqp-platform/src";
+const PROTOCOL = "crates/pqp-protocol/src";
+const mutants: Mutant[] = [
+  {
+    what: "somebody outside the server can read its cargos",
+    phase: "open",
+    file: `${SERVER}/membership.rs`,
+    from: "JOIN server_members sm",
+    to: "LEFT JOIN server_members sm",
+  },
+  {
+    what: "the wrong permission opens the ban list",
+    phase: "open",
+    file: `${SERVER}/server_admin.rs`,
+    from: "permissions::BAN_MEMBERS",
+    to: "permissions::KICK_MEMBERS",
+  },
+  {
+    what: "a member who cannot VIEW keeps their other permissions",
+    phase: "open",
+    file: `${PROTOCOL}/permissions.rs`,
+    from: "if !has(permissions, VIEW_CHANNEL) {",
+    to: "if false {",
+  },
+  {
+    what: "an account that never confirmed its age gets in",
+    phase: "open",
+    file: `${SERVER}/identity.rs`,
+    from: "(false, _) => AgeGate::Pending",
+    to: "(false, _) => AgeGate::Passed",
+  },
+  {
+    what: "timestamps keep their microseconds",
+    phase: "open",
+    file: `${PROTOCOL}/time.rs`,
+    from: "SecondsFormat::Millis",
+    to: "SecondsFormat::Micros",
+  },
+  {
+    what: "a list in the other order",
+    phase: "open",
+    file: `${SERVER}/server_admin.rs`,
+    from: "ORDER BY b.created_at DESC",
+    to: "ORDER BY b.created_at ASC",
+  },
+  {
+    what: "two JSON keys swapped",
+    phase: "open",
+    file: `${PROTOCOL}/server_admin.rs`,
+    from: "    pub max_uses: Option<i32>,\n    pub uses: i32,\n",
+    to: "    pub uses: i32,\n    pub max_uses: Option<i32>,\n",
+  },
+  {
+    what: "a security header with another value",
+    phase: "open",
+    file: `${PLATFORM}/http.rs`,
+    from: '"no-referrer"',
+    to: '"origin"',
+  },
+  {
+    what: "a forged signature is accepted",
+    phase: "strict",
+    file: `${PLATFORM}/auth.rs`,
+    from: ".map_err(|_| Rejection::Signature)?;\n        Ok(subject",
+    to: ".ok();\n        Ok(subject",
+  },
+  {
+    what: "a token is good for an hour after it expires",
+    phase: "strict",
+    file: `${PLATFORM}/auth.rs`,
+    from: "if expires <= now - CLOCK_SKEW_SECONDS",
+    to: "if expires <= now - 3600.0",
+  },
+  {
+    what: "a caller picks their own address and their own bucket",
+    phase: "strict",
+    file: `${PLATFORM}/limiter.rs`,
+    from: ".checked_sub(hops)",
+    to: ".checked_sub(chain.len())",
+  },
+];
+
+const copy = mkdtempSync(join(tmpdir(), "pqp-rust-mutants-"));
+let survived = 0;
+try {
+  cpSync(RUST, copy, { recursive: true, filter: (path) => path !== join(RUST, "target") });
+  const env = { ...process.env, CARGO_TARGET_DIR: join(RUST, "target/mutants") };
+  for (const { what, phase, file, from, to } of mutants) {
+    const path = join(copy, file);
+    const original = readFileSync(path, "utf8");
+    if (original.split(from).length !== 2) {
+      throw new Error(`${file} has not exactly one ${JSON.stringify(from)}: update this mutant`);
+    }
+    writeFileSync(path, original.replace(from, () => to));
+    const build = spawnSync("cargo", ["build", "--quiet", "--locked", "-j4", "-p", "pqp-server"], {
+      cwd: copy,
+      env,
+      encoding: "utf8",
+    });
+    writeFileSync(path, original);
+    if (build.status !== 0) throw new Error(`"${what}" does not build:\n${build.stderr}`);
+
+    const run = spawnSync("node", [join(HERE, "run.mts"), "--only", phase], {
+      env: { ...process.env, PQP_SERVER_BIN: join(RUST, "target/mutants/debug/pqp-server") },
+      encoding: "utf8",
+    });
+    // Red because of a comparison, not because something fell over.
+    const verdict = run.stdout.match(/NOT EQUAL: .*/)?.[0];
+    if (run.status === 1 && verdict) {
+      const [first] = run.stdout.match(/FAIL {2}.*/) ?? [];
+      console.log(`caught    ${what}\n          ${verdict}; first: ${first?.slice(6)}`);
+    } else {
+      survived += 1;
+      console.log(`SURVIVED  ${what}\n${run.stdout}${run.stderr}`);
+    }
+  }
+} finally {
+  rmSync(copy, { recursive: true, force: true });
+}
+console.log(`\n${mutants.length - survived} of ${mutants.length} breaks caught`);
+process.exit(survived === 0 ? 0 : 1);

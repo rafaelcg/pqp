@@ -1,0 +1,24 @@
+[package]
+name = "pqp-platform"
+version = "0.1.0"
+description = "What every Rust process of the backend needs before it has a feature: config, logs, database, breaker, auth, limits, drain."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+deadpool-postgres = "0.15.0"
+http = "1.6.0"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
+ring = "0.17.14"
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }
+tokio-postgres = { version = "0.7.19", features = ["with-uuid-1", "with-chrono-0_4"] }
+tokio-postgres-rustls = "0.14.0"
+
+[dev-dependencies]
+tokio = { version = "1.55.0", features = ["io-util"] }
+url = "2.5.9"

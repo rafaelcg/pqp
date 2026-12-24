@@ -1,0 +1,85 @@
+name: rust-contract
+
+# Do the Node API and the Rust one give the same answer? (tools/rust-contract)
+#
+# Unlike rust.yml this also runs when the NODE side of something that has moved
+# changes: while both exist, a fix made in one and not in the other is the
+# likeliest way to be wrong, and this is where it shows.
+#
+# When a route moves to Rust, add the Node files it reads to `paths`, in the
+# same pull request (docs/plans/RUST_BACKEND.md section 6).
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "rust/Cargo.*"
+      - "rust/apps/pqp-server/**"
+      - "rust/crates/**"
+      - "rust/fixtures/**"
+      - "tools/rust-contract/**"
+      - ".github/workflows/rust-contract.yml"
+      # What every request goes through on the Node side.
+      - "server/src/index.ts"
+      - "server/src/db.ts"
+      - "server/src/api/index.ts"
+      - "server/src/auth/clerk.ts"
+      - "server/src/lib/db-breaker.ts"
+      - "server/src/lib/drain.ts"
+      - "server/src/lib/http.ts"
+      - "server/src/lib/rate-limit.ts"
+      - "server/src/lib/router.ts"
+      - "server/src/services/ready.ts"
+      # Roles, invites and bans.
+      - "packages/shared/src/permissions.ts"
+      - "server/src/services/invites.ts"
+      - "server/src/services/moderation.ts"
+      - "server/src/services/permissions.ts"
+      - "server/src/services/roles.ts"
+      - "server/src/schema.sql"
+  workflow_dispatch:
+
+concurrency:
+  group: rust-contract-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:16-alpine
+        env:
+          POSTGRES_USER: pqp
+          POSTGRES_PASSWORD: pqp
+          POSTGRES_DB: pqp
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pqp" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      HARNESS_PG_URL: postgres://pqp:pqp@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its first parent: what this pull request changes.
+          fetch-depth: 2
+      - uses: ./.github/actions/setup-workspace
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: pnpm --filter @pqp/shared build && pnpm --filter @pqp/server build
+      - run: node tools/rust-contract/fixtures.mts --check
+      - run: cargo build --locked --manifest-path rust/Cargo.toml -p pqp-server
+      - run: node tools/rust-contract/run.mts --verbose
+      # Eleven deliberate breaks. Only worth the minutes when the Rust or the
+      # harness changed; a Node-only change cannot make the harness blind.
+      - name: The harness still fails when it should
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
+            git diff --quiet HEAD^1 HEAD -- rust tools/rust-contract; then
+            echo "Neither rust/ nor the harness changed."
+          else
+            node tools/rust-contract/mutants.mts
+          fi

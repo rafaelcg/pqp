@@ -1,0 +1,191 @@
+//! The database rules, against a real Postgres.
+//!
+//! `TEST_DATABASE_URL` names it. Nothing is written: that is one of the rules.
+//! Without the variable these pass without checking anything, so a laptop with
+//! no database can still run the suite; CI sets it and `REQUIRE_TEST_DATABASE`,
+//! which turns the skip into a failure.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use pqp_platform::breaker::Breaker;
+use pqp_platform::config::{Database, Secret};
+use pqp_platform::db::{Db, DbError, Statement};
+
+fn database(pool_max: usize, query_timeout: Option<Duration>) -> Option<Db> {
+    let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
+        assert!(
+            std::env::var("REQUIRE_TEST_DATABASE").is_err(),
+            "TEST_DATABASE_URL is unset"
+        );
+        eprintln!("skipped: TEST_DATABASE_URL is unset");
+        return None;
+    };
+    let settings = Database {
+        url: Secret::new(url),
+        tls: false,
+        pool_max,
+        query_timeout,
+    };
+    Some(Db::new(&settings, Arc::new(Breaker::new(true))).unwrap())
+}
+
+static ONE: Statement = Statement {
+    name: "one",
+    sql: "SELECT 1",
+    params: &[],
+};
+static SLOW: Statement = Statement {
+    name: "slow",
+    sql: "SELECT pg_sleep(5)",
+    params: &[],
+};
+static WRITE: Statement = Statement {
+    name: "write",
+    sql: "CREATE TABLE never_created (id int)",
+    params: &[],
+};
+static MISSING: Statement = Statement {
+    name: "missing",
+    sql: "SELECT no_such_column FROM pg_class",
+    params: &[],
+};
+
+fn sqlstate(error: DbError) -> String {
+    match error {
+        DbError::Query(_, error) => error.code().unwrap().code().to_owned(),
+        other => panic!("not a Postgres error: {other}"),
+    }
+}
+
+#[tokio::test]
+async fn postgres_itself_refuses_a_write() {
+    let Some(db) = database(1, None) else { return };
+    assert_eq!(sqlstate(db.query(&WRITE, &[]).await.unwrap_err()), "25006");
+}
+
+#[tokio::test]
+async fn a_slow_statement_is_cancelled_and_its_connection_survives() {
+    let Some(db) = database(1, Some(Duration::from_millis(200))) else {
+        return;
+    };
+    let started = Instant::now();
+    assert_eq!(sqlstate(db.query(&SLOW, &[]).await.unwrap_err()), "57014");
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "Postgres ends it, not our own timer"
+    );
+    db.query(&ONE, &[]).await.unwrap();
+    assert_eq!(db.stats().in_use, 0);
+}
+
+#[tokio::test]
+async fn a_schema_that_does_not_fit_is_found_at_boot() {
+    let Some(db) = database(1, None) else { return };
+    assert!(db.verify(&[&ONE]).await.unwrap());
+    assert!(
+        db.verify(&[&ONE, &MISSING])
+            .await
+            .unwrap_err()
+            .contains("42703")
+    );
+}
+
+/// Port 1 answers nobody. The pool must not matter once the breaker is open.
+#[tokio::test]
+async fn an_absent_database_opens_the_breaker_and_then_costs_nothing() {
+    let settings = Database {
+        url: Secret::new("postgres://nobody@127.0.0.1:1/none"),
+        tls: false,
+        pool_max: 1,
+        query_timeout: None,
+    };
+    let db = Arc::new(Db::new(&settings, Arc::new(Breaker::new(true))).unwrap());
+    assert!(matches!(
+        db.query(&ONE, &[]).await,
+        Err(DbError::Acquire(_))
+    ));
+    assert_eq!(
+        db.verify(&[&ONE]).await,
+        Ok(false),
+        "down is not the same as wrong"
+    );
+
+    let watcher = tokio::spawn(db.clone().watch());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while db.breaker.opened() == 0 {
+        assert!(Instant::now() < deadline, "the breaker never opened");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let started = Instant::now();
+    assert!(matches!(
+        db.query(&ONE, &[]).await,
+        Err(DbError::Unavailable)
+    ));
+    assert!(started.elapsed() < Duration::from_millis(20));
+    watcher.abort();
+}
+
+/// A server that accepts and never answers: the shape of the 2026-09-17
+/// outage, where Postgres had finished and the replies never arrived.
+#[tokio::test]
+async fn a_reply_that_never_comes_costs_the_connection_and_not_the_pool() {
+    let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
+        return;
+    };
+    let upstream: tokio_postgres::Config = url.parse().unwrap();
+    let port = upstream.get_ports().first().copied().unwrap_or(5432);
+    let host = match upstream.get_hosts().first() {
+        Some(tokio_postgres::config::Host::Tcp(host)) => host.clone(),
+        _ => "127.0.0.1".into(),
+    };
+    let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = proxy.local_addr().unwrap();
+    let (mute, muted) = tokio::sync::watch::channel(false);
+    tokio::spawn(async move {
+        while let Ok((inbound, _)) = proxy.accept().await {
+            let outbound = tokio::net::TcpStream::connect((host.as_str(), port))
+                .await
+                .unwrap();
+            let (mut client_read, mut client_write) = inbound.into_split();
+            let (mut server_read, mut server_write) = outbound.into_split();
+            tokio::spawn(async move {
+                let _ = tokio::io::copy(&mut client_read, &mut server_write).await;
+            });
+            let muted = muted.clone();
+            tokio::spawn(async move {
+                use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                let mut buffer = vec![0; 16 * 1024];
+                while let Ok(read @ 1..) = server_read.read(&mut buffer).await {
+                    if !*muted.borrow() && client_write.write_all(&buffer[..read]).await.is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+
+    let mut through = url::Url::parse(&url).unwrap();
+    through.set_host(Some("127.0.0.1")).unwrap();
+    through.set_port(Some(address.port())).unwrap();
+    let settings = Database {
+        url: Secret::new(through.to_string()),
+        tls: false,
+        pool_max: 1,
+        query_timeout: Some(Duration::from_millis(200)),
+    };
+    let db = Db::new(&settings, Arc::new(Breaker::new(true))).unwrap();
+    db.query(&ONE, &[]).await.unwrap();
+
+    mute.send(true).unwrap();
+    assert!(matches!(
+        db.query(&ONE, &[]).await,
+        Err(DbError::NoReply("one"))
+    ));
+    assert_eq!(db.stats().in_use, 0, "the slot is free again");
+
+    mute.send(false).unwrap();
+    db.query(&ONE, &[])
+        .await
+        .expect("a new connection, not the poisoned one");
+}
