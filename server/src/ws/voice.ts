@@ -240,6 +240,7 @@ import {
   otherLeasesTrustworthy,
   consumeOwnHeartbeatRecovery,
   retireVoicePeerId,
+  sweepRetiredVoicePeerIds,
   setVoiceRaisedHand as setVoiceRaisedHandRow,
   setVoiceServerMute,
   sweepOwnStaleVoicePeers,
@@ -906,8 +907,9 @@ async function readClusterRoom(
 const socketToPeerId = new Map<WebSocket, string>();
 /**
  * Peer ids removed in this process (leave / kick / TTL). Blocks reconstruct
- * for the token's life so a hangup cannot resurrect the id. With the
- * registry on this map is never written: `voice_retired_peers` is the one
+ * for the token's life so a hangup cannot resurrect the id. Each is also
+ * written to `voice_retired_peers`, which the token route reads after a
+ * restart (`isVoiceSeatRetired`). With the registry on this map is never written: `voice_retired_peers` is the one
  * store, and it answers for every instance and across a restart.
  */
 const retiredPeerIds = new Map<string, ReturnType<typeof setTimeout>>();
@@ -1685,6 +1687,26 @@ function retirePeerId(peerId: string, voiceChannelId: string): void {
       retiredPeerIds.delete(peerId);
     }, VOICE_RESUME_TOKEN_TTL_MS),
   );
+  void rememberRetiredPeerId(peerId);
+}
+
+/**
+ * The map above is lost with the process and the resume token is not, so the
+ * id is written down too, for the token route to read after a restart. Best
+ * effort: the map answers for as long as this process lives.
+ */
+async function rememberRetiredPeerId(peerId: string): Promise<void> {
+  try {
+    await retireVoicePeerId(peerId);
+    // No instance heartbeat runs with the registry off, so nothing else
+    // drops the ids whose token has expired.
+    await sweepRetiredVoicePeerIds();
+  } catch (error) {
+    logEvent("voice.registryWriteFailed", {
+      op: "retirePeer",
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 /**
@@ -1703,7 +1725,7 @@ export async function isVoiceSeatRetired(
     return false;
   }
   if (!registryOn()) {
-    return retiredPeerIds.has(peerId);
+    return retiredPeerIds.has(peerId) || (await isVoicePeerRetired(peerId));
   }
   await settledRowWrites(voiceChannelId);
   return (

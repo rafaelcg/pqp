@@ -93,6 +93,7 @@ export async function createRole(
 ): Promise<RoleRow> {
   const parsed = roleNameSchema.parse(input.name);
   const client = await getPool().connect();
+  let created: RoleRow;
   try {
     await client.query("BEGIN");
     // Discord: a new role sits just above @everyone, lowest custom rank.
@@ -114,9 +115,7 @@ export async function createRole(
       ],
     );
     await client.query("COMMIT");
-    await bumpPermissionsVersion(serverId);
-    invalidateServerAudience(serverId);
-    return result.rows[0]!;
+    created = result.rows[0]!;
   } catch (error) {
     await client.query("ROLLBACK");
     if (isUniqueViolation(error)) {
@@ -126,6 +125,10 @@ export async function createRole(
   } finally {
     client.release();
   }
+  // After the release: the version bump takes its own pooled connection.
+  await bumpPermissionsVersion(serverId);
+  invalidateServerAudience(serverId);
+  return created;
 }
 
 export async function updateRole(
