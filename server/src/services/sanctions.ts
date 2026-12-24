@@ -141,9 +141,10 @@ export async function findTimeoutForMessage(
  * the router has matched anything.
  *
  * This is what makes the HTTP guard a chokepoint rather than a hundred
- * remembered checks. Three prefixes cover every write that lands inside a
- * server, and each one names something the database can resolve to a
- * `server_id`. A path that matches none of them (`/api/me`, `/api/dms`,
+ * remembered checks. Each prefix names something the database can resolve to a
+ * `server_id`: the server itself, a channel, a message, a role, or a webhook
+ * in either direction. A new top-level id that acts inside a server belongs in
+ * `TIMEOUT_SCOPES`. A path that matches none of them (`/api/me`, `/api/dms`,
  * `/api/blocks`, `/api/reports`) is not a server action and is not gated — see
  * `TIMEOUT_EXEMPT_SUFFIXES` for the two that match a prefix and are exempt
  * anyway.
@@ -157,12 +158,40 @@ const ID = "[0-9a-fA-F-]{36}";
 
 const TIMEOUT_SCOPES: ReadonlyArray<{
   pattern: RegExp;
-  kind: "server" | "channel" | "message";
+  kind: "server" | "channel" | "message" | "role" | "webhook" | "outgoingWebhook";
 }> = [
   { pattern: new RegExp(`^/api/servers/(${ID})(?:/|$)`), kind: "server" },
   { pattern: new RegExp(`^/api/channels/(${ID})(?:/|$)`), kind: "channel" },
   { pattern: new RegExp(`^/api/messages/(${ID})(?:/|$)`), kind: "message" },
+  { pattern: new RegExp(`^/api/roles/(${ID})(?:/|$)`), kind: "role" },
+  { pattern: new RegExp(`^/api/webhooks/(${ID})(?:/|$)`), kind: "webhook" },
+  {
+    pattern: new RegExp(`^/api/outgoing-webhooks/(${ID})(?:/|$)`),
+    kind: "outgoingWebhook",
+  },
 ];
+
+/** The tables whose rows name their server, for the scopes that need no join. */
+const TIMEOUT_ROW_TABLES = {
+  role: "roles",
+  webhook: "webhooks",
+  outgoingWebhook: "outgoing_webhooks",
+} as const;
+
+async function findTimeoutForRow(
+  userId: string,
+  kind: keyof typeof TIMEOUT_ROW_TABLES,
+  id: string,
+): Promise<ActiveTimeout | null> {
+  const result = await getPool().query<ActiveTimeoutRow>(
+    `${ACTIVE_TIMEOUT_SELECT}
+     JOIN ${TIMEOUT_ROW_TABLES[kind]} x ON x.server_id = t.server_id
+     WHERE ${ACTIVE} AND x.id = $2`,
+    [userId, id],
+  );
+  const row = result.rows[0];
+  return row ? toActiveTimeout(row) : null;
+}
 
 /**
  * The writes a timed-out member may still make, matched on the path *after* the
@@ -230,7 +259,10 @@ export async function findTimeoutForRequest(
     if (scope.kind === "channel") {
       return findTimeoutForChannel(userId, id);
     }
-    return findTimeoutForMessage(userId, id);
+    if (scope.kind === "message") {
+      return findTimeoutForMessage(userId, id);
+    }
+    return findTimeoutForRow(userId, scope.kind, id);
   }
   return null;
 }

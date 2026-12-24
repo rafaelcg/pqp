@@ -358,12 +358,45 @@ describeDb("POST /api/voice/token with an empty peer map", () => {
       );
       expect(await mint(third.welcome())).toEqual([403, 403]);
 
+      // Still given up after another restart, which is all a hangup leaves.
+      for (let i = 0; i < 50; i += 1) {
+        const row = await getPool().query(
+          `SELECT 1 FROM voice_retired_peers WHERE peer_id = $1`,
+          [seat.peerId],
+        );
+        if (row.rowCount) {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      resetVoicePeers();
+      expect(await mint(third.welcome())).toEqual([403, 403]);
+
       // Joining again is a new seat.
       const fourth = socket();
       await join(fourth.ws);
       expect(fourth.welcome().peerId).not.toBe(seat.peerId);
       expect(await mint(fourth.welcome())).toEqual([200, 200]);
     });
+  });
+
+  it("reads the member's permissions once", async () => {
+    const peerId = randomUUID();
+    const query = vi.spyOn(getPool(), "query");
+    try {
+      const minted = await call(member, "POST", "/api/voice/token", {
+        voiceChannelId,
+        peerId,
+        resumeToken: tokenFor(member.id, peerId),
+      });
+      expect(minted.status).toBe(200);
+      const reads = query.mock.calls.filter(([sql]) =>
+        /FROM channel_overwrites/.test(typeof sql === "string" ? sql : ""),
+      );
+      expect(reads).toHaveLength(1);
+    } finally {
+      query.mockRestore();
+    }
   });
 
   it("falls back to the registry row when the flag is on", async () => {

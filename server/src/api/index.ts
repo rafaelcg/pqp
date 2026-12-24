@@ -716,7 +716,7 @@ import {
   getEmbedCacheState,
   getEmbedImageUrl,
 } from "../services/embeds.js";
-import { safeFetch } from "../lib/safe-fetch.js";
+import { readEmbedImage } from "../services/embed-images.js";
 import {
   createInvite,
   deleteInvite,
@@ -4031,12 +4031,15 @@ router.post("/api/watch-party/waitlist/approvals/ack", async ({ req, user }) => 
  *
  * `resumedPeerId` is the peer id when the resume token was the proof; the
  * other two proofs are themselves a seat that is still held.
+ *
+ * Returns the member's bits in the channel (undefined in a conversation), so
+ * the grant is built from the same read.
  */
 async function requireVoiceEntry(
   channel: Awaited<ReturnType<typeof requireChannel>>,
   userId: string,
   resumedPeerId: string | null,
-): Promise<void> {
+): Promise<bigint | undefined> {
   if (resumedPeerId && (await isVoiceSeatRetired(resumedPeerId, channel.id))) {
     throw new Forbidden("Unknown or mismatched voice peer");
   }
@@ -4044,7 +4047,7 @@ async function requireVoiceEntry(
     if (await isDmSendBlocked(channel.id, userId)) {
       throw new Forbidden("You cannot join this call");
     }
-    return;
+    return undefined;
   }
   const timeout = await findTimeoutForChannel(userId, channel.id);
   if (timeout) {
@@ -4058,6 +4061,7 @@ async function requireVoiceEntry(
   if (!hasPermission(permissions, Permission.CONNECT)) {
     throw new Forbidden("You cannot join this call");
   }
+  return permissions;
 }
 
 router.post("/api/voice/token", async ({ req, user }) => {
@@ -4106,7 +4110,6 @@ router.post("/api/voice/token", async ({ req, user }) => {
   }
 
   const channel = await requireChannelAccess(body.voiceChannelId, user.id);
-  await requireVoiceEntry(channel, user.id, proven ? body.peerId : null);
   // Resolved at mint time, not copied from the join: a role edit between the
   // two must land in the token. The SFU only ever consults the grant.
   //
@@ -4127,8 +4130,18 @@ router.post("/api/voice/token", async ({ req, user }) => {
   // thrown.
   let publish: { canSpeak: boolean; canStream: boolean; canShowFace: boolean };
   try {
-    publish = await resolveVoicePublish(channel, body.voiceChannelId, user.id);
+    const permissions = await requireVoiceEntry(
+      channel,
+      user.id,
+      proven ? body.peerId : null,
+    );
+    publish = await resolveVoicePublish(channel, body.voiceChannelId, user.id, {
+      permissions,
+    });
   } catch (error) {
+    if (error instanceof HttpError) {
+      throw error;
+    }
     console.error("[voice] could not resolve the publish grant:", error);
     throw new HttpError(
       503,
@@ -8464,20 +8477,14 @@ router.patch("/api/channels/:channelId", async ({ req, user }, { channelId }) =>
     imageUrl: body.imageUrl,
     slowmodeSeconds: body.slowmodeSeconds,
     voiceTransport: body.voiceTransport,
+    // Whoever closes a channel keeps the view they had a moment ago, as the
+    // creator of a private channel does. Otherwise a manager who is not on
+    // the list shuts themself out with this very request, and can neither
+    // add anybody nor open it again.
+    ...(privacyChanged && body.isPrivate ? { keepViewFor: user.id } : {}),
   });
   if (!updated) {
     throw new NotFound("Channel not found");
-  }
-  // Whoever closes a channel keeps the view they had a moment ago, as the
-  // creator of a private channel does. Otherwise a manager who is not on the
-  // list shuts themself out with this very request, and can neither add
-  // anybody nor open it again.
-  if (
-    privacyChanged &&
-    updated.is_private &&
-    !(await canAccessChannel(channelId!, user.id))
-  ) {
-    await addChannelMember(channelId!, user.id);
   }
   if (privacyChanged) {
     // A song public from this channel stops being public at the moment the channel closes.
@@ -10437,7 +10444,7 @@ router.get(
   "/api/servers/:serverId/outgoing-webhooks",
   async ({ user }, { serverId }) => {
     await requirePermission(serverId!, user.id, Permission.MANAGE_WEBHOOKS);
-    return { webhooks: await listOutgoingWebhooks(serverId!) };
+    return { webhooks: await listOutgoingWebhooks(serverId!, user.id) };
   },
 );
 
@@ -10522,7 +10529,7 @@ router.post(
       user.id,
       Permission.MANAGE_WEBHOOKS,
     );
-    const webhook = await rotateOutgoingWebhookSecret(id!);
+    const webhook = await rotateOutgoingWebhookSecret(id!, user.id);
     if (!webhook) {
       throw new NotFound("Webhook not found");
     }
@@ -10999,15 +11006,18 @@ router.post(
  * letting an author pin their own post unilaterally.
  */
 async function requirePinAccess(
-  existing: { server_id: string | null },
+  existing: { server_id: string | null; channel_id: string },
   userId: string,
 ): Promise<void> {
+  // For this channel, not for the server: a per-channel deny refuses a pin
+  // the same way it refuses a delete.
   if (
     existing.server_id &&
     !(await memberHasPermission(
       existing.server_id,
       userId,
       Permission.MANAGE_MESSAGES,
+      existing.channel_id,
     ))
   ) {
     throw new Forbidden("Only owners and admins can pin messages");
@@ -12120,6 +12130,36 @@ function pingChannels(
   });
 }
 
+/**
+ * An actor may only change bits they hold, and taking a rule away is a change
+ * like writing one. Asked of what moves between the stored row and the new
+ * one, so a rule somebody higher wrote can neither be dropped by a delete nor
+ * by a write that leaves it out, and saving a row with that rule untouched
+ * still works.
+ */
+async function requireOverwriteBits(
+  channelId: string,
+  actorPerms: bigint,
+  targetType: "role" | "member",
+  targetId: string,
+  next: { allow: bigint; deny: bigint },
+): Promise<void> {
+  if (hasPermission(actorPerms, Permission.ADMINISTRATOR)) {
+    return;
+  }
+  const stored = (await listChannelOverwrites(channelId)).find(
+    (row) =>
+      row.targetType === targetType &&
+      row.targetId.toLowerCase() === targetId.toLowerCase(),
+  );
+  const changed =
+    (next.allow ^ parsePermissions(stored?.allow ?? "0")) |
+    (next.deny ^ parsePermissions(stored?.deny ?? "0"));
+  if ((changed & ~actorPerms) !== 0n) {
+    throw new Forbidden("You can only overwrite permissions you have");
+  }
+}
+
 router.get(
   "/api/channels/:channelId/overwrites",
   async ({ user }, { channelId }) => {
@@ -12149,12 +12189,13 @@ router.put(
     );
     let allow = parsePermissions(body.allow);
     let deny = parsePermissions(body.deny);
-    if (
-      (actorPerms & Permission.ADMINISTRATOR) !== Permission.ADMINISTRATOR &&
-      ((allow & ~actorPerms) !== 0n || (deny & ~actorPerms) !== 0n)
-    ) {
-      throw new Forbidden("You can only overwrite permissions you have");
-    }
+    await requireOverwriteBits(
+      channelId!,
+      actorPerms,
+      body.targetType,
+      body.targetId,
+      { allow, deny },
+    );
     const everyoneId = await getEveryoneRoleId(channel.server_id);
     if (body.targetType === "role" && body.targetId === everyoneId) {
       const coerced = coerceEveryoneViewOverwrite(
@@ -12215,6 +12256,13 @@ router.delete(
     if (targetType !== "role" && targetType !== "member") {
       throw new HttpError(400, "Invalid overwrite target");
     }
+    await requireOverwriteBits(
+      channelId!,
+      await computeMemberPermissions(channel.server_id, user.id),
+      targetType,
+      targetId!,
+      { allow: 0n, deny: 0n },
+    );
     await deleteChannelOverwrite(
       channelId!,
       channel.server_id,
@@ -14584,32 +14632,21 @@ async function serveEmbedImage(
     sendError(res, 404, "Not found", req);
     return;
   }
-  try {
-    const response = await safeFetch(imageUrl, { accept: "image/*" });
-    const contentType = (response.headers["content-type"] ?? "")
-      .split(";")[0]!
-      .trim();
-    if (
-      response.statusCode < 200 ||
-      response.statusCode >= 300 ||
-      !contentType.startsWith("image/")
-    ) {
-      sendError(res, 404, "Not found", req);
-      return;
-    }
-    // Somebody else's bytes on our origin: an `<img>` draws them, and opening
-    // the address on its own must not run anything (an SVG is a document).
-    res.writeHead(200, {
-      ...SECURITY_HEADERS,
-      "content-type": contentType,
-      "content-security-policy":
-        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
-      "cache-control": "public, max-age=86400",
-    });
-    res.end(response.body);
-  } catch {
+  const image = await readEmbedImage(imageUrl);
+  if (!image) {
     sendError(res, 404, "Not found", req);
+    return;
   }
+  // Somebody else's bytes on our origin: an `<img>` draws them, and opening
+  // the address on its own must not run anything (an SVG is a document).
+  res.writeHead(200, {
+    ...SECURITY_HEADERS,
+    "content-type": image.contentType,
+    "content-security-policy":
+      "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+    "cache-control": "public, max-age=86400",
+  });
+  res.end(image.body);
 }
 
 const BOT_FACE_PATH = /^\/api\/bot-faces\/([a-z]+)\/([a-z]+)\.png$/;

@@ -839,6 +839,45 @@ export async function moveChannel(
   }
 }
 
+/** The overwrites and the access list that go with a channel's privacy. */
+async function applyChannelPrivacy(
+  client: PoolClient,
+  channelId: string,
+  serverId: string,
+  isPrivate: boolean,
+  keepViewFor: string | undefined,
+): Promise<void> {
+  await applyPrivateChannelOverwrites(client, channelId, serverId, isPrivate);
+  if (!isPrivate) {
+    return;
+  }
+  const members = await client.query<{ user_id: string }>(
+    `SELECT user_id FROM channel_members WHERE channel_id = $1`,
+    [channelId],
+  );
+  for (const member of members.rows) {
+    await upsertMemberViewOverwrite(client, channelId, member.user_id);
+  }
+  if (!keepViewFor) {
+    return;
+  }
+  const sees = await client.query(
+    `SELECT 1 FROM channels c
+       LEFT JOIN server_members sm
+         ON sm.server_id = c.server_id AND sm.user_id = $2
+      WHERE c.id = $1 AND ${channelVisibleSql("$2")}`,
+    [channelId, keepViewFor],
+  );
+  if (sees.rows.length === 0) {
+    await client.query(
+      `INSERT INTO channel_members (channel_id, user_id)
+       VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      [channelId, keepViewFor],
+    );
+    await upsertMemberViewOverwrite(client, channelId, keepViewFor);
+  }
+}
+
 export async function updateChannel(
   channelId: string,
   updates: {
@@ -848,19 +887,26 @@ export async function updateChannel(
     imageUrl?: string | null;
     slowmodeSeconds?: number;
     voiceTransport?: VoiceRoomTransport | null;
+    /** Somebody who must still see the channel if this closes it. */
+    keepViewFor?: string;
   },
 ): Promise<ChannelRow | null> {
-  // A category rename moves the layout version with it, in one transaction
+  // A category rename moves the layout version with it, and a privacy change
+  // moves its overwrites and its access list with it. Each in one transaction
   // that takes the server row first (the lock order every list write keeps).
-  const categoryServer =
-    updates.name !== undefined
-      ? ((
-          await getPool().query<{ server_id: string | null }>(
-            `SELECT server_id FROM channels WHERE id = $1 AND type = 'category'`,
+  const privacy = updates.isPrivate;
+  const current =
+    updates.name !== undefined || privacy !== undefined
+      ? (
+          await getPool().query<{ server_id: string | null; type: string }>(
+            `SELECT server_id, type FROM channels WHERE id = $1`,
             [channelId],
           )
-        ).rows[0]?.server_id ?? null)
-      : null;
+        ).rows[0]
+      : undefined;
+  const serverId = current?.server_id ?? null;
+  const movesLayout =
+    updates.name !== undefined && current?.type === "category";
   const runUpdate = (db: Pick<PoolClient, "query">) => db.query<ChannelRow>(
     `UPDATE channels SET
        name = COALESCE($2, name),
@@ -886,12 +932,26 @@ export async function updateChannel(
     ],
   );
   let result: Awaited<ReturnType<typeof runUpdate>>;
-  if (categoryServer) {
+  if (serverId && (movesLayout || privacy !== undefined)) {
     const client = await getPool().connect();
     try {
       await client.query("BEGIN");
-      await bumpChannelLayoutVersion(client, categoryServer);
+      if (movesLayout) {
+        await bumpChannelLayoutVersion(client, serverId);
+      }
+      if (privacy !== undefined) {
+        await bumpPermissionsVersion(serverId, client);
+      }
       result = await runUpdate(client);
+      if (privacy !== undefined && result.rows[0]) {
+        await applyChannelPrivacy(
+          client,
+          channelId,
+          serverId,
+          privacy,
+          updates.keepViewFor,
+        );
+      }
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
@@ -903,24 +963,6 @@ export async function updateChannel(
     result = await runUpdate(getPool());
   }
   const updated = result.rows[0] ?? null;
-  if (updated && updates.isPrivate !== undefined && updated.server_id) {
-    await applyPrivateChannelOverwrites(
-      getPool(),
-      updated.id,
-      updated.server_id,
-      updated.is_private,
-    );
-    if (updated.is_private) {
-      const members = await getPool().query<{ user_id: string }>(
-        `SELECT user_id FROM channel_members WHERE channel_id = $1`,
-        [updated.id],
-      );
-      for (const member of members.rows) {
-        await upsertMemberViewOverwrite(getPool(), updated.id, member.user_id);
-      }
-    }
-    await bumpPermissionsVersion(updated.server_id);
-  }
   // `is_private` is half of `channelVisibleSql`, so a rename and a
   // public→private flip arrive through the same call and only one of them is
   // safe to keep a cached audience through. Invalidating unconditionally is
