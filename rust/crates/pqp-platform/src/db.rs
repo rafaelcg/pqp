@@ -25,7 +25,7 @@ use deadpool_postgres::{
     Manager, ManagerConfig, Object, Pool, PoolError, RecyclingMethod, Runtime,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::Sender;
 use tokio_postgres::config::SslMode;
 use tokio_postgres::error::SqlState;
 use tokio_postgres::types::{ToSql, Type};
@@ -231,7 +231,7 @@ impl Db {
             let prepared = client.prepare_typed(statement.sql, statement.params);
             match tokio::time::timeout(VERIFY_TIMEOUT, prepared).await {
                 Ok(Ok(_)) => {}
-                Ok(Err(error)) if error.as_db_error().is_some() => {
+                Ok(Err(error)) if !connection_is_suspect(&error) => {
                     return Err(DbError::Query(statement.name, error).to_string());
                 }
                 Ok(Err(error)) => {
@@ -323,7 +323,7 @@ impl Db {
     pub async fn listen(
         &self,
         channel: &'static str,
-        payloads: UnboundedSender<String>,
+        payloads: Sender<String>,
     ) -> Result<Client, tokio_postgres::Error> {
         let client = self.open(Some((channel, payloads))).await?;
         client.batch_execute(&format!("LISTEN {channel}")).await?;
@@ -341,7 +341,10 @@ impl Db {
                     && let Some((channel, payloads)) = &listener
                     && note.channel() == *channel
                 {
-                    let _ = payloads.send(note.payload().to_owned());
+                    // Full or gone: hang up, and the listener starts over.
+                    if payloads.try_send(note.payload().to_owned()).is_err() {
+                        return;
+                    }
                 }
             }
         }
@@ -360,7 +363,7 @@ impl Db {
     }
 }
 
-type Listener = Option<(&'static str, UnboundedSender<String>)>;
+type Listener = Option<(&'static str, Sender<String>)>;
 
 /// Drops the socket instead of returning it to the pool.
 fn destroy(client: Object, reason: &str) {

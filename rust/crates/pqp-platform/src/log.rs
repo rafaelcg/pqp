@@ -7,11 +7,13 @@
 //! [`crate::config::Secret`], which has no `Display` and a `Debug` that says
 //! only that it exists.
 
-use std::fmt::{Display, Write};
+use std::fmt::{Display, Write as _};
+use std::io::Write as _;
 
 /// Writes one event. Prefer the [`event!`](crate::event) macro.
 pub fn write(name: &str, fields: &[(&str, &dyn Display)]) {
-    println!("{}", line(name, fields));
+    // Not `println!`, which panics when nobody reads stdout any more.
+    let _ = writeln!(std::io::stdout(), "{}", line(name, fields));
 }
 
 fn line(name: &str, fields: &[(&str, &dyn Display)]) -> String {
