@@ -2,7 +2,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { request } from "node:http";
-import { createServer, type AddressInfo } from "node:net";
+import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -134,4 +134,50 @@ export async function readMetrics(port: number) {
       .filter((line) => line.startsWith(name) && /^[{ ]/.test(line.slice(name.length)))
       .filter((line) => labels.every((label) => line.includes(label)))
       .reduce((sum, line) => sum + Number(line.slice(line.lastIndexOf(" ") + 1)), 0);
+}
+
+/**
+ * A TCP relay to Postgres that can break for whoever is behind it. `cut` closes
+ * every connection and refuses new ones; `silent` keeps them open and moves
+ * nothing, which is what a lost network looks like.
+ */
+export async function startRelay(target: URL) {
+  const sockets = new Set<Socket>();
+  let state: "up" | "cut" | "silent" = "up";
+  const server = createServer((inbound) => {
+    if (state === "cut") {
+      inbound.destroy();
+      return;
+    }
+    const outbound = connect(Number(target.port || 5432), target.hostname);
+    for (const [from, to] of [[inbound, outbound], [outbound, inbound]] as const) {
+      sockets.add(from);
+      from.on("error", () => to.destroy());
+      from.on("close", () => {
+        sockets.delete(from);
+        to.destroy();
+      });
+      from.pipe(to);
+      if (state === "silent") from.pause();
+    }
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const url = new URL(target);
+  url.hostname = "127.0.0.1";
+  url.port = String((server.address() as AddressInfo).port);
+  return {
+    url: url.toString(),
+    set(next: typeof state) {
+      state = next;
+      for (const socket of sockets) {
+        if (next === "cut") socket.destroy();
+        else if (next === "silent") socket.pause();
+        else socket.resume();
+      }
+    },
+    close() {
+      this.set("cut");
+      server.close();
+    },
+  };
 }

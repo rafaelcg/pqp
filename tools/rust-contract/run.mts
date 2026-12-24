@@ -24,7 +24,6 @@
  */
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -49,6 +48,7 @@ import {
   send,
   sleep,
   start,
+  startRelay,
   until,
   type Answer,
   type Api,
@@ -168,43 +168,6 @@ async function startPair(
 async function stop(pair: Pair): Promise<void> {
   for (const api of [pair.node, pair.rust]) api.child.kill("SIGKILL");
   await Promise.all([pair.node.exited, pair.rust.exited]);
-}
-
-/** A TCP relay to Postgres that can be cut, for both processes at once. */
-async function startRelay(target: URL) {
-  const sockets = new Set<Socket>();
-  let cut = false;
-  const server = createServer((inbound) => {
-    if (cut) {
-      inbound.destroy();
-      return;
-    }
-    const outbound = connect(Number(target.port || 5432), target.hostname);
-    for (const [from, to] of [[inbound, outbound], [outbound, inbound]] as const) {
-      sockets.add(from);
-      from.on("error", () => to.destroy());
-      from.on("close", () => {
-        sockets.delete(from);
-        to.destroy();
-      });
-      from.pipe(to);
-    }
-  });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  const url = new URL(target);
-  url.hostname = "127.0.0.1";
-  url.port = String((server.address() as AddressInfo).port);
-  return {
-    url: url.toString(),
-    set(down: boolean) {
-      cut = down;
-      if (down) for (const socket of sockets) socket.destroy();
-    },
-    close() {
-      this.set(true);
-      server.close();
-    },
-  };
 }
 
 /** `/ready` carries milliseconds and a live pool: compare everything but. */
@@ -380,12 +343,12 @@ async function outage(url: string, clerkUrl: string): Promise<void> {
     return answers.every((answer) => answer.status === status && answer.body.includes(body));
   };
   await compare(pair, { ...read, name: "outage: before", status: 200 });
-  relay.set(true);
+  relay.set("cut");
   await until("both breakers to open", 30_000, () => both(503, "database_unavailable"));
   await compare(pair, read);
   await compare(pair, { ...HEALTH, name: "outage: /health stays green" });
   await compare(pair, { ...READY, name: "outage: /ready goes red", status: 503 }, steadyReady);
-  relay.set(false);
+  relay.set("up");
   await until("both breakers to close", 30_000, () => both(200, "bans"));
   await compare(pair, { ...read, name: "outage: after", status: 200 });
   await stop(pair);
