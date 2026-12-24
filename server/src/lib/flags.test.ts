@@ -141,6 +141,7 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   // New with the flag, so there was no old reader: this is its definition.
   voice_notes: (raw) => raw === "true",
   soundboard: (raw) => raw === "true",
+  attachment_pin_copy: (raw) => raw === "true",
   custom_bots: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   bot_test_chat: (raw) => raw === "true",
