@@ -105,6 +105,7 @@ import {
   recordStatusSamples,
 } from "./services/status.js";
 import {
+  flushClusterPresence,
   handleWsConnection,
   HEARTBEAT_INTERVAL_MS,
   notifyCommunityHomeUpdate,
@@ -959,6 +960,7 @@ async function shutdown(signal: string) {
   });
   logEvent("ws.drained", { closed, total });
   await new Promise<void>((done) => httpServer.close(() => done()));
+  flushClusterPresence();
   // The long-lived HTTP/2 connection to Apple. It is `unref`ed, so it cannot
   // hold the loop open on its own; closing it politely is still better than
   // having the process exit mid-stream on a push that was in flight.

@@ -1739,3 +1739,25 @@ and off again the same way if any of those counters move. Pinned by `server/src/
 that keeps its window, interleaving, backpressure, 600 sockets) and
 `server/src/ws/shared-deflate-product.test.ts` (the chat fan-out over real
 compressed sockets).
+
+## `presence_lean_fanout` (global, default off, server only)
+
+Channel presence sends what changed, and nothing when nothing did. Off is the
+behaviour before it existed. No client change and no new capability: the frames
+are the ones every shipped client already reads. Behind `PRESENCE_LEAN_FANOUT`
+(only `true` turns the variable on). The contract is `docs/PRESENCE.md`.
+
+**Turning it on:** first check that both API instances run a build that has the
+flag (a build without it is detected and sent whole lists, so this is about
+getting the saving, not about safety). Flip it from controles → interruptores
+outside a live watch party. On `GET /api/admin/metrics`, per instance:
+
+- `presence.cluster.changes` climbs and `presence.cluster.wholeLists` nearly
+  stops;
+- `presence.cluster.resyncs` stays near zero. A steady climb means the bus is
+  losing frames;
+- `presence.snapshots` slows to roughly one per person opening a channel, plus
+  the clients that never declared `presence-delta`.
+
+Off again the same way, no restart. Pinned by
+`server/src/ws/presence-lean-fanout.test.ts`.
