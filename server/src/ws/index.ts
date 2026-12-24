@@ -8,6 +8,7 @@ import {
   createAdmissionGate,
   type AdmissionStats,
 } from "../lib/admission.js";
+import { isDatabaseRefusing } from "../db.js";
 import { isEnabled } from "../lib/flags.js";
 import { logEvent, nextConnectionId } from "../lib/log.js";
 import { createRateLimiter, limitFromEnv } from "../lib/rate-limit.js";
@@ -672,6 +673,17 @@ export function handleWsConnection(socket: WebSocket, remoteKey: string) {
       });
       return;
     }
+    // AND A SEND THE DATABASE WOULD REFUSE. The frames ahead of it may each be
+    // waiting out a query sent before the breaker opened, so in the chain the
+    // refusal arrives after the client has stopped waiting for it. Its first
+    // read is refused in this same tick, so nothing is stored and there is
+    // nothing to order.
+    if (authenticated && isDatabaseRefusing() && isMessageCreateFrame(data)) {
+      void onMessage(data).catch((error) => {
+        console.error("[ws] message handler failed:", error);
+      });
+      return;
+    }
     messageChain = messageChain
       .then(() => onMessage(data))
       .catch((error) => {
@@ -795,6 +807,16 @@ export function isPingFrame(data: unknown): boolean {
   try {
     const parsed = JSON.parse(text) as { type?: unknown };
     return typeof parsed === "object" && parsed !== null && parsed.type === "ping";
+  } catch {
+    return false;
+  }
+}
+
+/** Only asked while the database is refusing queries, so the parse is rare. */
+function isMessageCreateFrame(data: unknown): boolean {
+  try {
+    const parsed = JSON.parse(String(data)) as { type?: unknown } | null;
+    return parsed?.type === "message-create";
   } catch {
     return false;
   }

@@ -41,7 +41,7 @@ import {
   botNoticeSchema,
 } from "@pqp/shared";
 import type { DbUser } from "../db.js";
-import { DatabaseUnavailableError } from "../db.js";
+import { DatabaseUnavailableError, isDatabaseUnreachableError } from "../db.js";
 import {
   isBusConnected,
   isBusEnabled,
@@ -2492,34 +2492,53 @@ export type PostChannelMessageResult =
  * information at all, or an unhandled rejection to reach the generic
  * catch-and-log in `ws/index.ts`'s `onMessage`.
  *
- * ONLY translates a `DatabaseUnavailableError` thrown BEFORE `createMessage`
- * commits. A first review of this change correctly flagged that wrapping the
+ * In the seconds before the breaker opens the same outage arrives as timeouts
+ * and dropped connections, so those are translated too, up to `createMessage`.
+ * From there on only its own `DatabaseUnavailableError` counts, which it throws
+ * for exactly the failures that stored nothing.
+ *
+ * NEVER translates a failure after the message is stored. A first review of this change correctly flagged that wrapping the
  * whole function meant a failure in a post-creation step (recording
  * mentions, the thread-chip update) also came back as `database-unavailable`
  * — which the client treats as retriable — even though the message had
- * already landed, so a retry would double-post. `created` is the boundary:
- * `postChannelMessageAttempt` fills it in the instant `createMessage`
- * returns a row, and everything after that point is a real bug to fix on
- * its own terms (idempotency, a distinct non-retriable signal), not
- * something this catch may quietly relabel as "nothing happened yet".
+ * already landed, so a retry would double-post. `progress.message` is the
+ * boundary: it is set the instant `createMessage` returns a row, and a failure
+ * after it is logged and answered with that message. Letting it propagate was
+ * the same lie over HTTP: the route answered `503` with a `Retry-After` for a
+ * message everybody had already read.
  */
 export async function postChannelMessage(
   input: PostChannelMessageInput,
 ): Promise<PostChannelMessageResult> {
-  const created: { id?: string } = {};
+  const progress: PostProgress = { creating: false };
   try {
-    return await postChannelMessageAttempt(input, created);
+    return await postChannelMessageAttempt(input, progress);
   } catch (error) {
-    if (error instanceof DatabaseUnavailableError && !created.id) {
+    if (progress.message) {
+      console.error("[chat] a step after the message was stored failed:", error);
+      return { ok: true, message: progress.message };
+    }
+    if (
+      progress.creating
+        ? error instanceof DatabaseUnavailableError
+        : isDatabaseUnreachableError(error)
+    ) {
       return { ok: false, reason: "database-unavailable" };
     }
     throw error;
   }
 }
 
+interface PostProgress {
+  /** `createMessage` has been called: only it knows whether a row landed. */
+  creating: boolean;
+  /** The stored message, once there is one. */
+  message?: ReturnType<typeof mapMessage>;
+}
+
 async function postChannelMessageAttempt(
   input: PostChannelMessageInput,
-  created: { id?: string },
+  progress: PostProgress,
 ): Promise<PostChannelMessageResult> {
   if (!(await canAccessChannel(input.channelId, input.author.id))) {
     return { ok: false, reason: "no-access" };
@@ -2742,6 +2761,7 @@ async function postChannelMessageAttempt(
   // that is used below, so a flip mid-send cannot split the two. Siblings do
   // not consult the flag; they get the ids in the frame.
   const mentionIdsFromDb = isEnabled("mention_ids_from_db");
+  progress.creating = true;
   const dbMessage = await createMessage(
     input.channelId,
     input.author,
@@ -2795,10 +2815,10 @@ async function postChannelMessageAttempt(
     }
     return { ok: false, reason: "empty" };
   }
-  // The boundary `postChannelMessage`'s catch reads: a `DatabaseUnavailableError`
-  // from here on is a bug in a post-creation step, not "nothing happened yet",
-  // and must not come back as the retriable `database-unavailable` rejection.
-  created.id = dbMessage.id;
+  // The boundary `postChannelMessage`'s catch reads: from here on the message
+  // is stored, and no failure may be answered as if it were not.
+  const message = mapMessage(dbMessage);
+  progress.message = message;
 
   // Funnel step `first_message`: a genuinely new, non-duplicate message just
   // committed. This is the human WS send path (the author is a connected
@@ -2824,16 +2844,21 @@ async function postChannelMessageAttempt(
     console.error("[outgoing-webhooks] enqueue failed:", error);
   }
 
-  const message = mapMessage(dbMessage);
   // A forward is its own preview: the fallback line's URL is the card's
   // `url`, and unfurling it would draw the same thing twice under the card.
   const url = input.forward ? null : extractFirstUrl(input.body);
   let cacheFresh = true;
   if (url) {
-    const state = await getEmbedCacheState(url);
-    cacheFresh = state.fresh;
-    if (state.embed) {
-      message.embeds = [state.embed];
+    // A link card is not worth the broadcast below: without it nobody, the
+    // sender included, hears about a message that is already stored.
+    try {
+      const state = await getEmbedCacheState(url);
+      cacheFresh = state.fresh;
+      if (state.embed) {
+        message.embeds = [state.embed];
+      }
+    } catch (error) {
+      console.error("[chat] link card lookup failed:", error);
     }
   }
 
@@ -2988,10 +3013,25 @@ export async function handleChatMessage(
     payload.type === "poll-close" ||
     payload.type === "typing"
   ) {
-    const timeout = await findTimeoutForChannel(
-      conn.user.id,
-      payload.channelId,
-    );
+    let timeout: ActiveTimeout | null;
+    try {
+      timeout = await findTimeoutForChannel(conn.user.id, payload.channelId);
+    } catch (error) {
+      // Nobody can say whether this person is timed out, so nothing passes.
+      // A send is still owed its answer: this read runs before the ones
+      // `postChannelMessage` answers for. The other frames have no refusal on
+      // the wire and are dropped, as they were.
+      if (payload.type === "message-create" && isDatabaseUnreachableError(error)) {
+        sendMessageRejected(
+          conn.socket,
+          payload.channelId,
+          payload.nonce,
+          "database-unavailable",
+        );
+        return;
+      }
+      throw error;
+    }
     if (timeout) {
       // Not for `typing`: that frame fires per keystroke behind its own
       // limiter, and answering each one would turn a notice into a flood. The
@@ -3272,11 +3312,13 @@ export async function handleChatMessage(
       conn.user.id,
       payload.emoji,
     );
+    // The toggle is stored. If a failed name read left it unannounced it would
+    // look like it had not worked, and a second click would take it back.
     const displayName = await resolveChannelMemberName(
       payload.channelId,
       conn.user.id,
       conn.user.display_name,
-    );
+    ).catch(() => conn.user.display_name);
 
     broadcastToChannel(
       payload.channelId,
