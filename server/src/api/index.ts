@@ -1735,7 +1735,8 @@ async function requireServerChannel(channelId: string) {
 
 /**
  * `requireServerChannel` for a route that reads or writes something a
- * channel's members see (a webhook's name and URL, a delivery target). A
+ * channel's members see (its settings, who may enter, a webhook's name and
+ * URL, a delivery target). A
  * manager whose view of the channel is denied gets the same 404 a channel they
  * cannot see gets everywhere else, so a deny overwrite is not undone by
  * MANAGE_CHANNELS, and the answer does not say the channel exists.
@@ -8377,7 +8378,7 @@ router.post(
 router.get(
   "/api/channels/:channelId/voice-transport",
   async ({ user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -8391,7 +8392,7 @@ router.get(
 );
 
 router.patch("/api/channels/:channelId", async ({ req, user }, { channelId }) => {
-  const channel = await requireServerChannel(channelId!);
+  const channel = await requireVisibleServerChannel(channelId!, user.id);
   await requirePermission(
     channel.server_id,
     user.id,
@@ -8504,7 +8505,7 @@ router.patch("/api/channels/:channelId", async ({ req, user }, { channelId }) =>
 });
 
 router.delete("/api/channels/:channelId", async ({ user }, { channelId }) => {
-  const channel = await requireServerChannel(channelId!);
+  const channel = await requireVisibleServerChannel(channelId!, user.id);
   await requirePermission(
     channel.server_id,
     user.id,
@@ -8547,7 +8548,7 @@ router.delete("/api/channels/:channelId", async ({ user }, { channelId }) => {
 router.patch(
   "/api/channels/:channelId/move",
   async ({ req, user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -8596,7 +8597,7 @@ router.patch(
 router.get(
   "/api/channels/:channelId/members",
   async ({ user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -8609,7 +8610,7 @@ router.get(
 router.post(
   "/api/channels/:channelId/members",
   async ({ req, user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -8629,7 +8630,7 @@ router.post(
 router.delete(
   "/api/channels/:channelId/members/:userId",
   async ({ user }, { channelId, userId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -12076,7 +12077,7 @@ function pingChannels(
 router.get(
   "/api/channels/:channelId/overwrites",
   async ({ user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -12089,7 +12090,7 @@ router.get(
 router.put(
   "/api/channels/:channelId/overwrites",
   async ({ req, user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -12159,7 +12160,7 @@ router.put(
 router.delete(
   "/api/channels/:channelId/overwrites/:targetType/:targetId",
   async ({ user }, { channelId, targetType, targetId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
