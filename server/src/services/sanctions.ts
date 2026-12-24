@@ -141,11 +141,12 @@ export async function findTimeoutForMessage(
  * the router has matched anything.
  *
  * This is what makes the HTTP guard a chokepoint rather than a hundred
- * remembered checks. Three prefixes cover every write that lands inside a
- * server, and each one names something the database can resolve to a
- * `server_id`. A path that matches none of them (`/api/me`, `/api/dms`,
+ * remembered checks. Each prefix names something the database can resolve to a
+ * `server_id`: the server itself, a channel, a message, a role, or a webhook
+ * in either direction. A new top-level id that acts inside a server belongs in
+ * `TIMEOUT_SCOPES`. A path that matches none of them (`/api/me`, `/api/dms`,
  * `/api/blocks`, `/api/reports`) is not a server action and is not gated — see
- * `TIMEOUT_EXEMPT_SUFFIXES` for the two that match a prefix and are exempt
+ * `TIMEOUT_EXEMPT_SUFFIXES` for the ones that match a prefix and are exempt
  * anyway.
  *
  * The uuid shape is loose on purpose. A malformed id resolves to no server and
@@ -157,12 +158,59 @@ const ID = "[0-9a-fA-F-]{36}";
 
 const TIMEOUT_SCOPES: ReadonlyArray<{
   pattern: RegExp;
-  kind: "server" | "channel" | "message";
+  kind: "server" | "channel" | "message" | "role" | "webhook" | "outgoingWebhook" | "session";
 }> = [
   { pattern: new RegExp(`^/api/servers/(${ID})(?:/|$)`), kind: "server" },
   { pattern: new RegExp(`^/api/channels/(${ID})(?:/|$)`), kind: "channel" },
   { pattern: new RegExp(`^/api/messages/(${ID})(?:/|$)`), kind: "message" },
+  // A post is a channel. A watch party is a scheduled session.
+  { pattern: new RegExp(`^/api/forum-posts/(${ID})(?:/|$)`), kind: "channel" },
+  { pattern: new RegExp(`^/api/sessions/(${ID})(?:/|$)`), kind: "session" },
+  { pattern: new RegExp(`^/api/watch-parties/(${ID})(?:/|$)`), kind: "session" },
+  { pattern: new RegExp(`^/api/roles/(${ID})(?:/|$)`), kind: "role" },
+  { pattern: new RegExp(`^/api/webhooks/(${ID})(?:/|$)`), kind: "webhook" },
+  {
+    pattern: new RegExp(`^/api/outgoing-webhooks/(${ID})(?:/|$)`),
+    kind: "outgoingWebhook",
+  },
 ];
+
+/** The tables whose rows name their server, for the scopes that need no join. */
+const TIMEOUT_ROW_TABLES = {
+  role: "roles",
+  webhook: "webhooks",
+  outgoingWebhook: "outgoing_webhooks",
+} as const;
+
+async function findTimeoutForSession(
+  userId: string,
+  sessionId: string,
+): Promise<ActiveTimeout | null> {
+  const result = await getPool().query<ActiveTimeoutRow>(
+    `${ACTIVE_TIMEOUT_SELECT}
+     JOIN channels c ON c.server_id = t.server_id
+     JOIN channel_sessions s ON s.channel_id = c.id
+     WHERE ${ACTIVE} AND s.id = $2`,
+    [userId, sessionId],
+  );
+  const row = result.rows[0];
+  return row ? toActiveTimeout(row) : null;
+}
+
+async function findTimeoutForRow(
+  userId: string,
+  kind: keyof typeof TIMEOUT_ROW_TABLES,
+  id: string,
+): Promise<ActiveTimeout | null> {
+  const result = await getPool().query<ActiveTimeoutRow>(
+    `${ACTIVE_TIMEOUT_SELECT}
+     JOIN ${TIMEOUT_ROW_TABLES[kind]} x ON x.server_id = t.server_id
+     WHERE ${ACTIVE} AND x.id = $2`,
+    [userId, id],
+  );
+  const row = result.rows[0];
+  return row ? toActiveTimeout(row) : null;
+}
 
 /**
  * The writes a timed-out member may still make, matched on the path *after* the
@@ -172,7 +220,7 @@ const TIMEOUT_SCOPES: ReadonlyArray<{
  * "which doors stay open to somebody we are sanctioning" should have to be
  * decided deliberately, one route at a time, and be readable in one place.
  *
- * There are exactly two, and each is a thing that is not participation:
+ * Each is a thing that is not participation:
  *
  *  1. **Leaving.** A sanction that traps somebody in the server they are being
  *     sanctioned in is a different and much worse product. Discord gets this
@@ -181,6 +229,12 @@ const TIMEOUT_SCOPES: ReadonlyArray<{
  *     in front of anybody. A timeout deliberately leaves reading intact, and
  *     blocking this would mean the badge for a channel they are still allowed
  *     to read can never be cleared.
+ *  3. **Your own reminders and follows** of a scheduled session or a forum
+ *     post. They decide what this person is told, and nobody else sees them.
+ *  4. **A watch party's state and its stage**, which those routes judge
+ *     themselves because the difference is in the body: a timed-out host may
+ *     still end the party they are running, a timed-out guest may still leave
+ *     the stage, and nothing else.
  *
  * Reporting is not on this list because it never needed to be: `POST
  * /api/reports` carries no server in its path, so it matches no scope. That is
@@ -195,6 +249,12 @@ const TIMEOUT_EXEMPT_SUFFIXES: ReadonlyArray<{
 }> = [
   { method: "POST", suffix: "/leave" },
   { method: "POST", suffix: "/read" },
+  { method: "POST", suffix: "/remind" },
+  { method: "DELETE", suffix: "/remind" },
+  { method: "PUT", suffix: "/follow" },
+  { method: "POST", suffix: "/state" },
+  { method: "POST", suffix: "/guests" },
+  { method: "POST", suffix: "/stage" },
 ];
 
 /**
@@ -230,7 +290,13 @@ export async function findTimeoutForRequest(
     if (scope.kind === "channel") {
       return findTimeoutForChannel(userId, id);
     }
-    return findTimeoutForMessage(userId, id);
+    if (scope.kind === "message") {
+      return findTimeoutForMessage(userId, id);
+    }
+    if (scope.kind === "session") {
+      return findTimeoutForSession(userId, id);
+    }
+    return findTimeoutForRow(userId, scope.kind, id);
   }
   return null;
 }

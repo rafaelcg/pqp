@@ -1,3 +1,4 @@
+import { ownRequest } from "../../lib/pool-hold.js";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -330,8 +331,8 @@ describeDb("Baú+ payments", () => {
     await sandboxProvider.act(ref, "pay");
     const charge = await sandboxProvider.getCharge({ ref: "x", sellerName: "x" }, ref);
     const results = await Promise.all([
-      applyCharge(started.body.attempt.id, charge, "webhook"),
-      applyCharge(started.body.attempt.id, charge, "sweep"),
+      ownRequest(() => applyCharge(started.body.attempt.id, charge, "webhook")),
+      ownRequest(() => applyCharge(started.body.attempt.id, charge, "sweep")),
     ]);
     expect(results.filter((r) => r?.reason === "paid")).toHaveLength(1);
     const months = await getPool().query<{ days: string }>(
