@@ -15,6 +15,7 @@ pqp is a small, independently run product, made by two brothers. There is no pub
 - [Claim your @](https://pqp.gg/garanta): how a public handle works
 - [Watch party](https://pqp.gg/watch-party): streaming to hundreds in the browser; early access, switched on one server at a time
 - [For streamers](https://pqp.gg/streamers): a room where a streamer's community watches their shared screen in the browser; asks for watch party access
+- [pqp jam](https://jam.pqp.gg): songs anyone can listen to and record a part on
 - [Blog and release notes](https://pqp.gg/blog): what shipped, and the guides below
 - [iOS beta](https://pqp.gg/beta): TestFlight
 - [Android](https://pqp.gg/android): Google Play, and the direct APK still available

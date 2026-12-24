@@ -27,7 +27,7 @@ export const privacyPtBr: LegalDocument = {
   description:
     "Como o pqp.gg trata dados pessoais: o que a gente coleta, as bases legais, onde os dados são tratados, por quanto tempo ficam e os seus direitos sob a LGPD e a lei de proteção de dados do Reino Unido.",
   heading: "Política de Privacidade",
-  updated: "5 de novembro de 2026",
+  updated: "24 de dezembro de 2026",
   sections: [
     {
       id: "intro",
@@ -138,7 +138,7 @@ export const privacyPtBr: LegalDocument = {
     },
     {
       id: "what-we-collect",
-      sourceRev: "987153a6",
+      sourceRev: "6691f353",
       heading: "O que a gente coleta",
       body: (
         <>
@@ -233,8 +233,7 @@ export const privacyPtBr: LegalDocument = {
             aparecer para qualquer outra pessoa (a varredura de imagem está
             ligada no pqp.gg hoje). Um match pode derrubar o
             arquivo sem uma pessoa ler. Isso é uma checagem do arquivo, não uma
-            decisão sobre você como pessoa. Arquivos de vídeo, áudio e PDF,
-            avatares e banners não são varridos hoje.
+            decisão sobre você como pessoa. Arquivos de vídeo, áudio e PDF, avatares e banners não são varridos hoje. A exceção são quadros de vídeos publicados em músicas públicas da Jam: veja &quot;Jam&quot;.
           </p>
           <p>
             <strong>Watch parties.</strong> Uma watch party é uma transmissão,
@@ -394,8 +393,7 @@ export const privacyPtBr: LegalDocument = {
             Labs, e ficam lá por 14 dias. O servidor de API também guarda a
             própria cópia dos logs recentes, até 100 MB por serviço, o que no
             nosso volume cobre vários meses. O seu endereço IP também é lido em
-            memória para aplicar limites de uso. Ele nunca é gravado no nosso
-            banco de dados.
+            memória para aplicar limites de uso. Ele não é gravado assim no nosso banco de dados. O único rastro é a contagem de toques do jam.pqp.gg, que guarda um hash com chave por algumas horas: veja &quot;Jam&quot;.
           </p>
 
           <h3>Analytics do site</h3>
@@ -777,6 +775,73 @@ export const privacyPtBr: LegalDocument = {
       ),
     },
     {
+      id: "jam",
+      heading: "Jam",
+      sourceRev: "8aecac1c",
+      body: (
+        <>
+          <p>
+            A Jam é onde as pessoas gravam juntas as partes de uma música: áudio, e vídeo se você ligar a câmera. As gravações, o título e o artista da música e os nomes das partes ficam nos nossos servidores e no nosso armazenamento de arquivos. Uma música num canal de Jam de um servidor é ouvida por quem vê aquele canal.
+          </p>
+          <h3>Publicar no jam.pqp.gg</h3>
+          <p>
+            Uma música também pode ficar pública em <strong>jam.pqp.gg</strong>, onde <strong>qualquer pessoa, sem conta,</strong> ouve e assiste, e os buscadores podem indexar a página. Quem começou uma música num canal pode publicar, e qualquer conta pode começar uma música pública.
+          </p>
+          <ul>
+            <li>
+              Para a parte de outra pessoa ficar pública, ela precisa autorizar: áudio e vídeo, ou só o áudio. Sem resposta, a parte não sai. Quem começou a música também decide quais partes entram, e pode deixar as de fora entrarem sozinhas.
+            </li>
+            <li>
+              Cada pessoa aparece pelo <strong>nome de exibição, @ público se tiver um, e avatar</strong>. A página não traz id de conta nem e-mail.
+            </li>
+            <li>
+              Uma música publicada a partir de um canal mostra o nome e o ícone do servidor, a não ser que quem começou esconda.
+            </li>
+            <li>
+              As páginas mostram quantas vezes a música foi tocada e curtida. A contagem de toques usa um hash com chave, de mão única, da sua conta ou do seu IP, guardado por algumas horas. A curtida fica guardada com a sua conta. Para gravar, curtir ou denunciar é preciso ter conta.
+            </li>
+          </ul>
+          <p>
+            Antes de ficar pública, a capa e quadros de cada vídeo passam pelo serviço de checagem de imagem citado em &quot;Quem mais vê os seus dados&quot;. <strong>Nada checa o áudio</strong>, e títulos e nomes de parte não passam pelo filtro de texto. O que uma conta nova publica passa por uma pessoa antes de aparecer.
+          </p>
+          <h3>Como tirar do ar</h3>
+          <p>
+            Você pode mudar a sua resposta sobre as suas partes quando quiser, ou apagar a sua própria parte. Quem começou a música pode tirar qualquer parte ou despublicar a música, e nós também. As páginas públicas param de mostrar em cerca de um minuto. Um link de mídia já entregue pode continuar funcionando por até uma hora, e um arquivo apagado sai do armazenamento cerca de um dia depois.
+          </p>
+          <p>
+            <strong>O que pode sobrar:</strong> cópias que alguém já salvou; os backups do banco de dados, por até 30 dias; um registro do que foi retirado e por quê; e uma imagem ou vídeo que a nossa checagem recusou, que guardamos como prova. Se você apagar a conta, as suas partes vão junto. Uma música que você começou num canal continua lá com as partes das outras pessoas, como de uma conta excluída.
+          </p>
+          <p>
+            Se você entrar na lista do beta da Jam, guardamos os instrumentos que marcou, o servidor, se indicou um, e por qual link chegou. Também podemos registrar até qual passo da Jam você chegou, sem nada do conteúdo de músicas ou mensagens, por 90 dias.
+          </p>
+        </>
+      ),
+    },
+    {
+      id: "bots",
+      heading: "Bots do servidor",
+      sourceRev: "00e7ab6c",
+      body: (
+        <>
+          <p>
+            Quem administra um servidor pode colocar um bot nele: uma IA que responde nos canais escolhidos. Os bots são ligados servidor por servidor. Mensagens diretas e de grupo nunca chegam a um bot.
+          </p>
+          <p>
+            <strong>Quando ele roda:</strong> quando alguém num desses canais menciona o bot ou responde a ele, fala o nome dele, se a staff ligou isso, ou escreve de novo logo depois de uma resposta; e quando a staff testa o bot antes de criar. Os lembretes e a mensagem de boas-vindas não chamam a IA.
+          </p>
+          <p>
+            <strong>O que vai para a Anthropic</strong>, dona do modelo Claude que escreve as respostas: os nomes do servidor e do canal, a personalidade e as anotações que a staff escreveu para o bot, e as últimas 20 mensagens do canal com o nome e o @ de quem escreveu, <strong>inclusive de quem não chamou o bot</strong>. Isso pode incluir enquetes, até duas imagens e a transcrição de uma mensagem de voz, quando a transcrição está ligada e quem mandou deixou ligada. Quando pedem, o bot também consulta canais e membros e lê ou busca mensagens antigas em outros canais que tanto ele quanto quem pediu podem ler, e isso também é enviado.
+          </p>
+          <p>
+            <strong>O que a gente guarda:</strong> as respostas do bot são mensagens comuns no canal. Elas são do bot, então apagar a sua conta não apaga essas respostas, mesmo que citem você. De cada chamada guardamos quem chamou, o canal, o horário e quanto foi usado, sem o texto das mensagens, além do texto de um lembrete ou de uma ação que você tenha pedido. Isso é apagado junto com o bot ou com a sua conta. Uma lista diária de quem chamou o bot, usada para contar pessoas, fica 90 dias.
+          </p>
+          <p>
+            <strong>Como deixar as suas mensagens de fora:</strong> um bot só recebe mensagens de canais que o cargo dele enxerga. Não existe um botão por pessoa, então escreva onde o bot não enxerga, ou peça à staff para esconder um canal dele ou remover o bot. Desligar a transcrição das suas mensagens de voz deixa as palavras delas de fora.
+          </p>
+        </>
+      ),
+    },
+    {
       id: "legal-bases",
       sourceRev: "fa7a415e",
       heading: "Por que a gente trata os seus dados, e a base legal",
@@ -881,7 +946,7 @@ export const privacyPtBr: LegalDocument = {
     },
     {
       id: "who-sees",
-      sourceRev: "b82394b4",
+      sourceRev: "1e24a900",
       heading: "Quem mais vê os seus dados",
       body: (
         <>
@@ -961,18 +1026,22 @@ export const privacyPtBr: LegalDocument = {
               Numa conversa, o áudio é transcrito assim que é enviado, se alguém
               na conversa quer ver o texto. Num canal de servidor, só quando
               alguém pede. O texto fica guardado junto com a mensagem e é
-              apagado junto com ela. A Cloudflare roda o modelo fora do Brasil.
+              apagado junto com ela. A Cloudflare roda o modelo fora do Brasil. Vídeos publicados no Baú de uma comunidade podem ganhar legendas automáticas do mesmo jeito, onde isso está ligado: o áudio do vídeo vai para a Cloudflare.
+            </li>
+            <li>
+              <strong>OpenAI</strong>: a checagem automática de segurança de imagem. A imagem checada (uma imagem enviada, um emoji personalizado, ou a capa ou um quadro de vídeo de uma Jam pública) vai para o serviço de moderação da OpenAI.
+            </li>
+            <li>
+              <strong>Anthropic</strong>: a IA por trás dos bots de servidor. O que ela recebe está em &quot;Bots do servidor&quot; acima. A Anthropic é uma empresa dos Estados Unidos.
+            </li>
+            <li>
+              <strong>OpenRouter</strong>: tradução dos posts do Baú, quando a comunidade tem a tradução ligada. O título e o texto do post, e as legendas de vídeo, vão para a OpenRouter, que repassa para um modelo de linguagem, por padrão um do Google.
             </li>
           </ul>
           <p>
             Alguns terceiros são contatados diretamente pelo seu navegador:
           </p>
           <ul>
-            <li>
-              <strong>Google Fonts</strong> — as fontes do site carregam da CDN
-              do Google em toda página, então o Google vê o seu endereço IP e
-              qual página você abriu.
-            </li>
             <li>
               <strong>KLIPY, GIPHY e Tenor</strong> — a busca de GIF passa pelo
               nosso servidor e é respondida pelo KLIPY (então o provedor vê o
@@ -1053,7 +1122,7 @@ export const privacyPtBr: LegalDocument = {
     },
     {
       id: "where-processed",
-      sourceRev: "02aaaa60",
+      sourceRev: "575ce387",
       heading: "Onde os seus dados são tratados",
       body: (
         <>
@@ -1091,6 +1160,9 @@ export const privacyPtBr: LegalDocument = {
               Europa. Isso é uma transferência internacional de dados pessoais
               (LGPD, art. 33), e se apoia na mesma base das outras, logo abaixo.
             </li>
+            <li>
+              Imagens em checagem, o que um bot de servidor lê, o áudio de vídeo do Baú sendo legendado e o texto do Baú sendo traduzido também vão para os serviços citados acima, fora do Brasil.
+            </li>
           </ul>
           <p>
             A base honesta dessas transferências: são serviços comerciais
@@ -1106,7 +1178,7 @@ export const privacyPtBr: LegalDocument = {
     },
     {
       id: "retention",
-      sourceRev: "a62b06fc",
+      sourceRev: "f406d371",
       heading: "Por quanto tempo a gente guarda cada coisa",
       body: (
         <>
@@ -1270,6 +1342,9 @@ export const privacyPtBr: LegalDocument = {
               remover.
             </li>
             <li>
+              <strong>O que um bot de servidor respondeu a você.</strong> As respostas são mensagens do bot, então ficam, e a lista diária de quem chamou um bot é guardada por até 90 dias.
+            </li>
+            <li>
               <strong>Feedback que você mandou e chamadas que você
               avaliou</strong>, com o seu id removido. O texto, os comentários e
               os dados do dispositivo continuam, para um relato de bug ainda
@@ -1292,7 +1367,7 @@ export const privacyPtBr: LegalDocument = {
     },
     {
       id: "rights",
-      sourceRev: "d49f839a",
+      sourceRev: "4812834e",
       heading: "Os seus direitos, e como usar",
       body: (
         <>
@@ -1353,7 +1428,7 @@ export const privacyPtBr: LegalDocument = {
               retrospectiva e as watch parties que você assistiu, os seus
               registros de push, as suas respostas à lista de espera da watch
               party, as gravações de watch party, as suas reações, a sua lista de
-              amigos, o feedback que você mandou nem as avaliações de chamada. Para esses, escreva para a
+              amigos, o feedback que você mandou, as avaliações de chamada, as suas músicas e gravações da Jam nem os lembretes que você pediu a um bot. Para esses, escreva para a
               gente. Contas muito grandes têm um limite, e
               o arquivo avisa quando foi cortado. (<em>Donos</em> de servidor também podem
               exportar um servidor inteiro em{" "}

@@ -154,7 +154,7 @@ export const ARTICLES: readonly BlogArticle[] = [
     date: "2026-09-17",
     updated: "2026-09-17",
     title: {
-      "pt-BR": "Como assistir um filme junto online com os amigos (passo a passo)",
+      "pt-BR": "Como assistir junto online com os amigos (passo a passo)",
       en: "How to watch a film together online with friends (step by step)",
     },
     summary: {

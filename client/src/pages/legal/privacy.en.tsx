@@ -11,7 +11,7 @@ export const privacyEn: LegalDocument = {
   description:
     "How pqp.gg handles personal data: what we collect, our legal bases, where it is processed, retention, and your rights under the LGPD and UK data protection law.",
   heading: "Privacy Policy",
-  updated: "5 November 2026",
+  updated: "24 December 2026",
   sections: [
     {
       id: "intro",
@@ -204,8 +204,7 @@ export const privacyEn: LegalDocument = {
             checked by an automated image-safety service before it is visible
             to anyone else (image scanning is on at pqp.gg today). A match can
             drop the file without a person reading it. That is a check of the
-            file, not a decision about you as a person. Video, audio and PDF
-            files, avatars and banners are not scanned today.
+            file, not a decision about you as a person. Video, audio and PDF files, avatars and banners are not scanned today. The exception is frames from videos published in public Jam songs: see &quot;Jam&quot;.
           </p>
           <p>
             <strong>Watch parties.</strong> A watch party is a broadcast, and we
@@ -356,7 +355,7 @@ export const privacyEn: LegalDocument = {
             there for 14 days. The API server also keeps its own copy of its
             recent logs, up to 100 MB per service, which at our volume covers
             several months. Your IP address is also read in memory to enforce
-            rate limits. It is never written to our database.
+            rate limits. It is not written to our database as it is. The one trace is the play count on jam.pqp.gg, which keeps a keyed hash for a few hours: see &quot;Jam&quot;.
           </p>
 
           <h3>Site analytics</h3>
@@ -724,6 +723,71 @@ export const privacyEn: LegalDocument = {
       ),
     },
     {
+      id: "jam",
+      heading: "Jam",
+      body: (
+        <>
+          <p>
+            Jam is where people record parts of a song together: audio, and video if you turn your camera on. The recordings, the song&apos;s title and artist, and the labels on the parts are stored on our servers and in our file storage. A song in a server&apos;s Jam channel is heard by the people who can see that channel.
+          </p>
+          <h3>Publishing at jam.pqp.gg</h3>
+          <p>
+            A song can also be made public at <strong>jam.pqp.gg</strong>, where <strong>anyone, without an account,</strong> can listen and watch, and search engines can index the page. The person who started a channel song can publish it, and any account can start a public song.
+          </p>
+          <ul>
+            <li>
+              For a part recorded by somebody else to be public, that person has to say yes: audio and video, or audio only. No answer means no. The person who started the song also decides which parts are in it, and can let parts from outside in automatically.
+            </li>
+            <li>
+              Each person is named by <strong>display name, public handle if they claimed one, and avatar</strong>. The page has no account id and no email.
+            </li>
+            <li>
+              A song published from a channel shows the server&apos;s name and icon, unless the person who started it hides them.
+            </li>
+            <li>
+              The pages show how many times a song was played and liked. A play is counted using a one-way keyed hash of your account or IP address, kept for a few hours. A like is stored with your account. To record, like or report you need an account.
+            </li>
+          </ul>
+          <p>
+            Before it is public, the cover picture and frames from each video are checked by the image-safety service named under &quot;Who else sees your data&quot;. <strong>Audio is not checked by anything</strong>, and titles and labels do not go through the text filter. A person reviews what new accounts publish before it shows.
+          </p>
+          <h3>Taking it down</h3>
+          <p>
+            You can change your answer about your parts at any time, or delete your own part. The person who started a song can remove any part or unpublish the song, and we can too. The public pages stop showing it within about a minute. A media link that was already handed out can keep working for up to an hour, and a deleted file is erased from storage about a day later.
+          </p>
+          <p>
+            <strong>What can remain:</strong> copies somebody already saved; our database backups, for up to 30 days; a record of what was taken down and why; and a picture or video that our check rejected, which we keep as evidence. If you delete your account your parts go with it. A song you started in a channel stays there with other people&apos;s parts, shown as from a deleted account.
+          </p>
+          <p>
+            If you join the Jam beta list we store the instruments you picked, the server if you named one, and which link brought you. We may also record which steps of Jam you reached, without any song or message content, for 90 days.
+          </p>
+        </>
+      ),
+    },
+    {
+      id: "bots",
+      heading: "Server bots",
+      body: (
+        <>
+          <p>
+            The people who run a server can add a bot to it: an AI that answers in the channels they choose. Bots are switched on server by server. Direct messages and group messages never reach one.
+          </p>
+          <p>
+            <strong>When it runs:</strong> when somebody in one of those channels mentions it or replies to it, says its name if the server&apos;s staff turned that on, or writes again right after it answered them; and when staff try it out before creating it. Its reminders and welcome message do not call the AI.
+          </p>
+          <p>
+            <strong>What is sent to Anthropic</strong>, whose Claude model writes the answers: the server and channel names, the bot&apos;s personality and notes written by the staff, and the last 20 messages of the channel with their authors&apos; names and handles, <strong>including messages from people who did not call the bot</strong>. That can include polls, up to two images, and the transcript of a voice message when transcription is on and its sender left it on. When asked, the bot can also look up channels and members and read or search older messages in other channels that both it and the person asking can read, and those are sent too.
+          </p>
+          <p>
+            <strong>What we keep:</strong> the bot&apos;s answers are ordinary messages in the channel. They are the bot&apos;s, so deleting your account does not remove them, even if they quote or name you. For each call we keep who called, the channel, the time and how much it used, without the text of messages, plus the text of any reminder or action you asked for. Those are deleted with the bot or your account. A daily list of who called it, used to count people, is kept for 90 days.
+          </p>
+          <p>
+            <strong>How to keep your messages out:</strong> a bot only gets messages from channels its role can see. There is no per-person switch, so write where the bot cannot see, or ask the staff to hide a channel from it or to remove it. Turning off transcription of your voice messages keeps their words out.
+          </p>
+        </>
+      ),
+    },
+    {
       id: "legal-bases",
       heading: "Why we process your data, and the legal basis",
       body: (
@@ -904,16 +968,20 @@ export const privacyEn: LegalDocument = {
               sent, if somebody in the conversation wants to see the text. In a
               server channel, only when somebody asks. The text is stored with
               the message and deleted with it. Cloudflare runs the model outside
-              Brazil.
+              Brazil. Videos posted to a community&apos;s Baú can get automatic subtitles the same way, where that is switched on: the video&apos;s audio goes to Cloudflare.
+            </li>
+            <li>
+              <strong>OpenAI</strong>: the automated image-safety check. The picture being checked (an uploaded image, a custom emoji, or a public Jam cover or video frame) is sent to OpenAI&apos;s moderation service.
+            </li>
+            <li>
+              <strong>Anthropic</strong>: the AI behind server bots. What it receives is set out under &quot;Server bots&quot; above. Anthropic is a company in the United States.
+            </li>
+            <li>
+              <strong>OpenRouter</strong>: translation of Baú posts, when a community has translation on. The post&apos;s title and text, and video subtitles, go to OpenRouter, which passes them to a language model, by default one from Google.
             </li>
           </ul>
           <p>Some third parties are contacted by your browser directly:</p>
           <ul>
-            <li>
-              <strong>Google Fonts</strong> — the site&apos;s typefaces load
-              from Google&apos;s CDN on every page, so Google sees your IP
-              address and which page you loaded.
-            </li>
             <li>
               <strong>KLIPY, GIPHY and Tenor</strong> — GIF search runs through
               our server and is answered by KLIPY (so the provider sees the
@@ -1032,6 +1100,9 @@ export const privacyEn: LegalDocument = {
               Europe. That is an international transfer of personal data (LGPD
               art. 33), and it rests on the same basis as the others, just
               below.
+            </li>
+            <li>
+              Pictures being checked, what a server bot reads, Baú video audio being subtitled and Baú text being translated also go to the services named above, outside Brazil.
             </li>
           </ul>
           <p>
@@ -1199,6 +1270,9 @@ export const privacyEn: LegalDocument = {
               write to us to have it removed.
             </li>
             <li>
+              <strong>What a server bot wrote to you.</strong> Its answers are the bot&apos;s messages, so they stay, and the daily list of who called a bot is kept up to 90 days.
+            </li>
+            <li>
               <strong>Feedback you sent and calls you rated</strong>, with your
               id removed. The text, notes and device details stay, so a bug
               report can still be worked on.
@@ -1278,7 +1352,7 @@ export const privacyEn: LegalDocument = {
               and first-step times, your year in review counts and the watch
               parties you watched, your push
               registrations, your watch party waitlist answers, watch party recordings, your
-              reactions, your friends list, feedback you sent, or call ratings. For those, email us. Very large accounts are capped, and the file
+              reactions, your friends list, feedback you sent, call ratings, your Jam songs and recordings, or reminders you asked a server bot for. For those, email us. Very large accounts are capped, and the file
               says so when it has been cut short. (Server <em>owners</em> can
               also export a whole server from Server Settings, but that is an
               owner tool covering everyone&apos;s messages in that server — it
