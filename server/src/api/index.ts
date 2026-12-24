@@ -1737,10 +1737,10 @@ async function requireServerChannel(channelId: string) {
 /**
  * `requireServerChannel` for a route that reads or writes something a
  * channel's members see (its settings, who may enter, a webhook's name and
- * URL, a delivery target). A
- * manager whose view of the channel is denied gets the same 404 a channel they
- * cannot see gets everywhere else, so a deny overwrite is not undone by
- * MANAGE_CHANNELS, and the answer does not say the channel exists.
+ * URL, a delivery target). A manager whose view of the channel is denied gets
+ * the same 404 a channel they cannot see gets everywhere else, so a deny
+ * overwrite is not undone by MANAGE_CHANNELS, and the answer does not say the
+ * channel exists.
  */
 async function requireVisibleServerChannel(channelId: string, userId: string) {
   const channel = await requireServerChannel(channelId);
@@ -8467,6 +8467,17 @@ router.patch("/api/channels/:channelId", async ({ req, user }, { channelId }) =>
   });
   if (!updated) {
     throw new NotFound("Channel not found");
+  }
+  // Whoever closes a channel keeps the view they had a moment ago, as the
+  // creator of a private channel does. Otherwise a manager who is not on the
+  // list shuts themself out with this very request, and can neither add
+  // anybody nor open it again.
+  if (
+    privacyChanged &&
+    updated.is_private &&
+    !(await canAccessChannel(channelId!, user.id))
+  ) {
+    await addChannelMember(channelId!, user.id);
   }
   if (privacyChanged) {
     // A song public from this channel stops being public at the moment the channel closes.

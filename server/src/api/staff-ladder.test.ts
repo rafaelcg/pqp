@@ -454,6 +454,29 @@ describeDb("staff ladder", () => {
     expect((await call(member, "PATCH", base, { topic: "ours" })).status).toBe(200);
   });
 
+  it("leaves a manager in the channel they close", async () => {
+    const { serverId } = await makeServer();
+    const managerId = await roleId(serverId, "manager");
+    await call(
+      owner,
+      "PUT",
+      `/api/servers/${serverId}/members/${member.id}/roles/${managerId}`,
+    );
+    const made = await call<{ channel: { id: string } }>(
+      owner,
+      "POST",
+      `/api/servers/${serverId}/channels`,
+      { name: "open", type: "text" },
+    );
+    const base = `/api/channels/${made.body.channel.id}`;
+    expect((await call(member, "PATCH", base, { isPrivate: true })).status).toBe(200);
+    expect((await call(member, "GET", `${base}/members`)).status).toBe(200);
+    expect(
+      (await call(member, "POST", `${base}/members`, { userId: admin.id })).status,
+    ).toBe(201);
+    expect((await call(member, "PATCH", base, { isPrivate: false })).status).toBe(200);
+  });
+
   it("holds a timed-out manager's PUT writes like the other write methods", async () => {
     const { serverId } = await makeServer();
     const managerId = await roleId(serverId, "manager");
