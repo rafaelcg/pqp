@@ -11808,11 +11808,7 @@ router.get(
   async ({ user }, { serverId }) => {
     await requireServerMember(serverId!, user.id);
     const channels = await listChannels(serverId!, user.id);
-    return getPermissionsSnapshot(
-      serverId!,
-      user.id,
-      channels.map((channel) => channel.id),
-    );
+    return getPermissionsSnapshot(serverId!, user.id, channels);
   },
 );
 

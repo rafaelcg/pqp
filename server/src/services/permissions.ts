@@ -759,25 +759,36 @@ export async function memberHasPermission(
   return hasPermission(perms, bit);
 }
 
+/**
+ * What `GET /api/servers/:serverId/permissions` answers. Every web and phone
+ * client reads it on opening a server, and all of them again on every
+ * `permissions-update`, so its cost is per person and must not also be per
+ * channel. It used to resolve each channel on its own, all at once: 4 queries
+ * per channel, and a server with 64 channels asked the pool for 64 connections
+ * in the same tick, 32 more than there were. Now it is four statements, one
+ * after another, whatever the number of channels.
+ *
+ * The version is read FIRST on purpose: a change that lands between the reads
+ * then leaves the client holding an older number than the bits it got, and the
+ * next `permissions-update` makes it ask again. The other order could hide one.
+ */
 export async function getPermissionsSnapshot(
   serverId: string,
   userId: string,
-  channelIds: readonly string[],
+  channels: readonly PermissionChannelRef[],
 ): Promise<{ version: number; server: string; channels: Record<string, string> }> {
   const version = await readPermissionsVersion(serverId);
-  const server = await computeMemberPermissions(serverId, userId);
-  const channels: Record<string, string> = {};
-  await Promise.all(
-    channelIds.map(async (channelId) => {
-      channels[channelId] = serializePermissions(
-        await computeMemberPermissions(serverId, userId, channelId),
-      );
-    }),
-  );
+  const ctx = await loadMemberPermissionContext(serverId, userId);
+  const bits = ctx ? await permissionsForChannelsOf(ctx, channels) : null;
   return {
     version,
-    server: serializePermissions(server),
-    channels,
+    server: serializePermissions(ctx ? memberServerPermissions(ctx) : 0n),
+    channels: Object.fromEntries(
+      channels.map((channel) => [
+        channel.id,
+        serializePermissions(bits?.get(channel.id) ?? 0n),
+      ]),
+    ),
   };
 }
 
