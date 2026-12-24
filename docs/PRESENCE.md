@@ -33,14 +33,14 @@ the merged list with the last one it sent:
 | Socket | List unchanged | List changed |
 |---|---|---|
 | Holds no list (just joined, or its last one was dropped) | whole list, same `seq` | whole list, new `seq` |
-| Declared `presence-delta` | nothing | delta |
+| Declared `presence-delta` | nothing, or the safety net below | delta |
 | Did not declare it | nothing | whole list |
 
 - `seq` goes up only when the list changed. A socket gets one frame per window.
 - A whole list is skipped for a socket with more than 1 MB queued, which then
   counts as holding none. A delta is never skipped.
-- As a safety net, a socket whose list is older than 10 s gets a whole list in
-  place of a delta, oldest first, up to about 512 KB of lists per window. That is
+- As a safety net, a `presence-delta` socket whose list is older than 10 s gets a
+  whole list, changed or not and in place of any delta, oldest first, up to about 512 KB of lists per window. That is
   everybody in a small channel and one or two sockets in a channel of thousands.
 - Every 20 s each occupied channel is compared again, which finds what no event
   reports (somebody going invisible) and serves sockets still owed a list.
@@ -84,7 +84,8 @@ instances for a moment.
 2026-12-24, one Mac, two API instances with `CLUSTER_BUS` and `VOICE_REGISTRY` on
 Postgres, one channel, 5 messages a second, `ws_shared_deflate` off. Scenario 2
 of `tools/load-baseline` (PR #1868). One run per cell on a laptop other work was
-sharing, so read the size of the difference, not the digits.
+sharing, so read the size of the difference, not the digits: an earlier run with
+the flag on had p99 91, 151 and 296 ms in the first table.
 
 Message delivery p50 / p99, CPU as percent of a core per instance, and presence
 received by all clients (uncompressed) in the 25 s measured, starting 5 s after
@@ -93,14 +94,15 @@ the last viewer joined:
 | Viewers | Flag | p50 / p99 | Delivered | CPU | Presence |
 |---|---|---|---|---|---|
 | 1,000 | off | 28 / 115 ms | 100 % | 11 | 182 MB |
-| 1,000 | on | 28 / 91 ms | 100 % | 5 | 0 |
+| 1,000 | on | 32 / 154 ms | 100 % | 4 | 1 MB |
 | 2,000 | off | 865 ms / 19.3 s | 90 % | 42 | 1,251 MB |
-| 2,000 | on | 61 / 151 ms | 100 % | 7 | 0 |
+| 2,000 | on | 53 / 633 ms | 100 % | 6 | 1 MB |
 | 4,000 | off | 1.9 / 11.1 s | 47 % | 85 | 3,805 MB |
-| 4,000 | on | 80 / 296 ms | 100 % | 10 | 0 |
+| 4,000 | on | 104 / 423 ms | 100 % | 10 | 1 MB |
 
 The same with 10 viewers a second leaving and coming back a second later, after
-the joins had settled for 30 to 40 s. A viewer who is away misses messages, so
+the joins had settled for 30 to 40 s (measured just before old lists were also
+repeated in quiet channels, which adds at most 512 KB per 20 s to a big one). A viewer who is away misses messages, so
 99.6 % is everything at 4,000:
 
 | Viewers | Flag | p50 / p99 | Delivered | CPU | Presence |

@@ -168,13 +168,7 @@ function publishNumbered(channelId: string, kind: "update" | "refresh"): void {
 
 function hearsOnlyWholeLists(): boolean {
   const cutoff = Date.now() - PRESENCE_TTL_MS;
-  for (const [origin, at] of wholeListPeers) {
-    if (at >= cutoff) {
-      return true;
-    }
-    wholeListPeers.delete(origin);
-  }
-  return false;
+  return [...wholeListPeers.values()].some((at) => at >= cutoff);
 }
 
 /** Has this instance announced the channel in the numbered dialect? */
@@ -284,6 +278,11 @@ function forget(channelId: string, origin: string): boolean {
 /** Drop contributions nobody has renewed within the TTL. */
 export function expirePresence(): void {
   const cutoff = Date.now() - PRESENCE_TTL_MS;
+  for (const [origin, at] of wholeListPeers) {
+    if (at < cutoff) {
+      wholeListPeers.delete(origin);
+    }
+  }
   for (const [channelId, byInstance] of remote) {
     let expired = false;
     for (const [origin, contribution] of byInstance) {

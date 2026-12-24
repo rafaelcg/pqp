@@ -554,7 +554,7 @@ const PRESENCE_USER_BYTES = 130;
  * `sendPresence` with `presence_lean_fanout` on. Same frames, same receiver
  * rule, sent only when they say something:
  *
- *  - nothing changed: only a socket that holds no list yet gets one;
+ *  - nothing changed: only a socket that holds no list, or an old one, gets one;
  *  - something changed: a delta to every socket that can apply it, the whole
  *    list to those that cannot (no capability, or no list held);
  *  - the periodic whole list is not sent to everybody at once. Sockets whose
@@ -589,11 +589,13 @@ function sendPresenceLean(channelId: string): void {
     const at = conn.presenceListAt.get(channelId);
     if (at === undefined || !delta) {
       lists.push(conn);
-    } else if (!changed) {
-      continue;
     } else if (!socketHasCap(conn.socket, SOCKET_CAPS.presenceDelta)) {
-      lists.push(conn);
+      if (changed) {
+        lists.push(conn);
+      }
     } else if (now - at >= PRESENCE_KEYFRAME_MS) {
+      // Unchanged or not: a client that lost its place in a channel that then
+      // went quiet has only the periodic pass to put it right.
       stale.push({ conn, at });
     } else {
       deltas.push(conn);
@@ -612,7 +614,7 @@ function sendPresenceLean(channelId: string): void {
     (index < repeats ? lists : deltas).push(conn),
   );
 
-  if (delta && deltas.length > 0) {
+  if (delta && changed && deltas.length > 0) {
     presenceFramesSent.deltas += broadcastEncoded(
       deltas.map((conn) => conn.socket),
       encodeFrame({

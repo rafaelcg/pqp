@@ -443,6 +443,17 @@ describe("lean presence repairs itself", () => {
     expectAll(all, names(all));
   });
 
+  it("a client that lost its place in a quiet channel is put right by the tick", async () => {
+    const a = await boot();
+    const b = await boot();
+    const clients = await room(a, b);
+    clients[0]!.held.clear();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11_000);
+    await tick(a);
+    clock.mockRestore();
+    expectAll(clients, names(clients));
+  });
+
   it("old lists are repeated oldest first, a few per pass in a big channel", async () => {
     const a = await boot();
     const big = "x".repeat(100);
