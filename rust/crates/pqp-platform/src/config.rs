@@ -8,6 +8,9 @@
 use std::fmt;
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+
 /// A credential. It can be used, and it cannot be printed.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Secret(String);
@@ -65,6 +68,9 @@ pub struct Auth {
 pub struct Database {
     pub url: Secret,
     pub tls: bool,
+    /// The provider's authority, as PEM. With it the server's certificate and
+    /// host name are checked; without it any certificate is believed.
+    pub ca: Option<String>,
     pub pool_max: usize,
     /// `None` is `PG_QUERY_TIMEOUT_MS=0`: no bound at all.
     pub query_timeout: Option<Duration>,
@@ -117,6 +123,7 @@ impl Config {
         };
 
         let database_url = text("DATABASE_URL").ok_or("DATABASE_URL is required")?;
+        let ca = text("DATABASE_CA_CERT").and_then(pem);
 
         Ok(Self {
             production,
@@ -138,6 +145,7 @@ impl Config {
                 url: Secret::new(database_url),
                 tls: text("DATABASE_SSL").as_deref() == Some("true")
                     || text("PGSSLMODE").as_deref() == Some("require"),
+                ca,
                 pool_max: text("PG_POOL_MAX")
                     .and_then(|n| n.parse().ok())
                     .filter(|n| *n > 0)
@@ -157,6 +165,21 @@ impl Config {
             },
         })
     }
+}
+
+/// PEM as it is, or PEM in base64, which is one line and survives an env file.
+/// Something that is neither is kept, so that boot can say it is wrong instead
+/// of carrying on unchecked.
+fn pem(raw: String) -> Option<String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let decoded = STANDARD
+        .decode(raw)
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok());
+    Some(decoded.unwrap_or_else(|| raw.to_owned()))
 }
 
 fn list(raw: Option<String>) -> Vec<String> {
@@ -272,6 +295,21 @@ mod tests {
         assert!(
             !shown.contains("hunter2") && !shown.contains("sk_live"),
             "{shown}"
+        );
+    }
+
+    #[test]
+    fn the_authority_is_pem_or_pem_in_base64_and_never_silently_absent() {
+        let ca = |value| with(&[("DATABASE_CA_CERT", value)]).unwrap().database.ca;
+        assert_eq!(ca(" "), None);
+        assert_eq!(
+            ca("-----BEGIN CERTIFICATE-----\n").as_deref(),
+            Some("-----BEGIN CERTIFICATE-----")
+        );
+        assert_eq!(ca("LS0tLS1CRUdJTg==").as_deref(), Some("-----BEGIN"));
+        assert_eq!(
+            ca("not a certificate").as_deref(),
+            Some("not a certificate")
         );
     }
 

@@ -13,7 +13,7 @@ mod server_admin;
 use std::net::{Ipv6Addr, SocketAddr};
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use pqp_platform::config::Config;
@@ -62,6 +62,9 @@ async fn serve() -> Result<(), String> {
             warning = "CORS_ALLOWED_ORIGINS is unset"
         );
     }
+    let app = Arc::new(App::new(config)?);
+    wait_for_trusted_database(&app).await;
+    let config = &app.config;
     let listener = bind(config.listen_host.as_deref(), config.port).await?;
     let metrics = match &config.metrics_listen {
         Some(address) => Some(
@@ -72,7 +75,6 @@ async fn serve() -> Result<(), String> {
         None => None,
     };
 
-    let app = Arc::new(App::new(config)?);
     let verified = app.db.verify(&routes::statements()).await?;
     event!(
         "server.start",
@@ -117,6 +119,20 @@ async fn serve() -> Result<(), String> {
     Ok(())
 }
 
+/// Holds the boot while the database's certificate is not acceptable:
+/// `waitForTrustedDatabase` in `server/src/lib/db-tls.ts`, for its reasons.
+async fn wait_for_trusted_database(app: &App) {
+    while let Some(problem) = app.db.certificate_problem().await {
+        event!("db.certificate.refused", problem = problem);
+        eprintln!(
+            "[db] NOT STARTING: the database's certificate is not acceptable: {problem}. \
+             Fix DATABASE_CA_CERT, or empty it to go back to an unchecked connection, \
+             and recreate this container."
+        );
+        tokio::time::sleep(Duration::from_secs(30)).await;
+    }
+}
+
 /// Every interface by default, IPv4 included, as Node's `listen(port)` does;
 /// a host with IPv6 switched off gets IPv4 alone.
 async fn bind(host: Option<&str>, port: u16) -> Result<TcpListener, String> {
@@ -132,7 +148,6 @@ async fn bind(host: Option<&str>, port: u16) -> Result<TcpListener, String> {
 
 fn healthcheck() -> ExitCode {
     use std::io::{Read, Write};
-    use std::time::Duration;
 
     let port = std::env::var("PORT")
         .ok()

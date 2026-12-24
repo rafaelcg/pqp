@@ -24,6 +24,7 @@ on:
       - "server/src/api/index.ts"
       - "server/src/auth/clerk.ts"
       - "server/src/lib/db-breaker.ts"
+      - "server/src/lib/db-tls.ts"
       - "server/src/lib/drain.ts"
       - "server/src/lib/http.ts"
       - "server/src/lib/rate-limit.ts"
@@ -73,6 +74,8 @@ jobs:
       - run: node tools/rust-contract/fixtures.mts --check
       - run: cargo build --locked --manifest-path rust/Cargo.toml -p pqp-server
       - run: node tools/rust-contract/run.mts --verbose
+      - name: Both check the database's certificate alike
+        run: PG_BINDIR="$(ls -d /usr/lib/postgresql/*/bin | tail -1)" node tools/rust-contract/tls.mts
       # Eleven deliberate breaks. Only worth the minutes when the Rust or the
       # harness changed; a Node-only change cannot make the harness blind.
       - name: The harness still fails when it should

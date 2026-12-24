@@ -23,15 +23,13 @@ use std::time::{Duration, Instant};
 use deadpool_postgres::{
     Manager, ManagerConfig, Object, Pool, PoolError, RecyclingMethod, Runtime,
 };
-use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use tokio_postgres::config::SslMode;
 use tokio_postgres::types::{ToSql, Type};
 use tokio_postgres::{Client, NoTls, Row};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::breaker::{Breaker, PROBE_BUDGET, PROBE_INTERVAL};
-use crate::config;
+use crate::{config, db_tls};
 
 const READ_ONLY: bool = true;
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -41,6 +39,7 @@ const KEEPALIVE_IDLE: Duration = Duration::from_secs(10);
 const REPLY_GRACE: Duration = Duration::from_secs(1);
 /// Per statement at boot, whatever `PG_QUERY_TIMEOUT_MS` says.
 const VERIFY_TIMEOUT: Duration = Duration::from_secs(10);
+const CERTIFICATE_TIMEOUT: Duration = Duration::from_secs(5);
 const PROBE_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// One statement, written down once: what `verify` checks is what `query` runs.
@@ -116,9 +115,14 @@ impl Db {
             .keepalives(true)
             .keepalives_idle(KEEPALIVE_IDLE);
 
-        let wants_tls = settings.tls || connect.get_ssl_mode() == SslMode::Require;
-        let tls = wants_tls.then(tls_connector).transpose()?;
-        if wants_tls {
+        let tls = match &settings.ca {
+            Some(ca) => Some(db_tls::checked(ca)?),
+            None if settings.tls || connect.get_ssl_mode() == SslMode::Require => {
+                Some(db_tls::unchecked()?)
+            }
+            None => None,
+        };
+        if tls.is_some() {
             connect.ssl_mode(SslMode::Require);
         }
         let recycling = ManagerConfig {
@@ -233,6 +237,15 @@ impl Db {
         Ok(true)
     }
 
+    /// Why this process must not talk to the database, if its certificate is
+    /// not acceptable. A database that is merely down is not judged.
+    pub async fn certificate_problem(&self) -> Option<String> {
+        match tokio::time::timeout(CERTIFICATE_TIMEOUT, self.dial()).await {
+            Ok(Err(error)) => db_tls::refusal(&error),
+            _ => None,
+        }
+    }
+
     /// `SELECT 1` through the pool, for `/ready`.
     pub async fn ping(&self) -> Result<(), DbError> {
         static PING: Statement = Statement {
@@ -328,65 +341,5 @@ fn connection_is_suspect(error: &tokio_postgres::Error) -> bool {
             code.starts_with("08") || matches!(code, "57P01" | "57P02" | "57P03")
         }
         None => true,
-    }
-}
-
-fn tls_connector() -> Result<MakeRustlsConnect, String> {
-    // Deprecated for having no post-quantum key exchange. The alternative is a
-    // C and assembly build of AWS-LC; `ring` is what the HTTP client and the
-    // token check already link, and this link never leaves the provider's
-    // network.
-    #[allow(deprecated)]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let config = rustls::ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
-        .map_err(|error| format!("TLS: {error}"))?
-        .dangerous()
-        .with_custom_certificate_verifier(Arc::new(AcceptAnyCertificate(provider)))
-        .with_no_client_auth();
-    Ok(MakeRustlsConnect::new(config))
-}
-
-/// Encrypted, not authenticated: `ssl: { rejectUnauthorized: false }`, which is
-/// what the Node API does with the managed cluster's private CA today. Pinning
-/// that CA is an improvement to make in both at once, not a difference to
-/// introduce here.
-#[derive(Debug)]
-struct AcceptAnyCertificate(Arc<rustls::crypto::CryptoProvider>);
-
-impl ServerCertVerifier for AcceptAnyCertificate {
-    fn verify_server_cert(
-        &self,
-        _: &CertificateDer<'_>,
-        _: &[CertificateDer<'_>],
-        _: &ServerName<'_>,
-        _: &[u8],
-        _: UnixTime,
-    ) -> Result<ServerCertVerified, rustls::Error> {
-        Ok(ServerCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        signature: &rustls::DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        let algorithms = &self.0.signature_verification_algorithms;
-        rustls::crypto::verify_tls12_signature(message, cert, signature, algorithms)
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        signature: &rustls::DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        let algorithms = &self.0.signature_verification_algorithms;
-        rustls::crypto::verify_tls13_signature(message, cert, signature, algorithms)
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        self.0.signature_verification_algorithms.supported_schemes()
     }
 }

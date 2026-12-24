@@ -24,6 +24,7 @@ fn database(pool_max: usize, query_timeout: Option<Duration>) -> Option<Db> {
     let settings = Database {
         url: Secret::new(url),
         tls: false,
+        ca: None,
         pool_max,
         query_timeout,
     };
@@ -97,6 +98,7 @@ async fn an_absent_database_opens_the_breaker_and_then_costs_nothing() {
     let settings = Database {
         url: Secret::new("postgres://nobody@127.0.0.1:1/none"),
         tls: false,
+        ca: None,
         pool_max: 1,
         query_timeout: None,
     };
@@ -171,6 +173,7 @@ async fn a_reply_that_never_comes_costs_the_connection_and_not_the_pool() {
     let settings = Database {
         url: Secret::new(through.to_string()),
         tls: false,
+        ca: None,
         pool_max: 1,
         query_timeout: Some(Duration::from_millis(200)),
     };

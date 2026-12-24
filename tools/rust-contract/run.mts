@@ -21,9 +21,7 @@
  *
  * To see it fail on purpose: `node tools/rust-contract/mutants.mts`.
  */
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { request } from "node:http";
+import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { dirname, join } from "node:path";
@@ -39,11 +37,21 @@ import {
   type Case,
 } from "./cases.mts";
 import { CLERK_SECRET, mint, startClerk } from "./clerk.mts";
+import {
+  blankedDotenv,
+  REPO,
+  running,
+  RUST_BIN,
+  send,
+  sleep,
+  start,
+  until,
+  type Answer,
+  type Api,
+} from "./process.mts";
 import { build, CAST, SERVER, type Person } from "./world.mts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const REPO = join(HERE, "..", "..");
-const RUST_BIN = process.env.PQP_SERVER_BIN ?? join(REPO, "rust/target/debug/pqp-server");
 const { Client } = createRequire(join(REPO, "server/package.json"))("pg") as typeof import("pg");
 
 const flag = process.argv.indexOf("--only");
@@ -56,45 +64,6 @@ if (!process.env.HARNESS_PG_URL) {
 const admin = new URL(process.env.HARNESS_PG_URL);
 if (!["127.0.0.1", "localhost", "[::1]"].includes(admin.hostname)) {
   throw new Error(`refusing a non-local Postgres: ${admin.hostname}`);
-}
-
-const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
-async function until(what: string, ms: number, check: () => Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + ms;
-  while (!(await check())) {
-    if (Date.now() > deadline) throw new Error(`gave up waiting for ${what}`);
-    await sleep(100);
-  }
-}
-
-// ------------------------------------------------------- one request, raw
-
-interface Answer {
-  status: number;
-  headers: Record<string, string>;
-  body: Buffer;
-}
-
-function send(port: number, one: Pick<Case, "method" | "path" | "headers">): Promise<Answer> {
-  return new Promise((done, fail) => {
-    const { method = "GET", path, headers } = one;
-    const req = request({ host: "127.0.0.1", port, method, path, headers, agent: false }, (res) => {
-      const chunks: Buffer[] = [];
-      res.on("data", (chunk) => chunks.push(chunk));
-      res.on("error", fail);
-      res.on("end", () => {
-        const flat = Object.entries(res.headers).map(([k, v]) => [k, String(v)]);
-        done({
-          status: res.statusCode ?? 0,
-          headers: Object.fromEntries(flat),
-          body: Buffer.concat(chunks),
-        });
-      });
-    });
-    req.setTimeout(20_000, () => req.destroy(new Error(`timed out: ${path}`)));
-    req.on("error", fail);
-    req.end();
-  });
 }
 
 // ------------------------------------------------------------ the comparison
@@ -158,65 +127,12 @@ async function compare(pair: Pair, one: Case, shape = (answer: Answer) => answer
 
 // ------------------------------------------------------------- the two APIs
 
-interface Api {
-  name: string;
-  port: number;
-  child: ChildProcess;
-  lines: string[];
-  exited: Promise<number | null>;
-}
 interface Pair {
   node: Api;
   rust: Api;
 }
-const running = new Set<Api>();
 /** Whatever else has to be closed, however a phase ends. */
 const closers: (() => void)[] = [];
-
-/** `env.ts` reads `.env` files; a set variable wins, even an empty one. */
-function blankedDotenv(): Record<string, string> {
-  const files = [".env", "server/.env", "client/.env"].map((name) => join(REPO, name));
-  const names = files
-    .filter((file) => existsSync(file))
-    .flatMap((file) => [...readFileSync(file, "utf8").matchAll(/^\s*(?:export\s+)?([A-Z_0-9]+)\s*=/gm)]);
-  return Object.fromEntries(names.map((match) => [match[1]!, ""]));
-}
-
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  const { port } = server.address() as AddressInfo;
-  await new Promise((done) => server.close(done));
-  return port;
-}
-
-async function start(name: string, command: string, args: string[], env: Record<string, string>): Promise<Api> {
-  const port = await freePort();
-  const child = spawn(command, args, {
-    cwd: join(REPO, "server"),
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env, PORT: String(port) },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  const lines: string[] = [];
-  const exited = new Promise<number | null>((done) => {
-    child.on("exit", done);
-    child.on("error", (error) => {
-      lines.push(String(error));
-      done(null);
-    });
-  });
-  const api: Api = { name, port, child, lines, exited };
-  running.add(api);
-  void exited.then(() => running.delete(api));
-  for (const stream of [child.stdout, child.stderr]) {
-    stream.on("data", (chunk: Buffer) => lines.push(...chunk.toString().split("\n").filter(Boolean)));
-  }
-  await until(`${name} to listen`, 60_000, async () => {
-    if (!running.has(api)) throw new Error(`${name} exited at boot:\n${lines.slice(-15).join("\n")}`);
-    return send(port, { path: "/health" }).then((answer) => answer.status === 200, () => false);
-  });
-  return api;
-}
 
 async function startPair(databaseUrl: string, clerkUrl: string, extra: Record<string, string>): Promise<Pair> {
   const env = {

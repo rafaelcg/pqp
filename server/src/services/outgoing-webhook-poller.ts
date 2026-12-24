@@ -1,5 +1,5 @@
 import pg from "pg";
-import { pgSslConfig } from "../db.js";
+import { pgSslConfig } from "../lib/db-tls.js";
 
 /**
  * Adaptive polling + NOTIFY wake for the outgoing webhook outbox.
