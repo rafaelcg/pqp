@@ -738,6 +738,36 @@ export async function createOutgoingWebhook(
   });
 }
 
+/**
+ * Pointing a hook at a new address decides who reads every channel on it, so
+ * the person doing it has to be able to view all of them, including the ones
+ * somebody else put there. Renaming, or editing the list around a channel one
+ * cannot see, stays open (see `alreadySelected`).
+ */
+async function assertAllChannelsVisible(
+  actorId: string,
+  channelIds: string[],
+  db: Sql,
+): Promise<void> {
+  const hidden = await db.query<{ id: string; type: string }>(
+    `SELECT c.id, c.type FROM channels c
+       LEFT JOIN server_members sm
+         ON sm.server_id = c.server_id AND sm.user_id = $2
+      WHERE c.id = ANY($1::uuid[]) AND NOT COALESCE(${channelVisibleSql("$2")}, FALSE)`,
+    [channelIds, actorId],
+  );
+  if (hidden.rows.length > 0) {
+    throw new OutgoingWebhookChannelsError(
+      hidden.rows.map((row) => ({
+        id: row.id,
+        name: row.id,
+        type: row.type,
+        reason: row.type === "forum" ? "forum_not_visible" : "channel_not_visible",
+      })),
+    );
+  }
+}
+
 export async function updateOutgoingWebhook(
   id: string,
   body: UpdateOutgoingWebhookBody,
@@ -777,6 +807,9 @@ export async function updateOutgoingWebhook(
             new Set(existing.channel_ids.map((channelId) => channelId.toLowerCase())),
           )
         : existing.channel_ids;
+    if (url !== existing.url) {
+      await assertAllChannelsVisible(actorId, channelIds, client);
+    }
     const skipUserIds =
       body.skipUserIds !== undefined
         ? await validateSkipUserIds(
@@ -800,6 +833,18 @@ export async function updateOutgoingWebhook(
       );
       authName = auth.name;
       authValue = auth.value;
+    }
+    // The stored value was typed in for the old host and is never shown again,
+    // so it does not follow the hook to another one.
+    if (
+      authValue !== null &&
+      !body.authHeaderValue &&
+      new URL(url).origin !== new URL(existing.url).origin
+    ) {
+      throw new HttpError(
+        400,
+        "Enter the auth header value again to send it to a different host.",
+      );
     }
 
     let status = existing.status;
