@@ -33,6 +33,24 @@ struct Counts {
 pub struct Metrics(Mutex<Counts>);
 
 impl Metrics {
+    /// Counters an alert watches start at zero. One that first appears as 1 has
+    /// not increased, as far as Prometheus can tell, and the alert stays quiet.
+    pub fn declare(&self, route: &'static str) {
+        let mut counts = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for reason in ["failed", "database-unavailable"] {
+            counts.forwarded.entry((route, reason)).or_default();
+        }
+        for result in ["same", "different"] {
+            counts.shadowed.entry((route, result)).or_default();
+        }
+        for status in [200, 500, 502, 503, 504] {
+            counts.requests.entry((route, status)).or_default();
+        }
+    }
+
     /// `route` is a template or a fixed label, never a path: an id in a label
     /// is a new time series per server.
     pub fn request(&self, route: &'static str, status: u16, took: Duration) {

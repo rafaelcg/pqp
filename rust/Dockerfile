@@ -1,5 +1,5 @@
-# The Rust API's image. Nothing builds it for production yet: rust.yml builds
-# and starts it so that it is known to work on the day something does.
+# The Rust API's image. rust.yml builds and starts it on every change;
+# rust-image.yml publishes it, by hand.
 #
 #   docker build --tag pqp-server-rs rust
 #

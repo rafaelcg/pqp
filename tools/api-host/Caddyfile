@@ -115,6 +115,54 @@
 	}
 }
 
+# ROUTES THAT ARE MOVING TO THE RUST SERVER (docs/plans/RUST_BACKEND.md).
+#
+# INERT AS SHIPPED. A snippet nobody imports is nothing. The site block below
+# imports `rust/*.caddy`, a directory that does not exist on the box until an
+# operator makes it, and the one line in the one file there is
+# `import rust_server_settings`. docs/plans/RUST_STEP_1_RUNBOOK.md has the
+# commands. Taking the file away and reloading is the way back.
+#
+# Only these exact reads. `/ws`, every write and everything else never get here.
+#
+# If the Rust server is down, not healthy, silent for five seconds or dies
+# before it has answered, the error route asks Node, with exactly the proxying
+# every other request gets, and the person sees Node's answer. That is safe
+# because these are reads. A write must never be sent through here: asking Node
+# again could do it twice.
+(rust_server_settings) {
+	@rust_server_settings {
+		method GET
+		path_regexp ^/api/servers/[^/]+/(roles|invites|bans)$
+	}
+	handle @rust_server_settings {
+		reverse_proxy api-rust:3001 {
+			health_uri /health
+			health_interval 2s
+			health_timeout 2s
+			# Three failures in ten seconds and it is left alone for as long,
+			# without waiting for the next health check.
+			fail_duration 10s
+			max_fails 3
+			flush_interval -1
+			header_up X-Forwarded-For {client_ip}
+			transport http {
+				dial_timeout 1s
+				response_header_timeout 5s
+			}
+		}
+	}
+	handle_errors {
+		@rust_server_settings_failed {
+			method GET
+			path_regexp ^/api/servers/[^/]+/(roles|invites|bans)$
+		}
+		handle @rust_server_settings_failed {
+			import upstreams
+		}
+	}
+}
+
 # TWO TLS MODES, because Cloudflare sits in front of this box either way
 # (api.pqp.gg is proxied, orange-cloud — see docs/deploy-vultr.md "cutover"):
 # pick ONE of the two site blocks below and delete or comment the other.
@@ -162,6 +210,9 @@ api.pqp.gg {
 	# in production (fell through to the SPA catch-all); do not re-add one.
 	# See tools/monitoring/pqp-api-metrics-exporter.py's module docstring
 	# and docs/MONITORING.md.
+
+	# Nothing, until an operator puts a file there. See (rust_server_settings).
+	import rust/*.caddy
 
 	handle {
 		import upstreams

@@ -1,0 +1,425 @@
+{
+  "_comment": [
+    "The Rust server beside Node (docs/plans/RUST_BACKEND.md). Import like the others,",
+    "see the README here. No data until the container runs and config.alloy scrapes it."
+  ],
+  "title": "pqp Rust",
+  "uid": "pqp-rust",
+  "tags": [
+    "pqp",
+    "rust"
+  ],
+  "timezone": "utc",
+  "editable": true,
+  "graphTooltip": 1,
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "refresh": "1m",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "id": 1,
+      "title": "Shadow: answers that differed / 24h",
+      "type": "stat",
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "expr": "sum(increase(pqp_shadow_total{result=\"different\"}[24h]))",
+          "legendFormat": "different"
+        }
+      ],
+      "description": "Zero is what allows a route to go live."
+    },
+    {
+      "id": 2,
+      "title": "Shadow: answers compared / 24h",
+      "type": "stat",
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 8,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "expr": "sum by (route) (increase(pqp_shadow_total{result=\"same\"}[24h]))",
+          "legendFormat": "{{route}}"
+        }
+      ],
+      "description": "Zero different means little with nothing compared."
+    },
+    {
+      "id": 3,
+      "title": "Switches",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 16,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "expr": "pqp_flag_on",
+          "legendFormat": "{{flag}} for everybody"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "expr": "pqp_flag_servers",
+          "legendFormat": "{{flag}}: servers with their own value"
+        }
+      ],
+      "description": "As the Rust process sees them."
+    },
+    {
+      "id": 4,
+      "title": "Requests by route",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "expr": "sum by (route) (rate(pqp_http_requests_total[5m]))",
+          "legendFormat": "{{route}}"
+        }
+      ],
+      "description": "Everything Caddy sent here, whoever answered."
+    },
+    {
+      "id": 5,
+      "title": "Handed to Node, and why",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 8,
+        "y": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "expr": "sum by (reason) (rate(pqp_forwarded_total[5m]))",
+          "legendFormat": "{{reason}}"
+        }
+      ],
+      "description": "flag-off and shadow are the switches at work. failed and database-unavailable are trouble that nobody saw."
+    },
+    {
+      "id": 6,
+      "title": "5xx answers",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 16,
+        "y": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "expr": "sum by (route, status) (increase(pqp_http_requests_total{status=~\"5..\"}[5m]))",
+          "legendFormat": "{{status}} {{route}}"
+        }
+      ],
+      "description": "What people got."
+    },
+    {
+      "id": 7,
+      "title": "Mean time to answer",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 14
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "expr": "sum by (route) (rate(pqp_http_request_seconds_sum[5m])) / sum by (route) (rate(pqp_http_request_seconds_count[5m]))",
+          "legendFormat": "{{route}}"
+        }
+      ],
+      "description": "Includes Node's time for what was handed on."
+    },
+    {
+      "id": 8,
+      "title": "Memory",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 8,
+        "y": 14
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "expr": "container_memory_working_set_bytes{service=~\"api-.*\"}",
+          "legendFormat": "{{service}}"
+        }
+      ],
+      "description": "Beside the Node replicas. The Rust container may have 256 MB."
+    },
+    {
+      "id": 9,
+      "title": "Processor",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 16,
+        "y": 14
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "expr": "rate(container_cpu_usage_seconds_total{service=~\"api-.*\"}[5m])",
+          "legendFormat": "{{service}}"
+        }
+      ],
+      "description": "In cores. The Rust container may have one."
+    },
+    {
+      "id": 10,
+      "title": "Is it well",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 21
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "expr": "caddy_reverse_proxy_upstreams_healthy{upstream=~\"api-.*\"}",
+          "legendFormat": "Caddy says {{upstream}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "expr": "pqp_node_healthy",
+          "legendFormat": "Rust says {{node}}"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "expr": "pqp_bus_connected",
+          "legendFormat": "bus"
+        }
+      ],
+      "description": "1 is well."
+    },
+    {
+      "id": 11,
+      "title": "Age of the flags",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 8,
+        "y": 21
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "expr": "pqp_flags_age_seconds",
+          "legendFormat": "seconds"
+        }
+      ],
+      "description": "Over 120 and a flip may not reach it."
+    }
+  ]
+}

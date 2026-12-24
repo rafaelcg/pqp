@@ -61,8 +61,8 @@ pub struct App {
     pub nodes: Option<Arc<Nodes>>,
     pub flags: Flags,
     pub bus: Bus,
+    pub metrics: Metrics,
     comparing: Arc<Semaphore>,
-    metrics: Metrics,
     verifier: Verifier,
     anonymous: RateLimiter,
     api: RateLimiter,
@@ -640,6 +640,37 @@ fn empty(status: StatusCode) -> Response<Body> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `api-rust` gets its variables one by one, so a new one that is read here
+    /// and not passed there would silently be its default in production.
+    #[test]
+    fn compose_passes_every_variable_this_binary_reads() {
+        let asked = std::cell::RefCell::new(flag_keys().iter().map(|k| k.to_uppercase()).collect());
+        let note = |name: &str| {
+            let asked: &mut Vec<String> = &mut asked.borrow_mut();
+            asked.push(name.to_owned());
+            matches!(name, "DATABASE_URL" | "CLERK_SECRET_KEY").then(|| "x".to_owned())
+        };
+        Config::from_lookup(note).unwrap();
+
+        let compose = include_str!("../../../../tools/api-host/compose.yaml");
+        let service = compose.split("\n  api-rust:").nth(1).unwrap();
+        let service = service.split("\n  caddy:").next().unwrap();
+        let passed = |name: &String| {
+            service.lines().any(|line| {
+                let line = line.trim().strip_prefix("- ").unwrap_or_default();
+                line.split('=').next() == Some(name)
+            })
+        };
+        // For a laptop and for tests; production refuses or ignores them.
+        const LOCAL: [&str; 3] = ["DEV_AUTH_BYPASS", "CLERK_API_URL", "LISTEN_HOST"];
+        let missing: Vec<_> = asked
+            .into_inner()
+            .into_iter()
+            .filter(|name| !LOCAL.contains(&name.as_str()) && !passed(name))
+            .collect();
+        assert_eq!(missing, Vec::<String>::new());
+    }
 
     #[test]
     fn a_write_that_had_begun_is_never_handed_on() {

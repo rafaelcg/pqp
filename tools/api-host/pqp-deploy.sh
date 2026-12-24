@@ -295,6 +295,14 @@ else
   export COMPOSE_PROFILES="replicas"
   API_SERVICES=(api-a api-b)
 fi
+# The Rust server runs only on a box whose .env names an image for it; see
+# deploy_rust below. In the profile list from here on so that every compose
+# command knows the service (`ps`, `--remove-orphans`). None of them starts it:
+# they all name what they touch.
+RUST_IMAGE_TAG="$(grep -m1 '^RUST_IMAGE_TAG=' "$DEST/.env" 2>/dev/null | cut -d'=' -f2- | tr -d "\"'[:space:]" || true)"
+if [[ -n "$RUST_IMAGE_TAG" ]]; then
+  export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}rust"
+fi
 REPLICA_COUNT=${#API_SERVICES[@]}
 # Printed for the workflow's own "Deploy over SSH" step, which greps this
 # line out of our stdout and threads it through as a step output so the
@@ -448,6 +456,34 @@ if ! wait_healthy worker; then
   echo "worker failed to come up on $TAG" >&2
   exit 1
 fi
+
+# The Rust server, only on a box whose .env names an image for it
+# (docs/plans/RUST_STEP_1_RUNBOOK.md). It never decides whether a deploy
+# succeeds: every request it would have answered is answered by the Node
+# replicas confirmed above, so a Rust image that does not come up is a warning
+# here and an alert in Grafana, and nobody using the app can tell.
+#
+# >>> rust (test-pqp-deploy.sh extracts this block, keep the markers)
+deploy_rust() {
+  local served
+  if [[ -z "$RUST_IMAGE_TAG" ]]; then
+    return 0
+  fi
+  if ! docker compose pull api-rust ||
+    ! docker compose up -d --no-deps api-rust ||
+    ! wait_healthy api-rust; then
+    echo "warning: api-rust did not come up on ${RUST_IMAGE_TAG}; Node keeps answering its routes" >&2
+    return 0
+  fi
+  served="$(curl -fsS --max-time 5 http://127.0.0.1:3013/health 2>/dev/null || true)"
+  if [[ "$served" != *"\"version\":\"${RUST_IMAGE_TAG}\""* ]]; then
+    echo "warning: api-rust is healthy but does not report version ${RUST_IMAGE_TAG}" >&2
+    return 0
+  fi
+  echo "api-rust=${RUST_IMAGE_TAG}"
+}
+# <<< rust
+deploy_rust
 
 # Bring Caddy up if this is the very first run on this box (no container
 # yet), then reload it unconditionally so a Caddyfile that was copied but

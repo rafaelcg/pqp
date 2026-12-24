@@ -226,6 +226,40 @@ mkdir -p "$WORK/opt"
 run_layout
 check "fresh box: caddy/ and caddy/certs/ exist" test -d "$WORK/opt/caddy/certs"
 
+# --- the Rust service --------------------------------------------------------
+sed -n '/^# >>> rust/,/^# <<< rust/p' "$SCRIPT" >"$WORK/rust.sh"
+check "the rust block could be extracted" test -s "$WORK/rust.sh"
+run_rust() { # run_rust <tag> <up: ok|fails> <version it reports>
+  (
+    set -euo pipefail
+    export RUST_IMAGE_TAG="$1" UP="$2" VERSION="$3" CALLS="$WORK/calls"
+    : >"$CALLS"
+    docker() {
+      echo "docker $*" >>"$CALLS"
+      [[ "$2" != up || "$UP" == ok ]]
+    }
+    curl() { echo "{\"ok\":true,\"version\":\"$VERSION\"}"; }
+    wait_healthy() { return 0; }
+    # shellcheck disable=SC1091
+    source "$WORK/rust.sh"
+    deploy_rust
+  ) >"$WORK/out" 2>"$WORK/err"
+}
+run_rust "" ok ""
+check "no RUST_IMAGE_TAG: docker is not called at all" test ! -s "$WORK/calls"
+run_rust abc ok abc
+check "a tag: only api-rust is started" \
+  test "$(grep ' up ' "$WORK/calls")" = "docker compose up -d --no-deps api-rust"
+check "a tag: says which one runs" grep -q '^api-rust=abc$' "$WORK/out"
+check "an image that does not start never fails the deploy" run_rust abc fails abc
+check "an image that does not start: warns" grep -q 'did not come up' "$WORK/err"
+run_rust abc ok other
+check "another version answering: warns" grep -q 'does not report version abc' "$WORK/err"
+check "compose.yaml keeps api-rust behind its profile" \
+  bash -c "sed -n '/^  api-rust:/,/^  caddy:/p' '$HERE/compose.yaml' | grep -A1 'profiles:' | grep -q -- '- rust'"
+check "the Caddyfile does not switch the Rust routes on by itself" \
+  bash -c "! grep -qE '^[[:space:]]*import rust_server_settings' '$HERE/Caddyfile'"
+
 echo
 if ((fails)); then
   echo "$fails check(s) failed"

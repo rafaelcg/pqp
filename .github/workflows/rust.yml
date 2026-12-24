@@ -20,6 +20,8 @@ on:
       - "rust/**"
       - "packages/shared/fixtures/**"
       - "packages/shared/scripts/**"
+      - "tools/api-host/Caddyfile"
+      - "tools/api-host/compose.yaml"
       - ".github/workflows/rust.yml"
   pull_request:
     branches: [main]
@@ -27,6 +29,8 @@ on:
       - "rust/**"
       - "packages/shared/fixtures/**"
       - "packages/shared/scripts/**"
+      - "tools/api-host/Caddyfile"
+      - "tools/api-host/compose.yaml"
       - ".github/workflows/rust.yml"
   workflow_dispatch:
 
@@ -78,12 +82,37 @@ jobs:
       - run: cargo clippy --locked $BACKEND --all-targets -- -D warnings
       - run: cargo test --locked $BACKEND
 
-  # The image is built and started, never pushed.
+  # The image is built and started, never pushed: rust-image.yml does that.
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: compose.yaml and the Caddyfile are valid, Rust switched off and on
+        run: |
+          box=$(mktemp -d)
+          cp -r tools/api-host/compose.yaml "$box"
+          mkdir -p "$box/caddy/certs" && cp tools/api-host/Caddyfile "$box/caddy"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=api.pqp.gg \
+            -keyout "$box/caddy/certs/origin.key" -out "$box/caddy/certs/origin.pem"
+          chmod -R a+rX "$box"
+          validate() {
+            docker run --rm -v "$box/caddy:/etc/caddy:ro" mirror.gcr.io/library/caddy:2 \
+              caddy validate --config /etc/caddy/Caddyfile
+          }
+          validate
+          mkdir "$box/caddy/rust"
+          echo 'import rust_server_settings' > "$box/caddy/rust/server-settings.caddy"
+          validate
+          printf 'APP_IMAGE_TAG=x\nDATABASE_URL=postgres://u:p@h/d\nJAM_SITE_ORIGIN=" "\n' > "$box/.env"
+          cd "$box"
+          # Off: the service is not there to be started. On: it gets what
+          # .env has, and nothing for a name .env does not.
+          if docker compose config --services | grep -x api-rust; then exit 1; fi
+          docker compose --profile rust config --format json |
+            jq -e '.services["api-rust"].environment |
+              .DATABASE_URL == "postgres://u:p@h/d" and .JAM_SITE_ORIGIN == " "
+              and (.CLERK_SECRET_KEY == null)'
       - run: docker build --tag pqp-server-rs rust
       - name: It boots without a database, reports healthy, and drains
         run: |

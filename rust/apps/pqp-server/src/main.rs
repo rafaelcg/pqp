@@ -81,6 +81,9 @@ async fn serve() -> Result<(), String> {
         None => None,
     };
 
+    for route in &routes::ROUTES {
+        app.metrics.declare(route.label);
+    }
     let verified = app.db.verify(&routes::statements()).await?;
     event!(
         "server.start",
