@@ -847,7 +847,7 @@ describeDb("outgoing webhooks", () => {
     ).toBe(200);
   });
 
-  it("does not carry a stored auth value to a different host", async () => {
+  it("does not carry a stored auth value to a different address", async () => {
     const made = await call<{ webhook: OutgoingWebhook }>(
       owner,
       "POST",
@@ -861,6 +861,11 @@ describeDb("outgoing webhooks", () => {
     expect((await call(manager, "PATCH", path, { url: elsewhere })).status).toBe(400);
     expect(
       (await call(manager, "PATCH", path, { url: "http://127.0.0.1:9/other-path" })).status,
+    ).toBe(400);
+    // What the settings form sends when the address did not change.
+    expect(
+      (await call(manager, "PATCH", path, { name: "renamed", url: "http://127.0.0.1:9/hook" }))
+        .status,
     ).toBe(200);
     expect(
       (

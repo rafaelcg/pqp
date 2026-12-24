@@ -834,16 +834,13 @@ export async function updateOutgoingWebhook(
       authName = auth.name;
       authValue = auth.value;
     }
-    // The stored value was typed in for the old host and is never shown again,
-    // so it does not follow the hook to another one.
-    if (
-      authValue !== null &&
-      !body.authHeaderValue &&
-      new URL(url).origin !== new URL(existing.url).origin
-    ) {
+    // The stored value was typed in for the old address and is never shown
+    // again, so it does not follow the hook to another one. The whole address
+    // and not only the host: many receivers share a host and differ by path.
+    if (authValue !== null && !body.authHeaderValue && url !== existing.url) {
       throw new HttpError(
         400,
-        "Enter the auth header value again to send it to a different host.",
+        "Enter the auth header value again to send it to a different address.",
       );
     }
 
