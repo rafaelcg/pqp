@@ -11,9 +11,14 @@ vi.mock("./preferences", () => ({
 import { adoptAppearancePreference, getLook, setRetroLook } from "./appearance";
 import { chooseLook } from "./choose-look";
 import {
+  REDESIGN_FLAG_KEY,
   REDESIGN_STORAGE_KEY,
+  answerRedesignFlag,
+  enterRedesignScope,
   isRedesignOffered,
   isRedesignOn,
+  isRedesignUnsettled,
+  markRedesignAppDrawn,
   redesignFromConfig,
   redesignSwitchKind,
   resetRedesignForTests,
@@ -232,5 +237,58 @@ describe("the redesign toggle", () => {
     expect(redesignFromConfig({ redesign: true })).toBe(true);
     expect(redesignFromConfig({ redesign: "true" })).toBe(false);
     expect(redesignFromConfig({})).toBe(false);
+  });
+
+  describe("the flag's answer, kept for the next load", () => {
+    it("draws with the kept answer before anything is asked", () => {
+      localStorage.setItem(REDESIGN_FLAG_KEY, "1");
+      enterRedesignScope();
+      expect(attr()).toBe(true);
+      expect(isRedesignUnsettled()).toBe(false);
+    });
+
+    it("applies a new answer while the app is still loading", () => {
+      localStorage.setItem(REDESIGN_FLAG_KEY, "0");
+      enterRedesignScope();
+      answerRedesignFlag(true);
+      expect(attr()).toBe(true);
+    });
+
+    it("never moves an app that is on screen, and has the answer next load", () => {
+      localStorage.setItem(REDESIGN_FLAG_KEY, "1");
+      const leave = enterRedesignScope();
+      markRedesignAppDrawn();
+      answerRedesignFlag(false);
+      expect(attr()).toBe(true);
+      leave();
+      enterRedesignScope();
+      expect(attr()).toBe(false);
+    });
+
+    it("keeps the person's own choice above it", () => {
+      localStorage.setItem(REDESIGN_FLAG_KEY, "1");
+      localStorage.setItem(REDESIGN_STORAGE_KEY, "off");
+      enterRedesignScope();
+      expect(attr()).toBe(false);
+    });
+
+    it("is unsettled only on a device that was never told", () => {
+      enterRedesignScope();
+      expect(isRedesignUnsettled()).toBe(true);
+      answerRedesignFlag(false);
+      expect(isRedesignUnsettled()).toBe(false);
+    });
+
+    it("stays out of public pages", () => {
+      localStorage.setItem(REDESIGN_FLAG_KEY, "1");
+      enterRedesignScope()();
+      expect(attr()).toBe(false);
+    });
+
+    it("has the boot script read the same keys", () => {
+      const html = readFileSync("index.html", "utf8");
+      expect(html).toContain(`localStorage.getItem("${REDESIGN_FLAG_KEY}")`);
+      expect(html).toContain(`localStorage.getItem("${REDESIGN_STORAGE_KEY}")`);
+    });
   });
 });

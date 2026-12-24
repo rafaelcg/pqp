@@ -18,7 +18,7 @@ import {
   Users,
   Video,
 } from "lucide-react";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 // Second-screen surfaces: each is its own chunk, fetched when first drawn.
 import {
@@ -901,7 +901,7 @@ import { adoptThemePreference, themeToAdopt } from "@/lib/theme";
 import { isMeshForced } from "@/lib/voice-backend";
 import type { VideoQuality } from "@/lib/video-quality";
 import { cn } from "@/lib/utils";
-import { useRedesign } from "@/lib/redesign";
+import { markRedesignAppDrawn, useRedesign, useRedesignUnsettled } from "@/lib/redesign";
 import { useThreadTakesOver } from "@/lib/thread-layout";
 import { shouldJoinMuted } from "@/lib/join-muted";
 import { setInCall, setWatchingParty } from "@/lib/in-call-state";
@@ -11189,6 +11189,15 @@ function MainAppContent({
     () => (newcomerInviteUserId ? startHintConfig() : undefined),
     [newcomerInviteUserId],
   );
+  // The same answer says which layout this app has (`lib/redesign.ts`). A device
+  // that was never told waits for it behind the boot screen, up to two seconds;
+  // once the app is on screen the layout holds still.
+  const layoutPending = useRedesignUnsettled() && !hintConfigSettled;
+  useLayoutEffect(() => {
+    if (bootstrapReady && !layoutPending) {
+      markRedesignAppDrawn();
+    }
+  }, [bootstrapReady, layoutPending]);
   // "Aparecer no diretório" (`community_listing_nudge`, `lib/community-
   // listing-nudge.ts`): asked once per page for an owner whose room has a
   // public address and no listing. The server picks the room (or none) and
@@ -11810,7 +11819,7 @@ function MainAppContent({
     );
   }
 
-  if (!bootstrapReady) {
+  if (!bootstrapReady || layoutPending) {
     // Jam's own holding state for a visitor from the Jam site, not a chat skeleton.
     return jamArrival ? (
       <JamHoldingScreen handover={jamArrival} />

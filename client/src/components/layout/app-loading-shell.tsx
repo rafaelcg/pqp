@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/lib/i18n";
-import { useRedesign } from "@/lib/redesign";
+import { useRedesign, useRedesignUnsettled } from "@/lib/redesign";
 import { isApiUnreachableMessage } from "@/lib/api";
 import { CaretRight } from "@phosphor-icons/react";
 import { Icon } from "@/components/ui/icon";
@@ -45,8 +45,28 @@ import { cn } from "@/lib/utils";
 export function AppLoadingShell({ label }: { label?: string } = {}) {
   const { t } = useTranslation();
   const redesign = useRedesign();
+  const unsettled = useRedesignUnsettled();
   // The old look names the stage ("Entrando…"); the new one keeps one label.
-  const text = (redesign ? undefined : label) ?? t("app.loading");
+  const text = (redesign || unsettled ? undefined : label) ?? t("app.loading");
+  if (unsettled) {
+    // A device that has never been told which layout is on: no skeleton, since
+    // it would have to be one of the two and might be the wrong one.
+    return (
+      <div
+        data-boot-neutral=""
+        className="flex h-full flex-col items-center justify-center gap-3 bg-ink"
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+        aria-label={text}
+      >
+        <Breu mood="focused" size="sm" motion="working" />
+        <p className="text-[13px] font-semibold text-paper-muted">
+          <BootLabel text={text} />
+        </p>
+      </div>
+    );
+  }
   return (
     <div
       className={cn("relative flex h-full overflow-hidden", FRAME_REDESIGN)}
@@ -182,10 +202,11 @@ export function BootShellHost({ children }: { children: ReactNode }) {
     () => false,
   );
   const redesign = useRedesign();
+  const unsettled = useRedesignUnsettled();
   return (
     <BootShellHostContext.Provider value>
       {children}
-      {held && redesign ? <AppLoadingShell /> : null}
+      {held && (redesign || unsettled) ? <AppLoadingShell /> : null}
     </BootShellHostContext.Provider>
   );
 }
@@ -202,9 +223,11 @@ export function BootShellHost({ children }: { children: ReactNode }) {
 export function BootShellHold({ label }: { label?: string } = {}) {
   const hosted = useContext(BootShellHostContext);
   // The old look draws each stage's own shell in place, with its own label,
-  // as it always did. Only the new look hands the shell to the host.
+  // as it always did. Only the new look, and the boot screen that is
+  // neither, hand the shell to the host.
   const redesign = useRedesign();
-  const viaHost = hosted && redesign;
+  const unsettled = useRedesignUnsettled();
+  const viaHost = hosted && (redesign || unsettled);
   useLayoutEffect(() => {
     if (!viaHost) {
       return;

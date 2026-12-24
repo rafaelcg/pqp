@@ -190,6 +190,11 @@ export function WatchPartyStage({
     }
   }, [captureStream, captureIsPrimary]);
 
+  // The host's status dot (`WatchPartyBarSlot placement="status"`) already owns
+  // the first row of that corner, and with news it is a whole sentence, so on
+  // the host's side the label stands on the row under it.
+  const labelCorner = hostSide ? "left-3 top-10" : "left-3 top-3";
+
   const waiting = state === "holding" || state === "preparing";
   const preparing = state === "preparing";
 
@@ -282,7 +287,7 @@ export function WatchPartyStage({
         {captureIsPrimary && (
           <StageLabel
             title={t("watchParty.presenter.selfMonitorHint")}
-            className="left-3 top-3"
+            className={labelCorner}
           >
             {t("watchParty.presenter.monitorSelf")}
           </StageLabel>
@@ -290,7 +295,7 @@ export function WatchPartyStage({
         {audienceIsPrimary && (
           <StageLabel
             title={t("watchParty.presenter.monitorAudienceHint")}
-            className="left-3 top-3"
+            className={labelCorner}
           >
             {t("watchParty.presenter.monitorAudience")}
           </StageLabel>
