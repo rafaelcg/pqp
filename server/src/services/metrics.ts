@@ -138,6 +138,7 @@ import {
 } from "../lib/db-tx-metrics.js";
 import { attachmentPinMetrics } from "./attachments.js";
 import { readCacheMetrics } from "../lib/read-cache.js";
+import { runWithRoute } from "../lib/route-context.js";
 import { userStats, type UserStatsMetrics } from "./user-stats.js";
 import { callRatingAudioHealthCounts, callRatingSummary } from "./call-ratings.js";
 import { isCommunitiesEnabled } from "./communities.js";
@@ -204,7 +205,8 @@ const CACHE_TTL_MS = 30_000;
  * endpoint is cached for `CACHE_TTL_MS` and read only by an exporter and an
  * operator dashboard, so its own latency is irrelevant; pool safety is what
  * matters. 4 keeps the compute comfortably parallel without threatening the
- * pool even if both replicas race each other.
+ * pool even if both replicas race each other. The pool holds every operator
+ * read to the same width (`operatorReadGate` in `db.ts`), nested or not.
  */
 const METRICS_QUERY_CONCURRENCY = 4;
 
@@ -2183,7 +2185,9 @@ export async function getAdminMetrics(): Promise<AdminMetrics> {
     apps,
   ] = await Promise.all([
     getCachedMetrics(),
-    checkReady(),
+    // Not an operator read: `/ready` can share this very check, and its
+    // Postgres probe is timed, so it must not queue behind the reads here.
+    runWithRoute("ready", checkReady),
     readSfuStats(),
     sfuRegionsReport(),
     getSfuAdmissionSnapshot(),

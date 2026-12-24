@@ -23,6 +23,7 @@ import {
   startStuckCheckoutSweeper,
   stopStuckCheckoutSweeper,
 } from "./lib/pool-checkouts.js";
+import { createAdmissionGate } from "./lib/admission.js";
 import { processRole } from "./lib/process-role.js";
 import {
   createDbBreaker,
@@ -35,7 +36,7 @@ import { HttpError } from "./lib/http.js";
 import { logEvent } from "./lib/log.js";
 import { noteDbQuery } from "./lib/db-tx-metrics.js";
 import { notePoolWait } from "./lib/pool-wait.js";
-import { currentRoute } from "./lib/route-context.js";
+import { currentRoute, isOperatorRead } from "./lib/route-context.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -1085,6 +1086,28 @@ function trackPoolHolds(target: pg.Pool): void {
   };
 }
 
+/**
+ * Every query an operator's read makes, at most four at a time per process.
+ *
+ * `METRICS_QUERY_CONCURRENCY` already said four, but only for one list inside
+ * `GET /api/admin/metrics`. Reads beside that list, and fan-outs inside its
+ * items, went around it: one cold read asked for 21 connections at once, every
+ * time the exporter found the cache expired (2026-12-24). Here nothing can go
+ * around it, however the read is written. Nobody but an operator waits longer.
+ *
+ * Only `pool.query`, never `connect()`: a query always ends and gives its slot
+ * back, so a transaction can hold no slot another one needs.
+ */
+const operatorReadGate = createAdmissionGate({ concurrency: 4, maxWaitMs: 0 });
+
+function boundOperatorReads(target: pg.Pool): void {
+  const query = target.query.bind(target) as (...args: unknown[]) => Promise<unknown>;
+  (target as unknown as { query: unknown }).query = (...args: unknown[]) =>
+    isOperatorRead(currentRoute()) && !shouldRejectDbCall()
+      ? operatorReadGate.run(() => query(...args))
+      : query(...args);
+}
+
 export function getPool(): pg.Pool {
   if (!pool) {
     const connectionString = process.env.DATABASE_URL;
@@ -1148,6 +1171,7 @@ export function getPool(): pg.Pool {
     guardPoolQueries(created);
     // Outermost, and in the caller's own frame: see `lib/pool-hold.ts`.
     trackPoolHolds(created);
+    boundOperatorReads(created);
     // Idle-client errors (Postgres restart, network blip) are emitted on the
     // pool; without a listener they crash the process.
     created.on("error", (error) => {

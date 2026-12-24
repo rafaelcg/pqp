@@ -12,6 +12,7 @@ import { isDatabaseRefusing } from "../db.js";
 import { isEnabled } from "../lib/flags.js";
 import { logEvent, nextConnectionId } from "../lib/log.js";
 import { createRateLimiter, limitFromEnv } from "../lib/rate-limit.js";
+import { runWithRoute } from "../lib/route-context.js";
 import { handleAppSocketClose } from "./apps.js";
 import { handleChatMessage } from "./chat.js";
 import { recordUserCountry } from "../voice/region-audience.js";
@@ -478,7 +479,11 @@ export function handleWsConnection(socket: WebSocket, remoteKey: string) {
         rostersSent = resolve;
       });
       void wsAuthGate
-        .run(() => arriveAuthenticated(authHeader, caps, declaredClient, rostersSent))
+        .run(() =>
+          runWithRoute("ws auth", () =>
+            arriveAuthenticated(authHeader, caps, declaredClient, rostersSent),
+          ),
+        )
         .catch((error: unknown) => {
           console.error("[ws] auth arrival failed:", error);
         })
@@ -517,11 +522,11 @@ export function handleWsConnection(socket: WebSocket, remoteKey: string) {
     }
 
     if (CHAT_MESSAGE_TYPES.has(type)) {
-      await handleChatMessage(session, parsed);
+      await runWithRoute(`ws ${type}`, () => handleChatMessage(session, parsed));
       return;
     }
     if (VOICE_MESSAGE_TYPES.has(type)) {
-      await handleVoiceMessage(session, parsed);
+      await runWithRoute(`ws ${type}`, () => handleVoiceMessage(session, parsed));
     }
   }
 
