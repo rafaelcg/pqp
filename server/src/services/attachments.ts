@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { extname } from "node:path";
 import {
   DEFAULT_MAX_ATTACHMENT_BYTES,
   isGifMediaUrl,
@@ -15,8 +16,10 @@ import {
 import type { PoolClient } from "pg";
 import { getPool } from "../db.js";
 import { isEnabled } from "../lib/flags.js";
+import { logEvent } from "../lib/log.js";
 import { getPreferences } from "./preferences.js";
 import {
+  copyObject,
   deleteObject,
   headObject,
   isStorageConfigured,
@@ -151,6 +154,9 @@ const ORPHAN_GRACE = "1 hour";
 
 /** Rows per sweep. Bounded so one run cannot hold a connection for minutes. */
 const SWEEP_BATCH = 200;
+
+/** One entry per sent file, so this has to outrun an hour of sending. */
+const PINNED_SWEEP_BATCH = 5_000;
 
 /** Mirrors `isGifSearchConfigured`: no storage, no feature, no attach button. */
 export function isAttachmentsConfigured(): boolean {
@@ -578,6 +584,126 @@ async function escalateScanResult(
   }
 }
 
+/** A copy made at send lives here; see `pinUpload`. */
+function pinnedPrefix(channelId: string): string {
+  return `${channelId}/sent/`;
+}
+
+const pinCounters = { copied: 0, refused: 0, totalMs: 0, maxMs: 0 };
+
+/** `attachmentPin` on `GET /api/admin/metrics`, for this process since it started. */
+export function attachmentPinMetrics() {
+  return { ...pinCounters };
+}
+
+/**
+ * Point the row at a copy of the upload before anything judges it.
+ *
+ * The upload URL stays good for its whole TTL, so what was checked at send
+ * could be replaced afterwards. No upload URL was ever signed for the copy.
+ *
+ * The row moves BEFORE the copy, and moving it is the claim: one send wins it,
+ * so one key is only ever written once, and a crash half way leaves the row
+ * naming the new key and `attachment_upload_cleanup` naming the old one. Null
+ * means refused: the copy failed, or another send of this file won.
+ */
+async function pinUpload(row: DbAttachment): Promise<DbAttachment | null> {
+  const from = row.storage_key;
+  if (!from || !isStorageConfigured() || from.startsWith(pinnedPrefix(row.channel_id))) {
+    return row;
+  }
+  // New each time: the same file can be tried again after a failed copy.
+  const key = pinnedPrefix(row.channel_id) + randomUUID() + extname(from);
+  const moved = await moveUpload(row.id, from, key);
+  if (!moved) {
+    return null;
+  }
+  const startedAt = Date.now();
+  try {
+    await copyObject(from, key);
+  } catch (error) {
+    pinCounters.refused += 1;
+    logEvent("attachments.pinFailed", {
+      attachmentId: row.id,
+      ms: Date.now() - startedAt,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    // Back to the upload, so the sender can try again. The copy may still land
+    // after a timeout, which is why its key is queued for deletion too.
+    await moveUpload(row.id, key, from).catch(() => false);
+    return null;
+  }
+  const ms = Date.now() - startedAt;
+  pinCounters.copied += 1;
+  pinCounters.totalMs += ms;
+  pinCounters.maxMs = Math.max(pinCounters.maxMs, ms);
+  return { ...row, storage_key: key };
+}
+
+/** Rename the row's object, and queue the key it leaves for deletion. */
+async function moveUpload(id: string, from: string, to: string): Promise<boolean> {
+  const moved = await getPool().query(
+    `WITH moved AS (
+       UPDATE message_attachments SET storage_key = $3
+        WHERE id = $1 AND storage_key = $2 AND message_id IS NULL
+        RETURNING id
+     )
+     INSERT INTO attachment_upload_cleanup (object_key, delete_after)
+     SELECT $2, NOW() + INTERVAL '${ORPHAN_GRACE}' FROM moved
+     ON CONFLICT (object_key) DO UPDATE SET delete_after = EXCLUDED.delete_after`,
+    [id, from, to],
+  );
+  return (moved.rowCount ?? 0) > 0;
+}
+
+/**
+ * Delete the uploads that were copied at send. Not done at the send itself: an
+ * upload URL still good then could put the object back with nothing naming it.
+ * A key some row names again (a failed copy) is left to that row.
+ */
+export async function sweepPinnedUploads(): Promise<number> {
+  if (!isStorageConfigured()) {
+    return 0;
+  }
+  const due = await getPool().query<{ object_key: string; in_use: boolean }>(
+    `SELECT u.object_key,
+            EXISTS (SELECT 1 FROM message_attachments a
+                     WHERE a.storage_key = u.object_key) AS in_use
+       FROM attachment_upload_cleanup u
+      WHERE u.delete_after < NOW()
+      ORDER BY u.delete_after ASC
+      LIMIT ${PINNED_SWEEP_BATCH}`,
+  );
+  const done: string[] = [];
+  for (let at = 0; at < due.rows.length; at += 20) {
+    await Promise.all(
+      due.rows.slice(at, at + 20).map(async (row) => {
+        try {
+          if (!row.in_use) {
+            await deleteObject(row.object_key);
+          }
+          done.push(row.object_key);
+        } catch (error) {
+          // The entry stays, at the back of the queue, for the next sweep.
+          console.error(
+            `[attachments] could not delete ${row.object_key}:`,
+            error instanceof Error ? error.message : error,
+          );
+        }
+      }),
+    );
+  }
+  await getPool().query(
+    `WITH retry AS (
+       UPDATE attachment_upload_cleanup SET delete_after = NOW()
+        WHERE object_key = ANY($2::text[])
+     )
+     DELETE FROM attachment_upload_cleanup WHERE object_key = ANY($1::text[])`,
+    [done, due.rows.map((row) => row.object_key).filter((key) => !done.includes(key))],
+  );
+  return done.length;
+}
+
 /** A row that exists, belongs to the sender, and has bytes behind it. */
 export interface VerifiedAttachment {
   row: DbAttachment;
@@ -601,7 +727,8 @@ export interface VerifiedAttachment {
  * What that gives up is that the object cannot change between the HEAD and the
  * COMMIT — which was never true anyway, since the presigned PUT stays valid for
  * its own TTL, and which signing `Content-Length` bounds to swapping in a body
- * of identical size.
+ * of identical size. The `attachment_pin_copy` flag closes that: see
+ * `pinUpload`.
  *
  * This is also where image scanning happens, and for the same three reasons
  * spelled out in `content-scan.ts`: no transaction is open, the attachment has
@@ -639,8 +766,9 @@ export async function verifyPendingAttachmentsWithNotes(
     return { verified: [], requestedNotes: 0 };
   }
 
-  const candidates = await getPool().query<DbAttachment>(
-    `SELECT ${ATTACHMENT_COLUMNS}, ${VOICE_COLUMNS}
+  const candidates = await getPool().query<DbAttachment & { server_id: string | null }>(
+    `SELECT ${ATTACHMENT_COLUMNS}, ${VOICE_COLUMNS},
+            (SELECT c.server_id FROM channels c WHERE c.id = a.channel_id) AS server_id
      FROM message_attachments a
      ${VOICE_JOIN}
      WHERE a.id = ANY($1::uuid[])
@@ -656,7 +784,13 @@ export async function verifyPendingAttachmentsWithNotes(
 
   const position = new Map(requested.map((id, index) => [id, index]));
   const verified = await Promise.all(
-    candidates.rows.map(async (row) => {
+    candidates.rows.map(async (candidate) => {
+      const row = isEnabled("attachment_pin_copy", { serverId: candidate.server_id })
+        ? await pinUpload(candidate)
+        : candidate;
+      if (!row) {
+        return { row: candidate, byteSize: null, position: 0 };
+      }
       // Concurrently, because they are two independent round trips to two
       // different places and running them in series would put the scanner's
       // whole timeout budget behind the bucket's. Neither can settle the
@@ -713,7 +847,8 @@ export async function verifyPendingAttachmentsWithNotes(
  * Double-claiming stays impossible without holding a lock across the network:
  * the UPDATE takes the row lock and re-evaluates `message_id IS NULL` under it,
  * so of two messages racing for one attachment the loser simply claims fewer
- * rows.
+ * rows. The key is re-stated too: a row that names another object by now is
+ * not the one that was checked.
  *
  * Returns only what it claimed. Anything that fails is left with a NULL
  * `message_id` for the sweeper, which means a rejected attachment costs the
@@ -735,11 +870,12 @@ export async function claimAttachments(
   const claimed = await client.query<DbAttachment>(
     `UPDATE message_attachments a
      SET message_id = $1, byte_size = claim.byte_size, position = claim.position
-     FROM UNNEST($2::uuid[], $3::bigint[], $4::smallint[], $5::uuid[], $6::uuid[])
-       AS claim(id, byte_size, position, uploader_id, channel_id)
+     FROM UNNEST($2::uuid[], $3::bigint[], $4::smallint[], $5::uuid[], $6::uuid[], $7::text[])
+       AS claim(id, byte_size, position, uploader_id, channel_id, storage_key)
      WHERE a.id = claim.id
        AND a.uploader_id = claim.uploader_id
        AND a.channel_id = claim.channel_id
+       AND a.storage_key IS NOT DISTINCT FROM claim.storage_key
        AND a.message_id IS NULL
      RETURNING ${ATTACHMENT_COLUMNS}`,
     [
@@ -749,6 +885,7 @@ export async function claimAttachments(
       verified.map((entry) => entry.position),
       verified.map((entry) => entry.row.uploader_id),
       verified.map((entry) => entry.row.channel_id),
+      verified.map((entry) => entry.row.storage_key),
     ],
   );
 

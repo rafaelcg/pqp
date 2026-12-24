@@ -557,6 +557,18 @@ export const FEATURE_FLAGS = {
     perServer: true,
     clientVia: "GET /api/voice/config?serverId= (soundboard)",
   },
+  attachment_pin_copy: {
+    description:
+      "Cópia do anexo no envio: a pqp copia o arquivo para um lugar onde quem enviou não consegue mais trocar, e verifica essa cópia antes de publicar (se a cópia falha, o arquivo é recusado; desligado: verifica o próprio upload, como sempre foi).",
+    env: "ATTACHMENT_PIN_COPY",
+    parseEnv: exactTrue,
+    // Off: it adds one storage round trip to every send with a file. One
+    // server first, watching `attachmentPin` on the metrics, then everybody.
+    codeDefault: false,
+    // The one reader is the send, which knows the channel's server (a
+    // conversation reads the global value).
+    perServer: true,
+  },
   custom_bots: {
     description:
       "Bots do servidor: a staff cria um bot com nome, personalidade e conhecimento, e ele responde quando alguém menciona ou responde a ele nos canais escolhidos (a pqp paga o modelo; desligado: a aba some e nenhum bot responde).",

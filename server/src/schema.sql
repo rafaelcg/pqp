@@ -902,6 +902,17 @@ CREATE TABLE IF NOT EXISTS message_attachments (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Uploads that were copied at send (`attachment_pin_copy`) and are to be
+-- deleted once their upload URL can no longer be used. Its own table because
+-- the attachment, its channel or its uploader may be gone by then.
+CREATE TABLE IF NOT EXISTS attachment_upload_cleanup (
+  object_key    TEXT PRIMARY KEY,
+  delete_after  TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_attachment_upload_cleanup_due
+  ON attachment_upload_cleanup (delete_after);
+
 -- The sender's order, recorded at claim time. created_at is mint order, which
 -- is not the same thing: mints are issued concurrently and an image waits on a
 -- decode before it mints, so dropping photo.png then clip.mp4 routinely mints
