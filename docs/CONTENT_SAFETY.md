@@ -1340,7 +1340,11 @@ on. This is the honest list.
    stays valid for its 15-minute TTL and an S3 PUT is an unconditional
    overwrite, so a body of *identical length* can be swapped in after the scan
    and after the claim. This predates scanning (see the note on `presignPut` in
-   `lib/s3.ts`) and scanning does not close it for chat attachments. **Baú
+   `lib/s3.ts`) and scanning does not close it for chat attachments **while
+   the runtime flag `attachment_pin_copy` is off, which is the default**. On,
+   the file is copied to a server-made key first, the copy is what is measured,
+   scanned, posted and quarantined, and the upload is deleted an hour later
+   (`pinUpload` in `services/attachments.ts`). **Baú
    images are closed**: the claim pins them to a server-made key before the
    scan (see "Where the scan runs"). A PUT through the old URL can still
    recreate the original key as a stray object no row names and nothing

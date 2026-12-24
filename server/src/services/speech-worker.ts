@@ -415,7 +415,7 @@ async function runTranscodeJob(job: SpeechJob): Promise<void> {
       // nothing names the object we just PUT, so it is deleted here.
       stats.lostLease += 1;
       await client.query("ROLLBACK");
-      const still = await getPool().query(
+      const still = await client.query(
         `SELECT 1 FROM message_attachment_voice WHERE attachment_id = $1 AND playback_key = $2`,
         [note.attachment_id, key],
       );

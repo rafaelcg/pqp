@@ -902,6 +902,17 @@ CREATE TABLE IF NOT EXISTS message_attachments (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Uploads that were copied at send (`attachment_pin_copy`) and are to be
+-- deleted once their upload URL can no longer be used. Its own table because
+-- the attachment, its channel or its uploader may be gone by then.
+CREATE TABLE IF NOT EXISTS attachment_upload_cleanup (
+  object_key    TEXT PRIMARY KEY,
+  delete_after  TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_attachment_upload_cleanup_due
+  ON attachment_upload_cleanup (delete_after);
+
 -- The sender's order, recorded at claim time. created_at is mint order, which
 -- is not the same thing: mints are issued concurrently and an image waits on a
 -- decode before it mints, so dropping photo.png then clip.mp4 routinely mints
@@ -4591,6 +4602,24 @@ ALTER TABLE hls_sessions ADD COLUMN IF NOT EXISTS video_track_id TEXT;
 -- as a silent camera row until the next reconcile forced a restart to fix
 -- it — see the comment on adoptCameraEgress in hls-egress.ts.
 ALTER TABLE hls_sessions ADD COLUMN IF NOT EXISTS audio_track_id TEXT;
+
+-- Access to a live stream taken away while tokens for it were still good
+-- (`voice/hls-revocation-store.ts`): read at boot, so a restart does not hand
+-- the stream back. Times are the API's clock in milliseconds, the clock the
+-- tokens carry. `only` NULL is everyone, minus `except`. A row is deleted once
+-- every token it could catch has expired. No foreign key: adding one would
+-- lock `channels`, and a row is gone within hours anyway.
+CREATE TABLE IF NOT EXISTS hls_revocations (
+  id               BIGSERIAL PRIMARY KEY,
+  channel_id       UUID NOT NULL,
+  revoked_at_ms    BIGINT NOT NULL,
+  expires_at_ms    BIGINT NOT NULL,
+  only_user_ids    TEXT[],
+  except_user_ids  TEXT[]
+);
+
+CREATE INDEX IF NOT EXISTS idx_hls_revocations_expiry
+  ON hls_revocations (expires_at_ms);
 
 -- The boot reconcile looks a session up by the egress the media server reports.
 CREATE INDEX IF NOT EXISTS idx_hls_sessions_egress

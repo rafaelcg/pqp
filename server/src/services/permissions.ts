@@ -260,8 +260,11 @@ export async function deleteMemberViewOverwrite(
   );
 }
 
-export async function bumpPermissionsVersion(serverId: string): Promise<number> {
-  const result = await getPool().query<{ permissions_version: number }>(
+export async function bumpPermissionsVersion(
+  serverId: string,
+  db: Queryable = getPool(),
+): Promise<number> {
+  const result = await db.query<{ permissions_version: number }>(
     `UPDATE servers
         SET permissions_version = permissions_version + 1
       WHERE id = $1
