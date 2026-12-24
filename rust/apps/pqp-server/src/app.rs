@@ -226,6 +226,14 @@ async fn shadowed(
     request: Request,
 ) -> Response<Body> {
     let response = forward(app, nodes, route.label, "shadow", request).await;
+    if !shadow::is_comparable(response.status()) {
+        return response;
+    }
+    // Before the body is read: only an answer that will be compared is held.
+    let Ok(turn) = app.comparing.clone().try_acquire_owned() else {
+        app.metrics.shadowed(route.label, "skipped");
+        return response;
+    };
     let (parts, body) = response.into_parts();
     // These answers are small lists. Whatever is behind a shadow flag has to be.
     let Ok(body) = axum::body::to_bytes(body, usize::MAX).await else {
@@ -237,19 +245,12 @@ async fn shadowed(
         return app.unavailable(StatusCode::BAD_GATEWAY, ask.origin().as_ref());
     };
     let node = Response::from_parts(parts, body);
-    if shadow::is_comparable(node.status()) {
-        match app.comparing.clone().try_acquire_owned() {
-            Ok(turn) => {
-                let (app, node) = (app.clone(), node.clone());
-                tokio::spawn(async move {
-                    let result = compare(&app, route, ask, node).await;
-                    app.metrics.shadowed(route.label, result);
-                    drop(turn);
-                });
-            }
-            Err(_) => app.metrics.shadowed(route.label, "skipped"),
-        }
-    }
+    let (app, copy) = (app.clone(), node.clone());
+    tokio::spawn(async move {
+        let result = compare(&app, route, ask, copy).await;
+        app.metrics.shadowed(route.label, result);
+        drop(turn);
+    });
     node.map(Body::from)
 }
 
