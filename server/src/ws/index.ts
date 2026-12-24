@@ -62,6 +62,7 @@ export {
   notifyServerRemoved,
   notifyServerOrder,
   applyAutomodEffects,
+  flushClusterPresence,
   postChannelMessage,
   resolveEmbedInBackground,
   startClusterPresenceRefresh,

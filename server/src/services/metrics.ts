@@ -594,6 +594,12 @@ export interface AdminMetrics {
     snapshots: number;
     sockets: number;
     socketsOnDeltas: number;
+    /**
+     * What this instance told the others: whole lists, changes, and requests to
+     * hear a list again. With `presence_lean_fanout` on, `wholeLists` should be
+     * a small fraction of `changes` and `resyncs` close to zero.
+     */
+    cluster: { wholeLists: number; changes: number; resyncs: number };
   };
   /**
    * WHAT HAPPENS WHEN SOMEBODY TRIES TO BE IN A CALL. Server-truth outcome

@@ -89,6 +89,8 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   ws_auth_admission: offWords,
   // New with the flag, so there was no old reader: this is its definition.
   ws_shared_deflate: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
+  presence_lean_fanout: (raw) => raw === "true",
   community_home: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   forward_messages: (raw) => raw === "true",

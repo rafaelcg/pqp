@@ -263,6 +263,14 @@ export const FEATURE_FLAGS = {
     codeDefault: false,
     perServer: false,
   },
+  presence_lean_fanout: {
+    description:
+      "Lista de quem está no canal: manda só o que mudou, entre as máquinas e para os apps, e nada quando nada mudou (desligado: a lista inteira vai para todos de tempos em tempos e cruza as máquinas a cada entrada).",
+    env: "PRESENCE_LEAN_FANOUT",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
   community_home: {
     description: "Baú (Community Home).",
     env: "COMMUNITY_HOME_ENABLED",
