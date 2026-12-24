@@ -57,7 +57,7 @@ export async function insertPoll(
 export async function listPollsForMessages(
   messageIds: string[],
   viewerId?: string,
-  /** Pass the client when the caller holds one: never a second checkout. */
+  /** A transaction's own client, to read a poll that is not committed yet. */
   db: Pick<PoolClient, "query"> = getPool(),
 ): Promise<Map<string, Poll>> {
   const out = new Map<string, Poll>();

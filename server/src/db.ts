@@ -307,6 +307,31 @@ function shouldRejectDbCall(): boolean {
   return isDbBreakerEnabled() && dbBreaker.state() !== "closed";
 }
 
+/** Is every query refused right now, before it is sent? */
+export function isDatabaseRefusing(): boolean {
+  return shouldRejectDbCall();
+}
+
+/**
+ * Did this fail because the database could not be reached in time, as opposed
+ * to a query it answered with an error? The breaker says so itself once it is
+ * open; in the seconds before that, the same outage arrives as a timeout or a
+ * dropped connection. It says nothing about whether a write landed: a caller
+ * that had a COMMIT in flight must not read this as "nothing happened".
+ */
+export function isDatabaseUnreachableError(error: unknown): boolean {
+  if (error instanceof DatabaseUnavailableError || isPoisoningQueryError(error)) {
+    return true;
+  }
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+  return (
+    // Postgres cancelled it: `statement_timeout`.
+    code === "57014" ||
+    // pg-pool: no connection within `connectionTimeoutMillis`.
+    (typeof message === "string" && /timeout exceeded when trying to connect/i.test(message))
+  );
+}
+
 /**
  * Makes every call through `target.query`, `target.connect()` and the
  * `PoolClient.query` of whatever `connect()` hands back — however it was
