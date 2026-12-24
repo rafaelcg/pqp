@@ -51,6 +51,12 @@ const CERTIFICATE_CODE = /CERT|SIGNATURE|ISSUER|HOSTNAME|INVALID_CA|PURPOSE|CHAI
 const CHECK_TIMEOUT_MS = 5_000;
 const RETRY_MS = 30_000;
 
+/** Read the way pg reads it, where `%73slmode` is `sslmode` too. */
+function hasSslParameter(connectionString: string): boolean {
+  const query = connectionString.slice(connectionString.indexOf("?") + 1);
+  return [...new URLSearchParams(query).keys()].some((key) => key.startsWith("ssl"));
+}
+
 /**
  * Why this process must not talk to the database, or null.
  *
@@ -71,7 +77,7 @@ export async function databaseCertificateProblem(
   }
   // pg lets the URL win over the options, so either of these would switch the
   // check off again without a word.
-  if (/[?&](sslmode|ssl|sslrootcert)=/.test(connectionString)) {
+  if (hasSslParameter(connectionString)) {
     return "DATABASE_URL carries ssl parameters, which override DATABASE_CA_CERT; remove them";
   }
   const client = new pg.Client({
