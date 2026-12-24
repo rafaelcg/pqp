@@ -86,6 +86,10 @@ request to Node** and returns that answer. This covers accounts that do not
 exist yet, character tokens and load-test tokens, so Rust does not need to
 create accounts until step 7. Rolling back is one click, with no deploy.
 
+Caddy only notices a Rust process that is down, not one that answers with
+errors. So a **read** that fails inside Rust is forwarded to Node too, and
+counted, with an alert. A **write** never is: it may already have happened.
+
 **Shadow first.** Before a read is switched on, a second flag has Rust send
 Node's answer and compare its own in the background. It counts differences by
 route and logs which field differed, never the contents.
@@ -98,6 +102,9 @@ route and logs which field differed, never the contents.
 - Schema changes follow add, then use, then remove, over separate deploys,
   because either backend may be the older one for a few minutes.
 - Rust's connections come out of the existing `PG_POOL_MAX` budget.
+- Node encrypts its database connection but does not check the server's
+  certificate, and Rust copies that for now. Step 1 should give both the
+  provider's CA and turn the check on.
 
 **The bus.** Rust joins `pqp_cluster` as one more instance and must follow the
 format exactly: `{origin, topic, data}`; `{batch: [...]}`; payloads over 7,000
@@ -108,6 +115,10 @@ order. The wake-up channels for bots, speech jobs and webhooks stay as they are.
 backends briefly has two budgets. That is fine for reads. For writes the group's
 budget is divided when it moves. Rust keeps no caches until it listens to the
 bus topics that clear them.
+
+**One deliberate difference.** When Clerk cannot be reached, Rust keeps using the
+signing keys it already has for up to an hour, and answers 503 without them.
+Node answers 401, which signs people out.
 
 **Differences between the runtimes that have to be handled on purpose:**
 
@@ -142,7 +153,7 @@ and "optional but not null" do not survive it, and those are what break.
 `tools/rust-contract/run.mts` starts both real servers on one scratch database,
 sends each the same request, and compares status, headers and body **byte for
 byte**. Every case also states the status it expects, so two broken servers
-cannot agree. A route Rust serves without both a success and a refusal case
+cannot agree on an error. A route Rust serves without both a success and a refusal case
 fails the run. It covers permissions, forged and expired tokens, CORS, rate
 limits, the database being cut off and restored, and shutdown.
 `mutants.mts` breaks the Rust code in eleven ways and requires every one to be
