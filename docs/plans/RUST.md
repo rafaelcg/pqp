@@ -4,6 +4,12 @@ Written 2026-11-20 against `main` at `af3e1edd6`. Supersedes the plan in #1633.
 Nothing written in Rust runs in production today. This plan says where Rust goes,
 in what order, how each step is proved, and how each step is turned off.
 
+> **2026-12-24: the server part of this plan is superseded.** The owner decided
+> that the whole backend moves to Rust. That work follows
+> [`RUST_BACKEND.md`](./RUST_BACKEND.md); the "No Rust on the API server"
+> non-goal and "What would reopen the server" below are history. The desktop app
+> and the shared client core still follow this file.
+
 ## 1. Goal and non-goals
 
 **Goal.** Put Rust where it buys the kind of gain Discord got from it, and

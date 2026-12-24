@@ -344,7 +344,7 @@ export async function runJamVideoJob(job: SpeechJob): Promise<void> {
         // key), or the job went with its track.
         stats.lostLease += 1;
         await client.query("ROLLBACK");
-        const still = await getPool().query(
+        const still = await client.query(
           `SELECT 1 FROM jam_tracks WHERE id = $1 AND video_mp4_key = $2 AND deleted_at IS NULL`,
           [trackId, key],
         );

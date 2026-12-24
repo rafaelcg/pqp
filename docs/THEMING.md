@@ -250,7 +250,8 @@ the redesign is on, always, and it follows the account to other devices.
   them from the address.
 - Where the runtime flag `redesign` alone is on, every look has the new layout,
   and the switch turns the layout off and on for this device without touching
-  the look, as before.
+  the look. It is called "Layout novo" there. On `pqp`, which only exists in
+  the new layout, off also brings back the look before it, and the switch says so.
 
 `isRedesignOn` in `lib/redesign.ts` is the rule, and the boot script in
 `index.html` repeats it.

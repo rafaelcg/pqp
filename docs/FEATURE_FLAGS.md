@@ -588,6 +588,17 @@ the upload, claim and rename routes
 (403 when off; list and delete stay open). Served as `soundboard` on
 `GET /api/voice/config?serverId=`. See `docs/SOUNDBOARD.md`.
 
+Born as a flag (no old reader): `ATTACHMENT_PIN_COPY`
+(`attachment_pin_copy`, default off, **per server**; a conversation reads the
+global value). On, a file sent in a message is copied to a key no upload URL
+was ever signed for, and the copy is what is checked and posted. A failed
+copy refuses the file, never the message. Read at the send only, so a flip
+reaches the next message and off leaves files already sent where they are.
+Watch `attachmentPin` on `GET /api/admin/metrics` (per process since it
+started: `refused` belongs at zero, `totalMs / copied` is the time added per
+file) and the `attachments.pinFailed` log line. Turn it on only once every
+API instance runs a build that has it.
+
 Born as a flag (no old reader): `VOICE_NOTE_TRANSCRIPTION`
 (`voice_note_transcription`, default off, **per server**), the text under a
 voice note. It sends audio out of Brazil (Cloudflare Workers AI), so it goes
@@ -910,7 +921,9 @@ The flag gives the layout to every look. The person's own switch, Settings >
 Beta > Novo visual or the palette button on the rail (`pqp-redesign` on the
 device), turns it off and on again there. With the flag off that key decides
 nothing: the layout comes with the look `pqp` and the switch moves between
-`pqp` and the look before it (`docs/THEMING.md`, stage 5.6). `?redesign=1` or
+`pqp` and the look before it (`docs/THEMING.md`, stage 5.6). The switch is
+named for what it does: "Layout novo" with the flag on, "Novo visual" (which
+turns on "pqp (novo)") with it off. `?redesign=1` or
 `?redesign=0` on the URL wins over everything until the page is reloaded
 without it (the design council capture uses it). On, `<html>` carries
 `data-redesign` and the `redesign:` Tailwind variant applies. Off, nothing on

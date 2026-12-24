@@ -1,3 +1,4 @@
+import { ownRequest } from "./pool-hold.js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -140,6 +141,7 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   // New with the flag, so there was no old reader: this is its definition.
   voice_notes: (raw) => raw === "true",
   soundboard: (raw) => raw === "true",
+  attachment_pin_copy: (raw) => raw === "true",
   custom_bots: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   bot_test_chat: (raw) => raw === "true",
@@ -514,8 +516,8 @@ describeDb("runtime flags against Postgres", () => {
   it("serialises two first writes to one flag, so the audit's `previous` is true to what happened", async () => {
     await flags.startFeatureFlags();
     await Promise.all([
-      flags.setGlobalFlag("live_hls_voice_track", true, { kind: "dashboard" }),
-      flags.setGlobalFlag("live_hls_voice_track", false, { kind: "dashboard" }),
+      ownRequest(() => flags.setGlobalFlag("live_hls_voice_track", true, { kind: "dashboard" })),
+      ownRequest(() => flags.setGlobalFlag("live_hls_voice_track", false, { kind: "dashboard" })),
     ]);
     const { rows } = await getPool().query<{ previous: boolean | null; next: boolean | null }>(
       `SELECT previous, next FROM feature_flag_audit ORDER BY id`,
@@ -535,7 +537,9 @@ describeDb("runtime flags against Postgres", () => {
       "read_cache",
     ] as const;
     await Promise.all(
-      keys.map((key) => flags.setGlobalFlag(key, key !== "read_cache", { kind: "dashboard" })),
+      keys.map((key) =>
+        ownRequest(() => flags.setGlobalFlag(key, key !== "read_cache", { kind: "dashboard" })),
+      ),
     );
     // Commit order is observable through the row's xmin; with the table-wide
     // lock it must match id order exactly.

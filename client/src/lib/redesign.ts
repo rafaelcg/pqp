@@ -32,7 +32,8 @@ import { isPqpLookUnlocked } from "@/lib/pqp-look";
  * THE SWITCH (`setRedesignChoice`: the rail's palette button, Settings > Beta)
  * moves between `pqp` (novo) and the look used before it. Only where the flag
  * gives the layout to a look that is not `pqp` does it store on or off, as it
- * did before.
+ * did before. Its words follow (`useRedesignSwitchKind`): with the flag on it is
+ * a layout switch and says so, because the colours are picked in Aparência.
  *
  * WHO SEES THE SWITCH (`useRedesignOffered`). Not everybody yet: only with the
  * flag on, after a choice on this device (so whoever tried it can always go
@@ -223,6 +224,28 @@ export function useRedesignSwitchUsed(): boolean {
     () => readRedesignChoice() !== null,
     () => false,
   );
+}
+
+/**
+ * What the switch does right now, so its words can say it:
+ *
+ * - `look`: the flag is off. It moves between `pqp` (novo) and the look before.
+ * - `layout`: the flag gives the layout. It changes the layout on this device
+ *   and leaves the colours alone.
+ * - `layout-of-pqp`: the flag is on and `pqp` is on screen. That look only
+ *   exists in the new layout, so off also brings back the colours before it.
+ */
+export type RedesignSwitchKind = "look" | "layout" | "layout-of-pqp";
+
+export function redesignSwitchKind(): RedesignSwitchKind {
+  if (!flagDefault) {
+    return "look";
+  }
+  return lookBringsRedesign() ? "layout-of-pqp" : "layout";
+}
+
+export function useRedesignSwitchKind(): RedesignSwitchKind {
+  return useSyncExternalStore(subscribe, redesignSwitchKind, () => "look");
 }
 
 /** Test seam. */

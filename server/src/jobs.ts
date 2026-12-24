@@ -28,6 +28,7 @@
 import {
   isAttachmentsConfigured,
   sweepOrphanedAttachments,
+  sweepPinnedUploads,
   sweepQuarantinedAttachments,
 } from "./services/attachments.js";
 import { sweepOrphanedCommunityHomeMedia } from "./services/community-home.js";
@@ -274,6 +275,11 @@ export async function sweepAttachments(): Promise<void> {
     await sweepOrphanedAttachments();
   } catch (error) {
     console.error("[attachments] sweep failed:", error);
+  }
+  try {
+    await sweepPinnedUploads();
+  } catch (error) {
+    console.error("[attachments] upload cleanup failed:", error);
   }
 }
 

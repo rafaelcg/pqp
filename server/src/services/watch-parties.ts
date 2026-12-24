@@ -1,3 +1,4 @@
+import type pg from "pg";
 import {
   hasPermission,
   parsePermissions,
@@ -289,8 +290,10 @@ export function mapWatchParty(
 
 export async function getWatchPartyRow(
   sessionId: string,
+  /** Pass the client when the caller holds one: never a second checkout. */
+  db: Pick<pg.Pool, "query"> = getPool(),
 ): Promise<WatchPartyRow | null> {
-  const result = await getPool().query<WatchPartyRow>(
+  const result = await db.query<WatchPartyRow>(
     `SELECT ${PARTY_SELECT} ${PARTY_FROM} WHERE s.id = $1`,
     [sessionId],
   );
@@ -1182,7 +1185,7 @@ export async function transferWatchPartyHost(
     }
     if (oldHost === newHostId) {
       await client.query("ROLLBACK");
-      const row = await getWatchPartyRow(sessionId);
+      const row = await getWatchPartyRow(sessionId, client);
       if (!row) {
         throw new WatchPartyError("not_found", "Watch party not found");
       }

@@ -63,6 +63,7 @@
  * DRY RUN BY DEFAULT. Without `apply` the same walk runs read-only and reports
  * what each step would do.
  */
+import { outsidePoolHold } from "../lib/pool-hold.js";
 import type { DbUser } from "../db.js";
 import { getPool } from "../db.js";
 import {
@@ -606,7 +607,8 @@ async function withAdvisoryLock<T>(fn: () => Promise<T>): Promise<T> {
       );
     }
     try {
-      return await fn();
+      // Deliberate: one operator script, one holder, a lock held for the run.
+      return await outsidePoolHold(fn);
     } finally {
       await client.query(`SELECT pg_advisory_unlock(hashtext($1))`, [
         ADVISORY_LOCK_KEY,
