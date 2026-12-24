@@ -639,7 +639,10 @@ async function main() {
     }
     for (const { nonce, reason } of chat.rejected) {
       if (inDatabase.has(nonce)) failures.push(`message ${nonce} was refused (${reason}) but is stored`);
-      if (!nonce.includes("-during-")) failures.push(`message ${nonce} was refused (${reason})`);
+      // The only refusal a client retries on, and only the fault excuses it.
+      if (!nonce.includes("-during-") || reason !== "database-unavailable") {
+        failures.push(`message ${nonce} was refused (${reason})`);
+      }
     }
     for (const { nonce } of chat.stored) {
       if (!inDatabase.has(nonce)) failures.push(`message ${nonce} was confirmed but is not stored`);
