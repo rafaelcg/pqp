@@ -138,6 +138,25 @@ describeDb("hls revocations that outlive the process", () => {
     expect(await rows()).toBe(1);
   });
 
+  it.each([
+    ["fails", () => Promise.reject(new Error("down"))],
+    ["hangs", () => new Promise(() => {})],
+  ] as const)("a check that %s cuts nobody off", async (_how, answer) => {
+    const before = Date.now() - 1_000;
+    const real = getPool().query.bind(getPool()) as (...args: unknown[]) => unknown;
+    let down = false;
+    vi.spyOn(getPool(), "query").mockImplementation(((...args: unknown[]) =>
+      String(args[0]).includes("hls_revocations")
+        ? Promise.reject(new Error("down"))
+        : down
+          ? answer()
+          : real(...args)) as never);
+    await boot();
+    down = true;
+    const viewer = "00000000-0000-4000-8000-000000000001";
+    expect(await refused(viewer, before)).toBe(false);
+  });
+
   it("checks each viewer once when the boot read failed, until a read gets through", async () => {
     const before = Date.now() - 1_000;
     const real = getPool().query.bind(getPool());
