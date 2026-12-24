@@ -179,7 +179,7 @@ and off.
 | # | Piece | Size | Risk | Needs | Extra proof | Switch |
 |---|---|---|---|---|---|---|
 | 0 | Foundation, harness, CI | 6k | none live | | done | not routed |
-| 1 | Going live: forwarding, flags, listening to the bus, container, Caddy rule, deploy, dashboard and alerts | 3k | **medium**: touches Caddy | 0 | a rehearsal on staging, including killing Rust under load | flags, all off |
+| 1 | Going live: forwarding, flags, listening to the bus, container, Caddy rule, deploy, dashboard and alerts | 3k | **medium**: touches Caddy | 0 | a local rehearsal, including killing Rust under load | flags, all off |
 | 2 | **First live piece:** roles, invites and bans (read) | 0.5k | low | 1 | shadow | `rust_server_settings` |
 | 3 | Other quiet reads: audit log, configs, emoji, public profile, community and invite pages | 6k | low | 2 | shadow | per group |
 | 4 | Server settings writes: roles, bans, channels, categories, webhooks, import | 12k | medium: permissions | 3, sending on the bus | two-database comparison | per group |
@@ -234,7 +234,7 @@ of the code and most of the difficulty.
 
 | When | Deleted |
 |---|---|
-| A group has been on Rust for everybody for 14 days, with no forwarding and one large watch party in that time | Its Node code, its Node tests, its `rust_*` flags and Node as its Caddy fallback |
+| A group has been on Rust for everybody for 14 days, with no forwarding and one large watch party in that time, and the two-image self-host setup is tested | Its Node code, its Node tests, its `rust_*` flags and Node as its Caddy fallback |
 | After step 5 | The Node worker container |
 | After step 11 | The Node API containers |
 | After step 12 | `server/`, the contract harness, the Node Dockerfile |
@@ -260,19 +260,16 @@ behaviour becomes harness cases, and what remains is read before it is deleted.
 6. **Voice state in parallel.** Node's single thread hides races that Rust will
    not.
 
-## 11. Decisions for the owner
+## 11. Decisions
 
-1. **Is a small settings read acceptable as the first live piece,** instead of
-   chat? Recommended: yes.
-2. **Step 1 changes production's Caddy and deploy.** It needs a go-ahead and a
-   quiet day.
-3. **Features on both sides are written twice** while a group moves. The
-   alternative is freezing the group for that time. Recommended: write twice,
-   and keep groups small.
-4. **Self-hosters.** Today they run one Node process. From the first deletion
-   (after step 2) they would need both images. Recommended: ship both in the
-   compose file, and hold all deletions until that is tested.
-5. **Staging still runs on Fly.** Rehearsing step 1 there needs a small extra
-   app, which may cost a little. The alternative is a local rehearsal only.
-6. **PR #1561** (a Rust voice protocol core, open since November) overlaps with
-   steps 9 and 10. Recommended: leave it unmerged and reuse it then.
+Made on 2026-12-24 by the coordinator, under the owner's mandate.
+
+1. **Settings reads go live first,** not chat.
+2. **Step 1 is built now and reaches production after Christmas,** on a quiet
+   day. The coordinator does the production part. No agent touches production.
+3. **While a group is on both sides, changes are written in both.** Groups stay
+   small.
+4. **The compose file ships both images.** No Node code is deleted until the
+   two-image setup is tested for self-hosters.
+5. **Step 1 is rehearsed locally.** No paid staging app.
+6. **PR #1561 stays unmerged** and is reused in steps 9 and 10.
