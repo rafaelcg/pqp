@@ -37,6 +37,8 @@ export function VoiceChannelStage({
   onDismissError,
   composerHidden,
   stageHidden,
+  picturesInPopout = false,
+  onMinimizeToPopout,
   roomListOnScreen,
   onStopScreenShare,
   onFocusScreenShare,
@@ -97,6 +99,10 @@ export function VoiceChannelStage({
   composerHidden?: boolean;
   /** The video pane is put away; the controls stay in the composer. */
   stageHidden?: boolean;
+  /** See `CallStage.picturesInPopout`. */
+  picturesInPopout?: boolean;
+  /** See `CallStage.onMinimizeToPopout`. */
+  onMinimizeToPopout?: () => void;
   /** See `CallStage`'s prop of the same name. */
   roomListOnScreen?: boolean;
   onStopScreenShare?: () => void;
@@ -164,6 +170,8 @@ export function VoiceChannelStage({
       onDismissError={onDismissError}
       composerHidden={composerHidden}
       stageHidden={stageHidden}
+      picturesInPopout={picturesInPopout}
+      onMinimizeToPopout={onMinimizeToPopout}
       roomListOnScreen={roomListOnScreen}
       onStopScreenShare={onStopScreenShare}
       onFocusScreenShare={onFocusScreenShare}
