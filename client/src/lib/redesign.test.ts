@@ -275,6 +275,9 @@ describe("the redesign toggle", () => {
     it("is unsettled only on a device that was never told", () => {
       enterRedesignScope();
       expect(isRedesignUnsettled()).toBe(true);
+      window.history.replaceState(null, "", "/c/mesa");
+      expect(isRedesignUnsettled()).toBe(false);
+      window.history.replaceState(null, "", "/app");
       answerRedesignFlag(false);
       expect(isRedesignUnsettled()).toBe(false);
     });

@@ -79,12 +79,12 @@ export function isRedesignScope(pathname: string): boolean {
   return pathname === "/app" || pathname.startsWith("/app/");
 }
 
-function startsInScope(): boolean {
+function inScope(): boolean {
   return typeof window !== "undefined" && isRedesignScope(window.location.pathname);
 }
 
 /** The flag as this page draws it. */
-let flagDefault = startsInScope() && readKeptFlag() === true;
+let flagDefault = inScope() && readKeptFlag() === true;
 /** The app itself, not its boot shell, has been on screen since `/app` opened. */
 let appDrawn = false;
 const listeners = new Set<() => void>();
@@ -246,6 +246,8 @@ export function answerRedesignFlag(on: boolean): void {
 /** Whether nothing on this device can say yet which layout to draw. */
 export function isRedesignUnsettled(): boolean {
   return (
+    // The public pages share the loading shell and never have the layout.
+    inScope() &&
     !appDrawn &&
     !flagDefault &&
     readUrlOverride() === null &&

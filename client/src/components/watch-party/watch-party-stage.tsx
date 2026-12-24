@@ -324,7 +324,11 @@ export function WatchPartyStage({
             className={cn(
               "pointer-events-none absolute left-3",
               // Sits below the primary label when there is one.
-              captureIsPrimary || audienceIsPrimary ? "top-11" : "top-3",
+              captureIsPrimary || audienceIsPrimary
+                ? hostSide
+                  ? "top-[4.5rem]"
+                  : "top-11"
+                : "top-3",
             )}
           >
             <LivePill variant="recovering" />

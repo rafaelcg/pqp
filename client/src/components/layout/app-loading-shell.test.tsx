@@ -85,6 +85,7 @@ describe("AppLoadingShell", () => {
 describe("a device never told which layout is on", () => {
   it("draws neither, through the one hosted shell, then the one it is told", async () => {
     localStorage.removeItem(REDESIGN_FLAG_KEY);
+    window.history.replaceState(null, "", "/app");
     const el = await mountShell(
       <BootShellHost>
         <BootShellHold label="Entrando…" />
@@ -96,6 +97,7 @@ describe("a device never told which layout is on", () => {
     act(() => answerRedesignFlag(true));
     expect(el.querySelector("[data-boot-neutral]")).toBeNull();
     expect(el.querySelectorAll('[data-frame="rail"]')).toHaveLength(1);
+    window.history.replaceState(null, "", "/");
   });
 });
 
