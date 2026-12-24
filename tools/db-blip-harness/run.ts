@@ -13,6 +13,21 @@
  *     and after recovery both seats are still in `voice_peers` (with the
  *     registry on, the rows ARE what every roster is built from).
  *
+ *  3. chat is honest about it: a message sent during the fault is answered
+ *     (stored, or refused with a reason the client can retry on) and never
+ *     dropped in silence, none is stored twice, and the first ones sent after
+ *     recovery go through on both machines.
+ *
+ * `BLIP_MODE=slow` runs the same party against a database that answers late
+ * instead of never (`SLOW_MS` each way, so a query costs twice that). Under
+ * the breaker's 750 ms probe budget (the default 300) everything still works,
+ * slowly; over it (try 600) the breaker opens and the same promises as a full
+ * outage apply.
+ *
+ * KNOWN RED (2026-12-24): with the breaker open, promise 3 fails. The timeout
+ * gate in `handleChatMessage` queries before `postChannelMessage`, outside its
+ * `database-unavailable` catch, so the send throws and nobody is answered.
+ *
  * Everything is local and free: the real API (`server/dist`), with
  * `VOICE_REGISTRY=postgres` and `CLUSTER_BUS=postgres` like production,
  * talking to Postgres THROUGH `blackhole-proxy.mjs`; ffmpeg writing a live
@@ -26,7 +41,8 @@
  *
  * Env: HARNESS_PG_URL (an admin URL; the harness creates and drops its own
  * database), BLIP_SECONDS (default 90), WARMUP_SECONDS (default 25),
- * AFTER_SECONDS (default 30).
+ * AFTER_SECONDS (default 30), BLIP_MODE (`unreachable`, the default, or
+ * `slow`), SLOW_MS (default 300, the delay added in each direction).
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -55,6 +71,11 @@ const { chromium } = createRequire(join(REPO, "client", "package.json"))(
 const BLIP_SECONDS = Number(process.env.BLIP_SECONDS ?? 90);
 const WARMUP_SECONDS = Number(process.env.WARMUP_SECONDS ?? 25);
 const AFTER_SECONDS = Number(process.env.AFTER_SECONDS ?? 30);
+const MODE = process.env.BLIP_MODE ?? "unreachable";
+const SLOW_MS = Number(process.env.SLOW_MS ?? 300);
+if (MODE !== "unreachable" && MODE !== "slow") {
+  throw new Error(`BLIP_MODE is "unreachable" or "slow", not "${MODE}"`);
+}
 const ADMIN_URL = process.env.HARNESS_PG_URL;
 if (!ADMIN_URL) {
   throw new Error("HARNESS_PG_URL is required (an admin URL to a LOCAL Postgres)");
@@ -326,6 +347,49 @@ function connectVoice(
   });
 }
 
+// -------------------------------------------------------------------- chat
+
+interface ChatProbe {
+  /** Sends with no answer yet, by nonce: when they went out. */
+  waiting: Map<string, number>;
+  stored: { nonce: string; ms: number }[];
+  rejected: { nonce: string; reason: string; ms: number }[];
+  send(label: string): void;
+}
+
+/** Sends chat on an existing call socket and records how each one is answered. */
+function chatOn(client: VoiceClient, textChannelId: string): ChatProbe {
+  const probe: ChatProbe = {
+    waiting: new Map(),
+    stored: [],
+    rejected: [],
+    send(label) {
+      const nonce = `${client.name}-${label}`;
+      probe.waiting.set(nonce, Date.now());
+      client.ws.send(
+        JSON.stringify({ type: "message-create", channelId: textChannelId, body: nonce, nonce }),
+      );
+    },
+  };
+  client.ws.addEventListener("message", (event) => {
+    const message = JSON.parse(String(event.data));
+    const nonce = message.nonce ?? message.message?.nonce;
+    const sentAt = nonce ? probe.waiting.get(nonce) : undefined;
+    if (sentAt === undefined) return;
+    const ms = Date.now() - sentAt;
+    if (message.type === "message-broadcast") {
+      probe.stored.push({ nonce, ms });
+    } else if (message.type === "message-rejected") {
+      probe.rejected.push({ nonce, reason: String(message.reason), ms });
+    } else {
+      return;
+    }
+    probe.waiting.delete(nonce);
+  });
+  client.ws.send(JSON.stringify({ type: "join-channel", channelId: textChannelId }));
+  return probe;
+}
+
 // ------------------------------------------------------------------ viewer
 
 function startViewerPage(): Promise<() => Promise<void>> {
@@ -415,6 +479,7 @@ async function main() {
   }>("/api/servers", alice, { method: "POST", body: JSON.stringify({ name: "Blip party" }) });
   const serverId = created.server?.id ?? created.id!;
   const voiceChannel = created.channels.find((c) => c.type === "voice")!.id;
+  const textChannel = created.channels.find((c) => c.type === "text")!.id;
   const invite = await api<{ code?: string; invite?: { code: string } }>(
     `/api/servers/${serverId}/invites`,
     alice,
@@ -474,6 +539,10 @@ async function main() {
   };
   log(`call up: alice=${callA.peerId} bob=${callB.peerId}`);
 
+  const chats = [chatOn(callA, textChannel), chatOn(callB, textChannel)];
+  await sleep(500);
+  for (const chat of chats) chat.send("before");
+
   // A viewer.
   const browser = await chromium.launch({ headless: true });
   cleanups.push(() => browser.close());
@@ -500,12 +569,20 @@ async function main() {
 
   // ---- THE BLIP ----
   const blipStart = Date.now();
-  proxy.open();
-  log(`>>> POSTGRES UNREACHABLE for ${BLIP_SECONDS}s`);
+  if (MODE === "slow") {
+    proxy.setDelay(SLOW_MS);
+    log(`>>> POSTGRES SLOW (+${SLOW_MS} ms each way) for ${BLIP_SECONDS}s`);
+  } else {
+    proxy.open();
+    log(`>>> POSTGRES UNREACHABLE for ${BLIP_SECONDS}s`);
+  }
+  let round = 0;
   let last = before.samples.at(-1)!.currentTime;
   let frozenSince: number | null = null;
   let longestFreezeMs = 0;
   while (Date.now() - blipStart < BLIP_SECONDS * 1000) {
+    round += 1;
+    for (const chat of chats) chat.send(`during-${round}`);
     await sleep(5_000);
     const now = await readViewer();
     const sample = now.samples.at(-1)!;
@@ -525,10 +602,17 @@ async function main() {
         `ws alice=${callA.closed ? "CLOSED" : "open"} bob=${callB.closed ? "CLOSED" : "open"}`,
     );
   }
-  proxy.close();
+  if (MODE === "slow") {
+    proxy.setDelay(0);
+  } else {
+    proxy.close();
+  }
   log("<<< POSTGRES BACK");
 
-  await sleep(AFTER_SECONDS * 1000);
+  // The breaker needs a cooldown and two good probes; 15 s is past both.
+  await sleep(15_000);
+  for (const chat of chats) chat.send("after");
+  await sleep(Math.max(5_000, AFTER_SECONDS * 1000 - 15_000));
   const after = await readViewer();
   const played = after.samples.at(-1)!.currentTime - before.samples.at(-1)!.currentTime;
   const wall = (Date.now() - blipStart) / 1000;
@@ -539,9 +623,34 @@ async function main() {
     `SELECT peer_id FROM voice_peers WHERE channel_id = $1`,
     [voiceChannel],
   ).catch(async () => ({ rows: [] as { peer_id: string }[] }));
+  const copies = await db.query<{ body: string; n: number }>(
+    `SELECT body, COUNT(*)::int AS n FROM messages WHERE channel_id = $1 GROUP BY body`,
+    [textChannel],
+  );
   await db.end();
 
   const failures: string[] = [];
+  const inDatabase = new Map(copies.rows.map((row) => [row.body, row.n]));
+  for (const chat of chats) {
+    for (const nonce of chat.waiting.keys()) {
+      failures.push(
+        `message ${nonce} was never answered (${inDatabase.has(nonce) ? "it IS stored" : "not stored"})`,
+      );
+    }
+    for (const { nonce, reason } of chat.rejected) {
+      if (inDatabase.has(nonce)) failures.push(`message ${nonce} was refused (${reason}) but is stored`);
+      if (!nonce.includes("-during-")) failures.push(`message ${nonce} was refused (${reason})`);
+    }
+    for (const { nonce } of chat.stored) {
+      if (!inDatabase.has(nonce)) failures.push(`message ${nonce} was confirmed but is not stored`);
+    }
+    if (!chat.stored.some(({ nonce }) => nonce.endsWith("-after"))) {
+      failures.push("a message sent after recovery did not go through");
+    }
+  }
+  for (const [body, n] of inDatabase) {
+    if (n > 1) failures.push(`message ${body} is stored ${n} times`);
+  }
   if (after.fatal.length > 0) failures.push(`viewer fatal errors: ${after.fatal.join(", ")}`);
   if (after.instances !== 1) failures.push(`viewer rebuilt the player: ${after.instances} instances`);
   if (after.manifestLoads !== 1) failures.push(`viewer reloaded the master ${after.manifestLoads} times`);
@@ -569,6 +678,16 @@ async function main() {
       `peer-left alice=${callA.peerLeft.length} bob=${callB.peerLeft.length}, ` +
       `voice_peers rows=${[...seated].join(",") || "none"}`,
   );
+  for (const [i, chat] of chats.entries()) {
+    const during = chat.stored.filter(({ nonce }) => nonce.includes("-during-"));
+    const reasons = [...new Set(chat.rejected.map(({ reason }) => reason))].join(",");
+    const worst = Math.max(0, ...[...chat.stored, ...chat.rejected].map(({ ms }) => ms));
+    log(
+      `RESULT chat ${i === 0 ? "alice" : "bob"}: sent during the fault ${round}, stored ${during.length}, ` +
+        `refused ${chat.rejected.length}${reasons ? ` (${reasons})` : ""}, ` +
+        `unanswered ${chat.waiting.size}, slowest answer ${worst} ms`,
+    );
+  }
   if (failures.length > 0) {
     log(`FAIL\n  - ${failures.join("\n  - ")}`);
     process.exitCode = 1;
