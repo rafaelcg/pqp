@@ -215,4 +215,80 @@ describeDb("a manager in one channel", () => {
     }
     expect((await call(owner, "DELETE", `/api/webhooks/${incoming.body.webhook.id}`)).status).toBeLessThan(300);
   });
+
+  it("a time-out covers sessions, watch parties and forum posts, but not walking away", async () => {
+    const insert = async (sql: string, values: unknown[]) =>
+      (await getPool().query<{ id: string }>(sql, values)).rows[0]!.id;
+    const session = await insert(
+      `INSERT INTO channel_sessions (channel_id, server_id, title, starts_at, created_by)
+       VALUES ($1, $2, 'Night', NOW() + INTERVAL '1 day', $3) RETURNING id`,
+      [channelId, serverId, manager.id],
+    );
+    const forum = await insert(
+      `INSERT INTO channels (server_id, name, type, position) VALUES ($1, 'forum', 'forum', 9) RETURNING id`,
+      [serverId],
+    );
+    const post = await insert(
+      `INSERT INTO channels (server_id, name, type, position, parent_id)
+       VALUES ($1, 'post', 'thread', 0, $2) RETURNING id`,
+      [serverId, forum],
+    );
+    const rename = () => call(manager, "PATCH", `/api/sessions/${session}`, { title: "Later" });
+    expect((await rename()).status).toBe(200);
+
+    const issued = await call(owner, "POST", `/api/servers/${serverId}/timeouts`, {
+      userId: manager.id,
+      minutes: 60,
+    });
+    expect(issued.status).toBeLessThan(300);
+
+    const party = `/api/watch-parties/${session}`;
+    for (const [method, path, body] of [
+      ["PATCH", `/api/sessions/${session}`, { title: "x" }],
+      ["POST", `/api/sessions/${session}/cancel`, {}],
+      ["PATCH", party, { title: "x" }],
+      ["POST", `${party}/cohosts`, { userId: owner.id }],
+      ["POST", `${party}/host`, { userId: owner.id }],
+      ["DELETE", `/api/forum-posts/${post}`, undefined],
+      ["PATCH", `/api/forum-posts/${post}`, { title: "x" }],
+    ] as const) {
+      const answer = await call<{ error: string }>(manager, method, path, body);
+      expect([answer.status, answer.body.error], path).toEqual([
+        403,
+        expect.stringMatching(/timed out/i),
+      ]);
+    }
+    expect((await call(manager, "POST", `/api/sessions/${session}/remind`)).status).toBeLessThan(300);
+
+    // The two routes that read the body first.
+    const hosted = await insert(
+      `INSERT INTO channel_sessions
+         (channel_id, server_id, title, starts_at, created_by, host_user_id, status)
+       VALUES ($1, $2, 'Party', NOW(), $3, $3, 'live') RETURNING id`,
+      [
+        await insert(
+          `INSERT INTO channels (server_id, name, type, position) VALUES ($1, 'party', 'watch_party', 8) RETURNING id`,
+          [serverId],
+        ),
+        serverId,
+        manager.id,
+      ],
+    );
+    const on = (path: string, body: unknown) =>
+      call<{ error: string }>(manager, "POST", `/api/watch-parties/${hosted}${path}`, body);
+    for (const [path, body] of [
+      ["/state", { state: "live" }],
+      ["/guests", { action: "request" }],
+      ["/guests", { action: "invite", userId: owner.id }],
+      ["/stage", { action: "join" }],
+    ] as const) {
+      const answer = await on(path, body);
+      expect([answer.status, answer.body.error], path).toEqual([
+        403,
+        expect.stringMatching(/timed out/i),
+      ]);
+    }
+    expect((await on("/guests", { action: "leave" })).status).toBe(200);
+    expect((await on("/state", { state: "ended" })).status).toBe(200);
+  });
 });

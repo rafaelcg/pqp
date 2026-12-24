@@ -8963,6 +8963,9 @@ const handleWatchPartyGuestsAction: RouteHandler = async (
       user.id,
       hostSide ? "manageGuests" : "view",
     );
+    if (body.action !== "leave" && body.action !== "withdraw") {
+      await requireNotTimedOutInParty(user.id, row.channel_id);
+    }
     const options = watchPartyOptionsOf(row);
 
     if (hostSide) {
@@ -9188,6 +9191,14 @@ async function requireWatchParty(
     return { ...loaded, role };
   } catch (error) {
     mapWatchPartyError(error);
+  }
+}
+
+/** For the party routes `TIMEOUT_EXEMPT_SUFFIXES` leaves to judge themselves. */
+async function requireNotTimedOutInParty(userId: string, channelId: string): Promise<void> {
+  const timeout = await findTimeoutForChannel(userId, channelId);
+  if (timeout) {
+    throw new Forbidden(timeoutMessage(timeout));
   }
 }
 
@@ -9456,6 +9467,9 @@ router.post(
     // parties here", not "may this person stop THIS party, in THIS state",
     // because the second question has no good answer for a party that is over.
     const loaded = await loadWatchPartyForActor(sessionId!, user.id);
+    if (body.state !== "ended" && body.state !== "cancelled") {
+      await requireNotTimedOutInParty(user.id, loaded.row.channel_id);
+    }
     if (
       isWatchPartyTerminal(loaded.row.status) &&
       (body.state === "ended" || body.state === "cancelled")
@@ -11376,13 +11390,6 @@ router.patch("/api/forum-posts/:postId", async ({ req, user }, { postId }) => {
   const body = updateForumPostSchema.parse(await readJsonBody(req));
   const { perms, isStaff } = await forumPerms(post.server_id, user.id, post.forum_id);
   const isAuthor = post.author_id !== null && post.author_id === user.id;
-
-  // `/api/forum-posts/...` names no server, so the timeout gate in
-  // `handleApi` cannot see it; editing a post is participation.
-  const timeout = await findTimeoutForChannel(user.id, post.forum_id);
-  if (timeout) {
-    throw new Forbidden(timeoutMessage(timeout));
-  }
 
   const authorFields =
     body.title !== undefined ||
