@@ -4,6 +4,11 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  beginPoolHold,
+  holdingPoolClient,
+  noteNestedCheckout,
+} from "./lib/pool-hold.js";
+import {
   clearPoolStats,
   noteRuntimeSample,
   registerPoolStats,
@@ -301,6 +306,31 @@ function currentDbBreakerPoolStats(): { waiting: number } | null {
  */
 function shouldRejectDbCall(): boolean {
   return isDbBreakerEnabled() && dbBreaker.state() !== "closed";
+}
+
+/** Is every query refused right now, before it is sent? */
+export function isDatabaseRefusing(): boolean {
+  return shouldRejectDbCall();
+}
+
+/**
+ * Did this fail because the database could not be reached in time, as opposed
+ * to a query it answered with an error? The breaker says so itself once it is
+ * open; in the seconds before that, the same outage arrives as a timeout or a
+ * dropped connection. It says nothing about whether a write landed: a caller
+ * that had a COMMIT in flight must not read this as "nothing happened".
+ */
+export function isDatabaseUnreachableError(error: unknown): boolean {
+  if (error instanceof DatabaseUnavailableError || isPoisoningQueryError(error)) {
+    return true;
+  }
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+  return (
+    // Postgres cancelled it: `statement_timeout`.
+    code === "57014" ||
+    // pg-pool: no connection within `connectionTimeoutMillis`.
+    (typeof message === "string" && /timeout exceeded when trying to connect/i.test(message))
+  );
 }
 
 /**
@@ -998,6 +1028,49 @@ function measurePoolWaits(target: pg.Pool): void {
   };
 }
 
+/**
+ * Watches for a second checkout while one is held (`lib/pool-hold.ts`). The
+ * callback form of `connect()` is pg-pool's own, from inside `query()`, which
+ * is checked at `query()` and releases by itself.
+ */
+function trackPoolHolds(target: pg.Pool): void {
+  const connect = target.connect.bind(target) as (
+    ...args: unknown[]
+  ) => Promise<pg.PoolClient>;
+  (target as unknown as { connect: unknown }).connect = (...args: unknown[]) => {
+    if (typeof args[0] === "function") {
+      return connect(...args);
+    }
+    if (holdingPoolClient()) {
+      noteNestedCheckout("connect");
+    }
+    const hold = beginPoolHold();
+    return connect().then(
+      (client) => {
+        hold.granted = true;
+        // pg-pool installs a fresh `release` per checkout, so wrap per checkout.
+        const release = client.release.bind(client);
+        client.release = (error?: Error | boolean) => {
+          hold.released = true;
+          release(error);
+        };
+        return client;
+      },
+      (error: unknown) => {
+        hold.released = true;
+        throw error;
+      },
+    );
+  };
+  const query = target.query.bind(target) as (...args: unknown[]) => unknown;
+  (target as unknown as { query: unknown }).query = (...args: unknown[]) => {
+    if (holdingPoolClient()) {
+      noteNestedCheckout("query");
+    }
+    return query(...args);
+  };
+}
+
 export function getPool(): pg.Pool {
   if (!pool) {
     const connectionString = process.env.DATABASE_URL;
@@ -1059,6 +1132,8 @@ export function getPool(): pg.Pool {
     // Wrapping AFTER the metrics assignment above so this becomes the
     // OUTERMOST layer around `created.query` — see the comment there.
     guardPoolQueries(created);
+    // Outermost, and in the caller's own frame: see `lib/pool-hold.ts`.
+    trackPoolHolds(created);
     // Idle-client errors (Postgres restart, network blip) are emitted on the
     // pool; without a listener they crash the process.
     created.on("error", (error) => {

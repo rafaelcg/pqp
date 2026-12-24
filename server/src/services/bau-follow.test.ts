@@ -1,3 +1,4 @@
+import { ownRequest } from "../lib/pool-hold.js";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
@@ -834,18 +835,22 @@ describeDb("Seguir: following a Baú into a channel", () => {
     // The service calls directly: the HTTP helper above shares one signed-in
     // identity, which two simultaneous requests would fight over.
     const [blocked, second] = await Promise.allSettled([
-      removeBauFollower({
-        sourceServerId: qgId,
-        followId: first.body.follow.id,
-        actorId: qgOwner.id,
-        block: true,
-      }),
-      createBauFollow({
-        sourceServerId: qgId,
-        channelId: destOwnerOnlyChannel,
-        rolePingId: null,
-        actorId: alice.id,
-      }),
+      ownRequest(() =>
+        removeBauFollower({
+          sourceServerId: qgId,
+          followId: first.body.follow.id,
+          actorId: qgOwner.id,
+          block: true,
+        }),
+      ),
+      ownRequest(() =>
+        createBauFollow({
+          sourceServerId: qgId,
+          channelId: destOwnerOnlyChannel,
+          rolePingId: null,
+          actorId: alice.id,
+        }),
+      ),
     ]);
     expect(blocked.status).toBe("fulfilled");
     // Whichever ran first, the end state is the same: blocked, and nothing of that server follows.

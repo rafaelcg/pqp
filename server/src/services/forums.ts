@@ -1332,7 +1332,7 @@ export async function createForumPostShell(
       // The nonce is taken: drop the channel row this attempt made and hand
       // back the one that exists.
       await client.query("ROLLBACK");
-      const existing = await getPool().query<{
+      const existing = await client.query<{
         channel_id: string;
         published_at: Date | null;
       }>(
