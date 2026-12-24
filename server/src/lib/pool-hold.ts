@@ -13,8 +13,9 @@
  * WHAT IT DOES NOT SEE: a dedicated `pg.Client`, and a checkout made after an
  * `await` inside a helper that hands the client back to its caller. WHAT IT
  * OVER-REPORTS: work started in parallel with a transaction by the same caller,
- * and background work started while a client is held. The second is what
- * {@link outsidePoolHold} is for.
+ * background work started while a client is held, and whatever a caller does
+ * after a `void f()` whose `f` checked out before its first `await`. The last
+ * two are what {@link outsidePoolHold} is for.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { logEvent } from "./log.js";
@@ -69,9 +70,13 @@ export function beginPoolHold(): PoolHold {
 /**
  * For work that nobody holding the client waits on (a background refresh), and
  * for the rare deliberate case of one holder that cannot deadlock.
+ *
+ * It works both ways: a checkout `fn` makes before its first `await` does not
+ * stay behind in the caller. That is why this is `run` with a finished hold and
+ * not `exit`, which does nothing when no hold is stored.
  */
 export function outsidePoolHold<T>(fn: () => T): T {
-  return holds.exit(fn);
+  return holds.run({ granted: false, released: true, parent: undefined, site: undefined }, fn);
 }
 
 export function noteNestedCheckout(kind: "query" | "connect"): void {
