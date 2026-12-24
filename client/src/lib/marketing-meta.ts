@@ -755,7 +755,7 @@ export const VS_DISCORD_FAQ: Record<
     {
       question: "Como compartilho a tela com som?",
       answer:
-        "No Chrome ou no Edge, compartilha uma aba e marca a opção de compartilhar o áudio da aba. No Windows a tela inteira também leva o som. Tela inteira no Mac, Firefox e Safari não levam som: é limite do navegador.",
+        "No Chrome ou no Edge, compartilha uma aba e marca a opção de compartilhar o áudio da aba. No Windows a tela inteira também leva o som. No navegador do Mac a tela inteira vai sem som, e no Firefox e no Safari também. O app de desktop manda o som do computador no Windows 11, no macOS 14.2 ou mais novo e no Linux.",
     },
     {
       question: "O pqp é grátis mesmo? Qual é a pegadinha?",
@@ -777,7 +777,7 @@ export const VS_DISCORD_FAQ: Record<
     {
       question: "How do I share a screen with sound?",
       answer:
-        "In Chrome or Edge, share a tab and tick the option to share the tab's audio. On Windows a whole screen carries sound too. A whole screen on a Mac, Firefox and Safari do not carry sound: that is a browser limit.",
+        "In Chrome or Edge, share a tab and tick the option to share the tab's audio. On Windows a whole screen carries sound too. In the browser, a whole screen on a Mac has no sound, and neither do Firefox and Safari. The desktop app sends the computer's sound on Windows 11, macOS 14.2 or newer and Linux.",
     },
     {
       question: "Is pqp really free? What's the catch?",
@@ -799,7 +799,7 @@ export const VS_DISCORD_FAQ: Record<
     {
       question: "¿Cómo comparto la pantalla con sonido?",
       answer:
-        "En Chrome o Edge, comparte una pestaña y activa la opción de compartir el audio de la pestaña. En Windows la pantalla completa también lleva el sonido. La pantalla completa en Mac, Firefox y Safari no llevan sonido: es un límite del navegador.",
+        "En Chrome o Edge, comparte una pestaña y activa la opción de compartir el audio de la pestaña. En Windows la pantalla completa también lleva el sonido. En el navegador, la pantalla completa en Mac va sin sonido, y en Firefox y Safari también. La app de escritorio manda el sonido de la computadora en Windows 11, macOS 14.2 o más nuevo y Linux.",
     },
     {
       question: "¿pqp de verdad es gratis? ¿Cuál es el truco?",
@@ -823,7 +823,7 @@ export const TELA_FAQ: Record<
     {
       question: "O som do que eu compartilho vai junto?",
       answer:
-        "Vai no Chrome e no Edge: ao compartilhar uma aba, marca a opção de compartilhar o áudio. No Windows a tela inteira também leva o som. Tela inteira no Mac, Firefox e Safari não levam som, é limite do navegador.",
+        "Vai no Chrome e no Edge: ao compartilhar uma aba, marca a opção de compartilhar o áudio. No Windows a tela inteira também leva o som. No navegador do Mac a tela inteira vai sem som, e no Firefox e no Safari também. O app de desktop manda o som do computador no Windows 11, no macOS 14.2 ou mais novo e no Linux.",
     },
     {
       question: "Precisa baixar alguma coisa?",
@@ -833,7 +833,7 @@ export const TELA_FAQ: Record<
     {
       question: "Quantas pessoas podem compartilhar tela numa sala?",
       answer:
-        "Duas ao mesmo tempo nas salas menores e quatro nas grandes, lado a lado, e cada uma com o seu botão de tela cheia. Na voz cabe a galera toda: já rodou watch party com mais de cem pessoas na mesma sala.",
+        "Numa call direta, duas ao mesmo tempo. No servidor de voz, pra onde vão as salas maiores, não tem número fixo. Cada tela tem o seu botão de tela cheia. Na voz cabe a galera toda: já rodou watch party com mais de cem pessoas na mesma sala.",
     },
     {
       question: "É de graça?",
@@ -855,7 +855,7 @@ export const TELA_FAQ: Record<
     {
       question: "Does the sound of what I share go along?",
       answer:
-        "It does in Chrome and Edge: when you share a tab, tick the option to share the audio. On Windows a whole screen carries sound too. A whole screen on a Mac, Firefox and Safari do not carry sound, which is a browser limit.",
+        "It does in Chrome and Edge: when you share a tab, tick the option to share the audio. On Windows a whole screen carries sound too. In the browser, a whole screen on a Mac has no sound, and neither do Firefox and Safari. The desktop app sends the computer's sound on Windows 11, macOS 14.2 or newer and Linux.",
     },
     {
       question: "Do I need to download anything?",
@@ -865,7 +865,7 @@ export const TELA_FAQ: Record<
     {
       question: "How many people can share a screen in one room?",
       answer:
-        "Two at the same time in smaller rooms and four in big ones, side by side, and each one has its own fullscreen button. Voice holds the whole room: one has already run a watch party with more than a hundred people in it.",
+        "Two at the same time in a direct call. On the voice server, where bigger rooms go, there is no fixed number. Each screen has its own fullscreen button. Voice holds the whole room: one has already run a watch party with more than a hundred people in it.",
     },
     {
       question: "Is it free?",
@@ -887,7 +887,7 @@ export const TELA_FAQ: Record<
     {
       question: "¿Se escucha el sonido de lo que comparto?",
       answer:
-        "Sí, en Chrome o en Edge: cuando compartes una pestaña, activa la opción de compartir el audio. En Windows la pantalla completa también lleva el sonido. La pantalla completa en Mac, Firefox y Safari no llevan sonido, es un límite del navegador.",
+        "Sí, en Chrome o en Edge: cuando compartes una pestaña, activa la opción de compartir el audio. En Windows la pantalla completa también lleva el sonido. En el navegador, la pantalla completa en Mac va sin sonido, y en Firefox y Safari también. La app de escritorio manda el sonido de la computadora en Windows 11, macOS 14.2 o más nuevo y Linux.",
     },
     {
       question: "¿Tengo que descargar algo?",
@@ -897,7 +897,7 @@ export const TELA_FAQ: Record<
     {
       question: "¿Cuántas personas pueden compartir pantalla en una sala?",
       answer:
-        "Dos al mismo tiempo en las salas más chicas y cuatro en las grandes, lado a lado, y cada una con su propio botón de pantalla completa. En la voz cabe toda la sala: ya hubo una watch party con más de cien personas.",
+        "En una llamada directa, dos al mismo tiempo. En el servidor de voz, adonde van las salas más grandes, no hay un número fijo. Cada pantalla tiene su botón de pantalla completa. En la voz cabe toda la sala: ya hubo una watch party con más de cien personas.",
     },
     {
       question: "¿Es gratis?",
@@ -936,7 +936,7 @@ export const COMPARE_FAQ: Record<
     {
       question: "Qual dessas alternativas compartilha a tela com som?",
       answer:
-        "O pqp leva o som da aba no Chrome e no Edge, e o da tela inteira no Windows. O Stoat tem a opção Compartilhar áudio. O TeamSpeak 6 tem ajuste de áudio no compartilhamento, que está em beta. Os huddles do Slack deixam levar o áudio do sistema no desktop. Do Discord não conseguimos verificar: a central de ajuda não abriu pra gente em 16 de outubro de 2026.",
+        "O pqp leva o som da aba no Chrome e no Edge, e o da tela inteira no Windows; o app de desktop também manda o som do computador no macOS 14.2 ou mais novo e no Linux. O Stoat tem a opção Compartilhar áudio. O TeamSpeak 6 tem ajuste de áudio no compartilhamento, que está em beta. Os huddles do Slack deixam levar o áudio do sistema no desktop. Do Discord não conseguimos verificar: a central de ajuda não abriu pra gente em 16 de outubro de 2026.",
     },
     {
       question: "Alguma importa o layout de um servidor do Discord?",
@@ -958,7 +958,7 @@ export const COMPARE_FAQ: Record<
     {
       question: "Which of these alternatives shares the screen with sound?",
       answer:
-        "pqp carries tab sound in Chrome and Edge, and whole-screen sound on Windows. Stoat has a Share Audio option. TeamSpeak 6 has an audio setting in its sharing, which is in beta. Slack huddles let you share system audio on desktop. For Discord we could not verify: its help center would not open for us on 16 October 2026.",
+        "pqp carries tab sound in Chrome and Edge, and whole-screen sound on Windows; its desktop app also sends the computer's sound on macOS 14.2 or newer and Linux. Stoat has a Share Audio option. TeamSpeak 6 has an audio setting in its sharing, which is in beta. Slack huddles let you share system audio on desktop. For Discord we could not verify: its help center would not open for us on 16 October 2026.",
     },
     {
       question: "Does any of them import a Discord server's layout?",
@@ -980,7 +980,7 @@ export const COMPARE_FAQ: Record<
     {
       question: "¿Cuál de estas alternativas comparte la pantalla con sonido?",
       answer:
-        "pqp lleva el sonido de la pestaña en Chrome y Edge, y el de la pantalla completa en Windows. Stoat tiene la opción Compartir audio. TeamSpeak 6 tiene un ajuste de audio al compartir, que está en beta. Los huddles de Slack permiten llevar el audio del sistema en el escritorio. De Discord no pudimos verificar: su centro de ayuda no nos abrió el 16 de octubre de 2026.",
+        "pqp lleva el sonido de la pestaña en Chrome y Edge, y el de la pantalla completa en Windows; su app de escritorio también manda el sonido de la computadora en macOS 14.2 o más nuevo y Linux. Stoat tiene la opción Compartir audio. TeamSpeak 6 tiene un ajuste de audio al compartir, que está en beta. Los huddles de Slack permiten llevar el audio del sistema en el escritorio. De Discord no pudimos verificar: su centro de ayuda no nos abrió el 16 de octubre de 2026.",
     },
     {
       question: "¿Alguna importa el layout de un servidor de Discord?",
@@ -1013,7 +1013,7 @@ export const VEM_FAQ: Record<
     {
       question: "Isso é seguro?",
       answer:
-        "É um site: não instala nada. Chamada em DM e em servidor pequeno é direta entre as pessoas; em servidor maior ela passa por um servidor de voz nosso, em São Paulo, Miami ou Londres, o mais perto de onde está a maioria do pessoal daquele servidor. A tua conta mora no nosso servidor em São Paulo. Tu apaga a conta de dentro do app e exporta os teus dados quando quiser. Bloqueio, denúncia e automod existem. O código é público se tu quiser olhar, e não precisa ler pra usar. O pqp é pra maiores de 18.",
+        "É um site: não instala nada. Chamada em DM é direta entre as pessoas, e call pequena em servidor pequeno também. O resto passa por um servidor de voz nosso, em São Paulo, Miami ou Londres, o mais perto de onde está a maioria do pessoal daquele servidor. A tua conta mora no nosso servidor em São Paulo. Tu apaga a conta de dentro do app e exporta os teus dados quando quiser. Bloqueio, denúncia e automod existem. O código é público se tu quiser olhar, e não precisa ler pra usar. O pqp é pra maiores de 18.",
     },
     {
       question: "É de graça mesmo? Qual é a pegadinha?",
@@ -1055,7 +1055,7 @@ export const VEM_FAQ: Record<
     {
       question: "Is it safe?",
       answer:
-        "It is a website: nothing to install. Calls in DMs and small servers go direct between people; bigger servers relay through a voice server we run, in São Paulo, Miami or London, whichever is closest to where most of that server's people are. Your account lives on our server in São Paulo. You delete your account from inside the app and export your data whenever you want. Blocking, reports and automod exist. The code is public if you want to look, and you don't need to read it to use it. pqp is for adults, 18 and over.",
+        "It is a website: nothing to install. DM calls go direct between people, and so do small calls in small servers. The rest go through a voice server we run, in São Paulo, Miami or London, whichever is closest to where most of that server's people are. Your account lives on our server in São Paulo. You delete your account from inside the app and export your data whenever you want. Blocking, reports and automod exist. The code is public if you want to look, and you don't need to read it to use it. pqp is for adults, 18 and over.",
     },
     {
       question: "Is it really free? What's the catch?",
@@ -1097,7 +1097,7 @@ export const VEM_FAQ: Record<
     {
       question: "¿Es seguro?",
       answer:
-        "Es un sitio web: no instalas nada. Las llamadas de mensajes directos y de servidores chicos son directas entre las personas; en los servidores más grandes pasan por un servidor de voz nuestro, en São Paulo, Miami o Londres, el más cercano a donde está la mayoría de la gente de ese servidor. Tu cuenta vive en nuestro servidor en São Paulo. Borras tu cuenta desde la app y exportas tus datos cuando quieras. Hay bloqueo, reportes y automod. El código es público si quieres echarle un ojo, y no necesitas leerlo para usarlo. pqp es para mayores de 18.",
+        "Es un sitio web: no instalas nada. Las llamadas de mensajes directos son directas entre las personas, y las llamadas chicas de servidores chicos también. El resto pasa por un servidor de voz nuestro, en São Paulo, Miami o Londres, el más cercano a donde está la mayoría de la gente de ese servidor. Tu cuenta vive en nuestro servidor en São Paulo. Borras tu cuenta desde la app y exportas tus datos cuando quieras. Hay bloqueo, reportes y automod. El código es público si quieres echarle un ojo, y no necesitas leerlo para usarlo. pqp es para mayores de 18.",
     },
     {
       question: "¿De verdad es gratis? ¿Cuál es el truco?",
@@ -1153,7 +1153,7 @@ export const STREAMERS_FAQ: Record<
     {
       question: "Como o que eu vou mostrar entra na sessão?",
       answer:
-        "Pelo compartilhamento de tela, como numa call. No Chrome ou no Edge, compartilha uma aba e marca a opção de compartilhar o áudio da aba, que é o que leva o som pra quem assiste. No Mac, só a aba leva o som.",
+        "Pelo compartilhamento de tela, como numa call. No Chrome ou no Edge, compartilha uma aba e marca a opção de compartilhar o áudio da aba, que é o que leva o som pra quem assiste. No navegador do Mac, só a aba leva o som; o app de desktop também manda o som do computador no macOS 14.2 ou mais novo.",
     },
     {
       question: "Faço live na Twitch ao mesmo tempo. Como acerto o OBS?",
@@ -1190,7 +1190,7 @@ export const STREAMERS_FAQ: Record<
     {
       question: "How does what I show get into the session?",
       answer:
-        "Through screen sharing, the same as in a call. In Chrome or Edge, share a tab and tick the option to share the tab's audio, which is what carries the sound to the people watching. On a Mac, only a tab carries sound.",
+        "Through screen sharing, the same as in a call. In Chrome or Edge, share a tab and tick the option to share the tab's audio, which is what carries the sound to the people watching. In a Mac browser only a tab carries sound; the desktop app also sends the computer's sound on macOS 14.2 or newer.",
     },
     {
       question: "I stream on Twitch at the same time. How do I set up OBS?",
@@ -1227,7 +1227,7 @@ export const STREAMERS_FAQ: Record<
     {
       question: "¿Cómo entra a la sesión lo que voy a mostrar?",
       answer:
-        "Con compartir pantalla, igual que en una llamada. En Chrome o en Edge, comparte una pestaña y activa la opción de compartir el audio de la pestaña, que es lo que lleva el sonido a quien mira. En Mac, solo la pestaña lleva el sonido.",
+        "Con compartir pantalla, igual que en una llamada. En Chrome o en Edge, comparte una pestaña y activa la opción de compartir el audio de la pestaña, que es lo que lleva el sonido a quien mira. En el navegador de Mac, solo la pestaña lleva el sonido; la app de escritorio también manda el sonido de la computadora en macOS 14.2 o más nuevo.",
     },
     {
       question: "Hago stream en Twitch al mismo tiempo. ¿Cómo configuro OBS?",

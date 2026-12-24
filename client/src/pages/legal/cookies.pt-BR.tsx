@@ -13,7 +13,7 @@ import type { LegalDocument } from "./document";
 export const cookiesPtBr: LegalDocument = {
   locale: "pt-BR",
   path: "/cookies",
-  title: "Aviso de cookies — pqp",
+  title: "Aviso de cookies · pqp",
   description:
     "Exatamente quais cookies, chaves de armazenamento local e caches o pqp.gg coloca no seu dispositivo, e quais terceiros o seu navegador contata.",
   heading: "Aviso de cookies",

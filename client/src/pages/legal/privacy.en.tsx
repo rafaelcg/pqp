@@ -7,7 +7,7 @@ import type { LegalDocument } from "./document";
 export const privacyEn: LegalDocument = {
   locale: "en",
   path: "/privacy",
-  title: "Privacy Policy — pqp",
+  title: "Privacy Policy · pqp",
   description:
     "How pqp.gg handles personal data: what we collect, our legal bases, where it is processed, retention, and your rights under the LGPD and UK data protection law.",
   heading: "Privacy Policy",
