@@ -34,6 +34,10 @@ export const LIMITS = {
   /** During a fault, percentage points of requests not answered properly. */
   refused: { times: 1, plus: 5, why: "a fault hits a few more or fewer requests from run to run" },
   longestWait: { times: 1.25, plus: 1_000, why: "timeouts are whole seconds; one second either way is where the run was cut" },
+  // Added AFTER the first trial run, which showed that the list had nothing
+  // about it and that Rust did worse here. The only limit that is not older
+  // than the numbers.
+  typicalWait: { times: 1.25, plus: 100, why: "a slow database is a slow app for everybody; a tenth of a second is what one notices" },
   recovery: { times: 1, plus: 3_000, why: "Caddy looks at a server every 2 to 5 seconds, so 3 is chance" },
 } satisfies Record<string, Limit>;
 

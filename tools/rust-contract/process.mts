@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { request } from "node:http";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { dirname, join } from "node:path";
+import { Transform } from "node:stream";
 import { fileURLToPath } from "node:url";
 
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -139,11 +140,13 @@ export async function readMetrics(port: number) {
 /**
  * A TCP relay to Postgres that can break for whoever is behind it. `cut` closes
  * every connection and refuses new ones; `silent` keeps them open and moves
- * nothing, which is what a lost network looks like.
+ * nothing, which is what a lost network looks like; `slow` adds `SLOW_MS` to
+ * every reply.
  */
+export const SLOW_MS = 300;
 export async function startRelay(target: URL) {
   const sockets = new Set<Socket>();
-  let state: "up" | "cut" | "silent" = "up";
+  let state: "up" | "cut" | "silent" | "slow" = "up";
   const server = createServer((inbound) => {
     if (state === "cut") {
       inbound.destroy();
@@ -157,7 +160,17 @@ export async function startRelay(target: URL) {
         sockets.delete(from);
         to.destroy();
       });
-      from.pipe(to);
+      if (from === outbound) {
+        const late = new Transform({
+          transform(chunk, _, done) {
+            if (state === "slow") setTimeout(done, SLOW_MS, null, chunk);
+            else done(null, chunk);
+          },
+        });
+        from.pipe(late).pipe(to);
+      } else {
+        from.pipe(to);
+      }
       if (state === "silent") from.pause();
     }
   });

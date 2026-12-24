@@ -1,0 +1,733 @@
+/**
+ * THE EVAL: may Rust answer this group of endpoints yet?
+ *
+ *   pnpm --filter @pqp/shared build && pnpm --filter @pqp/server build
+ *   cargo build --release --manifest-path rust/Cargo.toml -p pqp-server
+ *   node tools/rust-contract/eval.mts settings
+ *
+ *     --only answers,bugs,speed,failure   some of the four parts; no verdict then
+ *     --rounds 5   --out file.json   --wait 15  (minutes, for a quiet machine)
+ *     --rust-pool 8     Rust with another pool than Node's
+ *     --against-itself  Node in both seats: what is left is the noise
+ *
+ * Four parts: the same ANSWERS (`run.mts`), the planted BUGS that prove the
+ * comparison sees something (`mutants.mts`), SPEED and what it costs, and
+ * FAILURE. The limits, and why, are in `eval-limits.mts`; the groups are in
+ * `eval-groups.mts`.
+ *
+ * Fair: production builds, Node with NODE_ENV=production, one Postgres and one set of
+ * rows, the same pool size, limiters and token checks on both, every cache on.
+ * Rust gets one worker thread, because compose gives it one core; Node is the
+ * one process it always is. Every round starts new processes and warms them up,
+ * and within a round the two take turns, level by level.
+ *
+ * It starts its own Postgres in a temporary folder, on free ports, and leaves
+ * nothing behind. `PG_BIN` names other binaries. It needs `caddy` and `openssl`.
+ */
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { Agent, request as httpsRequest } from "node:https";
+import { createRequire } from "node:module";
+import { cpus, tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { makeCertificate, writeCaddyfile } from "./caddy.mts";
+import { CLERK_SECRET, startClerk } from "./clerk.mts";
+import { GROUPS, tokenOf } from "./eval-groups.mts";
+import {
+  BUSY_BEFORE,
+  GENERATOR_BUSY,
+  judge,
+  LIMITS,
+  LONGEST_WHEN_KILLED_MS,
+  median,
+  MEMORY_CEILING_MB,
+  WRONG_UNDER_LOAD,
+  WRONG_WHEN_KILLED,
+  type Judged,
+  type Limit,
+} from "./eval-limits.mts";
+import { drive } from "./eval-load.mts";
+import {
+  blankedDotenv,
+  freePort,
+  launch,
+  REPO,
+  running,
+  send,
+  sleep,
+  SLOW_MS,
+  start,
+  startRelay,
+  until,
+  type Api,
+} from "./process.mts";
+
+const { Client } = createRequire(join(REPO, "server/package.json"))("pg") as typeof import("pg");
+const option = (name: string) => {
+  const at = process.argv.indexOf(`--${name}`);
+  return at > 0 ? process.argv[at + 1] : undefined;
+};
+const group = GROUPS[process.argv[2] ?? ""];
+if (!group) throw new Error(`which group? ${Object.keys(GROUPS).join(", ")}`);
+const PARTS = option("only")?.split(",") ?? ["answers", "bugs", "speed", "failure"];
+const ROUNDS = Number(option("rounds") ?? 5);
+const AGAINST_ITSELF = process.argv.includes("--against-itself");
+/** What each API replica has in production (docs/DB_RUNBOOK.md §3). */
+const POOL = 32;
+const RUST_POOL = Number(option("rust-pool") ?? POOL);
+const RUST = process.env.PQP_SERVER_BIN ?? join(REPO, "rust/target/release/pqp-server");
+const PRELOAD = join(REPO, "tools/rust-contract/clerk-preload.mjs");
+
+/** Minutes to wait, in all, for other work on this machine to finish. */
+const PATIENCE = Number(option("wait") ?? 15);
+setTimeout(() => {
+  console.error("too long: giving up");
+  process.exit(2);
+}, (60 + PATIENCE) * 60_000).unref();
+
+// -------------------------------------------------------------- the database
+
+const DIR = mkdtempSync(join(tmpdir(), "pqp-eval-"));
+const PG_BIN = process.env.PG_BIN ?? "/opt/homebrew/opt/postgresql@17/bin";
+const pg = (bin: string, ...args: string[]) => execFileSync(join(PG_BIN, bin), args, { stdio: "ignore" });
+const pgPort = await freePort();
+const DATA = join(DIR, "pg");
+process.on("exit", () => {
+  for (const api of running) api.child.kill("SIGKILL");
+  try {
+    pg("pg_ctl", "-D", DATA, "-m", "immediate", "stop");
+  } catch {
+    // It never started.
+  }
+  rmSync(DIR, { recursive: true, force: true });
+});
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => process.exit(130));
+
+pg("initdb", "-D", DATA, "-U", "eval", "--auth=trust", "-E", "UTF8", "--locale=C");
+appendFileSync(
+  join(DATA, "postgresql.conf"),
+  `port=${pgPort}\nlisten_addresses='127.0.0.1'\nunix_socket_directories=''\nmax_connections=300\n` +
+    `shared_buffers=256MB\nautovacuum=off\nshared_preload_libraries='pg_stat_statements'\n`,
+);
+pg("pg_ctl", "-D", DATA, "-l", join(DIR, "pg.log"), "-w", "start");
+const pgPid = Number(readFileSync(join(DATA, "postmaster.pid"), "utf8").split("\n")[0]);
+const pgUrl = (user: string, database: string) => `postgres://${user}@127.0.0.1:${pgPort}/${database}`;
+
+// --------------------------------------------------------------- the servers
+
+const clerk = await startClerk();
+const LIMITERS = ["ANON", "API", "SOCKET", "WRITE", "OPERATOR"];
+const environment = {
+  ...blankedDotenv(),
+  NODE_ENV: "production",
+  LISTEN_HOST: "127.0.0.1",
+  CLERK_SECRET_KEY: CLERK_SECRET,
+  CORS_ALLOWED_ORIGINS: "https://pqp.gg",
+  CLUSTER_BUS: "postgres",
+  TRUST_PROXY: "true",
+  APP_VERSION: "eval",
+  // The limiters run on both sides; one laptop would only be over the numbers.
+  ...Object.fromEntries(
+    LIMITERS.flatMap((name) => ["CAPACITY", "REFILL"].map((what) => [`RATE_LIMIT_${name}_${what}`, "1000000000"])),
+  ),
+};
+const startNode = (name: string, url: string, port?: number) =>
+  start(name, "node", ["--import", PRELOAD, "dist/index.js"], {
+    ...environment,
+    DATABASE_URL: url,
+    PG_POOL_MAX: String(POOL),
+    VOICE_REGISTRY: "postgres",
+    WORKER_MODE: "api",
+    CONTRACT_CLERK_URL: clerk.url,
+  }, port);
+const startRust = (name: string, url: string, nodes: Api[], live: boolean, port?: number) =>
+  AGAINST_ITSELF
+    ? startNode(name, url, port)
+    : start(name, RUST, [], {
+        ...environment,
+        // It only looks at this at boot, and in production it refuses the test
+        // hook below. Nothing it does for a request depends on it.
+        NODE_ENV: "development",
+        DATABASE_URL: url,
+        PG_POOL_MAX: String(RUST_POOL),
+        TOKIO_WORKER_THREADS: "1",
+        CLERK_API_URL: clerk.url,
+        NODE_UPSTREAMS: nodes.map((node) => `127.0.0.1:${node.port}`).join(","),
+        [group.flag]: String(live),
+      }, port);
+
+/** Caddy with production's file, with or without the rule for Rust. */
+async function startCaddy(name: string, nodes: Api[], rust: Api | null) {
+  const dir = join(DIR, name);
+  mkdirSync(join(dir, "rust"), { recursive: true });
+  makeCertificate(dir);
+  if (rust) writeFileSync(join(dir, "rust/on.caddy"), "import rust_server_settings\n");
+  const https = await freePort();
+  const file = writeCaddyfile(dir, {
+    nodes: nodes.map((node) => node.port),
+    rust: rust?.port ?? 1,
+    https,
+    metrics: await freePort(),
+    admin: await freePort(),
+  });
+  const api = await launch(name, "caddy", ["run", "--config", file], { HOME: dir }, https);
+  await until(name, 20_000, async () => {
+    if (!running.has(api)) throw new Error(api.lines.slice(-5).join("\n"));
+    return ask(https, wanted[0]!).then((answer) => answer.status > 0, () => false);
+  });
+  return api;
+}
+async function stopAll(): Promise<void> {
+  const all = [...running];
+  for (const api of all) api.child.kill("SIGKILL");
+  await Promise.all(all.map((api) => api.exited));
+}
+
+// -------------------------------------------------------------- what is asked
+
+interface Wanted {
+  path: string;
+  headers: Record<string, string>;
+  status: number;
+  body: string;
+  request: string;
+}
+const tokens = new Map(group.people.map((who) => [who, tokenOf(who)]));
+const wanted: Wanted[] = group.asks.map((one, index) => {
+  const address = `203.0.113.${(index % 250) + 1}`;
+  const headers = {
+    host: "api.pqp.gg",
+    authorization: `Bearer ${tokens.get(one.who)}`,
+    "cf-connecting-ip": address,
+    "x-forwarded-for": address,
+  };
+  const lines = Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`);
+  return {
+    ...one,
+    headers,
+    body: "",
+    request: `GET ${one.path} HTTP/1.1\r\n${lines.join("")}\r\n`,
+  };
+});
+
+const agent = new Agent({ keepAlive: true });
+/** One patient request through Caddy, for the failures. */
+function ask(port: number, one: Wanted): Promise<{ status: number; body: string }> {
+  return new Promise((done, fail) => {
+    const req = httpsRequest(
+      { host: "127.0.0.1", port, servername: "api.pqp.gg", rejectUnauthorized: false, agent, path: one.path, headers: one.headers },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("error", fail);
+        res.on("end", () => done({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString() }));
+      },
+    );
+    req.setTimeout(60_000, () => req.destroy(new Error("nothing for a minute")));
+    req.on("error", fail);
+    req.end();
+  });
+}
+
+// --------------------------------------------------------------- measuring it
+
+const run = promisify(execFile);
+interface Used {
+  cpu: number;
+  rss: number;
+}
+/** CPU seconds and MB, by process; Postgres and its children under its own pid. */
+async function usage(): Promise<Map<number, Used>> {
+  const { stdout } = await run("ps", ["-Ao", "pid=,ppid=,time=,rss="], { maxBuffer: 1 << 24 });
+  const out = new Map<number, Used>();
+  for (const line of stdout.trim().split("\n")) {
+    const [pid, parent, time, rss] = line.trim().split(/\s+/);
+    const cpu = time!.split(/[:-]/).reduce((sum, part) => sum * 60 + Number(part), 0);
+    const owner = Number(parent) === pgPid ? pgPid : Number(pid);
+    const sofar = out.get(owner) ?? { cpu: 0, rss: 0 };
+    out.set(owner, { cpu: sofar.cpu + cpu, rss: sofar.rss + Number(rss) / 1024 });
+  }
+  return out;
+}
+const cores = cpus().length;
+function clock() {
+  const times = cpus().map((cpu) => cpu.times);
+  const idle = times.reduce((sum, one) => sum + one.idle, 0);
+  return { idle, total: times.reduce((sum, one) => sum + one.user + one.nice + one.sys + one.irq + one.idle, 0) };
+}
+const busySince = (before: ReturnType<typeof clock>) => {
+  const now = clock();
+  return 1 - (now.idle - before.idle) / (now.total - before.total);
+};
+/** Other people's work on this laptop. Waits for it to calm down, and gives up rather than guess. */
+let patience = PATIENCE * 60_000;
+async function quiet(): Promise<number> {
+  const deadline = Date.now() + patience;
+  for (let said = false; ; ) {
+    const before = clock();
+    await sleep(3_000);
+    const busy = busySince(before);
+    if (busy <= BUSY_BEFORE) {
+      patience = Math.max(0, deadline - Date.now());
+      return busy;
+    }
+    if (Date.now() > deadline) {
+      console.log(`\nNOT MEASURED: the machine is ${percent(busy)} busy with other work`);
+      process.exit(2);
+    }
+    if (!said) console.log(`  waiting: the machine is ${percent(busy)} busy with other work`);
+    said = true;
+  }
+}
+
+const percent = (share: number) => `${Math.round(share * 100)}%`;
+const show = (value: number) =>
+  value >= 1000 ? Math.round(value).toLocaleString("en") : value >= 100 ? value.toFixed(0) : value >= 10 ? value.toFixed(1) : value.toFixed(2);
+
+/**
+ * `node` and `rust` are asked directly. `today` is what production does,
+ * `next` is what it would do with the flag on, and `off` with the rule in place
+ * and the flag off: through Rust, to Node, and back.
+ */
+type Seat = "node" | "rust" | "today" | "next" | "off";
+const SEATS: Seat[] = ["node", "rust", "today", "next", "off"];
+/** 1,000 a second is far more than this group will ever see. */
+const PACED = "1,000/s";
+const LEVELS: { name: string; connections: number; rate?: number }[] = [
+  { name: PACED, connections: 64, rate: 1_000 },
+  { name: "1 at a time", connections: 1 },
+  { name: "8 at a time", connections: 8 },
+  { name: "32 at a time", connections: 32 },
+  { name: "128 at a time", connections: 128 },
+];
+const LEVEL_MS = 2_000;
+const FULL = LEVELS.slice(-2).map((level) => level.name);
+
+interface Measured {
+  p50: number;
+  p95: number;
+  p99: number;
+  rps: number;
+  /** Milliseconds of CPU for 1,000 requests: every process on the way, the database apart. */
+  cpu: number;
+  dbCpu: number;
+  queries: number;
+}
+type Round = {
+  levels: Record<string, Record<Seat, Measured>>;
+  idle: Record<"node" | "rust", number>;
+  loaded: Record<"node" | "rust", number>;
+  connections: Record<"node" | "rust", number>;
+  others: number;
+};
+const problems: string[] = [];
+
+async function oneRound(admin: import("pg").Client): Promise<Round> {
+  await quiet();
+  const url = (user: string) => pgUrl(user, "eval");
+  const [a, b] = [await startNode("node a", url("node_a")), await startNode("node b", url("node_b"))];
+  const live = await startRust("rust", url("rust_live"), [a, b], true);
+  const off = await startRust("rust off", url("rust_off"), [a, b], false);
+  const caddies = {
+    today: await startCaddy("caddy-today", [a, b], null),
+    next: await startCaddy("caddy-next", [a, b], live),
+    off: await startCaddy("caddy-off", [a, b], off),
+  };
+  const seats: Record<Seat, { port: number; tls: boolean; on: Api[] }> = {
+    node: { port: a.port, tls: false, on: [a] },
+    rust: { port: live.port, tls: false, on: [live] },
+    today: { port: caddies.today.port, tls: true, on: [caddies.today, a, b] },
+    next: { port: caddies.next.port, tls: true, on: [caddies.next, live, a, b] },
+    off: { port: caddies.off.port, tls: true, on: [caddies.off, off, a, b] },
+  };
+  const rss = (used: Map<number, Used>, api: Api) => used.get(api.child.pid!)?.rss ?? 0;
+  const resting = await usage();
+  const round: Round = {
+    levels: {},
+    idle: { node: rss(resting, a), rust: rss(resting, live) },
+    loaded: { node: 0, rust: 0 },
+    connections: { node: 0, rust: 0 },
+    others: 0,
+  };
+  // Long enough for V8 to have compiled what it will compile.
+  for (const seat of SEATS) {
+    const { port, tls } = seats[seat];
+    await drive({ port, tls, connections: 32, ms: 2_500, asks: wanted });
+  }
+  await quiet();
+
+  const everybody = [a, b, live, off, ...Object.values(caddies)].map((api) => api.child.pid!);
+  const ours = (used: Map<number, Used>) =>
+    [...everybody, pgPid].reduce((sum, pid) => sum + (used.get(pid)?.cpu ?? 0), 0);
+  const [roundClock, roundUsed, roundOwn] = [clock(), ours(await usage()), process.cpuUsage()];
+  const roundBegan = performance.now();
+  for (const level of LEVELS) {
+    round.levels[level.name] = {} as Record<Seat, Measured>;
+    for (const seat of SEATS) {
+      const { port, tls, on } = seats[seat];
+      const calls = async () => {
+        const { rows } = await admin.query(
+          `SELECT coalesce(sum(calls), 0)::float8 AS n FROM pg_stat_statements WHERE userid <> 'eval'::regrole`,
+        );
+        return rows[0].n as number;
+      };
+      const [calledBefore, before] = [await calls(), await usage()];
+      const began = performance.now();
+      let watching = level.connections === 128 && (seat === "node" || seat === "rust");
+      const watch = (async () => {
+        while (watching) {
+          const { rows } = await admin.query(
+            `SELECT count(*)::int AS n FROM pg_stat_activity WHERE usename = $1`,
+            [seat === "node" ? "node_a" : "rust_live"],
+          );
+          const at = seat as "node" | "rust";
+          round.connections[at] = Math.max(round.connections[at], rows[0].n);
+          await sleep(200);
+        }
+      })();
+      const load = await drive({ port, tls, connections: level.connections, rate: level.rate, ms: LEVEL_MS, asks: wanted });
+      const seconds = (performance.now() - began) / 1000;
+      watching = false;
+      await watch;
+      const [after, calledAfter] = [await usage(), await calls()];
+      round.loaded.node = Math.max(round.loaded.node, rss(after, a));
+      round.loaded.rust = Math.max(round.loaded.rust, rss(after, live));
+      if (load.wrong > WRONG_UNDER_LOAD) problems.push(`${seat}, ${level.name}: ${load.wrong} wrong answers, first: ${load.firstWrong}`);
+      if (load.busy > GENERATOR_BUSY) problems.push(`${seat}, ${level.name}: the generator was ${percent(load.busy)} busy, so this measured the generator`);
+      const count = load.took.length;
+      const spent = (pid: number) => (after.get(pid)?.cpu ?? 0) - (before.get(pid)?.cpu ?? 0);
+      load.took.sort((x, y) => x - y);
+      const at = (share: number) => load.took[Math.floor((count - 1) * share)]!;
+      round.levels[level.name]![seat] = {
+        p50: at(0.5),
+        p95: at(0.95),
+        p99: at(0.99),
+        rps: count / seconds,
+        cpu: (on.reduce((sum, api) => sum + spent(api.child.pid!), 0) / count) * 1e6,
+        dbCpu: (spent(pgPid) / count) * 1e6,
+        queries: (calledAfter - calledBefore) / count,
+      };
+    }
+  }
+  const own = process.cpuUsage(roundOwn);
+  const cpuSeconds = ours(await usage()) - roundUsed + (own.user + own.system) / 1e6;
+  const seconds = (performance.now() - roundBegan) / 1000;
+  round.others = Math.max(0, busySince(roundClock) - cpuSeconds / seconds / cores);
+  await stopAll();
+  return round;
+}
+
+// ------------------------------------------------------------- the scorecard
+
+let failed = 0;
+const table: string[][] = [];
+function row(what: string, node: string, rust: string, change: string, limit: string, verdict: string) {
+  table.push([what, node, rust, change, limit, verdict]);
+}
+function line(what: string, judged: Judged, limit: Limit | null, unit = ""): void {
+  const [middle, low, high] = judged.ratio;
+  const change = `${middle.toFixed(2)}x (${low.toFixed(2)} to ${high.toFixed(2)}) ${judged.verdict}`;
+  if (limit && !judged.pass) failed += 1;
+  row(
+    what,
+    show(judged.node) + unit,
+    show(judged.rust) + unit,
+    change,
+    limit ? `${limit.atLeast ? "≥" : "≤"} ${limit.times}x${limit.plus ? ` + ${limit.plus}${unit}` : ""}` : "(shown only)",
+    limit ? `${judged.pass ? "pass" : "FAIL"}${judged.shaky ? ", not in every round" : ""}` : "",
+  );
+}
+function heading(text: string) {
+  table.push([text]);
+}
+function print(): void {
+  const width = [0, 1, 2, 3, 4].map((at) => Math.max(...table.filter((cells) => cells.length > 1).map((cells) => cells[at]!.length)));
+  for (const cells of table) {
+    if (cells.length === 1) console.log(`\n${cells[0]}`);
+    else console.log(`  ${cells.map((cell, at) => cell.padEnd(width[at] ?? 0)).join("  ").trimEnd()}`);
+  }
+  table.length = 0;
+}
+
+function speed(rounds: Round[]): void {
+  const of = (level: string, seat: Seat, what: keyof Measured) => rounds.map((round) => round.levels[level]![seat][what]);
+  const against = (level: string, one: Seat, other: Seat, what: keyof Measured, limit: Limit) =>
+    judge(of(level, one, what), of(level, other, what), limit);
+  for (const [title, one, other] of [
+    ["SPEED, the way people would reach it: Caddy to Node now, Caddy to Rust next", "today", "next"],
+    ["SPEED, asked directly", "node", "rust"],
+  ] as const) {
+    heading(title);
+    row("", "node", "rust", "rust / node, middle (lowest to highest round)", "limit", "");
+    for (const { name } of LEVELS) {
+      for (const what of ["p50", "p95", "p99"] as const) {
+        line(`${name}, ${what}`, against(name, one, other, what, LIMITS[what]), LIMITS[what], " ms");
+      }
+      const judged = against(name, one, other, "rps", LIMITS.rps);
+      // Below full, what comes back a second only says how long one takes.
+      line(`${name}, requests/s`, judged, FULL.includes(name) ? LIMITS.rps : null);
+    }
+  }
+  heading("SPEED with the flag off: Caddy, Rust, Node, against Caddy, Node");
+  row("", "now", "via rust", "", "limit", "");
+  for (const { name } of LEVELS) {
+    // Only at a rate: at full tilt this is two servers' work against one's.
+    const paced = name === PACED;
+    line(`${name}, p50`, against(name, "today", "off", "p50", LIMITS.offP50), paced ? LIMITS.offP50 : null, " ms");
+    line(`${name}, p99`, against(name, "today", "off", "p99", LIMITS.offP99), paced ? LIMITS.offP99 : null, " ms");
+  }
+
+  heading(`COST, at ${PACED}`);
+  row("", "node", "rust", "", "limit", "");
+  line("CPU for 1,000 requests, the server", against(PACED, "node", "rust", "cpu", LIMITS.cpu), LIMITS.cpu, " ms");
+  line("CPU for 1,000, Caddy and all servers", against(PACED, "today", "next", "cpu", LIMITS.pathCpu), LIMITS.pathCpu, " ms");
+  line("  the same with the flag off", against(PACED, "today", "off", "cpu", LIMITS.pathCpu), null, " ms");
+  line("Postgres CPU for 1,000", against(PACED, "node", "rust", "dbCpu", LIMITS.dbCpu), LIMITS.dbCpu, " ms");
+  line("database queries per request", against(PACED, "node", "rust", "queries", LIMITS.queries), LIMITS.queries);
+  const both = (what: "idle" | "loaded" | "connections", limit: Limit) =>
+    judge(rounds.map((round) => round[what].node), rounds.map((round) => round[what].rust), limit);
+  line("database connections, most open", both("connections", LIMITS.connections), LIMITS.connections);
+  line("memory, just started", both("idle", LIMITS.memory), LIMITS.memory, " MB");
+  const loaded = both("loaded", LIMITS.memory);
+  line("memory, most under load", loaded, LIMITS.memory, " MB");
+  if (loaded.rust > MEMORY_CEILING_MB) {
+    failed += 1;
+    row("  and its own ceiling", "", show(loaded.rust), "", `≤ ${MEMORY_CEILING_MB} MB`, "FAIL");
+  }
+}
+
+// ------------------------------------------------------------------ failures
+
+interface Fault {
+  name: string;
+  ms: number;
+  killed?: boolean;
+}
+/** A second. */
+const ARRIVALS = 100;
+const FAULTS: Fault[] = [
+  { name: "the server is killed, back after 3 s", ms: 6_000, killed: true },
+  { name: `every database reply takes ${SLOW_MS} ms more`, ms: 8_000 },
+  { name: "the database refuses connections", ms: 12_000 },
+  { name: "the database stops answering", ms: 20_000 },
+];
+interface Suffered {
+  refused: number;
+  typical: number;
+  longest: number;
+  recovery: number;
+  got: Map<string, number>;
+}
+
+async function failures(rounds: number): Promise<Record<string, Record<"today" | "next", Suffered[]>>> {
+  // Everybody behind one relay: this is the database failing, not one server's
+  // way to it.
+  const relay = await startRelay(new URL(pgUrl("node_a", "eval")));
+  const nodes = [await startNode("node a", relay.url), await startNode("node b", relay.url)];
+  let rust = await startRust("rust", relay.url, nodes, true);
+  const caddies = {
+    today: await startCaddy("caddy-today", nodes, null),
+    next: await startCaddy("caddy-next", nodes, rust),
+  };
+  const right = async (port: number) => {
+    const all = await Promise.all(
+      wanted.map((one) => ask(port, one).then((got) => got.status === one.status && got.body === one.body, () => false)),
+    );
+    return all.every(Boolean);
+  };
+  const suffer = async (seat: "today" | "next", fault: Fault): Promise<Suffered> => {
+    const { port } = caddies[seat];
+    for (let calm = 0; calm < 3; calm += 1) await until("everybody to be well", 60_000, () => right(port));
+    const seen: { at: number; took: number; wrong: string | null }[] = [];
+    const waiting = new Set<Promise<void>>();
+    let turn = 0;
+    // People turn up at the same rate whatever happens. Clients that wait for
+    // an answer before asking again would hide the very outage: stuck, they
+    // send nothing, and nothing goes wrong.
+    const arrivals = setInterval(() => {
+      const one = wanted[(turn += 1) % wanted.length]!;
+      const at = performance.now();
+      const visit = ask(port, one).then(
+        (got) => (got.status === one.status && got.body === one.body ? null : String(got.status)),
+        () => "broken connection",
+      ).then((wrong) => {
+        seen.push({ at, took: performance.now() - at, wrong });
+        waiting.delete(visit);
+      });
+      waiting.add(visit);
+    }, 1_000 / ARRIVALS);
+    await sleep(1_000);
+    const from = performance.now();
+    if (fault.killed) {
+      const victim = seat === "today" ? nodes[0]! : rust;
+      victim.child.kill("SIGKILL");
+      await victim.exited;
+      await sleep(3_000);
+      if (seat === "today") nodes[0] = await startNode("node a", relay.url, victim.port);
+      else rust = await startRust("rust", relay.url, nodes, true, victim.port);
+      await sleep(Math.max(0, from + fault.ms - performance.now()));
+    } else {
+      relay.set(fault.name.includes("refuses") ? "cut" : fault.name.includes("stops") ? "silent" : "slow");
+      await sleep(fault.ms);
+      relay.set("up");
+    }
+    const to = performance.now();
+    // Until three seconds have gone by with nothing wrong, half a minute at most.
+    const bad = () => seen.filter((one) => one.wrong !== null || one.took > 1_000).map((one) => one.at + one.took);
+    while (performance.now() - Math.max(to, ...bad()) < 3_000 && performance.now() - to < 30_000) await sleep(200);
+    clearInterval(arrivals);
+    await Promise.all(waiting);
+    const during = seen.filter((one) => one.at >= from && one.at <= to);
+    const got = new Map<string, number>();
+    for (const one of during) got.set(one.wrong ?? "right", (got.get(one.wrong ?? "right") ?? 0) + 1);
+    return {
+      refused: (during.filter((one) => one.wrong !== null).length / during.length) * 100,
+      typical: median(during.map((one) => one.took)),
+      longest: Math.max(...during.map((one) => one.took)),
+      recovery: Math.max(0, ...bad().map((at) => at - to)),
+      got,
+    };
+  };
+  const out: Awaited<ReturnType<typeof failures>> = {};
+  for (let round = 0; round < rounds; round += 1) {
+    await quiet();
+    for (const fault of FAULTS) {
+      const both = (out[fault.name] ??= { today: [], next: [] });
+      for (const seat of ["today", "next"] as const) both[seat].push(await suffer(seat, fault));
+    }
+    console.log(`  failure round ${round + 1} of ${rounds}`);
+  }
+  await stopAll();
+  relay.close();
+  return out;
+}
+
+function failureCard(all: Awaited<ReturnType<typeof failures>>): void {
+  for (const fault of FAULTS) {
+    const { today, next } = all[fault.name]!;
+    heading(`FAILURE: ${fault.name}`);
+    row("", "now", "with rust", "", "limit", "");
+    const of = (what: "refused" | "typical" | "longest" | "recovery", limit: Limit) =>
+      judge(today.map((one) => one[what]), next.map((one) => one[what]), limit);
+    if (fault.killed) {
+      const worst = Math.max(...next.map((one) => one.refused));
+      const longest = Math.max(...next.map((one) => one.longest));
+      const ok = [worst <= WRONG_WHEN_KILLED, longest <= LONGEST_WHEN_KILLED_MS];
+      failed += ok.filter((one) => !one).length;
+      row("not answered properly, worst round", `${show(Math.max(...today.map((one) => one.refused)))}%`, `${show(worst)}%`, "", "none", ok[0] ? "pass" : "FAIL");
+      row("longest wait, worst round", `${show(Math.max(...today.map((one) => one.longest)))} ms`, `${show(longest)} ms`, "", `≤ ${LONGEST_WHEN_KILLED_MS} ms`, ok[1] ? "pass" : "FAIL");
+    } else {
+      line("not answered properly", of("refused", LIMITS.refused), LIMITS.refused, "%");
+      line("longest wait", of("longest", LIMITS.longestWait), LIMITS.longestWait, " ms");
+      line("well again after", of("recovery", LIMITS.recovery), LIMITS.recovery, " ms");
+    }
+    line("typical wait", of("typical", LIMITS.typicalWait), fault.killed ? null : LIMITS.typicalWait, " ms");
+    const sum = (runs: Suffered[]) => {
+      const total = new Map<string, number>();
+      for (const one of runs) for (const [what, n] of one.got) total.set(what, (total.get(what) ?? 0) + n);
+      return [...total].sort((x, y) => y[1] - x[1]).map(([what, n]) => `${what} ${n}`).join(", ");
+    };
+    row("what they got, all rounds", sum(today), sum(next), "", "", "");
+  }
+}
+
+// --------------------------------------------------------------------- main
+
+const sha = execFileSync("git", ["rev-parse", "--short=9", "HEAD"], { cwd: REPO, encoding: "utf8" }).trim();
+const dirty = execFileSync("git", ["status", "--porcelain", "--", "server", "rust", "packages", "tools"], { cwd: REPO, encoding: "utf8" }).trim();
+console.log(`${group.name}, ${sha}${dirty ? " with uncommitted changes" : ""}, ${cpus()[0]!.model}, ${cores} cores, node ${process.version}`);
+console.log(`pools: node ${POOL}, rust ${RUST_POOL}${AGAINST_ITSELF ? "; NODE IN BOTH SEATS" : ""}`);
+const record: Record<string, unknown> = { group: group.name, sha, dirty: dirty !== "", limits: LIMITS };
+
+const child = (script: string, env: Record<string, string>) => {
+  const done = spawnSync("node", [join(REPO, "tools/rust-contract", script)], {
+    env: { ...process.env, HARNESS_PG_URL: pgUrl("eval", "postgres"), ...env },
+    encoding: "utf8",
+  });
+  const last = done.stdout.trim().split("\n").at(-1) ?? "";
+  if (done.status !== 0) {
+    failed += 1;
+    console.log(done.stdout.split("\n").filter((one) => /FAIL|SURVIVED/.test(one)).join("\n") + done.stderr);
+  }
+  return { ok: done.status === 0, last };
+};
+if (PARTS.includes("answers") || PARTS.includes("bugs")) heading("ANSWERS");
+if (PARTS.includes("answers")) {
+  const { ok, last } = child("run.mts", { PQP_SERVER_BIN: RUST });
+  row("status, headers and body, every caller", last, "", "", "no difference", ok ? "pass" : "FAIL");
+}
+if (PARTS.includes("bugs")) {
+  const { ok, last } = child("mutants.mts", {});
+  row("bugs planted in Rust", last, "", "", "all caught", ok ? "pass" : "FAIL");
+}
+
+if (PARTS.includes("speed") || PARTS.includes("failure")) {
+  const admin = new Client({ connectionString: pgUrl("eval", "eval") });
+  const control = new Client({ connectionString: pgUrl("eval", "postgres") });
+  await control.connect();
+  await control.query("CREATE DATABASE eval");
+  // A user for each server, so that Postgres can say who asked what.
+  for (const who of ["node_a", "node_b", "rust_live", "rust_off"]) await control.query(`CREATE ROLE ${who} LOGIN SUPERUSER`);
+  await control.end();
+  await admin.connect();
+  admin.on("error", () => {});
+  await admin.query("CREATE EXTENSION pg_stat_statements");
+  const first = await startNode("node", pgUrl("node_a", "eval"));
+  const ids = new Map<string, string>();
+  for (const who of group.people) {
+    const answer = await send(first.port, { path: "/api/me", headers: { authorization: `Bearer ${tokens.get(who)}` } });
+    if (answer.status !== 200) throw new Error(`/api/me as ${who}: ${answer.status} ${answer.body}`);
+    const { rows } = await admin.query("SELECT id FROM users WHERE clerk_id = $1", [who]);
+    ids.set(who, rows[0].id);
+  }
+  await stopAll();
+  await group.build(admin, ids);
+  await admin.query("VACUUM ANALYZE");
+  const again = await startNode("node", pgUrl("node_a", "eval"));
+  for (const one of wanted) {
+    const answer = await send(again.port, one);
+    if (answer.status !== one.status) throw new Error(`Node says ${answer.status}, not ${one.status}: ${one.path} ${answer.body}`);
+    one.body = answer.body.toString();
+  }
+  await stopAll();
+
+  if (PARTS.includes("speed")) {
+    const rounds: Round[] = [];
+    for (let tries = 0; rounds.length < ROUNDS; tries += 1) {
+      const round = await oneRound(admin);
+      // Somebody else's work in the middle of it. Decided without looking at
+      // who it helped.
+      const spoilt = round.others > BUSY_BEFORE;
+      console.log(`  round ${rounds.length + 1} of ${ROUNDS}: other work took ${percent(round.others)} of the machine${spoilt ? ", thrown away" : ""}`);
+      if (!spoilt) rounds.push(round);
+      else if (tries >= ROUNDS * 2) {
+        console.log("\nNOT MEASURED: the machine never stayed quiet");
+        process.exit(2);
+      }
+    }
+    record.rounds = rounds;
+    speed(rounds);
+  }
+  if (PARTS.includes("failure")) {
+    const all = await failures(Number(option("failure-rounds") ?? 3));
+    record.failures = Object.fromEntries(
+      Object.entries(all).map(([name, both]) => [
+        name,
+        Object.fromEntries(Object.entries(both).map(([seat, runs]) => [seat, runs.map((one) => ({ ...one, got: Object.fromEntries(one.got) }))])),
+      ]),
+    );
+    failureCard(all);
+  }
+  await admin.end();
+}
+clerk.close();
+print();
+for (const problem of problems) console.log(`\nFAIL  ${problem}`);
+failed += problems.length;
+const out = option("out");
+if (out) writeFileSync(out, `${JSON.stringify(record, null, 1)}\n`);
+console.log(`\nWhat this proves: ${group.proves}`);
+const whole = PARTS.length === 4 && !AGAINST_ITSELF && ROUNDS >= 5;
+console.log(`\n${failed > 0 ? `FAIL: ${failed} limits missed` : whole ? "PASS" : "nothing failed, but this was not the whole eval: no verdict"}`);
+process.exit(failed > 0 ? 1 : 0);

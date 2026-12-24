@@ -18,13 +18,14 @@
  * database and a temporary folder, and the script ends itself after 15 minutes.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { Agent, request as httpsRequest } from "node:https";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { makeCertificate, writeCaddyfile } from "./caddy.mts";
 import { devToken } from "./cases.mts";
 import {
   blankedDotenv,
@@ -119,24 +120,6 @@ const startRust = (nodes = `127.0.0.1:${ports.a},127.0.0.1:${ports.b}`) =>
     METRICS_LISTEN: `127.0.0.1:${ports.rustMetrics}`,
   }, ports.rust);
 
-/** The file production runs, with the names and ports of this laptop. */
-function writeCaddyfile(): string {
-  let text = readFileSync(join(REPO, "tools/api-host/Caddyfile"), "utf8");
-  const swap = (from: string, to: string) => {
-    if (!text.includes(from)) throw new Error(`the Caddyfile has no "${from}" any more`);
-    text = text.replaceAll(from, to);
-  };
-  swap("api-a:3001 api-b:3001", `127.0.0.1:${ports.a} 127.0.0.1:${ports.b}`);
-  swap("api-rust:3001", `127.0.0.1:${ports.rust}`);
-  swap("\napi.pqp.gg {", `\nhttps://api.pqp.gg:${ports.https} {`);
-  swap("http://:2020", `http://127.0.0.1:${ports.caddyMetrics}`);
-  swap("/etc/caddy/", `${DIR}/`);
-  // This laptop plays Cloudflare, so its word about the viewer is believed.
-  swap("trusted_proxies static \\\n", "trusted_proxies static \\\n 127.0.0.1/32 \\\n");
-  swap("\n{\n\tservers {", `\n{\n\tadmin 127.0.0.1:${ports.caddyAdmin}\n\tauto_https disable_redirects\n\tservers {`);
-  writeFileSync(join(DIR, "Caddyfile"), text);
-  return join(DIR, "Caddyfile");
-}
 const SWITCH = join(DIR, "rust", "server-settings.caddy");
 /** The runbook's one line, and taking it away again. */
 function route(on: boolean): void {
@@ -540,10 +523,14 @@ try {
   own.username = ROLE;
   rustDb.url = own.toString();
 
-  mkdirSync(join(DIR, "certs"));
-  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=api.pqp.gg",
-    "-addext", "subjectAltName=DNS:api.pqp.gg", "-keyout", join(DIR, "certs/origin.key"), "-out", join(DIR, "certs/origin.pem")], { stdio: "ignore" });
-  const caddyfile = writeCaddyfile();
+  makeCertificate(DIR);
+  const caddyfile = writeCaddyfile(DIR, {
+    nodes: [ports.a, ports.b],
+    rust: ports.rust,
+    https: ports.https,
+    metrics: ports.caddyMetrics,
+    admin: ports.caddyAdmin,
+  });
   route(false);
   // Its own HOME, so that nothing of this laptop's Caddy is touched.
   const caddy = await launch("caddy", "caddy", ["run", "--config", caddyfile], { HOME: DIR });
