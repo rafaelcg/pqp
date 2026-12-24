@@ -87,6 +87,7 @@ import { hlsViewerCounter } from "./voice/hls-viewer-counts.js";
 import { userActivity } from "./services/user-activity.js";
 import { clientPlatforms, noteSocketClient } from "./services/client-platforms.js";
 import { userStats } from "./services/user-stats.js";
+import { startHlsRevocations } from "./voice/hls-revocation-store.js";
 import { processRole, runsColdJobs, servesTraffic } from "./lib/process-role.js";
 import { isEnabled, startFeatureFlags } from "./lib/flags.js";
 import { startAppCatalogLoad } from "./apps/catalog.js";
@@ -729,6 +730,7 @@ function startVoiceRegistry(): (() => Promise<void>) | null {
 }
 
 let stopVoiceHeartbeat: (() => Promise<void>) | null = null;
+let stopHlsRevocations: (() => Promise<void>) | null = null;
 let stopHlsViewerCounter: (() => Promise<void>) | null = null;
 let stopUserActivity: (() => Promise<void>) | null = null;
 let stopClientPlatforms: (() => Promise<void>) | null = null;
@@ -772,6 +774,11 @@ async function main() {
   // lands during boot is already a reload). A failed load is not fatal: the
   // environment answers until a later read gets through.
   await startFeatureFlags();
+
+  // Who lost a live stream while its tokens were still good. Before listen():
+  // the first playlist request may come from somebody banned a minute ago.
+  // After the bus, so an eviction elsewhere during boot is heard or read.
+  stopHlsRevocations = await startHlsRevocations();
 
   // The apps catalog (`apps/catalog.ts`): first-party apps merged INSERT-ONLY
   // into `apps` / `app_versions`. Never fatal: a load that fails (the database
@@ -965,6 +972,7 @@ async function shutdown(signal: string) {
   closeApnsSessions();
   // The last minute of viewer sightings, before the pool goes.
   await stopHlsViewerCounter?.();
+  await stopHlsRevocations?.();
   await stopUserActivity?.();
   await stopClientPlatforms?.();
   await stopUserStats?.();

@@ -236,7 +236,7 @@ import {
   resolveHlsPlaylistViewer,
   resolveHlsSessionId,
 } from "../voice/hls-playlist-proxy.js";
-import { isHlsAccessRevoked } from "../voice/hls-revocation.js";
+import { isHlsTokenRefused } from "../voice/hls-revocation-store.js";
 import {
   recordHlsLatencySample,
   recordHlsTelemetryBatchAccepted,
@@ -3767,7 +3767,7 @@ async function hlsPlaylistResponse(
   };
   if (tokenIssuedAt === null) {
     await requireChannelAccess(channelId, userId);
-  } else if (isHlsAccessRevoked(userId, channelId, tokenIssuedAt)) {
+  } else if (await isHlsTokenRefused({ userId, channelId, tokenIssuedAt, preview })) {
     // A ban, a kick or a role losing VIEW since the token was minted. A
     // memory lookup, not a query: this runs on every playlist fetch.
     throw new NotFound("Channel not found");
@@ -9829,7 +9829,11 @@ async function prepareWatchPartyDownload(input: {
   if (input.tokenIssuedAt === null) {
     await requireWatchPartyHistoryAccess(channel, input.userId);
   } else if (
-    isHlsAccessRevoked(input.userId, input.channelId, input.tokenIssuedAt)
+    await isHlsTokenRefused({
+      userId: input.userId,
+      channelId: input.channelId,
+      tokenIssuedAt: input.tokenIssuedAt,
+    })
   ) {
     throw new NotFound("Channel not found");
   }
@@ -10105,7 +10109,7 @@ async function hlsReplayResponse(
   if (tokenIssuedAt === null) {
     const channel = await requireServerChannel(channelId);
     await requireWatchPartyHistoryAccess(channel, userId);
-  } else if (isHlsAccessRevoked(userId, channelId, tokenIssuedAt)) {
+  } else if (await isHlsTokenRefused({ userId, channelId, tokenIssuedAt })) {
     throw new NotFound("Channel not found");
   }
   const parsedStartedAt = Number(startedAt);

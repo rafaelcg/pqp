@@ -128,6 +128,7 @@ import {
   revokeHlsAccess,
   revokeHlsAccessForUser,
 } from "../voice/hls-revocation.js";
+import { saveHlsRevocation } from "../voice/hls-revocation-store.js";
 import {
   countAuthenticatedSockets,
   forEachAuthenticatedSocket,
@@ -1769,6 +1770,7 @@ export function evictChannelViewers(
   scope?: EvictionScope,
 ): void {
   evictChannelViewersLocally(channelId, scope);
+  saveHlsRevocation([channelId], scope);
   if (isBusEnabled()) {
     publishToCluster(EVICT_TOPIC, { kind: "channel", channelId, scope });
   }
@@ -1811,6 +1813,7 @@ export function evictUserFromChannels(
   channelIds: Set<string>,
 ): void {
   evictUserFromChannelsLocally(userId, channelIds);
+  saveHlsRevocation(channelIds, { onlyUserIds: [userId] });
   if (isBusEnabled()) {
     publishToCluster(EVICT_TOPIC, {
       kind: "user",

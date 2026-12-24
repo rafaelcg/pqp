@@ -4603,6 +4603,24 @@ ALTER TABLE hls_sessions ADD COLUMN IF NOT EXISTS video_track_id TEXT;
 -- it — see the comment on adoptCameraEgress in hls-egress.ts.
 ALTER TABLE hls_sessions ADD COLUMN IF NOT EXISTS audio_track_id TEXT;
 
+-- Access to a live stream taken away while tokens for it were still good
+-- (`voice/hls-revocation-store.ts`): read at boot, so a restart does not hand
+-- the stream back. Times are the API's clock in milliseconds, the clock the
+-- tokens carry. `only` NULL is everyone, minus `except`. A row is deleted once
+-- every token it could catch has expired. No foreign key: adding one would
+-- lock `channels`, and a row is gone within hours anyway.
+CREATE TABLE IF NOT EXISTS hls_revocations (
+  id               BIGSERIAL PRIMARY KEY,
+  channel_id       UUID NOT NULL,
+  revoked_at_ms    BIGINT NOT NULL,
+  expires_at_ms    BIGINT NOT NULL,
+  only_user_ids    TEXT[],
+  except_user_ids  TEXT[]
+);
+
+CREATE INDEX IF NOT EXISTS idx_hls_revocations_expiry
+  ON hls_revocations (expires_at_ms);
+
 -- The boot reconcile looks a session up by the egress the media server reports.
 CREATE INDEX IF NOT EXISTS idx_hls_sessions_egress
   ON hls_sessions (egress_id)
