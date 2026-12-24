@@ -770,7 +770,7 @@ export const privacyEn: LegalDocument = {
       body: (
         <>
           <p>
-            The people who run a server can add a bot to it: an AI that answers in the channels they choose. Bots are switched on server by server. Direct messages and group messages never reach one.
+            The people who run a server can add a bot to it: an AI that answers in the channels they choose. Bots are not available to everyone yet: they are switched on server by server. Direct messages and group messages never reach one.
           </p>
           <p>
             <strong>When it runs:</strong> when somebody in one of those channels mentions it or replies to it, says its name if the server&apos;s staff turned that on, or writes again right after it answered them; and when staff try it out before creating it. Its reminders and welcome message do not call the AI.
@@ -896,8 +896,8 @@ export const privacyEn: LegalDocument = {
       body: (
         <>
           <p>
-            We use third-party services to run pqp.gg. They process data on our
-            instructions and for no other purpose:
+            We use third-party services to run pqp.gg. Each one receives data for the job described next to it, and its own
+            terms and privacy policy also apply to what it receives:
           </p>
           <ul>
             <li>

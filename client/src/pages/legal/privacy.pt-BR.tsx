@@ -820,11 +820,11 @@ export const privacyPtBr: LegalDocument = {
     {
       id: "bots",
       heading: "Bots do servidor",
-      sourceRev: "00e7ab6c",
+      sourceRev: "c63099c8",
       body: (
         <>
           <p>
-            Quem administra um servidor pode colocar um bot nele: uma IA que responde nos canais escolhidos. Os bots são ligados servidor por servidor. Mensagens diretas e de grupo nunca chegam a um bot.
+            Quem administra um servidor pode colocar um bot nele: uma IA que responde nos canais escolhidos. Os bots ainda não estão disponíveis para todo mundo: são ligados servidor por servidor. Mensagens diretas e de grupo nunca chegam a um bot.
           </p>
           <p>
             <strong>Quando ele roda:</strong> quando alguém num desses canais menciona o bot ou responde a ele, fala o nome dele, se a staff ligou isso, ou escreve de novo logo depois de uma resposta; e quando a staff testa o bot antes de criar. Os lembretes e a mensagem de boas-vindas não chamam a IA.
@@ -946,13 +946,15 @@ export const privacyPtBr: LegalDocument = {
     },
     {
       id: "who-sees",
-      sourceRev: "1e24a900",
+      sourceRev: "8669493c",
       heading: "Quem mais vê os seus dados",
       body: (
         <>
           <p>
-            A gente usa serviços de terceiros para tocar o pqp.gg. Eles tratam
-            dados seguindo as nossas instruções e para nenhuma outra finalidade:
+            A gente usa serviços de terceiros para tocar o pqp.gg. Cada um
+            recebe dados para a tarefa descrita ao lado, e os termos e a
+            política de privacidade de cada um também valem para o que ele
+            recebe:
           </p>
           <ul>
             <li>

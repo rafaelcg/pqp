@@ -416,9 +416,9 @@ const PAGE_COPY: Record<MarketingPage, PageCopy> = {
     },
     description: {
       "pt-BR":
-        "Acesso antecipado ao pqp no iPhone. Voz, texto e as telas que o pessoal compartilha, direto do bolso. Vagas pelo TestFlight, de graça e em beta aberto.",
-      en: "Early access to pqp on iPhone. Voice, text, and the screens other people are sharing, from your pocket. Spots via TestFlight, free and in open beta.",
-      es: "Acceso anticipado a pqp en iPhone. Voz, texto y las pantallas que comparte la gente, desde tu bolsillo. Lugares por TestFlight, gratis y en beta abierta.",
+        "pqp no iPhone, em beta aberto pelo TestFlight. Voz, texto e as telas que o pessoal compartilha, direto do bolso. De graça.",
+      en: "pqp on iPhone, in open beta on TestFlight. Voice, text, and the screens other people are sharing, from your pocket. Free.",
+      es: "pqp en iPhone, en beta abierta por TestFlight. Voz, texto y las pantallas que comparte la gente, desde tu bolsillo. Gratis.",
     },
   },
   "/android": {
