@@ -1,6 +1,6 @@
 import type { Channel, OutgoingWebhook } from "@pqp/shared";
 import { intlLocale, type Locale } from "@/lib/locale";
-import { Check, ChevronDown, Copy, Hash, Plus, Webhook } from "lucide-react";
+import { Check, ChevronDown, Copy, Hash, Lock, Plus, Webhook } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ChannelIcon } from "@/components/layout/channel-icon";
 import { Button } from "@/components/ui/button";
@@ -134,6 +134,16 @@ function skipRejectionMessage(
   return lines.length > 0 ? lines.join(" ") : null;
 }
 
+function authValueMessage(error: ApiError, t: Translator["t"]): string | null {
+  const body = error.details;
+  return body &&
+    typeof body === "object" &&
+    "code" in body &&
+    body.code === "outgoing_webhook_auth_value"
+    ? t("integrations.authValueAgain")
+    : null;
+}
+
 function messageOf(
   error: unknown,
   fallback: string,
@@ -144,6 +154,7 @@ function messageOf(
     return (
       channelRejectionMessage(error, t) ??
       skipRejectionMessage(error, t, nameOf) ??
+      authValueMessage(error, t) ??
       error.message
     );
   }
@@ -208,19 +219,24 @@ function draftFromHook(hook: OutgoingWebhook): Draft {
 function ChannelChips({
   channels,
   resolved,
+  privateIds,
   selected,
   disabled,
   empty,
   unknownLabel,
+  privateLabel,
   onToggle,
 }: {
   channels: Channel[];
-  /** Text channels that still exist, including ones this viewer cannot see. */
+  /** The hook's channels that still exist, as the server names them. */
   resolved: { id: string; name: string }[];
+  /** The hook's channels this viewer cannot see. */
+  privateIds: string[];
   selected: string[];
   disabled?: boolean;
   empty: string;
   unknownLabel: string;
+  privateLabel: string;
   onToggle: (id: string) => void;
 }) {
   const known = new Set(channels.map((channel) => channel.id));
@@ -258,14 +274,23 @@ function ChannelChips({
             aria-pressed
             onClick={() => onToggle(id)}
             className={cn(
-              "inline-flex max-w-full items-center gap-1.5 rounded-full border border-ink-4 bg-ink px-3 py-1.5 text-sm text-paper-muted",
+              "inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm",
+              privateIds.includes(id)
+                ? "border-signal/45 bg-signal/12 text-paper"
+                : "border-ink-4 bg-ink text-paper-muted",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/60",
               disabled && "opacity-50",
             )}
           >
-            <Hash className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            {privateIds.includes(id) ? (
+              <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            ) : (
+              <Hash className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            )}
             <span className="min-w-0 truncate">
-              {unknownLabel} {id.slice(-4)}
+              {privateIds.includes(id)
+                ? privateLabel
+                : `${unknownLabel} ${id.slice(-4)}`}
             </span>
           </button>
         </li>
@@ -413,6 +438,7 @@ function HookForm({
   draft,
   textChannels,
   resolvedChannels,
+  privateChannelIds,
   formerSkipUsers,
   members,
   memberQuery,
@@ -430,6 +456,7 @@ function HookForm({
   draft: Draft;
   textChannels: Channel[];
   resolvedChannels: { id: string; name: string }[];
+  privateChannelIds: string[];
   formerSkipUsers: { id: string; displayName: string; tag: string | null }[];
   members: ServerMember[];
   memberQuery: string;
@@ -515,7 +542,9 @@ function HookForm({
           selected={draft.channelIds}
           disabled={disabled}
           empty={t("integrations.channelsEmpty")}
+          privateIds={privateChannelIds}
           unknownLabel={t("integrations.channelUnlistedChip")}
+          privateLabel={t("integrations.channelPrivateChip")}
           onToggle={toggleChannel}
         />
       </fieldset>
@@ -950,6 +979,7 @@ export function OutgoingWebhooksSection({ serverId }: { serverId: string }) {
             draft={draft}
             textChannels={textChannels}
             resolvedChannels={[]}
+            privateChannelIds={[]}
             formerSkipUsers={[]}
             members={members}
             memberQuery={memberQuery}
@@ -1003,7 +1033,9 @@ export function OutgoingWebhooksSection({ serverId }: { serverId: string }) {
           const channelNames = hook.channelIds
             .map((id) => channelName(id) ?? resolvedName.get(id))
             .filter((name): name is string => Boolean(name));
-          const unknownCount = hook.channelIds.length - channelNames.length;
+          const privateCount = (hook.hiddenChannelIds ?? []).length;
+          const unknownCount =
+            hook.channelIds.length - channelNames.length - privateCount;
           return (
             <li
               key={hook.id}
@@ -1048,6 +1080,7 @@ export function OutgoingWebhooksSection({ serverId }: { serverId: string }) {
                   draft={editDraft}
                   textChannels={textChannels}
                   resolvedChannels={hook.channels ?? []}
+                  privateChannelIds={hook.hiddenChannelIds ?? []}
                   formerSkipUsers={hook.skipUsers ?? []}
                   members={members}
                   memberQuery={memberQuery}
@@ -1077,12 +1110,18 @@ export function OutgoingWebhooksSection({ serverId }: { serverId: string }) {
                         {name}
                       </span>
                     ))}
+                    {privateCount > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 text-xs text-paper-muted">
+                        <Lock className="h-3 w-3" aria-hidden />
+                        {t("integrations.channelPrivate", { count: privateCount })}
+                      </span>
+                    )}
                     {unknownCount > 0 && (
                       <span className="inline-flex items-center rounded-full bg-ink px-2 py-0.5 text-xs text-paper-muted">
                         {t("integrations.channelUnlisted", { count: unknownCount })}
                       </span>
                     )}
-                    {channelNames.length === 0 && unknownCount === 0 && (
+                    {hook.channelIds.length === 0 && (
                       <span className="text-xs text-paper-muted">
                         {t("integrations.channelsUnknown")}
                       </span>

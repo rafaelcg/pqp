@@ -847,6 +847,36 @@ describeDb("outgoing webhooks", () => {
     ).toBe(200);
   });
 
+  it("names no channel to a manager who cannot see it, and says how many there are", async () => {
+    const secret = await createChannel(serverId, "board", "text", true);
+    const room = await createChannel(serverId, "board-call", "voice", true);
+    const made = await call<{ webhook: OutgoingWebhook }>(
+      owner,
+      "POST",
+      `/api/servers/${serverId}/outgoing-webhooks`,
+      createBody({ channelIds: [channelId, secret.id] }),
+    );
+    expect(made.body.webhook.channels.map((c) => c.id)).toEqual([channelId, secret.id]);
+    expect(made.body.webhook.hiddenChannelIds).toEqual([]);
+
+    const path = `/api/outgoing-webhooks/${made.body.webhook.id}`;
+    const list = `/api/servers/${serverId}/outgoing-webhooks`;
+    const listed = await call<{ webhooks: OutgoingWebhook[] }>(manager, "GET", list);
+    const renamed = await call<{ webhook: OutgoingWebhook }>(manager, "PATCH", path, { name: "x" });
+    const rotated = await call<{ webhook: OutgoingWebhook }>(manager, "POST", `${path}/rotate-secret`);
+    for (const hook of [listed.body.webhooks[0]!, renamed.body.webhook, rotated.body.webhook]) {
+      expect(hook.channels.map((c) => c.id)).toEqual([channelId]);
+      expect(hook.hiddenChannelIds).toEqual([secret.id]);
+      expect(hook.channelIds).toEqual([channelId, secret.id]);
+      expect(JSON.stringify(hook)).not.toContain("board");
+    }
+
+    // A refusal does not name one either, whatever type it is.
+    const refused = await call(manager, "PATCH", path, { channelIds: [channelId, room.id] });
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(refused.body)).not.toContain("board");
+  });
+
   it("does not carry a stored auth value to a different address", async () => {
     const made = await call<{ webhook: OutgoingWebhook }>(
       owner,
@@ -858,7 +888,9 @@ describeDb("outgoing webhooks", () => {
     const path = `/api/outgoing-webhooks/${made.body.webhook.id}`;
     const elsewhere = "http://127.0.0.2:9/hook";
 
-    expect((await call(manager, "PATCH", path, { url: elsewhere })).status).toBe(400);
+    const bare = await call(manager, "PATCH", path, { url: elsewhere });
+    expect(bare.status).toBe(400);
+    expect(bare.body.code).toBe("outgoing_webhook_auth_value");
     expect(
       (await call(manager, "PATCH", path, { url: "http://127.0.0.1:9/other-path" })).status,
     ).toBe(400);

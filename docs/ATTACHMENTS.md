@@ -370,6 +370,11 @@ objects:
 WHERE message_id IS NULL AND created_at < now() - interval '1 hour'
 ```
 
+With the runtime flag `attachment_pin_copy` on, a sent file is a copy under `<channel>/sent/`, and
+the upload it came from is listed in `attachment_upload_cleanup` until the hourly sweep
+(`sweepPinnedUploads`) deletes it. That happens an hour later and not at the send because the upload
+URL is still good for a while and could put the object back.
+
 Two consequences worth knowing before you file a bug:
 
 - An upload has **one hour** to be attached to a message. A composer left open longer than that

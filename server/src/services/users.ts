@@ -1,3 +1,4 @@
+import type pg from "pg";
 import { createHash } from "node:crypto";
 import {
   FORUM_UNREAD_CAP,
@@ -141,8 +142,11 @@ export function slugifyUsername(input: string): string {
  * The random probe is kept for the common case: allocating sequentially would
  * make handles guessable and leak signup order.
  */
-async function allocateDiscriminator(username: string): Promise<string | null> {
-  const result = await getPool().query<{ discriminator: string }>(
+async function allocateDiscriminator(
+  username: string,
+  db: Pick<pg.Pool, "query"> = getPool(),
+): Promise<string | null> {
+  const result = await db.query<{ discriminator: string }>(
     `SELECT discriminator FROM users
      WHERE username = $1 AND discriminator IS NOT NULL`,
     [username],
@@ -229,6 +233,8 @@ function isTagConflict(error: unknown): boolean {
  */
 export async function deriveHandle(
   displayName: string,
+  /** Pass the client when the caller holds one: never a second checkout. */
+  db: Pick<pg.Pool, "query"> = getPool(),
 ): Promise<{ username: string; discriminator: string }> {
   const base = slugifyUsername(displayName);
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -236,7 +242,7 @@ export async function deriveHandle(
       attempt === 0
         ? base
         : `${base.slice(0, 28)}_${Math.random().toString(36).slice(2, 5)}`;
-    const discriminator = await allocateDiscriminator(username);
+    const discriminator = await allocateDiscriminator(username, db);
     if (discriminator) {
       return { username, discriminator };
     }

@@ -4346,6 +4346,12 @@ describeDb("API authorization", () => {
       expect(ok.headers.get("content-security-policy")).toContain("sandbox");
       expect(ok.headers.get("content-security-policy")).toContain("default-src 'none'");
 
+      // Another reader is not another download.
+      const before = vi.mocked(safeFetch).mock.calls.length;
+      const again = await fetch(`${baseUrl}/api/embeds/${hash}/image`);
+      expect(again.status).toBe(200);
+      expect(vi.mocked(safeFetch).mock.calls.length).toBe(before);
+
       const missing = await fetch(
         `${baseUrl}/api/embeds/${"0".repeat(64)}/image`,
       );
