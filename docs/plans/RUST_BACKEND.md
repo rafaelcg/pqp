@@ -88,7 +88,9 @@ create accounts until step 7. Rolling back is one click, with no deploy.
 
 Caddy only notices a Rust process that is down, not one that answers with
 errors. So a **read** that fails inside Rust is forwarded to Node too, and
-counted, with an alert. A **write** never is: it may already have happened.
+counted, with an alert, unless the failure is the database being down or slow:
+both share it, and asking twice would make that worse. A **write** is never
+forwarded after it starts: it may already have happened.
 
 **Shadow first.** Before a read is switched on, a second flag has Rust send
 Node's answer and compare its own in the background. It counts differences by
