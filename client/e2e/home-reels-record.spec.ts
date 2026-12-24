@@ -20,13 +20,15 @@ import { fileURLToPath } from "node:url";
  * the raw takes, like `bau-demo-record.spec.ts`. It lives here because it
  * needs the dev-bypass identities and a running API + Vite pair.
  *
- * Run it against its OWN API and Vite, started by hand with no feature flags,
- * so the footage shows only what production ships. The Playwright webServer
+ * Run it against its OWN API and Vite, started by hand with no feature flags
+ * but the two of the new look (`REDESIGN=true PQP_LOOK=true`: every account here
+ * wears "pqp (novo)"), so the footage shows only what production ships. The Playwright webServer
  * pair turns communities, Baú and the waitlist on, so never let it start:
  *
  *   createdb -h localhost -U pqp pqp_reels          # once; any empty database
  *   PORT=3101 DATABASE_URL=postgresql://pqp:pqp@localhost:5432/pqp_reels \
  *     DEV_AUTH_BYPASS=true NODE_ENV=development DEV_SEED=false \
+ *     REDESIGN=true PQP_LOOK=true \
  *     RATE_LIMIT_API_CAPACITY=10000 RATE_LIMIT_API_REFILL=1000 \
  *     RATE_LIMIT_WRITE_CAPACITY=10000 RATE_LIMIT_WRITE_REFILL=1000 \
  *     RATE_LIMIT_WS_MESSAGE_CAPACITY=10000 RATE_LIMIT_WS_MESSAGE_REFILL=1000 \
@@ -230,7 +232,7 @@ async function person(suffix: Suffix): Promise<string> {
     firstRunDismissedAt: now,
     communityHomeIntroDismissedAt: now,
     theme: "dark",
-    appearance: "signal",
+    appearance: "pqp",
     accentHue: "default",
   });
   return me.id as string;
@@ -567,6 +569,10 @@ async function open(
   await context.addInitScript((value) => {
     localStorage.setItem("pqp:dev-user-suffix", value);
     localStorage.setItem("pqp:locale", "pt-BR");
+    // The account says so too; this is for the first paint.
+    if (!localStorage.getItem("pqp-appearance")) {
+      localStorage.setItem("pqp-appearance", "pqp");
+    }
     const hide = () => {
       if (document.getElementById("reels-hide")) {
         return;
@@ -986,11 +992,30 @@ async function closeAll(people: Person[]) {
   }
 }
 
+/**
+ * The new look hides the call's controls (and the speaking queue with them)
+ * once the pointer rests. This keeps the pointer moving a pixel at a time in
+ * the empty strip beside them, so they stay up. The pointer itself is not in the
+ * footage. Returns the stop.
+ */
+function keepControls(page: Page, x = 190, y = 800): () => void {
+  let on = true;
+  void (async () => {
+    for (let i = 0; on; i++) {
+      await page.mouse.move(x + (i % 2) * 3, y).catch(() => {});
+      await new Promise((done) => setTimeout(done, 400));
+    }
+  })();
+  return () => {
+    on = false;
+  };
+}
+
 /** Mutes through the call dock and waits until the dock says so. */
 async function mute(who: Person) {
-  const dock = who.page.getByTestId("call-stage-collapsed");
-  const off = dock.getByRole("button", { name: PT["voice.control.mute"], exact: true }).first();
-  const on = dock.getByRole("button", { name: PT["voice.control.unmute"], exact: true }).first();
+  const dock = who.page.locator("main");
+  const off = dock.getByRole("button", { name: PT["voice.control.mute"], exact: true }).locator("visible=true").first();
+  const on = dock.getByRole("button", { name: PT["voice.control.unmute"], exact: true }).locator("visible=true").first();
   await expect(off.or(on)).toBeVisible({ timeout: 20_000 });
   for (let attempt = 0; attempt < 3 && !(await on.isVisible().catch(() => false)); attempt++) {
     await off.click().catch(() => {});
@@ -1026,6 +1051,9 @@ test("call", async ({ browser }) => {
     await joinVoice(zeca, "Lobby");
     await wait(zeca.page, 2500);
     await avatarsReady(zeca.page, 2);
+    // Without the member list the stage has room for two columns of people.
+    await zeca.page.getByRole("button", { name: PT["memberList.close"] }).first().click();
+    await wait(zeca.page, 800);
 
     // 1. call-join: the crew drops in one by one.
     const rec = new Screencast(zeca.page, "call-join");
@@ -1039,7 +1067,7 @@ test("call", async ({ browser }) => {
     }
     await wait(zeca.page, 2200);
     note(`[reels] call-join pictures: ${await avatarsReady(zeca.page, 6)}`);
-    await still(zeca.page, "call-join", "Voice channel Lobby in A Mesa with six people in the call, speaking rings lit, Lobby chat in the middle.");
+    await still(zeca.page, "call-join", "Voice channel Lobby in A Mesa with six people in the call, speaking rings lit, and the call chat beside them.");
     const joinMaster = await rec.stop();
     console.log("[reels] joins at", joins.map((t) => t.toFixed(2)).join(", "));
     encodeLoop("call-join", joinMaster, {
@@ -1050,10 +1078,12 @@ test("call", async ({ browser }) => {
 
     // Stills of the full sidebar voice list and the role-coloured member list.
     await still(zeca.page, "voice-list", "Channel sidebar of A Mesa: text channels, then Lobby with six people in the call and their speaking rings.", {
-      x: 0, y: 0, width: 328, height: 760,
+      x: 8, y: 0, width: 328, height: 760,
     });
+    await zeca.page.getByRole("button", { name: PT["memberList.toggle"] }).first().click();
+    await wait(zeca.page, 800);
     await still(zeca.page, "members", "Member list grouped by role colour: Dono (Zeca), Mestre (Bia), Jogadores, each with 'Na call: Lobby'.", {
-      x: 1200, y: 0, width: 240, height: 640,
+      x: 1192, y: 0, width: 240, height: 640,
     });
 
     // The raise-hand clip is recorded in the share test: an audio-only call
@@ -1065,9 +1095,8 @@ test("call", async ({ browser }) => {
     await goto(lara.page, `/app/server/${data.serverId}/channel/${data.channels.Lobby}`);
     await wait(lara.page, 3000);
     const joinButton = lara.page.getByRole("button", { name: PT["voice.join"] }).first();
-    if (await joinButton.isVisible().catch(() => false)) {
-      await joinButton.click();
-    }
+    await joinButton.waitFor({ state: "visible", timeout: 20_000 });
+    await joinButton.click();
     await wait(lara.page, 4000);
     await avatarsReady(lara.page, 1);
     await peek(lara.page, "phone-call");
@@ -1102,6 +1131,9 @@ test("chat", async ({ browser }) => {
     await tidy(zeca.page);
     await wait(zeca.page, 1500);
     await avatarsReady(zeca.page, 3);
+    // An earlier take leaves the seeded history unread; Escape marks it read.
+    await zeca.page.keyboard.press("Escape");
+    await wait(zeca.page, 800);
 
     const rec = new Screencast(zeca.page, "chat");
     await rec.start();
@@ -1174,7 +1206,7 @@ test("chat", async ({ browser }) => {
     }
     await avatarsReady(lara.page, 1);
     await still(lara.page, "phone-chat", "Phone (390 wide): #geral in A Mesa with the poll and the roll.");
-    await lara.page.getByRole("button", { name: PT["chrome.openNav"] }).first().click();
+    await lara.page.getByRole("button", { name: new RegExp(`^${PT["phoneMenu.open"]}`) }).first().click();
     await wait(lara.page, 1200);
     await tidy(lara.page);
     await wait(lara.page, 500);
@@ -1234,13 +1266,13 @@ test("appearance", async ({ browser }) => {
     await click(radio("Do visual"), 400);
     await scrollBy(-520);
     await wait(zeca.page, 600);
-    await click(visual("pqp (clássico)"), 700);
+    await click(visual("pqp (novo)"), 700);
     const endAt = rec.now();
     const master = await rec.stop();
     encodeLoop("appearance", master, {
       ...span(firstAt - 0.1, endAt, 0.6),
       description:
-        "Settings, Aparência e idioma: light then dark mode, the Lareira and Harmonia visuals, purple and pink accents, all applied live, then back to Clássico.",
+        "Settings, Aparência e idioma: light then dark mode, the Lareira and Harmonia visuals, purple and pink accents, all applied live, then back to pqp (novo).",
     });
     // The still, after the take: Harmonia with the pink accent.
     await click(visual("Harmonia"), 500);
@@ -1251,7 +1283,7 @@ test("appearance", async ({ browser }) => {
   } finally {
     await zeca.context.close();
     // Leave Zeca on the defaults for every later take.
-    await call("zeca", "PATCH", "/api/me/preferences", { theme: "dark", appearance: "signal", accentHue: "default" });
+    await call("zeca", "PATCH", "/api/me/preferences", { theme: "dark", appearance: "pqp", accentHue: "default" });
   }
 });
 
@@ -1500,14 +1532,14 @@ test("share", async ({ browser }) => {
       .toBeGreaterThan(0);
     const visibleAt = rec.now();
     console.log(`[reels] share clicked at ${sharedAt.toFixed(2)}, on stage at ${visibleAt.toFixed(2)}`);
-    await zeca.page.mouse.move(760, 24);
+    const rest = keepControls(zeca.page);
     await wait(zeca.page, 7000);
     const endAt = rec.now();
     const master = await rec.stop();
     encodeLoop("share", master, {
       ...span(sharedAt - 0.5, Math.min(endAt, sharedAt + 9.2), 0.9),
       description:
-        "Bia starts a screen share in the voice channel sessao-de-sabado: the painted rooftop at dusk fills the stage, with the people in the call and the call chat below it.",
+        "Bia starts a screen share in the voice channel sessao-de-sabado: the painted rooftop at dusk fills the stage, with the people in the call under it and the call chat beside it.",
     });
 
     // The picture has had time to sharpen: the hero still.
@@ -1541,13 +1573,13 @@ test("share", async ({ browser }) => {
       });
     const overflow = () => callLog.evaluate((el) => el.scrollHeight - el.clientHeight);
     const divider = zeca.page.getByTestId("call-split-divider");
-    await divider.focus();
+    // The new look opens a call with its chat beside the stage, which has the
+    // room already; the divider only has to move where the chat sits below.
     for (let press = 0; press < 12 && (await slack()) < CHAT_SLACK; press++) {
+      await divider.focus();
       await divider.press("Shift+ArrowUp");
       await wait(zeca.page, 250);
     }
-    await divider.blur();
-    await zeca.page.mouse.move(760, 24);
     await wait(zeca.page, 1500);
     expect(await slack(), "the call chat has room above the card").toBeGreaterThanOrEqual(CHAT_SLACK);
     await peek(zeca.page, "raise-hand-0");
@@ -1569,6 +1601,7 @@ test("share", async ({ browser }) => {
     note(`[reels] raise-hand: ${await slack()} px of empty chat above the card with two hands up`);
     await still(zeca.page, "raise-hand", "Call with a screen share on the stage: Caio and Nico raised their hands and the 'Fila pra falar' card lists them in order.");
     const handsMaster = await hands.stop();
+    rest();
     // `span` plays to its end point plus the crossfade, so the loop ends 0.2 s
     // before the take does.
     encodeLoop("raise-hand", handsMaster, {

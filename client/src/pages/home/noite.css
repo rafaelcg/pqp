@@ -37,15 +37,11 @@
    towards the stage and keeps the title row in. On a phone the
    4:3 box keeps the right of the window: the title with AO VIVO, the stage
    and the chat, with the channel sidebar trimmed off.
-   The 1.11 is a base crop at every width: the capture's activity row (about
-   row 785 of 850, a clock reading 08:35 PM from the afternoon it was taken)
-   must stay out of frame, because the beat it sits in is 23:00. It scales
-   about the top, so the bottom 9% goes (the capture is height-fit at 16:10,
-   so there is no slack for object-position to use). The same capture serves
-   /streamers, so the image is left alone and only this crop hides the row. */
+   The capture has no clock in it (the recorder folds the activity list),
+   so the frame shows it to its bottom edge, message box and all. */
 .noite-party img {
   object-position: 90% 50%;
-  transform: scale(calc(var(--party-zoom, 1) * 1.11));
+  transform: scale(var(--party-zoom, 1));
   transform-origin: 55% 6%;
   will-change: transform;
 }

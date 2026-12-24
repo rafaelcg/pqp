@@ -354,19 +354,16 @@ function HandTile() {
       <Screen
         name="raise-hand"
         label={t("home.toys.hand.alt")}
-        // Down through the Fila pra falar card, the call bar and the composer. The card is
-        // anchored to the bottom and grows upward as hands go up, so its top edge sits at rows
-        // 1004, 925 and 896 of the 1920 by 1200 recording (no hand, Caio, Caio and Nico). The band
-        // starts at 902, just below the two-hand edge, so the queue heading (rows 923 to 937) has
-        // clear card above it in the longest state. Above the card is the call chat, filmed tall
-        // (the recorder moves the call's divider up first), so its few lines sit far above the
-        // band and the rows over the card are the chat's own empty background in every state
-        // and in the still, which comes from the same take.
-        lens={{ x0: 216, y0: 902, y1: 1200 }}
+        // The Fila pra falar card and the call bar under it. The card stands on the bar and
+        // grows upward as hands go up: with two hands it is columns 593 to 1022 and rows 968 to
+        // 1076 of the 1920 by 1200 recording. The people strip ends at row 944, so the band
+        // starts at 952, between the two, and nothing is cut in half above the card.
+        lens={{ x0: 578, y0: 952, y1: 1184 }}
         // On a phone: the same band, no crop.
         focus={{ x: 0, y: 30, zoom: 1 }}
-        drawn={1340}
-        controlsClassName="bottom-3 right-3 top-auto"
+        drawn={1720}
+        // Right of the names, on the card's empty side: clear of its heading and of the bar.
+        controlsClassName="top-[3.25rem] right-3 bottom-auto"
         className="mx-4 mt-auto h-[13rem] rounded-t-2xl sm:mx-5"
       />
     </Tile>

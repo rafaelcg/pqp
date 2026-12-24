@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 /**
  * Re-records the three product screenshots on `pqp.gg/streamers`
@@ -22,6 +23,8 @@ import path from "node:path";
  *   cwebp -q 78 setup-pt-BR.png -o setup-pt-BR.webp
  *   cwebp -q 78 -resize 720 0 setup-pt-BR.png -o setup-pt-BR-720.webp
  *
+ * Every account wears "pqp (novo)", the look of the captures on the page.
+ *
  * WHAT IS REAL AND WHAT IS NOT, said once so nobody has to guess from a
  * picture. The server, the accounts, the party, its options, the go-live, the
  * chat and every piece of chrome are the real app. Two things a laptop cannot
@@ -36,6 +39,7 @@ import path from "node:path";
  * Needs ffmpeg on the PATH.
  */
 
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const API = process.env.E2E_API_URL ?? "http://localhost:3101";
 const OUT = process.env.STREAMERS_SHOTS_DIR;
 const DEV_TOKEN = "dev-local-token";
@@ -72,6 +76,16 @@ if (OUT) {
     "-f", "hls", "-hls_time", "2", "-hls_list_size", "0",
     "-hls_segment_filename", path.join(MEDIA, "screen%d.ts"),
     path.join(MEDIA, "screen.m3u8"),
+  ]);
+  // The share card's picture: the home page's own rooftop painting, still.
+  ffmpeg([
+    "-loop", "1", "-framerate", "15", "-i", path.join(HERE, "../public/images/hero/hero-1536.webp"),
+    "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+    "-t", "60", "-vf", "scale=1280:-2,crop=1280:720:0:60", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+    "-g", "30", "-c:a", "aac", "-shortest",
+    "-f", "hls", "-hls_time", "2", "-hls_list_size", "0",
+    "-hls_segment_filename", path.join(MEDIA, "card%d.ts"),
+    path.join(MEDIA, "card.m3u8"),
   ]);
   ffmpeg([
     "-f", "lavfi", "-i", "gradients=size=640x360:rate=15:speed=0.02",
@@ -124,7 +138,8 @@ async function person(suffix: string, displayName: string): Promise<void> {
   await fetch(`${API}/api/me`, {
     method: "PATCH",
     headers: headers(suffix),
-    body: JSON.stringify({ displayName }),
+    // A name of its own too, or the user panel shows the dev bypass's id.
+    body: JSON.stringify({ displayName, username: displayName.toLowerCase().replace("ê", "e") }),
   });
   await fetch(`${API}/api/me/preferences`, {
     method: "PATCH",
@@ -132,6 +147,8 @@ async function person(suffix: string, displayName: string): Promise<void> {
     body: JSON.stringify({
       onboardedAt: new Date().toISOString(),
       firstRunDismissedAt: new Date().toISOString(),
+      theme: "dark",
+      appearance: "pqp",
     }),
   });
 }
@@ -200,12 +217,17 @@ async function say(suffix: string, channelId: string, body: string): Promise<voi
 async function servePlaylists(
   page: Page,
   channel: () => string | null,
+  { card = false }: { card?: boolean } = {},
 ): Promise<{ announce: () => void }> {
   const startedAt = Date.now() - 60_000;
   const streamFor = (channelId: string) => ({
     hlsUrl: `/api/voice/hls-playlist/${channelId}/shots-screen?t=shots`,
-    cameraHlsUrl: `/api/voice/hls-playlist/${channelId}/shots-cam?t=shots`,
-    cameraHasVideo: true,
+    ...(card
+      ? {}
+      : {
+          cameraHlsUrl: `/api/voice/hls-playlist/${channelId}/shots-cam?t=shots`,
+          cameraHasVideo: true,
+        }),
     startedAt,
     presenterPeerId: "shots-presenter",
     delaySeconds: 8,
@@ -237,7 +259,7 @@ async function servePlaylists(
     return route.fulfill({
       status: 200,
       contentType: "application/vnd.apple.mpegurl",
-      body: playlist(file.includes("cam") ? "cam" : "screen"),
+      body: playlist(card ? "card" : file.includes("cam") ? "cam" : "screen"),
     });
   });
   // The host's half: the room's own `voice-stream`, which is what tells a
@@ -314,6 +336,7 @@ async function liveHlsOn(page: Page): Promise<void> {
 async function as(page: Page, suffix: string): Promise<void> {
   await page.addInitScript((value) => {
     localStorage.setItem("pqp:dev-user-suffix", value);
+    localStorage.setItem("pqp-appearance", "pqp");
     localStorage.setItem("pqp:member-sidebar", "false");
     localStorage.setItem("pqp:download-hint-dismissed", "1");
     const media = navigator.mediaDevices;
@@ -456,18 +479,58 @@ for (const locale of LOCALES) {
       await watcher.waitForTimeout(3500);
       await watcher.screenshot({ path: `${OUT}/watch-${locale}.png` });
 
+      // The page draws this one 850 tall, so the window is that tall: nothing
+      // is cut in half at the bottom edge. On this laptop the room is a
+      // peer-to-peer call with no egress, so the microphone pill reads "only
+      // the room hears you", which is true here and not what a real party says
+      // (its mic goes out with the picture): it is left out of the capture.
+      await page.setViewportSize({ width: 1440, height: LIVE_SHOT_HEIGHT });
+      // The activity list folded: its row carries the real clock, and the home
+      // page shows this capture in its 23:00 scene.
+      await page.getByTestId("watch-party-activity").getByRole("button").first().click();
+      const pill = page.getByText(/^(Mic ligado, só a sala ouve|Mic encendido, solo la sala|Mic on, room only)/);
+      for (const one of await pill.all()) {
+        await one.evaluate((el) => {
+          (el.closest("button") ?? el).style.visibility = "hidden";
+        });
+      }
       await page.waitForTimeout(1500);
-      await page.mouse.move(1430, 890);
-      // Cut above the presenter's control row. On this laptop the room is a
-      // peer-to-peer call with no egress, so the microphone pill there reads
-      // "only the room hears you", which is true here and not what a real
-      // party says (its mic goes out with the picture).
-      await page.screenshot({
-        path: `${OUT}/live-${locale}.png`,
-        clip: { x: 0, y: 0, width: 1440, height: LIVE_SHOT_HEIGHT },
-      });
+      await page.mouse.move(1430, 840);
+      await page.screenshot({ path: `${OUT}/live-${locale}.png` });
     } finally {
+      // A status poll may be in flight: the mocks stop before the window does.
+      await context.unrouteAll({ behavior: "ignoreErrors" });
+      for (const open of context.pages()) await open.unrouteAll({ behavior: "ignoreErrors" });
       await context.close();
+    }
+
+    // 4. The share card's capture (og/share.html, not on the page): the same
+    // party in a narrow window, where the title and the picture are drawn near
+    // their real size. 2x; `cwebp -q 85` it to og/captures/streamers-<locale>.webp.
+    const small = await browser.newContext({
+      viewport: { width: 560, height: 560 },
+      deviceScaleFactor: 2,
+      colorScheme: "dark",
+    });
+    try {
+      const phone = await small.newPage();
+      await liveHlsOn(phone);
+      await servePlaylists(phone, () => channelId, { card: true });
+      await as(phone, viewer);
+      await phone.goto(
+        `/app/server/${server.id}/channel/${channelId}?lang=${locale}&watchParty=1`,
+      );
+      await hideDevBanner(phone);
+      await phone.waitForFunction(
+        () => [...document.querySelectorAll("video")].some((v) => v.currentTime > 1 && !v.paused),
+        undefined,
+        { timeout: 60_000 },
+      );
+      await phone.waitForTimeout(6000);
+      await phone.screenshot({ path: `${OUT}/card-${locale}.png` });
+    } finally {
+      for (const open of small.pages()) await open.unrouteAll({ behavior: "ignoreErrors" });
+      await small.close();
     }
   });
 }
