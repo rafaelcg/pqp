@@ -24,9 +24,8 @@
  * slowly; over it (try 600) the breaker opens and the same promises as a full
  * outage apply.
  *
- * KNOWN RED (2026-12-24): with the breaker open, promise 3 fails. The timeout
- * gate in `handleChatMessage` queries before `postChannelMessage`, outside its
- * `database-unavailable` catch, so the send throws and nobody is answered.
+ * Promise 3 failed whenever the breaker opened until #1869 (2026-12-24): the
+ * timeout gate read the database outside the catch that answers the sender.
  *
  * Everything is local and free: the real API (`server/dist`), with
  * `VOICE_REGISTRY=postgres` and `CLUSTER_BUS=postgres` like production,
