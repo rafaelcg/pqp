@@ -110,6 +110,26 @@ describeDb("fetchAndCacheEmbed / cache reads", () => {
     );
   });
 
+  it("reads single quotes, and leaves an impossible character reference as text", async () => {
+    vi.mocked(safeFetch).mockResolvedValueOnce(
+      htmlResponse(`<meta property='og:title' content='A "b" &#99999999; c'>`),
+    );
+    const embed = await fetchAndCacheEmbed("https://example.com/article");
+    expect(embed?.title).toBe('A "b" &#99999999; c');
+  });
+
+  it.each([
+    ["one long attribute name", `<meta ${"a".repeat(190_000)}>`],
+    ["many unclosed tags", "<meta ".repeat(33_000)],
+    ["many names with no value", `<meta ${"a ".repeat(95_000)}>`],
+    ["a long run of spaces", `<meta a${" ".repeat(190_000)}>`],
+  ])("reads an odd page in time proportional to its length: %s", async (_label, html) => {
+    vi.mocked(safeFetch).mockResolvedValueOnce(htmlResponse(html));
+    const started = performance.now();
+    await fetchAndCacheEmbed("https://example.com/article");
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
   it("caches a page with no OG tags at all as a success, not a failure", async () => {
     vi.mocked(safeFetch).mockResolvedValueOnce(
       htmlResponse("<html><head><title>no og tags here</title></head></html>"),
