@@ -14,6 +14,7 @@ export interface Case {
   method?: string;
   path: string;
   headers?: Record<string, string>;
+  body?: string;
   status: number;
   /** Sent this many times; only the last answer is compared. */
   times?: number;
@@ -101,6 +102,42 @@ export function openCases(): Case[] {
   header("a dev suffix in capitals", "Bearer dev-local-token:Owner");
   header("a dev suffix too long", `Bearer dev-local-token:${"a".repeat(33)}`);
   header("a character token while they are off", "Bearer character:abc");
+  return cases;
+}
+
+/** What Rust does not answer itself, asked through it: Node's answer, whole. */
+export function forwardedCases(): Case[] {
+  const cases: Case[] = [];
+  const add = (name: string, status: number, path: string, rest: Partial<Case> = {}) =>
+    cases.push({ name: `through Rust: ${name}`, path, status, headers: as("member"), ...rest });
+  const json = { ...as("member"), "content-type": "application/json" };
+  const patch = { method: "PATCH", headers: json };
+  // More than one TCP segment, and more than Node takes.
+  const big = JSON.stringify({ displayName: "x".repeat(100_000) });
+  const newcomer = { authorization: "Bearer dev-local-token:nunca-vi" };
+
+  add("an account Node has not created yet", 403, roles(SERVER), { headers: newcomer });
+  add("a read that has not moved", 200, "/api/me");
+  add("a write", 200, "/api/me", { ...patch, body: JSON.stringify({ displayName: "Atrás ✨" }) });
+  add("a write Node refuses", 400, "/api/me", { ...patch, body: '{"displayName":' });
+  add("a body with its length", 413, "/api/me", {
+    method: "PATCH",
+    headers: { ...json, "content-length": String(big.length) },
+    body: big,
+  });
+  add("a body in chunks", 413, "/api/me", {
+    method: "PATCH",
+    headers: { ...json, "transfer-encoding": "chunked" },
+    body: big,
+  });
+  add("a write beside a read that has moved", 403, roles(SERVER), {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ name: "não pode" }),
+  });
+  add("a path nobody has", 404, "/api/nada");
+  add("HEAD", 405, "/api/me", { method: "HEAD" });
+  add("a query string, untouched", 200, "/api/servers?x=%2F&x=+&y");
   return cases;
 }
 

@@ -25,6 +25,7 @@ struct Latency {
 struct Counts {
     requests: BTreeMap<(&'static str, u16), u64>,
     latency: BTreeMap<&'static str, Latency>,
+    forwarded: BTreeMap<(&'static str, &'static str), u64>,
 }
 
 #[derive(Default)]
@@ -49,6 +50,15 @@ impl Metrics {
         }
     }
 
+    /// A request Node answered, and why it was not answered here.
+    pub fn forwarded(&self, route: &'static str, reason: &'static str) {
+        let mut counts = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *counts.forwarded.entry((route, reason)).or_default() += 1;
+    }
+
     pub fn render(&self, pool: PoolStats, breaker: &Breaker) -> String {
         let counts = self
             .0
@@ -59,6 +69,13 @@ impl Metrics {
             let _ = writeln!(
                 out,
                 "pqp_http_requests_total{{route=\"{route}\",status=\"{status}\"}} {count}"
+            );
+        }
+        out.push_str("# TYPE pqp_forwarded_total counter\n");
+        for ((route, reason), count) in &counts.forwarded {
+            let _ = writeln!(
+                out,
+                "pqp_forwarded_total{{route=\"{route}\",reason=\"{reason}\"}} {count}"
             );
         }
         out.push_str("# TYPE pqp_http_request_seconds histogram\n");

@@ -29,6 +29,13 @@ const PLATFORM = "crates/pqp-platform/src";
 const PROTOCOL = "crates/pqp-protocol/src";
 const mutants: Mutant[] = [
   {
+    what: "somebody Rust cannot place is refused instead of handed to Node",
+    phase: "forward",
+    file: `${SERVER}/app.rs`,
+    from: "return self.stranger;",
+    to: "return None;",
+  },
+  {
     what: "somebody outside the server can read its cargos",
     phase: "open",
     file: `${SERVER}/membership.rs`,

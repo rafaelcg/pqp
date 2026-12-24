@@ -1,5 +1,7 @@
 //! One request, from the socket to the answer: `handleApi` in Rust.
 //!
+//! Whatever this process cannot answer for certain, it gives to Node.
+//!
 //! The order of the gates is Node's and is part of the contract. Which refusal
 //! somebody gets when two apply is something clients can see.
 
@@ -25,6 +27,7 @@ use pqp_platform::pool_health::PoolHealth;
 use serde::Serialize;
 use serde_json::json;
 
+use crate::forward::Nodes;
 use crate::routes::{self, Handler, Route};
 use crate::{identity, server_admin};
 
@@ -39,6 +42,9 @@ pub struct App {
     pub db: Arc<Db>,
     pub drain: Drain,
     pub pool_health: PoolHealth,
+    /// Where a request goes that is not answered here. Without it, nowhere:
+    /// that is the contract harness, which wants our own answer or a refusal.
+    pub nodes: Option<Arc<Nodes>>,
     metrics: Metrics,
     verifier: Verifier,
     anonymous: RateLimiter,
@@ -53,6 +59,7 @@ impl App {
             db: Arc::new(Db::new(&config.database, breaker)?),
             drain: Drain::default(),
             pool_health: PoolHealth::default(),
+            nodes: (!config.nodes.is_empty()).then(|| Arc::new(Nodes::new(&config.nodes))),
             metrics: Metrics::default(),
             verifier: Verifier::new(&config.auth)?,
             anonymous: RateLimiter::new(config.limits.anonymous),
@@ -90,13 +97,10 @@ pub async fn handle(
                 let label = route.label;
                 (label, api(&app, route, params, request, socket).await)
             }
-            // Never a 404. Node owns this path, so a request for it here is a
-            // proxy sending traffic to the wrong place, and an app that hears
-            // "not found" about a real server would believe it.
-            None => {
-                event!("http.notPorted", method = request.method(), path = path);
-                ("not-ported", not_ported())
-            }
+            // Node owns this path, so a request for it here is a proxy sending
+            // traffic to the wrong place. It is passed on, and never a 404: an
+            // app that hears "not found" about a real server would believe it.
+            None => ("not-ported", not_ported(&app, request).await),
         },
     };
     app.metrics
@@ -105,7 +109,36 @@ pub async fn handle(
 }
 
 pub async fn metrics(State(app): State<Arc<App>>) -> String {
-    app.metrics.render(app.db.stats(), &app.db.breaker)
+    let mut text = app.metrics.render(app.db.stats(), &app.db.breaker);
+    text.push_str("# TYPE pqp_node_healthy gauge\n");
+    for (node, healthy) in app.nodes.iter().flat_map(|nodes| nodes.health()) {
+        text.push_str(&format!(
+            "pqp_node_healthy{{node=\"{node}\"}} {}\n",
+            u8::from(healthy)
+        ));
+    }
+    text
+}
+
+/// Gives the request to Node. `None` when there is no Node to give it to.
+async fn forward(
+    app: &App,
+    label: &'static str,
+    reason: &'static str,
+    request: Request,
+) -> Option<Response<Body>> {
+    let nodes = app.nodes.as_ref()?;
+    app.metrics.forwarded(label, reason);
+    let origin = request.headers().get(header::ORIGIN).cloned();
+    Some(nodes.send(request).await.unwrap_or_else(|failure| {
+        event!("node.failed", route = label, reason = failure);
+        let body = encode(&json!({ "error": "Service unavailable" }));
+        let mut response = json_response(failure.status(), body);
+        app.config
+            .cors
+            .headers(origin.as_ref(), response.headers_mut());
+        response
+    }))
 }
 
 /// Runs the request to its end even if the caller hangs up.
@@ -121,15 +154,16 @@ async fn api(
     request: Request,
     socket: SocketAddr,
 ) -> Response<Body> {
-    let (parts, _) = request.into_parts();
-    let origin = parts.headers.get(header::ORIGIN).cloned();
+    let origin = request.headers().get(header::ORIGIN).cloned();
+    let is_read = request.method() == "GET";
     let work = tokio::spawn({
         let app = app.clone();
+        let (preflight, headers) = (request.method() == "OPTIONS", request.headers().clone());
         async move {
-            if parts.method == "OPTIONS" {
+            if preflight {
                 return Ok(None);
             }
-            answer(&app, route, &params, &parts.headers, socket)
+            answer(&app, route, &params, &headers, socket)
                 .await
                 .map(Some)
         }
@@ -139,11 +173,21 @@ async fn api(
             "handler panicked: {panic}"
         ))))
     });
+    if let Err(refusal) = &outcome {
+        refusal.log(route);
+        if let Some(reason) = refusal.for_node(is_read)
+            && app.nodes.is_some()
+        {
+            return forward(app, route.label, reason, request)
+                .await
+                .unwrap_or_else(|| empty(StatusCode::BAD_GATEWAY));
+        }
+    }
 
     let mut response = match outcome {
         Ok(None) => empty(StatusCode::NO_CONTENT),
         Ok(Some(body)) => json_response(StatusCode::OK, body),
-        Err(refusal) => refusal.into_response(route),
+        Err(refusal) => refusal.into_response(),
     };
     app.config
         .cors
@@ -154,6 +198,10 @@ async fn api(
 struct Refusal {
     error: ApiError,
     retry_after: Option<u64>,
+    /// Somebody this process cannot place. Node may know them.
+    stranger: Option<&'static str>,
+    /// The handler had begun, so a write may have taken effect.
+    started: bool,
 }
 
 impl<E: Into<ApiError>> From<E> for Refusal {
@@ -161,6 +209,8 @@ impl<E: Into<ApiError>> From<E> for Refusal {
         Self {
             error: error.into(),
             retry_after: None,
+            stranger: None,
+            started: true,
         }
     }
 }
@@ -168,17 +218,50 @@ impl<E: Into<ApiError>> From<E> for Refusal {
 impl Refusal {
     fn too_many(retry_after: u64) -> Self {
         Self {
-            error: ApiError::Refused(429, "Too many requests".into()),
             retry_after: Some(retry_after),
+            ..ApiError::Refused(429, "Too many requests".into()).into()
         }
     }
 
-    fn into_response(self, route: &Route) -> Response<Body> {
+    fn stranger(why: &'static str, error: ApiError) -> Self {
+        Self {
+            stranger: Some(why),
+            started: false,
+            ..error.into()
+        }
+    }
+
+    /// Why Node should answer instead, if it should.
+    ///
+    /// A refusal we are sure of is final. So is a slow database: Node would ask
+    /// the same one the same question. A database *we* cannot reach is not: that
+    /// may be our problem alone, and when it is not, Node says so at once.
+    /// A write that had begun is never handed on.
+    fn for_node(&self, is_read: bool) -> Option<&'static str> {
+        if self.stranger.is_some() {
+            return self.stranger;
+        }
+        if self.started && !is_read {
+            return None;
+        }
+        match self.error {
+            ApiError::Internal(_) => Some("failed"),
+            ApiError::DatabaseUnavailable => Some("database-unavailable"),
+            ApiError::Refused(..) | ApiError::DatabaseSlow(_) => None,
+        }
+    }
+
+    fn log(&self, route: &Route) {
+        if let ApiError::Internal(reason) | ApiError::DatabaseSlow(reason) = &self.error {
+            event!("http.internalError", route = route.label, reason = reason);
+        }
+    }
+
+    fn into_response(self) -> Response<Body> {
         let (status, message, retry_after) = match self.error {
             ApiError::Refused(status, message) => (status, message, self.retry_after),
             ApiError::DatabaseUnavailable => (503, "database_unavailable".into(), Some(5)),
-            ApiError::Internal(reason) => {
-                event!("http.internalError", route = route.label, reason = reason);
+            ApiError::Internal(_) | ApiError::DatabaseSlow(_) => {
                 (500, "Internal server error".into(), None)
             }
         };
@@ -213,20 +296,28 @@ async fn answer(
         .verifier
         .clerk_id(authorization)
         .await
-        .map_err(|_| unresolved())?
-        .ok_or(ApiError::Refused(401, "Unauthorized".into()))?;
+        .map_err(|_| Refusal::stranger("no-keys", unresolved()))?
+        // Not a Clerk token we accept. It may still be a character's.
+        .ok_or_else(|| Refusal::stranger("token", ApiError::Refused(401, "Unauthorized".into())))?;
     let account = match identity::load(&app.db, &clerk_id).await {
         Ok(Some(account)) => account,
         // A valid token for an account Node has not created yet. Saying 401
         // would sign a new person out in the middle of signing up.
         Ok(None) => {
             event!("auth.unknownAccount");
-            return Err(unresolved().into());
+            return Err(Refusal::stranger("unknown-account", unresolved()));
         }
-        Err(DbError::Unavailable) => return Err(DbError::Unavailable.into()),
+        Err(DbError::Unavailable) => {
+            let error = ApiError::DatabaseUnavailable;
+            return Err(Refusal::stranger("database-unavailable", error));
+        }
         Err(error) => {
             event!("auth.resolveFailed", reason = error);
-            return Err(unresolved().into());
+            let slow = matches!(ApiError::from(error), ApiError::DatabaseSlow(_));
+            return Err(Refusal {
+                stranger: (!slow).then_some("failed"),
+                ..unresolved().into()
+            });
         }
     };
 
@@ -363,11 +454,16 @@ async fn ready(app: &App, headers: &HeaderMap, socket: SocketAddr) -> Response<B
     )
 }
 
-fn not_ported() -> Response<Body> {
-    json_response(
-        StatusCode::NOT_IMPLEMENTED,
-        encode(&json!({ "error": "not_ported" })),
-    )
+async fn not_ported(app: &App, request: Request) -> Response<Body> {
+    // A socket is not a request that can be passed on, and none is due here.
+    let is_socket = request.headers().contains_key(header::UPGRADE);
+    let (method, path) = (request.method().clone(), request.uri().path().to_owned());
+    if !is_socket && let Some(response) = forward(app, "not-ported", "not-ported", request).await {
+        return response;
+    }
+    event!("http.notPorted", method = method, path = path);
+    let body = encode(&json!({ "error": "not_ported" }));
+    json_response(StatusCode::NOT_IMPLEMENTED, body)
 }
 
 /// These types hold strings, numbers and lists, which always serialize.
@@ -396,4 +492,32 @@ fn empty(status: StatusCode) -> Response<Body> {
     *response.status_mut() = status;
     security_headers(response.headers_mut());
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_write_that_had_begun_is_never_handed_on() {
+        let broke = || Refusal::from(ApiError::Internal("bug".into()));
+        assert_eq!(broke().for_node(true), Some("failed"));
+        assert_eq!(broke().for_node(false), None);
+        // Nothing had begun: Node may take it, whatever it is.
+        let who = Refusal::stranger("token", ApiError::Refused(401, "Unauthorized".into()));
+        assert_eq!(who.for_node(false), Some("token"));
+    }
+
+    #[test]
+    fn an_answer_we_are_sure_of_stays_ours_and_a_slow_database_is_not_asked_twice() {
+        for error in [
+            ApiError::not_found("Server not found"),
+            ApiError::forbidden("No"),
+            ApiError::DatabaseSlow("no reply".into()),
+        ] {
+            assert_eq!(Refusal::from(error).for_node(true), None);
+        }
+        let away = Refusal::from(ApiError::DatabaseUnavailable);
+        assert_eq!(away.for_node(true), Some("database-unavailable"));
+    }
 }

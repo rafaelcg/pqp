@@ -1,10 +1,11 @@
 //! The Rust half of the pqp API.
 //!
-//! Serves the routes that have moved and nothing else. Nothing in production
-//! sends it a request yet. The plan, the order and what each step has to prove:
+//! Serves the routes that have moved and hands everything else to Node
+//! (`NODE_UPSTREAMS`). The plan, the order and what each step has to prove:
 //! `docs/plans/RUST_BACKEND.md`.
 
 mod app;
+mod forward;
 mod identity;
 mod membership;
 mod routes;
@@ -84,6 +85,9 @@ async fn serve() -> Result<(), String> {
     );
 
     tokio::spawn(app.db.clone().watch());
+    if let Some(nodes) = &app.nodes {
+        tokio::spawn(nodes.clone().watch());
+    }
     tokio::spawn({
         let app = app.clone();
         async move {

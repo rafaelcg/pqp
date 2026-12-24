@@ -28,6 +28,7 @@ interface Request {
   method?: string;
   path: string;
   headers?: Record<string, string>;
+  body?: string;
 }
 
 export function send(port: number, one: Request): Promise<Answer> {
@@ -48,7 +49,7 @@ export function send(port: number, one: Request): Promise<Answer> {
     });
     req.setTimeout(20_000, () => req.destroy(new Error(`timed out: ${path}`)));
     req.on("error", fail);
-    req.end();
+    req.end(one.body);
   });
 }
 

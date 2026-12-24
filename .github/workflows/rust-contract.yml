@@ -76,7 +76,7 @@ jobs:
       - run: node tools/rust-contract/run.mts --verbose
       - name: Both check the database's certificate alike
         run: PG_BINDIR="$(ls -d /usr/lib/postgresql/*/bin | tail -1)" node tools/rust-contract/tls.mts
-      # Eleven deliberate breaks. Only worth the minutes when the Rust or the
+      # Deliberate breaks. Only worth the minutes when the Rust or the
       # harness changed; a Node-only change cannot make the harness blind.
       - name: The harness still fails when it should
         run: |

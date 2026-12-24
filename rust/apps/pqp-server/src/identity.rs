@@ -3,8 +3,7 @@
 //! Read only. Node's `resolveDbUser` also creates the account on a first
 //! sign-in, copies profile changes from Clerk, and knows character and
 //! load-test identities. Until accounts move (step 7 of
-//! `docs/plans/RUST_BACKEND.md`) a request from one of those has to be forwarded
-//! to Node, and forwarding is step 1: nothing here can be live before it.
+//! `docs/plans/RUST_BACKEND.md`) a request from one of those goes to Node.
 
 use pqp_platform::db::{Db, DbError, Statement};
 use tokio_postgres::types::Type;

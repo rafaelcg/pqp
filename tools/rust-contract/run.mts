@@ -15,7 +15,8 @@
  * so two servers failing in the same way is a failure. A route the Rust binary
  * says it serves with no 200 case, or with no refusal case, is a failure too.
  *
- * The phases: `open` (dev bypass, permissions, odd rows), `strict` (real signed
+ * The phases: `open` (dev bypass, permissions, odd rows), `forward` (what Rust
+ * hands to Node), `strict` (real signed
  * tokens, CORS list, rate limits), `outage` (Postgres cut off and given back),
  * `drain` (SIGTERM). `--only open,strict` picks some.
  *
@@ -30,6 +31,7 @@ import {
   ANON_CAPACITY,
   API_CAPACITY,
   devToken,
+  forwardedCases,
   HEALTH,
   openCases,
   READY,
@@ -55,7 +57,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const { Client } = createRequire(join(REPO, "server/package.json"))("pg") as typeof import("pg");
 
 const flag = process.argv.indexOf("--only");
-const PHASES = flag > 0 ? process.argv[flag + 1]!.split(",") : ["open", "strict", "outage", "drain"];
+const PHASES = flag > 0 ? process.argv[flag + 1]!.split(",") : ["open", "forward", "strict", "outage", "drain"];
 const VERBOSE = process.argv.includes("--verbose");
 
 if (!process.env.HARNESS_PG_URL) {
@@ -134,7 +136,12 @@ interface Pair {
 /** Whatever else has to be closed, however a phase ends. */
 const closers: (() => void)[] = [];
 
-async function startPair(databaseUrl: string, clerkUrl: string, extra: Record<string, string>): Promise<Pair> {
+async function startPair(
+  databaseUrl: string,
+  clerkUrl: string,
+  extra: Record<string, string>,
+  forRust: (node: Api) => Record<string, string> = () => ({}),
+): Promise<Pair> {
   const env = {
     ...blankedDotenv(),
     NODE_ENV: "development",
@@ -152,7 +159,7 @@ async function startPair(databaseUrl: string, clerkUrl: string, extra: Record<st
     WORKER_MODE: "api",
     CONTRACT_CLERK_URL: clerkUrl,
   });
-  const rust = await start("rust", RUST_BIN, [], { ...env, CLERK_API_URL: clerkUrl });
+  const rust = await start("rust", RUST_BIN, [], { ...env, CLERK_API_URL: clerkUrl, ...forRust(node) });
   return { node, rust };
 }
 
@@ -211,6 +218,26 @@ async function open(url: string, clerkUrl: string): Promise<void> {
   await compare(pair, HEALTH);
   await compare(pair, READY, steadyReady);
   for (const one of openCases()) await compare(pair, one);
+  await stop(pair);
+}
+
+/** Rust with a Node behind it: its own answers, and everything it hands on. */
+async function forward(url: string, clerkUrl: string): Promise<void> {
+  const pair = await startPair(url, clerkUrl, { DEV_AUTH_BYPASS: "true" }, (node) => ({
+    NODE_UPSTREAMS: `127.0.0.1:${node.port}`,
+  }));
+  // Through Rust first, so that a new account is Node's to create.
+  for (const one of forwardedCases()) {
+    const rust = await send(pair.rust.port, one);
+    record(one, differences(one, await send(pair.node.port, one), rust));
+  }
+  for (const one of openCases()) await compare(pair, one);
+  const socket = { path: "/ws", headers: { connection: "Upgrade", upgrade: "websocket" } };
+  const answer = await send(pair.rust.port, socket);
+  record(
+    { name: "through Rust: a socket is refused, never half-forwarded", status: 501, ...socket },
+    answer.status === 501 ? [] : [`rust answered ${answer.status}`],
+  );
   await stop(pair);
 }
 
@@ -329,6 +356,7 @@ try {
 
   const phases: Record<string, () => Promise<void>> = {
     open: () => open(url, clerk.url),
+    forward: () => forward(url, clerk.url),
     strict: () => strict(url, clerk.url, db),
     outage: () => outage(url, clerk.url),
     drain: () => drain(url, clerk.url),

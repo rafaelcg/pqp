@@ -105,7 +105,7 @@ async fn an_absent_database_opens_the_breaker_and_then_costs_nothing() {
     let db = Arc::new(Db::new(&settings, Arc::new(Breaker::new(true))).unwrap());
     assert!(matches!(
         db.query(&ONE, &[]).await,
-        Err(DbError::Acquire(_))
+        Err(DbError::Connect(_))
     ));
     assert_eq!(
         db.verify(&[&ONE]).await,

@@ -11,6 +11,10 @@ pub enum ApiError {
     Refused(u16, Cow<'static, str>),
     /// The breaker is open. 503, `Retry-After: 5`, `database_unavailable`.
     DatabaseUnavailable,
+    /// Postgres had the question and did not answer in time. Said like any other
+    /// failure of ours, and kept apart because asking again elsewhere would only
+    /// give a struggling database the same work twice.
+    DatabaseSlow(String),
     /// Ours. The caller hears "Internal server error"; the log hears this.
     Internal(String),
 }
@@ -29,6 +33,10 @@ impl From<DbError> for ApiError {
     fn from(error: DbError) -> Self {
         match error {
             DbError::Unavailable => Self::DatabaseUnavailable,
+            slow @ (DbError::PoolTimeout | DbError::NoReply(_)) => {
+                Self::DatabaseSlow(slow.to_string())
+            }
+            slow if slow.is_cancelled() => Self::DatabaseSlow(slow.to_string()),
             other => Self::Internal(other.to_string()),
         }
     }

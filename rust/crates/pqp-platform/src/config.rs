@@ -42,6 +42,8 @@ pub struct Config {
     pub metrics_listen: Option<String>,
     pub version: String,
     pub trusted_proxy_hops: usize,
+    /// `host:port` of every Node API. Empty, whatever is not ported is refused.
+    pub nodes: Vec<String>,
     pub cors: Cors,
     pub auth: Auth,
     pub database: Database,
@@ -132,6 +134,7 @@ impl Config {
             metrics_listen: text("METRICS_LISTEN"),
             version: text("APP_VERSION").unwrap_or_else(|| "dev".into()),
             trusted_proxy_hops: proxy_hops(text("TRUST_PROXY").as_deref()),
+            nodes: list(text("NODE_UPSTREAMS")),
             cors: Cors {
                 allowed: allowed_origins(text("CORS_ALLOWED_ORIGINS"), get("JAM_SITE_ORIGIN")),
             },

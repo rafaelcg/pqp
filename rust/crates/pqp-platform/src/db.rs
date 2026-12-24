@@ -24,6 +24,7 @@ use deadpool_postgres::{
     Manager, ManagerConfig, Object, Pool, PoolError, RecyclingMethod, Runtime,
 };
 use tokio_postgres::config::SslMode;
+use tokio_postgres::error::SqlState;
 use tokio_postgres::types::{ToSql, Type};
 use tokio_postgres::{Client, NoTls, Row};
 use tokio_postgres_rustls::MakeRustlsConnect;
@@ -60,8 +61,10 @@ pub struct PoolStats {
 pub enum DbError {
     /// Refused by the breaker, without touching the pool.
     Unavailable,
-    /// Nobody gave a connection back in ten seconds, or none could be opened.
-    Acquire(String),
+    /// Nobody gave a connection back in ten seconds.
+    PoolTimeout,
+    /// No connection could be opened.
+    Connect(String),
     /// The reply never came. The connection is gone.
     NoReply(&'static str),
     Query(&'static str, tokio_postgres::Error),
@@ -71,7 +74,8 @@ impl fmt::Display for DbError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unavailable => f.write_str("database_unavailable"),
-            Self::Acquire(why) => write!(f, "no database connection: {why}"),
+            Self::PoolTimeout => f.write_str("timed out waiting for a database connection"),
+            Self::Connect(why) => write!(f, "no database connection: {why}"),
             Self::NoReply(name) => write!(f, "{name}: no reply from Postgres"),
             // The driver's own text can quote a value out of the row; the
             // SQLSTATE and the server's one-line message are what we need.
@@ -80,6 +84,13 @@ impl fmt::Display for DbError {
                 None => write!(f, "{name}: {error}"),
             },
         }
+    }
+}
+
+impl DbError {
+    /// `57014`: Postgres stopped the statement for taking too long.
+    pub fn is_cancelled(&self) -> bool {
+        matches!(self, Self::Query(_, error) if error.code() == Some(&SqlState::QUERY_CANCELED))
     }
 }
 
@@ -196,10 +207,8 @@ impl Db {
         // for the sum, and ten seconds is the promise.
         match tokio::time::timeout(ACQUIRE_TIMEOUT, self.pool.get()).await {
             Ok(Ok(client)) => Ok(client),
-            Ok(Err(PoolError::Timeout(_))) | Err(_) => {
-                Err(DbError::Acquire("timed out waiting for the pool".into()))
-            }
-            Ok(Err(error)) => Err(DbError::Acquire(error.to_string())),
+            Ok(Err(PoolError::Timeout(_))) | Err(_) => Err(DbError::PoolTimeout),
+            Ok(Err(error)) => Err(DbError::Connect(error.to_string())),
         }
     }
 
