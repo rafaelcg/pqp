@@ -1,0 +1,58 @@
+{
+  "mode": "after",
+  "sockets": 1000,
+  "reconnected": 1000,
+  "seated": 600,
+  "resumedSeats": 600,
+  "timeToReadyMs": {
+    "p50": 229,
+    "p95": 425,
+    "max": 476
+  },
+  "timeToWelcomeMs": {
+    "p50": 499,
+    "p95": 2018,
+    "max": 2135
+  },
+  "messagesGetMs": {
+    "p50": 11,
+    "p95": 28,
+    "max": 79
+  },
+  "poolPeakBusy": 22,
+  "poolPeakWaiting": 58,
+  "poolMax": 22,
+  "poolWait": {
+    "minutes": 60,
+    "checkouts": 25376,
+    "p50Ms": 1,
+    "p95Ms": 10,
+    "p99Ms": 24,
+    "maxMs": 24,
+    "meanMs": 1.1,
+    "waitedOver1s": 0,
+    "maxBusy": 22,
+    "maxWaiting": 58
+  },
+  "wsAuth": {
+    "inFlight": 0,
+    "queued": 0,
+    "peakQueued": 77,
+    "admitted": 1000,
+    "admittedImmediately": 238,
+    "overflowed": 0,
+    "dropped": 0,
+    "maxWaitMs": 446,
+    "waitP50Ms": 331,
+    "waitP95Ms": 415,
+    "concurrency": 5,
+    "enabled": true
+  },
+  "deadlocksA": 0,
+  "deadlocksB2": 0,
+  "breakerFlipsA": 0,
+  "b2BootMs": 438,
+  "b2Booted": true,
+  "b2FailedStarts": 0,
+  "clientErrors": 0
+}

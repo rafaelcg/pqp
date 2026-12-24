@@ -1,0 +1,332 @@
+{
+  "scenario": "reconnect-herd",
+  "at": "2026-12-24T21:24:42.161Z",
+  "target": [
+    "http://127.0.0.1:52568",
+    "http://127.0.0.1:52594"
+  ],
+  "shards": 8,
+  "holdSeconds": 30,
+  "limit": "8000 sockets: 52 never came back",
+  "steps": [
+    {
+      "sockets": 500,
+      "live": 500,
+      "settledSeconds": 5.934,
+      "readyMs": {
+        "p50": 1,
+        "p95": 3,
+        "p99": 42,
+        "max": 55
+      },
+      "backMs": {
+        "p50": 1,
+        "p95": 3,
+        "p99": 42,
+        "max": 55
+      },
+      "historyMs": {
+        "p50": 1,
+        "p95": 3,
+        "p99": 16,
+        "max": 51
+      },
+      "failures": {},
+      "generatorBusiestShard": 4,
+      "servers": [
+        {
+          "cpuAvg": 13,
+          "cpuMax": 26,
+          "rssMb": 299,
+          "loopP99Ms": 14.4,
+          "loopMaxMs": 17.1,
+          "loopUtil": 12
+        },
+        {
+          "cpuAvg": 14,
+          "cpuMax": 29,
+          "rssMb": 291,
+          "loopP99Ms": 4.9,
+          "loopMaxMs": 18.9,
+          "loopUtil": 12
+        }
+      ],
+      "postgresCpuAvg": 12,
+      "pool": {
+        "max": 22,
+        "busyMax": 0,
+        "waitingMax": 0,
+        "waitMaxMs": 9,
+        "loopP99Ms": 7.1,
+        "breaker": "closed",
+        "authQueuedPeak": 13
+      },
+      "serverLog": {
+        "errors": 0,
+        "deadlocks": 0,
+        "breaker": 0,
+        "dbTimeouts": 0
+      },
+      "generator": {
+        "cpuPercent": 24
+      }
+    },
+    {
+      "sockets": 1000,
+      "live": 1000,
+      "settledSeconds": 5.938,
+      "readyMs": {
+        "p50": 1,
+        "p95": 5,
+        "p99": 40,
+        "max": 66
+      },
+      "backMs": {
+        "p50": 1,
+        "p95": 6,
+        "p99": 40,
+        "max": 66
+      },
+      "historyMs": {
+        "p50": 1,
+        "p95": 3,
+        "p99": 6,
+        "max": 17
+      },
+      "failures": {},
+      "generatorBusiestShard": 8,
+      "servers": [
+        {
+          "cpuAvg": 22,
+          "cpuMax": 46,
+          "rssMb": 385,
+          "loopP99Ms": 2.8,
+          "loopMaxMs": 4.2,
+          "loopUtil": 18
+        },
+        {
+          "cpuAvg": 22,
+          "cpuMax": 45,
+          "rssMb": 386,
+          "loopP99Ms": 2.2,
+          "loopMaxMs": 3.2,
+          "loopUtil": 18
+        }
+      ],
+      "postgresCpuAvg": 21,
+      "pool": {
+        "max": 22,
+        "busyMax": 10,
+        "waitingMax": 0,
+        "waitMaxMs": 11,
+        "loopP99Ms": 2.6,
+        "breaker": "closed",
+        "authQueuedPeak": 14
+      },
+      "serverLog": {
+        "errors": 0,
+        "deadlocks": 0,
+        "breaker": 0,
+        "dbTimeouts": 0
+      },
+      "generator": {
+        "cpuPercent": 32
+      }
+    },
+    {
+      "sockets": 2000,
+      "live": 2000,
+      "settledSeconds": 5.964,
+      "readyMs": {
+        "p50": 1,
+        "p95": 25,
+        "p99": 81,
+        "max": 120
+      },
+      "backMs": {
+        "p50": 1,
+        "p95": 25,
+        "p99": 81,
+        "max": 120
+      },
+      "historyMs": {
+        "p50": 1,
+        "p95": 4,
+        "p99": 9,
+        "max": 120
+      },
+      "failures": {},
+      "generatorBusiestShard": 11,
+      "servers": [
+        {
+          "cpuAvg": 32,
+          "cpuMax": 63,
+          "rssMb": 545,
+          "loopP99Ms": 4.4,
+          "loopMaxMs": 47.2,
+          "loopUtil": 27
+        },
+        {
+          "cpuAvg": 30,
+          "cpuMax": 60,
+          "rssMb": 543,
+          "loopP99Ms": 4.9,
+          "loopMaxMs": 49.5,
+          "loopUtil": 27
+        }
+      ],
+      "postgresCpuAvg": 32,
+      "pool": {
+        "max": 22,
+        "busyMax": 4,
+        "waitingMax": 0,
+        "waitMaxMs": 25,
+        "loopP99Ms": 39.5,
+        "breaker": "closed",
+        "authQueuedPeak": 14
+      },
+      "serverLog": {
+        "errors": 0,
+        "deadlocks": 0,
+        "breaker": 0,
+        "dbTimeouts": 0
+      },
+      "generator": {
+        "cpuPercent": 53
+      }
+    },
+    {
+      "sockets": 4000,
+      "live": 4000,
+      "settledSeconds": 5.997,
+      "readyMs": {
+        "p50": 1,
+        "p95": 17,
+        "p99": 39,
+        "max": 50
+      },
+      "backMs": {
+        "p50": 1,
+        "p95": 17,
+        "p99": 39,
+        "max": 50
+      },
+      "historyMs": {
+        "p50": 1,
+        "p95": 10,
+        "p99": 20,
+        "max": 50
+      },
+      "failures": {},
+      "generatorBusiestShard": 15,
+      "servers": [
+        {
+          "cpuAvg": 48,
+          "cpuMax": 97,
+          "rssMb": 805,
+          "loopP99Ms": 15.8,
+          "loopMaxMs": 34.8,
+          "loopUtil": 42
+        },
+        {
+          "cpuAvg": 46,
+          "cpuMax": 80,
+          "rssMb": 826,
+          "loopP99Ms": 20.6,
+          "loopMaxMs": 27.2,
+          "loopUtil": 43
+        }
+      ],
+      "postgresCpuAvg": 59,
+      "pool": {
+        "max": 22,
+        "busyMax": 3,
+        "waitingMax": 0,
+        "waitMaxMs": 67,
+        "loopP99Ms": 10.6,
+        "breaker": "closed",
+        "authQueuedPeak": 16
+      },
+      "serverLog": {
+        "errors": 0,
+        "deadlocks": 0,
+        "breaker": 0,
+        "dbTimeouts": 0
+      },
+      "generator": {
+        "cpuPercent": 98
+      }
+    },
+    {
+      "sockets": 8000,
+      "live": 7948,
+      "settledSeconds": 43.377,
+      "readyMs": {
+        "p50": 2,
+        "p95": 209,
+        "p99": 4536,
+        "max": 4624
+      },
+      "backMs": {
+        "p50": 2615,
+        "p95": 30000,
+        "p99": 30000,
+        "max": 30000
+      },
+      "historyMs": {
+        "p50": 2,
+        "p95": 12,
+        "p99": 120,
+        "max": 4350
+      },
+      "failures": {
+        "fail:ECONNRESET": 585,
+        "retries": 15847,
+        "fail:EPIPE": 16,
+        "fail:EADDRNOTAVAIL": 13080,
+        "fail:history-error": 1660,
+        "fail:history-503": 400,
+        "fail:closed-4401": 2218,
+        "never-came-back": 52
+      },
+      "generatorBusiestShard": 18,
+      "servers": [
+        {
+          "cpuAvg": 28,
+          "cpuMax": 99,
+          "rssMb": 1534,
+          "loopP99Ms": 13.2,
+          "loopMaxMs": 56.4,
+          "loopUtil": 19
+        },
+        {
+          "cpuAvg": 27,
+          "cpuMax": 101,
+          "rssMb": 1527,
+          "loopP99Ms": 13.1,
+          "loopMaxMs": 48.5,
+          "loopUtil": 19
+        }
+      ],
+      "postgresCpuAvg": 27,
+      "pool": {
+        "max": 22,
+        "busyMax": 22,
+        "waitingMax": 24,
+        "waitMaxMs": 3640,
+        "loopP99Ms": 16.1,
+        "breaker": "closed/open/half-open",
+        "authQueuedPeak": 122
+      },
+      "serverLog": {
+        "errors": 6587,
+        "deadlocks": 0,
+        "breaker": 6,
+        "dbTimeouts": 0
+      },
+      "generator": {
+        "cpuPercent": 59
+      }
+    }
+  ]
+}
