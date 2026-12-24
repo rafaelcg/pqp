@@ -14545,8 +14545,13 @@ async function serveEmbedImage(
       sendError(res, 404, "Not found", req);
       return;
     }
+    // Somebody else's bytes on our origin: an `<img>` draws them, and opening
+    // the address on its own must not run anything (an SVG is a document).
     res.writeHead(200, {
+      ...SECURITY_HEADERS,
       "content-type": contentType,
+      "content-security-policy":
+        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
       "cache-control": "public, max-age=86400",
     });
     res.end(response.body);
