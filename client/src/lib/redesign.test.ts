@@ -15,6 +15,7 @@ import {
   isRedesignOffered,
   isRedesignOn,
   redesignFromConfig,
+  redesignSwitchKind,
   resetRedesignForTests,
   setRedesignChoice,
   setRedesignFlag,
@@ -173,6 +174,20 @@ describe("the redesign toggle", () => {
       expect([getLook(), attr()]).toEqual(["ocean", false]);
       setRedesignChoice(true);
       expect([getLook(), attr()]).toEqual(["ocean", true]);
+    });
+
+    it("names itself for what a click does", () => {
+      expect(redesignSwitchKind()).toBe("look");
+      chooseLook("pqp");
+      expect(redesignSwitchKind()).toBe("look");
+      setRedesignFlag(true);
+      expect(redesignSwitchKind()).toBe("layout-of-pqp");
+      // Off from the green look: the old layout and the colours before it.
+      setRedesignChoice(false);
+      expect([getLook(), attr(), redesignSwitchKind()]).toEqual(["signal", false, "layout"]);
+      // On again is the layout alone, which is what "layout" promises.
+      setRedesignChoice(true);
+      expect([getLook(), attr(), redesignSwitchKind()]).toEqual(["signal", true, "layout"]);
     });
 
     it("follows the look the account brings to another device", () => {
