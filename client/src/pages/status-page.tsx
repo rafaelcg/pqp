@@ -99,7 +99,7 @@ export function StatusPage() {
   return (
     <div className="flex min-h-full flex-col bg-ink text-paper">
       <Seo
-        title="Status — pqp"
+        title="Status · pqp"
         description="Live operational status for the hosted pqp service."
         path="/status"
       />

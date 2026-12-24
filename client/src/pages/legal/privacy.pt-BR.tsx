@@ -23,7 +23,7 @@ import type { LegalDocument } from "./document";
 export const privacyPtBr: LegalDocument = {
   locale: "pt-BR",
   path: "/privacy",
-  title: "Política de Privacidade — pqp",
+  title: "Política de Privacidade · pqp",
   description:
     "Como o pqp.gg trata dados pessoais: o que a gente coleta, as bases legais, onde os dados são tratados, por quanto tempo ficam e os seus direitos sob a LGPD e a lei de proteção de dados do Reino Unido.",
   heading: "Política de Privacidade",

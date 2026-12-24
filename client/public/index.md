@@ -6,7 +6,7 @@ Voice, screen share and chat for your group of friends. Open source (AGPL), Braz
 
 - Communities with text and voice channels, DMs, group chats and friends
 - Voice that holds the whole room: a watch party of over a hundred people ran on pqp.gg on 5 Sep 2026
-- Screen share with tab audio, more than one presenter at a time, quality from 360p to 1080p; camera in DM calls
+- Screen share with tab audio, more than one presenter at a time, quality from 360p to 1080p; camera in DMs and voice channels
 - Chat with replies, threads, reactions, pins, polls, GIFs, attachments, search, and `/roll`, `/flip`, `/draw`
 - Roles with real permissions (allow, inherit, deny per channel), audit log, message retention, data export, Discord-compatible incoming webhooks
 - Bring a Discord server layout: paste a `discord.new` template and pqp recreates categories, channels and the main permissions (messages and members do not come along)
