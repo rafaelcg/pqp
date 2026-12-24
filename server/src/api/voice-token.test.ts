@@ -64,6 +64,7 @@ const {
 );
 const { setAuthenticatedSocket } = await import("../ws/sockets.js");
 const { mintVoiceResumeToken } = await import("../ws/voice-resume-token.js");
+const { saveRetirements } = await import("../voice/retired-peers.js");
 const { claimVoiceRoomTransport, pinVoiceRoom, retireVoicePeerId } = await import(
   "../voice/registry.js"
 );
@@ -379,6 +380,42 @@ describeDb("POST /api/voice/token with an empty peer map", () => {
       expect(await mint(fourth.welcome())).toEqual([200, 200]);
     });
   });
+
+  it.each([undefined, "postgres"])(
+    "a hangup during a database blip is still given up after a restart (registry %s)",
+    async (registry) => {
+      if (registry) {
+        process.env.VOICE_REGISTRY = registry;
+      }
+      await pinVoiceRoom(voiceChannelId, "livekit");
+      const peerId = randomUUID();
+      const mint = async () =>
+        (
+          await call(member, "POST", "/api/voice/token", {
+            voiceChannelId,
+            peerId,
+            resumeToken: tokenFor(member.id, peerId),
+          })
+        ).status;
+      expect(await mint()).toBe(200);
+      const real = getPool().query.bind(getPool()) as (...args: unknown[]) => unknown;
+      const query = vi.spyOn(getPool(), "query").mockImplementation(((...args: unknown[]) =>
+        String(args[0]).includes("INSERT INTO voice_retired_peers")
+          ? Promise.reject(new Error("down"))
+          : real(...args)) as never);
+      try {
+        await retireVoicePeerId(peerId);
+        await saveRetirements();
+      } finally {
+        query.mockRestore();
+      }
+      // Not written yet, and this process knows it all the same.
+      expect(await mint()).toBe(403);
+      await saveRetirements();
+      resetVoicePeers();
+      expect(await mint()).toBe(403);
+    },
+  );
 
   it("reads the member's permissions once", async () => {
     const peerId = randomUUID();
