@@ -11,6 +11,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { Permission } from "@pqp/shared";
 
 /**
  * `POST /api/voice/token` on an instance whose peer map is empty.
@@ -58,7 +59,7 @@ const {
   "../ws/voice.js"
 );
 const { mintVoiceResumeToken } = await import("../ws/voice-resume-token.js");
-const { claimVoiceRoomTransport, pinVoiceRoom } = await import(
+const { claimVoiceRoomTransport, pinVoiceRoom, retireVoicePeerId } = await import(
   "../voice/registry.js"
 );
 
@@ -212,6 +213,57 @@ describeDb("POST /api/voice/token with an empty peer map", () => {
       resumeToken: tokenFor(member.id, peerId, randomUUID()),
     });
     expect(elsewhere.status).toBe(403);
+  });
+
+  describe("asks what the join asks, at the time of the request", () => {
+    async function ask(as: { id: string; clerk_id: string }, peerId = randomUUID()) {
+      return call(as, "POST", "/api/voice/token", {
+        voiceChannelId,
+        peerId,
+        resumeToken: tokenFor(as.id, peerId),
+      });
+    }
+
+    async function serverId(): Promise<string> {
+      const row = await getPool().query<{ server_id: string }>(
+        `SELECT server_id FROM channels WHERE id = $1`,
+        [voiceChannelId],
+      );
+      return row.rows[0]!.server_id;
+    }
+
+    it("a time-out issued since the join", async () => {
+      expect((await ask(member)).status).toBe(200);
+      const issued = await call(
+        owner,
+        "POST",
+        `/api/servers/${await serverId()}/timeouts`,
+        { userId: member.id, minutes: 60 },
+      );
+      expect(issued.status).toBeLessThan(300);
+      expect((await ask(member)).status).toBe(403);
+      expect((await ask(other)).status).toBe(200);
+    });
+
+    it("CONNECT taken away since the join", async () => {
+      await getPool().query(
+        `INSERT INTO channel_overwrites (channel_id, target_type, target_id, allow, deny)
+         VALUES ($1, 'member', $2, 0, $3)`,
+        [voiceChannelId, member.id, Permission.CONNECT.toString()],
+      );
+      expect((await ask(member)).status).toBe(403);
+      expect((await ask(other)).status).toBe(200);
+    });
+
+    it("a seat that was given up", async () => {
+      process.env.VOICE_REGISTRY = "postgres";
+      await pinVoiceRoom(voiceChannelId, "livekit");
+      const peerId = randomUUID();
+      expect((await ask(member, peerId)).status).toBe(200);
+      await retireVoicePeerId(peerId);
+      expect((await ask(member, peerId)).status).toBe(403);
+      expect((await ask(member)).status).toBe(200);
+    });
   });
 
   it("falls back to the registry row when the flag is on", async () => {

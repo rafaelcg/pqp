@@ -1688,6 +1688,22 @@ function retirePeerId(peerId: string, voiceChannelId: string): void {
 }
 
 /**
+ * Has this seat been given up (a hangup, a disconnect, a lapsed hold)? The
+ * same question a resume is asked before it is honoured, for the SFU token
+ * route, whose caller proves itself with the same resume token.
+ */
+export async function isVoiceSeatRetired(
+  peerId: string,
+  voiceChannelId: string,
+): Promise<boolean> {
+  if (!registryOn()) {
+    return retiredPeerIds.has(peerId);
+  }
+  await settledRowWrites(voiceChannelId);
+  return isVoicePeerRetired(peerId);
+}
+
+/**
  * Watch party and unanswered rings follow *live* occupancy. Orphans are still
  * in the call (media may be flowing). A lone watcher who only blips the socket
  * keeps the film until they resume or the orphan TTL fires. Conversation rings

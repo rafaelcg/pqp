@@ -296,6 +296,7 @@ import {
   getRoomTransport,
   getVoicePeer,
   isRoomPinnedLocally,
+  isVoiceSeatRetired,
   leaveVoiceByResumeToken,
   notifyVoiceModeration,
   listVoiceRaisedHandUserIds,
@@ -4022,6 +4023,43 @@ router.post("/api/watch-party/waitlist/approvals/ack", async ({ req, user }) => 
   return { ok: true };
 });
 
+/**
+ * The rules `join-voice-room` applies at the door, asked again for a media
+ * token. The seat was granted at some point in the past (a resume token lives
+ * for hours), and the media server only ever consults the token it is shown,
+ * so what has changed since then has to be read here.
+ *
+ * `resumedPeerId` is the peer id when the resume token was the proof; the
+ * other two proofs are themselves a seat that is still held.
+ */
+async function requireVoiceEntry(
+  channel: Awaited<ReturnType<typeof requireChannel>>,
+  userId: string,
+  resumedPeerId: string | null,
+): Promise<void> {
+  if (resumedPeerId && (await isVoiceSeatRetired(resumedPeerId, channel.id))) {
+    throw new Forbidden("Unknown or mismatched voice peer");
+  }
+  if (channel.kind !== "server" || !channel.server_id) {
+    if (await isDmSendBlocked(channel.id, userId)) {
+      throw new Forbidden("You cannot join this call");
+    }
+    return;
+  }
+  const timeout = await findTimeoutForChannel(userId, channel.id);
+  if (timeout) {
+    throw new Forbidden(timeoutMessage(timeout));
+  }
+  const permissions = await computeMemberPermissions(
+    channel.server_id,
+    userId,
+    channel,
+  );
+  if (!hasPermission(permissions, Permission.CONNECT)) {
+    throw new Forbidden("You cannot join this call");
+  }
+}
+
 router.post("/api/voice/token", async ({ req, user }) => {
   if (!isLiveKitConfigured()) {
     throw new HttpError(503, "SFU backend not configured");
@@ -4068,6 +4106,7 @@ router.post("/api/voice/token", async ({ req, user }) => {
   }
 
   const channel = await requireChannelAccess(body.voiceChannelId, user.id);
+  await requireVoiceEntry(channel, user.id, proven ? body.peerId : null);
   // Resolved at mint time, not copied from the join: a role edit between the
   // two must land in the token. The SFU only ever consults the grant.
   //
