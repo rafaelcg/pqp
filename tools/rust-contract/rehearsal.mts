@@ -614,5 +614,9 @@ try {
 } finally {
   await cleanUp();
 }
-console.log(failed > 0 ? `\n${failed} scenarios had an effect a person would see` : "\nNobody would have noticed");
+console.log(
+  failed > 0
+    ? `\n${failed} scenarios had an effect a person would see`
+    : "\nNothing a person would see, except 500 and 503 while the database was away for everybody",
+);
 process.exit(failed > 0 ? 1 : 0);
