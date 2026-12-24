@@ -11,7 +11,7 @@ export const cookiesEn: LegalDocument = {
   description:
     "Exactly which cookies, local storage keys and caches pqp.gg puts on your device, and which third parties your browser contacts.",
   heading: "Cookie notice",
-  updated: "29 September 2026",
+  updated: "24 December 2026",
   sections: [
     {
       id: "intro",
@@ -450,12 +450,6 @@ export const cookiesEn: LegalDocument = {
             <li>
               <strong>Clerk</strong> — sign-in, and profile pictures served from{" "}
               <code>img.clerk.com</code>.
-            </li>
-            <li>
-              <strong>Google Fonts</strong> — the site&apos;s typefaces load
-              from <code>fonts.googleapis.com</code> and{" "}
-              <code>fonts.gstatic.com</code> on every page, including these
-              legal pages.
             </li>
             <li>
               <strong>KLIPY, GIPHY and Tenor</strong> — when a GIF is shown in
