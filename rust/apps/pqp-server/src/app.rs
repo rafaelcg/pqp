@@ -9,33 +9,47 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::header::{self, HeaderMap, HeaderValue};
 use axum::http::{Response, StatusCode};
 use pqp_platform::auth::Verifier;
 use pqp_platform::breaker::Breaker;
+use pqp_platform::bus::Bus;
 use pqp_platform::config::{Bucket, Config};
 use pqp_platform::db::{Db, DbError};
 use pqp_platform::drain::Drain;
 use pqp_platform::error::ApiError;
 use pqp_platform::event;
+use pqp_platform::flags::Flags;
 use pqp_platform::http::security_headers;
 use pqp_platform::limiter::{RateLimiter, client_address};
 use pqp_platform::metrics::Metrics;
 use pqp_platform::pool_health::PoolHealth;
 use serde::Serialize;
 use serde_json::json;
+use tokio::sync::Semaphore;
 
 use crate::forward::Nodes;
 use crate::routes::{self, Handler, Route};
-use crate::{identity, server_admin};
+use crate::{identity, server_admin, shadow};
 
 const READY_POSTGRES_TIMEOUT: Duration = Duration::from_secs(2);
 const READY_BUDGET: Bucket = Bucket {
     capacity: 5.0,
     refill_per_second: 2.0,
 };
+
+/// Shadow comparisons at once. One more than this is skipped and counted: they
+/// use the same connections as real requests and must never crowd them out.
+const COMPARISONS: usize = 2;
+
+fn flag_keys() -> Vec<&'static str> {
+    let groups = routes::GROUPS.iter();
+    groups
+        .flat_map(|group| [group.live, group.shadow])
+        .collect()
+}
 
 pub struct App {
     pub config: Config,
@@ -45,6 +59,9 @@ pub struct App {
     /// Where a request goes that is not answered here. Without it, nowhere:
     /// that is the contract harness, which wants our own answer or a refusal.
     pub nodes: Option<Arc<Nodes>>,
+    pub flags: Flags,
+    pub bus: Bus,
+    comparing: Arc<Semaphore>,
     metrics: Metrics,
     verifier: Verifier,
     anonymous: RateLimiter,
@@ -60,6 +77,11 @@ impl App {
             drain: Drain::default(),
             pool_health: PoolHealth::default(),
             nodes: (!config.nodes.is_empty()).then(|| Arc::new(Nodes::new(&config.nodes))),
+            flags: Flags::new(&flag_keys(), config.flags_every, |name| {
+                std::env::var(name).ok()
+            }),
+            bus: Bus::default(),
+            comparing: Arc::new(Semaphore::new(COMPARISONS)),
             metrics: Metrics::default(),
             verifier: Verifier::new(&config.auth)?,
             anonymous: RateLimiter::new(config.limits.anonymous),
@@ -67,6 +89,22 @@ impl App {
             ready: RateLimiter::new(READY_BUDGET),
             config,
         })
+    }
+
+    fn respond(
+        &self,
+        outcome: Result<Response<Body>, Refusal>,
+        origin: Option<&HeaderValue>,
+    ) -> Response<Body> {
+        let mut response = outcome.unwrap_or_else(Refusal::into_response);
+        self.config.cors.headers(origin, response.headers_mut());
+        response
+    }
+
+    /// Node was needed and could not be had.
+    fn unavailable(&self, status: StatusCode, origin: Option<&HeaderValue>) -> Response<Body> {
+        let body = encode(&json!({ "error": "Service unavailable" }));
+        self.respond(Ok(json_response(status, body)), origin)
     }
 
     fn address(&self, headers: &HeaderMap, socket: SocketAddr) -> String {
@@ -117,36 +155,35 @@ pub async fn metrics(State(app): State<Arc<App>>) -> String {
             u8::from(healthy)
         ));
     }
+    app.flags.render(&mut text);
+    let (connected, frames) = (u8::from(app.bus.is_connected()), app.bus.frames());
+    text.push_str(&format!(
+        "# TYPE pqp_bus_connected gauge\npqp_bus_connected {connected}\n\
+         # TYPE pqp_bus_frames_total counter\npqp_bus_frames_total {frames}\n"
+    ));
     text
 }
 
-/// Gives the request to Node. `None` when there is no Node to give it to.
 async fn forward(
     app: &App,
+    nodes: &Nodes,
     label: &'static str,
     reason: &'static str,
     request: Request,
-) -> Option<Response<Body>> {
-    let nodes = app.nodes.as_ref()?;
+) -> Response<Body> {
     app.metrics.forwarded(label, reason);
     let origin = request.headers().get(header::ORIGIN).cloned();
-    Some(nodes.send(request).await.unwrap_or_else(|failure| {
-        event!("node.failed", route = label, reason = failure);
-        let body = encode(&json!({ "error": "Service unavailable" }));
-        let mut response = json_response(failure.status(), body);
-        app.config
-            .cors
-            .headers(origin.as_ref(), response.headers_mut());
-        response
-    }))
+    match nodes.send(request).await {
+        Ok(response) => response,
+        Err(failure) => {
+            event!("node.failed", route = label, reason = failure);
+            app.unavailable(failure.status(), origin.as_ref())
+        }
+    }
 }
 
-/// Runs the request to its end even if the caller hangs up.
-///
-/// Node does that without trying: a handler is not cancelled when its socket
-/// closes. Hyper drops the future, which would abandon a request between two
-/// statements. Harmless for a read, and wrong the day the first write lands, so
-/// the difference is closed here, once. It also turns a panic into a 500.
+/// A request for a route that has moved: ours, Node's, or Node's with ours
+/// worked out beside it.
 async fn api(
     app: &Arc<App>,
     route: &'static Route,
@@ -154,18 +191,145 @@ async fn api(
     request: Request,
     socket: SocketAddr,
 ) -> Response<Body> {
-    let origin = request.headers().get(header::ORIGIN).cloned();
+    let ask = Ask::new(&request, params, socket);
+    let Some(nodes) = &app.nodes else {
+        let origin = ask.origin();
+        let outcome = own(app, route, ask, Limits::Apply).await;
+        return app.respond(outcome, origin.as_ref());
+    };
     let is_read = request.method() == "GET";
+    // Every route so far names its server first. An id that is not one cannot
+    // have a row of its own, and follows the global answer.
+    let server = ask.params.first().and_then(|raw| routes::id(raw).ok());
+    if !app.flags.is_on(route.group.live, server) {
+        return if is_read && app.flags.is_on(route.group.shadow, server) {
+            shadowed(app, nodes, route, ask, request).await
+        } else {
+            forward(app, nodes, route.label, "flag-off", request).await
+        };
+    }
+    let origin = ask.origin();
+    let outcome = own(app, route, ask, Limits::Apply).await;
+    let reason = outcome.as_ref().err().and_then(|r| r.for_node(is_read));
+    match reason {
+        Some(reason) => forward(app, nodes, route.label, reason, request).await,
+        None => app.respond(outcome, origin.as_ref()),
+    }
+}
+
+/// Node's answer, and then ours, compared once the caller has theirs.
+async fn shadowed(
+    app: &Arc<App>,
+    nodes: &Nodes,
+    route: &'static Route,
+    ask: Ask,
+    request: Request,
+) -> Response<Body> {
+    let response = forward(app, nodes, route.label, "shadow", request).await;
+    let (parts, body) = response.into_parts();
+    // These answers are small lists. Whatever is behind a shadow flag has to be.
+    let Ok(body) = axum::body::to_bytes(body, usize::MAX).await else {
+        event!(
+            "node.failed",
+            route = route.label,
+            reason = "answer cut short"
+        );
+        return app.unavailable(StatusCode::BAD_GATEWAY, ask.origin().as_ref());
+    };
+    let node = Response::from_parts(parts, body);
+    if shadow::is_comparable(node.status()) {
+        match app.comparing.clone().try_acquire_owned() {
+            Ok(turn) => {
+                let (app, node) = (app.clone(), node.clone());
+                tokio::spawn(async move {
+                    let result = compare(&app, route, ask, node).await;
+                    app.metrics.shadowed(route.label, result);
+                    drop(turn);
+                });
+            }
+            Err(_) => app.metrics.shadowed(route.label, "skipped"),
+        }
+    }
+    node.map(Body::from)
+}
+
+async fn compare(
+    app: &Arc<App>,
+    route: &'static Route,
+    ask: Ask,
+    node: Response<Bytes>,
+) -> &'static str {
+    let origin = ask.origin();
+    let outcome = own(app, route, ask, Limits::Skip).await;
+    // Live, this would have been Node's to answer.
+    if outcome.as_ref().is_err_and(|r| r.for_node(true).is_some()) {
+        return "not-ours";
+    }
+    let (parts, body) = app.respond(outcome, origin.as_ref()).into_parts();
+    let body = axum::body::to_bytes(body, usize::MAX)
+        .await
+        .unwrap_or_default();
+    match shadow::difference(&node, &Response::from_parts(parts, body)) {
+        None => "same",
+        Some(place) => {
+            event!("shadow.different", route = route.label, place = place);
+            "different"
+        }
+    }
+}
+
+/// What our own answer is worked out from. The request itself stays whole, in
+/// case it has to go to Node.
+struct Ask {
+    preflight: bool,
+    params: Vec<String>,
+    headers: HeaderMap,
+    socket: SocketAddr,
+}
+
+impl Ask {
+    fn new(request: &Request, params: Vec<String>, socket: SocketAddr) -> Self {
+        Self {
+            preflight: request.method() == "OPTIONS",
+            params,
+            headers: request.headers().clone(),
+            socket,
+        }
+    }
+
+    fn origin(&self) -> Option<HeaderValue> {
+        self.headers.get(header::ORIGIN).cloned()
+    }
+}
+
+/// A shadow spends nobody's allowance: Node's limiter has already judged it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Limits {
+    Apply,
+    Skip,
+}
+
+/// Our own answer, run to its end even if the caller hangs up.
+///
+/// Node does that without trying: a handler is not cancelled when its socket
+/// closes. Hyper drops the future, which would abandon a request between two
+/// statements. Harmless for a read, and wrong the day the first write lands, so
+/// the difference is closed here, once. It also turns a panic into a 500.
+async fn own(
+    app: &Arc<App>,
+    route: &'static Route,
+    ask: Ask,
+    limits: Limits,
+) -> Result<Response<Body>, Refusal> {
     let work = tokio::spawn({
         let app = app.clone();
-        let (preflight, headers) = (request.method() == "OPTIONS", request.headers().clone());
         async move {
-            if preflight {
-                return Ok(None);
+            if ask.preflight {
+                return Ok(empty(StatusCode::NO_CONTENT));
             }
-            answer(&app, route, &params, &headers, socket)
+            answer(&app, route, &ask, limits)
                 .await
-                .map(Some)
+                .map(|body| json_response(StatusCode::OK, body))
         }
     });
     let outcome = work.await.unwrap_or_else(|panic| {
@@ -175,24 +339,8 @@ async fn api(
     });
     if let Err(refusal) = &outcome {
         refusal.log(route);
-        if let Some(reason) = refusal.for_node(is_read)
-            && app.nodes.is_some()
-        {
-            return forward(app, route.label, reason, request)
-                .await
-                .unwrap_or_else(|| empty(StatusCode::BAD_GATEWAY));
-        }
     }
-
-    let mut response = match outcome {
-        Ok(None) => empty(StatusCode::NO_CONTENT),
-        Ok(Some(body)) => json_response(StatusCode::OK, body),
-        Err(refusal) => refusal.into_response(),
-    };
-    app.config
-        .cors
-        .headers(origin.as_ref(), response.headers_mut());
-    response
+    outcome
 }
 
 struct Refusal {
@@ -276,19 +424,16 @@ impl Refusal {
     }
 }
 
-async fn answer(
-    app: &App,
-    route: &Route,
-    params: &[String],
-    headers: &HeaderMap,
-    socket: SocketAddr,
-) -> Result<Vec<u8>, Refusal> {
-    let address = app.address(headers, socket);
-    app.anonymous
-        .take(&format!("ip:{address}"))
-        .map_err(Refusal::too_many)?;
+async fn answer(app: &App, route: &Route, ask: &Ask, limits: Limits) -> Result<Vec<u8>, Refusal> {
+    let take = |bucket: &RateLimiter, key: String| match limits {
+        Limits::Apply => bucket.take(&key).map_err(Refusal::too_many),
+        Limits::Skip => Ok(()),
+    };
+    let address = app.address(&ask.headers, ask.socket);
+    take(&app.anonymous, format!("ip:{address}"))?;
 
-    let authorization = headers
+    let authorization = ask
+        .headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok());
     let unresolved = || ApiError::Refused(503, "Authentication temporarily unavailable".into());
@@ -321,14 +466,12 @@ async fn answer(
         }
     };
 
-    app.api
-        .take(&format!("user:{}", account.id))
-        .map_err(Refusal::too_many)?;
+    take(&app.api, format!("user:{}", account.id))?;
     if let Some(message) = account.age_gate.refusal() {
         return Err(ApiError::forbidden(message).into());
     }
 
-    let id = |index: usize| routes::id(params.get(index).map_or("", String::as_str));
+    let id = |index: usize| routes::id(ask.params.get(index).map_or("", String::as_str));
     let (db, user) = (&*app.db, account.id);
     Ok(match route.handler {
         Handler::Roles => encode(&server_admin::roles(db, user, id(0)?).await?),
@@ -458,8 +601,8 @@ async fn not_ported(app: &App, request: Request) -> Response<Body> {
     // A socket is not a request that can be passed on, and none is due here.
     let is_socket = request.headers().contains_key(header::UPGRADE);
     let (method, path) = (request.method().clone(), request.uri().path().to_owned());
-    if !is_socket && let Some(response) = forward(app, "not-ported", "not-ported", request).await {
-        return response;
+    if !is_socket && let Some(nodes) = &app.nodes {
+        return forward(app, nodes, "not-ported", "not-ported", request).await;
     }
     event!("http.notPorted", method = method, path = path);
     let body = encode(&json!({ "error": "not_ported" }));

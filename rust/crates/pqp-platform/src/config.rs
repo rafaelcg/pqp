@@ -48,6 +48,9 @@ pub struct Config {
     pub auth: Auth,
     pub database: Database,
     pub breaker_enabled: bool,
+    /// `CLUSTER_BUS=postgres`.
+    pub bus_enabled: bool,
+    pub flags_every: Duration,
     pub limits: Limits,
 }
 
@@ -156,6 +159,12 @@ impl Config {
                 query_timeout: query_timeout(text("PG_QUERY_TIMEOUT_MS").as_deref()),
             },
             breaker_enabled: !matches!(text("DB_BREAKER").as_deref(), Some("off" | "false" | "0")),
+            bus_enabled: text("CLUSTER_BUS").as_deref() == Some("postgres"),
+            // Never quite zero: this side polls, where Node waits for a read.
+            flags_every: text("FEATURE_FLAGS_TTL_MS")
+                .and_then(|ms| ms.parse().ok())
+                .map_or(Duration::from_secs(10), Duration::from_millis)
+                .max(Duration::from_millis(100)),
             limits: Limits {
                 anonymous: Bucket {
                     capacity: positive(text("RATE_LIMIT_ANON_CAPACITY"), 240.0),

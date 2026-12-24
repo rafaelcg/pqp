@@ -18,6 +18,7 @@ serde_json = "1.0.157"
 tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }
 tokio-postgres = { version = "0.7.19", features = ["with-uuid-1", "with-chrono-0_4"] }
 tokio-postgres-rustls = "0.14.0"
+uuid = { version = "1.30.0", features = ["serde"] }
 
 [dev-dependencies]
 tokio = { version = "1.55.0", features = ["io-util"] }

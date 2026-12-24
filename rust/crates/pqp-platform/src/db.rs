@@ -17,16 +17,19 @@
 //!    never fail us with "cached plan must not change result type".
 
 use std::fmt;
+use std::future::poll_fn;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use deadpool_postgres::{
     Manager, ManagerConfig, Object, Pool, PoolError, RecyclingMethod, Runtime,
 };
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::mpsc::UnboundedSender;
 use tokio_postgres::config::SslMode;
 use tokio_postgres::error::SqlState;
 use tokio_postgres::types::{ToSql, Type};
-use tokio_postgres::{Client, NoTls, Row};
+use tokio_postgres::{AsyncMessage, Client, NoTls, Row};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::breaker::{Breaker, PROBE_BUDGET, PROBE_INTERVAL};
@@ -312,27 +315,52 @@ impl Db {
     }
 
     async fn dial(&self) -> Result<Client, tokio_postgres::Error> {
-        fn drive<S, T>(connection: tokio_postgres::Connection<S, T>)
+        self.open(None).await
+    }
+
+    /// A session outside the pool that hands over every notification on one
+    /// channel. The sender is dropped when the connection ends.
+    pub async fn listen(
+        &self,
+        channel: &'static str,
+        payloads: UnboundedSender<String>,
+    ) -> Result<Client, tokio_postgres::Error> {
+        let client = self.open(Some((channel, payloads))).await?;
+        client.batch_execute(&format!("LISTEN {channel}")).await?;
+        Ok(client)
+    }
+
+    async fn open(&self, listener: Listener) -> Result<Client, tokio_postgres::Error> {
+        async fn drive<S, T>(mut connection: tokio_postgres::Connection<S, T>, listener: Listener)
         where
-            tokio_postgres::Connection<S, T>:
-                Future<Output = Result<(), tokio_postgres::Error>> + Send + 'static,
+            S: AsyncRead + AsyncWrite + Unpin,
+            T: AsyncRead + AsyncWrite + Unpin,
         {
-            tokio::spawn(async move { drop(connection.await) });
+            while let Some(Ok(message)) = poll_fn(|cx| connection.poll_message(cx)).await {
+                if let AsyncMessage::Notification(note) = message
+                    && let Some((channel, payloads)) = &listener
+                    && note.channel() == *channel
+                {
+                    let _ = payloads.send(note.payload().to_owned());
+                }
+            }
         }
         match &self.tls {
             Some(tls) => {
                 let (client, connection) = self.connect.connect(tls.clone()).await?;
-                drive(connection);
+                tokio::spawn(drive(connection, listener));
                 Ok(client)
             }
             None => {
                 let (client, connection) = self.connect.connect(NoTls).await?;
-                drive(connection);
+                tokio::spawn(drive(connection, listener));
                 Ok(client)
             }
         }
     }
 }
+
+type Listener = Option<(&'static str, UnboundedSender<String>)>;
 
 /// Drops the socket instead of returning it to the pool.
 fn destroy(client: Object, reason: &str) {

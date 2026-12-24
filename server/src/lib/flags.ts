@@ -1402,6 +1402,26 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/jam/config (phoneVideo)",
   },
+  rust_server_settings: {
+    description:
+      "Backend novo (Rust) respondendo a leitura de cargos, convites e bans nas configurações do servidor. Desligado, o mesmo pedido é respondido pelo Node, como sempre. Só faz efeito depois que o serviço api-rust está no ar e o Caddy manda essas rotas pra ele.",
+    env: "RUST_SERVER_SETTINGS",
+    parseEnv: exactTrue,
+    // Off: the switch of docs/plans/RUST_BACKEND.md, step 2. Read by the Rust
+    // server (rust/crates/pqp-platform/src/flags.rs) and by nothing in Node:
+    // it is registered here because this file is what the dashboard can write.
+    codeDefault: false,
+    // Every route of the group names a server.
+    perServer: true,
+  },
+  rust_server_settings_shadow: {
+    description:
+      "Ensaio do backend novo (Rust) para cargos, convites e bans: quem responde é o Node, o Rust calcula a resposta dele por trás e só conta se deu igual. Ninguém vê diferença. Não vale onde o rust_server_settings está ligado.",
+    env: "RUST_SERVER_SETTINGS_SHADOW",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: true,
+  },
 } as const satisfies Record<string, FlagDefinition>;
 
 export type FlagKey = keyof typeof FEATURE_FLAGS;

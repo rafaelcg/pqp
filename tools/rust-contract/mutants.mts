@@ -29,6 +29,20 @@ const PLATFORM = "crates/pqp-platform/src";
 const PROTOCOL = "crates/pqp-protocol/src";
 const mutants: Mutant[] = [
   {
+    what: "a difference in shadow is not noticed (the break itself is in the answer)",
+    phase: "switch",
+    file: `${SERVER}/server_admin.rs`,
+    from: "ORDER BY position ASC, name ASC",
+    to: "ORDER BY position DESC, name ASC",
+  },
+  {
+    what: "a server's own switch is ignored",
+    phase: "switch",
+    file: `${PLATFORM}/flags.rs`,
+    from: ".and_then(|server| row(Some(server)))",
+    to: ".and_then(|_| row(None))",
+  },
+  {
     what: "somebody Rust cannot place is refused instead of handed to Node",
     phase: "forward",
     file: `${SERVER}/app.rs`,

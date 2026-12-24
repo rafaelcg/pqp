@@ -2,6 +2,7 @@
 
 use pqp_platform::db::Statement;
 use pqp_platform::error::ApiError;
+use pqp_platform::{bus, flags};
 use uuid::Uuid;
 
 use crate::{identity, membership, server_admin};
@@ -13,30 +14,61 @@ pub enum Handler {
     Bans,
 }
 
+/// Routes that are switched together, by one flag, and compared by another.
+pub struct Group {
+    pub live: &'static str,
+    pub shadow: &'static str,
+}
+
+/// Also in `FEATURE_FLAGS` (`server/src/lib/flags.ts`), which is what puts them
+/// on the dashboard.
+pub static SERVER_SETTINGS: Group = Group {
+    live: "rust_server_settings",
+    shadow: "rust_server_settings_shadow",
+};
+pub static GROUPS: [&Group; 1] = [&SERVER_SETTINGS];
+
 pub struct Route {
     /// Method and template: the metrics label, and what `pqp-server routes`
     /// prints for the contract harness.
     pub label: &'static str,
     method: &'static str,
     template: &'static str,
+    pub group: &'static Group,
     pub handler: Handler,
 }
 
 macro_rules! route {
-    ($method:literal, $template:literal, $handler:expr) => {
+    ($method:literal, $template:literal, $group:expr, $handler:expr) => {
         Route {
             label: concat!($method, " ", $template),
             method: $method,
             template: $template,
+            group: &$group,
             handler: $handler,
         }
     };
 }
 
 pub static ROUTES: [Route; 3] = [
-    route!("GET", "/api/servers/:serverId/roles", Handler::Roles),
-    route!("GET", "/api/servers/:serverId/invites", Handler::Invites),
-    route!("GET", "/api/servers/:serverId/bans", Handler::Bans),
+    route!(
+        "GET",
+        "/api/servers/:serverId/roles",
+        SERVER_SETTINGS,
+        Handler::Roles
+    ),
+    route!(
+        "GET",
+        "/api/servers/:serverId/invites",
+        SERVER_SETTINGS,
+        Handler::Invites
+    ),
+    route!(
+        "GET",
+        "/api/servers/:serverId/bans",
+        SERVER_SETTINGS,
+        Handler::Bans
+    ),
 ];
 
 /// Every statement this build can run, checked against the schema at boot.
@@ -45,6 +77,8 @@ pub fn statements() -> Vec<&'static Statement> {
         &identity::STATEMENTS[..],
         &membership::STATEMENTS[..],
         &server_admin::STATEMENTS[..],
+        &bus::STATEMENTS[..],
+        &flags::STATEMENTS[..],
     ]
     .concat()
 }

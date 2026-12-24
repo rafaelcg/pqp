@@ -26,6 +26,7 @@ struct Counts {
     requests: BTreeMap<(&'static str, u16), u64>,
     latency: BTreeMap<&'static str, Latency>,
     forwarded: BTreeMap<(&'static str, &'static str), u64>,
+    shadowed: BTreeMap<(&'static str, &'static str), u64>,
 }
 
 #[derive(Default)]
@@ -59,6 +60,15 @@ impl Metrics {
         *counts.forwarded.entry((route, reason)).or_default() += 1;
     }
 
+    /// An answer of Node's that we also worked out, and how ours compared.
+    pub fn shadowed(&self, route: &'static str, result: &'static str) {
+        let mut counts = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *counts.shadowed.entry((route, result)).or_default() += 1;
+    }
+
     pub fn render(&self, pool: PoolStats, breaker: &Breaker) -> String {
         let counts = self
             .0
@@ -71,12 +81,17 @@ impl Metrics {
                 "pqp_http_requests_total{{route=\"{route}\",status=\"{status}\"}} {count}"
             );
         }
-        out.push_str("# TYPE pqp_forwarded_total counter\n");
-        for ((route, reason), count) in &counts.forwarded {
-            let _ = writeln!(
-                out,
-                "pqp_forwarded_total{{route=\"{route}\",reason=\"{reason}\"}} {count}"
-            );
+        for (name, label, series) in [
+            ("pqp_forwarded_total", "reason", &counts.forwarded),
+            ("pqp_shadow_total", "result", &counts.shadowed),
+        ] {
+            let _ = writeln!(out, "# TYPE {name} counter");
+            for ((route, value), count) in series {
+                let _ = writeln!(
+                    out,
+                    "{name}{{route=\"{route}\",{label}=\"{value}\"}} {count}"
+                );
+            }
         }
         out.push_str("# TYPE pqp_http_request_seconds histogram\n");
         for (route, latency) in &counts.latency {

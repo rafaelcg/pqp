@@ -1739,3 +1739,25 @@ and off again the same way if any of those counters move. Pinned by `server/src/
 that keeps its window, interleaving, backpressure, 600 sockets) and
 `server/src/ws/shared-deflate-product.test.ts` (the chat fan-out over real
 compressed sockets).
+
+## `rust_server_settings` and `rust_server_settings_shadow` (per server, default off, read by Rust)
+
+The two switches of a group of routes that is moving to the Rust server
+(`docs/plans/RUST_BACKEND.md`). This group is three reads of a server's
+settings: cargos, invites and bans. Node never reads these flags; they are in
+`FEATURE_FLAGS` because that is what the dashboard can write.
+
+They do something only while the `api-rust` container runs and Caddy sends these
+routes to it. Then, per server:
+
+| `rust_server_settings` | `..._shadow` | Who answers |
+|---|---|---|
+| off | off | Node, through Rust |
+| off | on | Node, through Rust; Rust works out its own answer afterwards and counts whether it was the same |
+| on | either | Rust. What it cannot answer for certain (an account it does not know, its own failure) it still hands to Node |
+
+A flip arrives over the bus within milliseconds, or within
+`FEATURE_FLAGS_TTL_MS` without it. Counters, on the Rust server's own metrics
+listener: `pqp_forwarded_total{route,reason}`, `pqp_shadow_total{route,result}`
+(`same`, `different`, `not-ours`, `skipped`), `pqp_flag_on{flag}`. A difference
+is logged as `shadow.different` with the place it was found and never the value.

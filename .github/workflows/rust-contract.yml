@@ -26,6 +26,8 @@ on:
       - "server/src/lib/db-breaker.ts"
       - "server/src/lib/db-tls.ts"
       - "server/src/lib/drain.ts"
+      - "server/src/lib/bus-postgres.ts"
+      - "server/src/lib/flags.ts"
       - "server/src/lib/http.ts"
       - "server/src/lib/rate-limit.ts"
       - "server/src/lib/router.ts"

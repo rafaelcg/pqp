@@ -16,7 +16,7 @@
  * says it serves with no 200 case, or with no refusal case, is a failure too.
  *
  * The phases: `open` (dev bypass, permissions, odd rows), `forward` (what Rust
- * hands to Node), `strict` (real signed
+ * hands to Node), `switch` (its flags and the shadow), `strict` (real signed
  * tokens, CORS list, rate limits), `outage` (Postgres cut off and given back),
  * `drain` (SIGTERM). `--only open,strict` picks some.
  *
@@ -41,6 +41,8 @@ import {
 import { CLERK_SECRET, mint, startClerk } from "./clerk.mts";
 import {
   blankedDotenv,
+  freePort,
+  readMetrics,
   REPO,
   running,
   RUST_BIN,
@@ -51,13 +53,13 @@ import {
   type Answer,
   type Api,
 } from "./process.mts";
-import { build, CAST, SERVER, type Person } from "./world.mts";
+import { build, CAST, EMPTY_SERVER, NO_SERVER, SERVER, type Person } from "./world.mts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const { Client } = createRequire(join(REPO, "server/package.json"))("pg") as typeof import("pg");
 
 const flag = process.argv.indexOf("--only");
-const PHASES = flag > 0 ? process.argv[flag + 1]!.split(",") : ["open", "forward", "strict", "outage", "drain"];
+const PHASES = flag > 0 ? process.argv[flag + 1]!.split(",") : ["open", "forward", "switch", "strict", "outage", "drain"];
 const VERBOSE = process.argv.includes("--verbose");
 
 if (!process.env.HARNESS_PG_URL) {
@@ -225,6 +227,7 @@ async function open(url: string, clerkUrl: string): Promise<void> {
 async function forward(url: string, clerkUrl: string): Promise<void> {
   const pair = await startPair(url, clerkUrl, { DEV_AUTH_BYPASS: "true" }, (node) => ({
     NODE_UPSTREAMS: `127.0.0.1:${node.port}`,
+    RUST_SERVER_SETTINGS: "true",
   }));
   // Through Rust first, so that a new account is Node's to create.
   for (const one of forwardedCases()) {
@@ -238,6 +241,99 @@ async function forward(url: string, clerkUrl: string): Promise<void> {
     { name: "through Rust: a socket is refused, never half-forwarded", status: 501, ...socket },
     answer.status === 501 ? [] : [`rust answered ${answer.status}`],
   );
+  await stop(pair);
+}
+
+/** The two flags of a group, flipped the way the dashboard flips them. */
+async function switches(url: string, clerkUrl: string, db: import("pg").Client): Promise<void> {
+  const token = "contract-operator-token-0123456789abcdef";
+  const metricsPort = await freePort();
+  const shared = {
+    DEV_AUTH_BYPASS: "true",
+    CLUSTER_BUS: "postgres",
+    // Ten minutes, so that only the bus can be what brought a change here.
+    FEATURE_FLAGS_TTL_MS: "600000",
+  };
+  const pair = await startPair(url, clerkUrl, { ...shared, ADMIN_METRICS_TOKEN: token }, (node) => ({
+    NODE_UPSTREAMS: `127.0.0.1:${node.port}`,
+    METRICS_LISTEN: `127.0.0.1:${metricsPort}`,
+  }));
+  const metrics = () => readMetrics(metricsPort);
+  const check = (name: string, ok: boolean) =>
+    record({ name: `switch: ${name}`, path: "", status: 200 }, ok ? [] : ["it did not"]);
+  const flip = async (key: string, enabled: boolean | null, serverId?: string) => {
+    const answer = await send(pair.node.port, {
+      method: "PUT",
+      path: serverId ? "/api/admin/flag-overrides" : "/api/admin/flags",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ key, enabled, serverId }),
+    });
+    if (answer.status !== 200) throw new Error(`PUT flag: ${answer.status} ${answer.body}`);
+  };
+  const arrives = (name: string, seen: (read: Awaited<ReturnType<typeof metrics>>) => boolean) =>
+    until(name, 5_000, async () => seen(await metrics())).then(
+      () => check(name, true),
+      () => check(name, false),
+    );
+  const LIVE = "rust_server_settings";
+  const SHADOW = "rust_server_settings_shadow";
+  const cases = openCases().filter((one) => one.method !== "OPTIONS");
+  const everyCase = async () => {
+    for (const one of cases) await compare(pair, one);
+  };
+  await arrives("the bus is connected", (read) => read("pqp_bus_connected") === 1);
+
+  await everyCase();
+  let read = await metrics();
+  check("off, Node answers everything", read("pqp_forwarded_total", 'reason="flag-off"') === cases.length);
+
+  await flip(SHADOW, true);
+  await arrives("the shadow flag arrives", (now) => now("pqp_flag_on", `"${SHADOW}"`) === 1);
+  await everyCase();
+  await arrives("every answer was compared", (now) => now("pqp_shadow_total") === cases.length);
+  read = await metrics();
+  check("in shadow, none was different", read("pqp_shadow_total", 'result="different"') === 0);
+  check("in shadow, most were ours to compare", read("pqp_shadow_total", 'result="same"') > 40);
+
+  await flip(LIVE, true, SERVER);
+  await arrives("one server is switched", (now) => now("pqp_flag_servers", `"${LIVE}"`) === 1);
+  const before = await metrics();
+  const roles = (server: string): Case => ({
+    name: `switch: cargos of ${server === SERVER ? "the switched server" : "another server"}`,
+    path: `/api/servers/${server}/roles`,
+    headers: { authorization: `Bearer ${devToken("owner")}` },
+    status: 200,
+  });
+  await compare(pair, roles(SERVER));
+  check("that server is ours", (await metrics())("pqp_forwarded_total") === before("pqp_forwarded_total"));
+  await compare(pair, roles(EMPTY_SERVER));
+  check("the others are still Node's", (await metrics())("pqp_forwarded_total") === before("pqp_forwarded_total") + 1);
+
+  // The two shapes Node only uses under load, and a change nobody announced
+  // because the listener was away.
+  const set = (enabled: boolean) =>
+    db.query(`UPDATE feature_flags SET enabled = $1 WHERE key = $2`, [enabled, SHADOW]);
+  const frame = { origin: "contract", topic: "flags.changed", data: { pad: "x".repeat(9_000) } };
+  await set(false);
+  await db.query(
+    `WITH spilled AS (INSERT INTO cluster_bus_payloads (id, payload) VALUES ($1, $2))
+     SELECT pg_notify('pqp_cluster', $3)`,
+    [NO_SERVER, JSON.stringify(frame), JSON.stringify({ origin: "contract", spill: NO_SERVER })],
+  );
+  await arrives("a frame too big for NOTIFY is read", (now) => now("pqp_flag_on", `"${SHADOW}"`) === 0);
+  await set(true);
+  const batch = [{ origin: "contract", topic: "presence" }, { ...frame, data: {} }];
+  await db.query(`SELECT pg_notify('pqp_cluster', $1)`, [JSON.stringify({ batch })]);
+  await arrives("a batch is read", (now) => now("pqp_flag_on", `"${SHADOW}"`) === 1);
+  await db.query(
+    `WITH gone AS (UPDATE feature_flags SET enabled = FALSE WHERE key = $1)
+     SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+      WHERE application_name = 'pqp-server-rs' AND query ~ '^(LISTEN|SELECT payload)'`,
+    [SHADOW],
+  );
+  await arrives("a change missed while disconnected", (now) => now("pqp_flag_on", `"${SHADOW}"`) === 0);
+  await flip(LIVE, null, SERVER);
+  await flip(SHADOW, null);
   await stop(pair);
 }
 
@@ -357,6 +453,7 @@ try {
   const phases: Record<string, () => Promise<void>> = {
     open: () => open(url, clerk.url),
     forward: () => forward(url, clerk.url),
+    switch: () => switches(url, clerk.url, db),
     strict: () => strict(url, clerk.url, db),
     outage: () => outage(url, clerk.url),
     drain: () => drain(url, clerk.url),

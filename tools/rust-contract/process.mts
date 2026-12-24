@@ -124,3 +124,14 @@ export async function start(...args: Parameters<typeof launch>): Promise<Api> {
   });
   return api;
 }
+
+/** One reading of a Rust server's metrics: the sum over every series that has all of `labels`. */
+export async function readMetrics(port: number) {
+  const text = (await send(port, { path: "/" })).body.toString();
+  return (name: string, ...labels: string[]) =>
+    text
+      .split("\n")
+      .filter((line) => line.startsWith(name) && /^[{ ]/.test(line.slice(name.length)))
+      .filter((line) => labels.every((label) => line.includes(label)))
+      .reduce((sum, line) => sum + Number(line.slice(line.lastIndexOf(" ") + 1)), 0);
+}

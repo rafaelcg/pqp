@@ -10,6 +10,7 @@ mod identity;
 mod membership;
 mod routes;
 mod server_admin;
+mod shadow;
 
 use std::net::{Ipv6Addr, SocketAddr};
 use std::process::ExitCode;
@@ -17,12 +18,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::Router;
+use pqp_platform::bus::Frame;
 use pqp_platform::config::Config;
 use pqp_platform::event;
 use pqp_platform::pool_health::SAMPLE_INTERVAL;
 use tokio::net::TcpListener;
 
 use crate::app::App;
+
+/// The one topic anything here acts on. `FLAGS_BUS_TOPIC` in Node.
+const FLAGS_CHANGED: &str = "flags.changed";
 
 fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
@@ -87,6 +92,27 @@ async fn serve() -> Result<(), String> {
     tokio::spawn(app.db.clone().watch());
     if let Some(nodes) = &app.nodes {
         tokio::spawn(nodes.clone().watch());
+    }
+    // Before the first request, so that a restart does not begin by handing a
+    // group back to Node. If Postgres is away, the environment answers.
+    if let Err(error) = app.flags.load(&app.db).await {
+        event!("flags.loadFailed", error = error);
+    }
+    tokio::spawn({
+        let app = app.clone();
+        async move { app.flags.watch(&app.db).await }
+    });
+    if app.config.bus_enabled {
+        let app = app.clone();
+        tokio::spawn(async move {
+            let changed = |frame: Frame| {
+                if frame.topic == FLAGS_CHANGED {
+                    app.flags.refresh();
+                }
+            };
+            let resumed = || app.flags.refresh();
+            app.bus.listen(app.db.clone(), resumed, changed).await;
+        });
     }
     tokio::spawn({
         let app = app.clone();
