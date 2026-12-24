@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
   LOCADORA_APP_ID,
@@ -202,16 +203,16 @@ export async function listSaves(context: SaveContext, gameKey: string): Promise<
   return rows.rows.map(rowToSave);
 }
 
-async function readSave(userId: string, saveId: string): Promise<DbSave | null> {
-  const rows = await q<DbSave & Record<string, unknown>>(
+async function readSave(userId: string, saveId: string, db: Pick<PoolClient, "query"> = getPool()): Promise<DbSave | null> {
+  const rows = await db.query<DbSave & Record<string, unknown>>(
     `SELECT ${SAVE_COLUMNS} FROM locadora_saves s WHERE s.id = $1 AND s.user_id = $2`,
     [saveId, userId],
   );
   return rows.rows[0] ?? null;
 }
 
-async function readSlot(userId: string, gameKey: string, kind: string, slot: number): Promise<DbSave | null> {
-  const rows = await q<DbSave & Record<string, unknown>>(
+async function readSlot(userId: string, gameKey: string, kind: string, slot: number, db: Pick<PoolClient, "query"> = getPool()): Promise<DbSave | null> {
+  const rows = await db.query<DbSave & Record<string, unknown>>(
     `SELECT ${SAVE_COLUMNS} FROM locadora_saves s
       WHERE s.user_id = $1 AND s.game_key = $2 AND s.kind = $3 AND s.slot = $4`,
     [userId, gameKey, kind, slot],
@@ -328,7 +329,7 @@ export async function commitUpload(context: SaveContext, uploadId: string): Prom
     );
     const current = locked.rows[0] ?? null;
     if ((current?.rev ?? 0) !== upload.base_rev) {
-      failure = staleRev(current ? ((await readSave(context.userId, current.id)) ?? current) : null);
+      failure = staleRev(current ? ((await readSave(context.userId, current.id, client)) ?? current) : null);
     } else if (!current) {
       const inserted = await client.query<DbSave & Record<string, unknown>>(
         `INSERT INTO locadora_saves
@@ -345,7 +346,7 @@ export async function commitUpload(context: SaveContext, uploadId: string): Prom
       );
       saved = inserted.rows[0] ?? null;
       // somebody else's first write landed between the read and the insert
-      if (!saved) failure = staleRev(await readSlot(context.userId, upload.game_key, upload.kind, upload.slot));
+      if (!saved) failure = staleRev(await readSlot(context.userId, upload.game_key, upload.kind, upload.slot, client));
     } else {
       if (current.kind === "sram") {
         await client.query(

@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import {
   DM_MAX_RECIPIENTS,
   buildMessagePreview,
@@ -168,8 +169,12 @@ function sortedPair(a: string, b: string): [string, string] {
  * a group is leaving it. That is the same asymmetry that makes a group always
  * create new rather than reuse.
  */
-export async function restoreDmParticipants(channelId: string): Promise<void> {
-  await getPool().query(
+export async function restoreDmParticipants(
+  channelId: string,
+  /** Pass the client when the caller holds one: never a second checkout. */
+  db: Pick<PoolClient, "query"> = getPool(),
+): Promise<void> {
+  await db.query(
     `INSERT INTO channel_members (channel_id, user_id)
      SELECT p.channel_id, participant
      FROM dm_pairs p
@@ -319,7 +324,9 @@ export async function openConversation(
         // Throwing away our own channel is the whole point: the alternative is
         // two conversations for one pair, each holding half the thread.
         await client.query("ROLLBACK");
-        const winner = await getPool().query<{ channel_id: string }>(
+        // On the connection already held: asking the pool for a second one
+        // while holding this one deadlocks a full pool.
+        const winner = await client.query<{ channel_id: string }>(
           `SELECT channel_id FROM dm_pairs
            WHERE low_user_id = $1 AND high_user_id = $2`,
           [low, high],
@@ -328,7 +335,7 @@ export async function openConversation(
         if (!channelIdOfWinner) {
           throw new Error("dm_pairs row vanished during a concurrent open");
         }
-        await restoreDmParticipants(channelIdOfWinner);
+        await restoreDmParticipants(channelIdOfWinner, client);
         return { channelId: channelIdOfWinner, created: false };
       }
     }

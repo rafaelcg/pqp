@@ -4,6 +4,11 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  beginPoolHold,
+  holdingPoolClient,
+  noteNestedCheckout,
+} from "./lib/pool-hold.js";
+import {
   clearPoolStats,
   noteRuntimeSample,
   registerPoolStats,
@@ -1012,6 +1017,49 @@ function measurePoolWaits(target: pg.Pool): void {
   };
 }
 
+/**
+ * Watches for a second checkout while one is held (`lib/pool-hold.ts`). The
+ * callback form of `connect()` is pg-pool's own, from inside `query()`, which
+ * is checked at `query()` and releases by itself.
+ */
+function trackPoolHolds(target: pg.Pool): void {
+  const connect = target.connect.bind(target) as (
+    ...args: unknown[]
+  ) => Promise<pg.PoolClient>;
+  (target as unknown as { connect: unknown }).connect = (...args: unknown[]) => {
+    if (typeof args[0] === "function") {
+      return connect(...args);
+    }
+    if (holdingPoolClient()) {
+      noteNestedCheckout("connect");
+    }
+    const hold = beginPoolHold();
+    return connect().then(
+      (client) => {
+        hold.granted = true;
+        // pg-pool installs a fresh `release` per checkout, so wrap per checkout.
+        const release = client.release.bind(client);
+        client.release = (error?: Error | boolean) => {
+          hold.released = true;
+          release(error);
+        };
+        return client;
+      },
+      (error: unknown) => {
+        hold.released = true;
+        throw error;
+      },
+    );
+  };
+  const query = target.query.bind(target) as (...args: unknown[]) => unknown;
+  (target as unknown as { query: unknown }).query = (...args: unknown[]) => {
+    if (holdingPoolClient()) {
+      noteNestedCheckout("query");
+    }
+    return query(...args);
+  };
+}
+
 export function getPool(): pg.Pool {
   if (!pool) {
     const connectionString = process.env.DATABASE_URL;
@@ -1073,6 +1121,8 @@ export function getPool(): pg.Pool {
     // Wrapping AFTER the metrics assignment above so this becomes the
     // OUTERMOST layer around `created.query` — see the comment there.
     guardPoolQueries(created);
+    // Outermost, and in the caller's own frame: see `lib/pool-hold.ts`.
+    trackPoolHolds(created);
     // Idle-client errors (Postgres restart, network blip) are emitted on the
     // pool; without a listener they crash the process.
     created.on("error", (error) => {

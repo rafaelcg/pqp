@@ -901,7 +901,7 @@ async function insertMessage(
     invalidateLatestMessages(channelId);
 
     const polls = interactive?.poll
-      ? await listPollsForMessages([message.id], author.id)
+      ? await listPollsForMessages([message.id], author.id, client)
       : new Map<string, Poll>();
 
     return {

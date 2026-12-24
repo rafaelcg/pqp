@@ -372,6 +372,7 @@ export async function createServer(
   options: { locale?: string | null } = {},
 ): Promise<{ server: DbServer; channels: ChannelRow[]; replayed: boolean }> {
   const client = await getPool().connect();
+  let created: { server: DbServer; channels: ChannelRow[]; replayed: boolean };
   try {
     await client.query("BEGIN");
 
@@ -458,11 +459,7 @@ export async function createServer(
     }
 
     await client.query("COMMIT");
-    // Funnel step `first_join`: the owner now belongs to a server. Creating one
-    // counts, so a user whose first act is making their own server is not a
-    // hole in the funnel. On the pool, after the commit.
-    await recordActivationStep(ownerId, "first_join");
-    return {
+    created = {
       server,
       channels: category ? [category, ...channelsResult.rows] : channelsResult.rows,
       replayed: false,
@@ -473,6 +470,12 @@ export async function createServer(
   } finally {
     client.release();
   }
+
+  // Funnel step `first_join`: the owner now belongs to a server. Creating one
+  // counts, so a user whose first act is making their own server is not a
+  // hole in the funnel. After the release: it takes its own pooled connection.
+  await recordActivationStep(ownerId, "first_join");
+  return created;
 }
 
 const CHANNEL_LIST_TTL_MS = 2_000;
@@ -1316,6 +1319,7 @@ export async function joinServerBySso(
   userId: string,
 ): Promise<SsoJoinResult> {
   const client = await getPool().connect();
+  let joined: { server: DbServer; joinedNow: boolean };
   try {
     await client.query("BEGIN");
 
@@ -1359,25 +1363,27 @@ export async function joinServerBySso(
     );
 
     await client.query("COMMIT");
-    const joinedNow = (inserted.rowCount ?? 0) > 0;
-    if (joinedNow) {
-      // Widening, so the cost of missing it is a badge the new member does not
-      // get for a few seconds rather than one they should not have. Done
-      // anyway: "you joined and the server went quiet" is a bad first minute.
-      invalidateServerAudience(serverId, { joinedUserId: userId });
-      // The server bot's welcome, when it has one on. Not awaited: a post in a
-      // channel is no reason for the join to wait, and it never throws.
-      void import("./bots.js").then((bots) => bots.welcomeNewMember(serverId, userId)).catch(() => {});
-      // Funnel step `first_join`, after the commit and on the pool.
-      await recordActivationStep(userId, "first_join");
-    }
-    return { ok: true, server, joinedNow };
+    joined = { server, joinedNow: (inserted.rowCount ?? 0) > 0 };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
   } finally {
     client.release();
   }
+
+  // After the release: these take their own pooled connections.
+  if (joined.joinedNow) {
+    // Widening, so the cost of missing it is a badge the new member does not
+    // get for a few seconds rather than one they should not have. Done
+    // anyway: "you joined and the server went quiet" is a bad first minute.
+    invalidateServerAudience(serverId, { joinedUserId: userId });
+    // The server bot's welcome, when it has one on. Not awaited: a post in a
+    // channel is no reason for the join to wait, and it never throws.
+    void import("./bots.js").then((bots) => bots.welcomeNewMember(serverId, userId)).catch(() => {});
+    // Funnel step `first_join`, after the commit.
+    await recordActivationStep(userId, "first_join");
+  }
+  return { ok: true, server: joined.server, joinedNow: joined.joinedNow };
 }
 
 /**

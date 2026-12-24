@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import { outsidePoolHold } from "./pool-hold.js";
 import { z } from "zod";
 import { getPool } from "../db.js";
 import {
@@ -1604,7 +1605,8 @@ function maybeRefresh(): void {
   if (loadedGeneration >= wantedGeneration && now - loadedAt < ttlMs()) {
     return;
   }
-  void refresh();
+  // Nobody waits on this, so it is not a second checkout for whoever asked.
+  void outsidePoolHold(refresh);
 }
 
 /**

@@ -988,7 +988,11 @@ function announceLate(songId: string, announce: (song: JamSongSummary) => void):
 }
 
 /** A cover tied to this caller already (a retried claim): nothing to do twice. */
-async function coverAlreadySet(songId: string, uploadId: string, userId: string): Promise<boolean> {
+async function coverAlreadySet(
+  songId: string,
+  uploadId: string,
+  userId: string,
+): Promise<boolean> {
   const result = await getPool().query(
     `SELECT 1 FROM jam_song_covers c JOIN jam_uploads u ON u.id = c.upload_id
       WHERE c.song_id = $1 AND c.upload_id = $2 AND u.uploader_id = $3`,
@@ -1031,6 +1035,7 @@ export async function setJamCover(input: {
     throw new HttpError(422, JAM_ERRORS.uploadNotVerified);
   }
 
+  let failure: { error: unknown } | null = null;
   const client = await getPool().connect();
   let previous: { id: string; storage_key: string } | undefined;
   try {
@@ -1065,6 +1070,13 @@ export async function setJamCover(input: {
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
+    failure = { error };
+  } finally {
+    client.release();
+  }
+  // After the release: both reads take their own pooled connections.
+  if (failure) {
+    const { error } = failure;
     // Two claims of one upload raced and the other one won: that is the answer.
     if (error instanceof HttpError && error.message === JAM_ERRORS.uploadUnknown) {
       if (await coverAlreadySet(song.id, uploadId, userId)) {
@@ -1072,8 +1084,6 @@ export async function setJamCover(input: {
       }
     }
     throw error;
-  } finally {
-    client.release();
   }
   discardCoverUpload(previous);
   return { song: await summaryAfterCommit(song.id, late) };
@@ -1417,6 +1427,7 @@ export async function addJamTrack(
     throw new HttpError(422, JAM_ERRORS.uploadNotVerified);
   }
 
+  let failure: { error: unknown } | null = null;
   const client = await getPool().connect();
   let trackId: string;
   try {
@@ -1520,6 +1531,14 @@ export async function addJamTrack(
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
+    failure = { error };
+    trackId = "";
+  } finally {
+    client.release();
+  }
+  // After the release: the answer to a lost race is read through the pool.
+  if (failure) {
+    const { error } = failure;
     // Two requests for one claim raced: the second saw the first's track after
     // waiting on the song lock, hit the unique index, or found the upload
     // already claimed. Either way the first's track is the answer.
@@ -1539,8 +1558,6 @@ export async function addJamTrack(
       }
     }
     throw error;
-  } finally {
-    client.release();
   }
   // The track committed. A concurrent delete of the song may already have
   // soft-deleted it by the time it is read back: that is a 404 for this
