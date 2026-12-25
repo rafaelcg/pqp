@@ -420,6 +420,74 @@
         }
       ],
       "description": "Over 120 and a flip may not reach it."
+    },
+    {
+      "id": 12,
+      "title": "Shadow: every result / hour",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 16,
+        "y": 21
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "expr": "sum by (result) (increase(pqp_shadow_total[1h]))",
+          "legendFormat": "{{result}}"
+        }
+      ],
+      "description": "same and different were compared. not-ours: Rust would have left it to Node, so nothing was compared. skipped: too many comparisons at once."
+    },
+    {
+      "id": 13,
+      "title": "Shadow: share that was not ours / 24h",
+      "type": "stat",
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 28
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "expr": "sum by (route) (increase(pqp_shadow_total{result=\"not-ours\"}[24h])) / sum by (route) (increase(pqp_shadow_total{result!=\"skipped\"}[24h]))",
+          "legendFormat": "{{route}}"
+        }
+      ],
+      "description": "What Rust would not answer itself. It has to be explained before a route goes live: the log says why, one line each."
     }
   ]
 }

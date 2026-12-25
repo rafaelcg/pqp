@@ -29,6 +29,10 @@ struct Counts {
     shadowed: BTreeMap<(&'static str, &'static str), u64>,
 }
 
+/// Every way a comparison ends. `not-ours` and `skipped` compared nothing, and
+/// "none was different" means little when most of them were that.
+pub const SHADOW_RESULTS: [&str; 4] = ["same", "different", "not-ours", "skipped"];
+
 #[derive(Default)]
 pub struct Metrics(Mutex<Counts>);
 
@@ -43,7 +47,7 @@ impl Metrics {
         for reason in ["failed", "database-unavailable"] {
             counts.forwarded.entry((route, reason)).or_default();
         }
-        for result in ["same", "different"] {
+        for result in SHADOW_RESULTS {
             counts.shadowed.entry((route, result)).or_default();
         }
         for status in [200, 500, 502, 503, 504] {
@@ -178,5 +182,25 @@ mod tests {
         ] {
             assert!(text.lines().any(|l| l == line), "missing {line}\n{text}");
         }
+    }
+
+    /// A comparison that never happened looks like one that found nothing.
+    #[test]
+    fn every_shadow_result_is_there_from_the_start_and_on_the_dashboard() {
+        let metrics = Metrics::default();
+        metrics.declare("GET /a");
+        let stats = PoolStats {
+            in_use: 0,
+            max: 1,
+            waiting: 0,
+        };
+        let text = metrics.render(stats, &Breaker::new(true));
+        for result in SHADOW_RESULTS {
+            let line = format!("pqp_shadow_total{{route=\"GET /a\",result=\"{result}\"}} 0");
+            assert!(text.contains(&line), "missing {line}");
+        }
+        let board = include_str!("../../../../tools/monitoring/grafana-dashboard-rust.json");
+        assert!(board.contains("sum by (result) (increase(pqp_shadow_total["));
+        assert!(board.contains(r#"pqp_shadow_total{result=\"not-ours\"}"#));
     }
 }

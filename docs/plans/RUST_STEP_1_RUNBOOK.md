@@ -128,7 +128,32 @@ differs, `docker compose --profile rust logs api-rust | grep shadow.different`
 says which route and how. One alone can be a change that landed between the two
 reads. The same route twice is a bug: stop here.
 
+**The share that was not ours has to be explained too.** `not-ours` means Rust
+would have left the request to Node, so nothing was compared, and "0 differed"
+says nothing about it. For each route, look at "Shadow: share that was not ours"
+and count the reasons in the log:
+
+```bash
+docker compose --profile rust logs --since 24h api-rust |
+  grep -oE 'auth\.(tokenRejected reason=[a-z-]+|unknownAccount|resolveFailed)|http\.internalError' |
+  sort | uniq -c
+```
+
+- Fine, a few of each: `expired` and `malformed` (Node refuses them as well),
+  `auth.unknownAccount` (somebody new, or on their way out), and requests without
+  a token, which leave no line.
+- Not fine, find out why first: `signature`, `unknown-key`, `authorized-party`,
+  `keys-unavailable`, `auth.resolveFailed`, `http.internalError`, and any share
+  you cannot account for.
+
+`skipped` should be near 0, or shadow saw less than you think. A difference that
+reads `status node=200 own=503` is Rust's four seconds running out: live, that
+person would have had an error.
+
 **Undo:** the switch off.
+
+**Go on only when** every route has a few hundred compared, none differed without
+an explanation, and the share that was not ours is explained.
 
 ## 5. Live, for one server
 
