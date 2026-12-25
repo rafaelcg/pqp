@@ -414,9 +414,8 @@ const scenarios: Scenario[] = [
   },
   {
     name: "own-database-silent",
-    what: "Rust alone hears nothing from Postgres: refusals until its breaker opens, then Node",
+    what: "Rust alone hears nothing from Postgres: Node answers, late until Rust's breaker opens",
     rustOnly: true,
-    mayRefuse: true,
     run: async () => {
       rustDb.set("silent");
       await sleep(12_000);
