@@ -6,7 +6,7 @@
  * plausibly write, and each has to turn the harness red. The working tree is
  * never touched.
  *
- *   HARNESS_PG_URL=... node tools/rust-contract/mutants.mts
+ *   HARNESS_PG_URL=... node tools/rust-contract/mutants.mts ["part of a name"]
  */
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -27,7 +27,7 @@ interface Mutant {
 const SERVER = "apps/pqp-server/src";
 const PLATFORM = "crates/pqp-platform/src";
 const PROTOCOL = "crates/pqp-protocol/src";
-const mutants: Mutant[] = [
+const every: Mutant[] = [
   {
     what: "a difference in shadow is not noticed (the break itself is in the answer)",
     phase: "switch",
@@ -168,6 +168,9 @@ const mutants: Mutant[] = [
     to: ".checked_sub(chain.len())",
   },
 ];
+
+const mutants = every.filter(({ what }) => what.includes(process.argv[2] ?? ""));
+if (mutants.length === 0) throw new Error("no planted bug has that in its name");
 
 const copy = mkdtempSync(join(tmpdir(), "pqp-rust-mutants-"));
 let survived = 0;
