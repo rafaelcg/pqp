@@ -366,5 +366,11 @@ export function printStep(step) {
 
 export const failures = (counters) =>
   Object.fromEntries(Object.entries(counters).filter(([k]) => /^(fail|dropped|never|retries)/.test(k)));
+/** Adds two windows' counts. Spreading them together keeps only the later one. */
+export const sumCounts = (a, b) => {
+  const sum = { ...a };
+  for (const [k, v] of Object.entries(b)) sum[k] = (sum[k] ?? 0) + v;
+  return sum;
+};
 export const failureCount = (counters) =>
   Object.entries(counters).filter(([k]) => /^(fail|dropped|never)/.test(k)).reduce((a, [, v]) => a + v, 0);

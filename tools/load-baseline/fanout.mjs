@@ -3,7 +3,7 @@
  * messages a second from random viewers. `--rates` then ramps the rate at
  * `--rate-viewers`.
  */
-import { parseArgs, makeServer, joinMembers, spec, startGenerator, startSampler, spread, finish, printStep, failures, sleep } from "./lib.mjs";
+import { parseArgs, makeServer, joinMembers, spec, startGenerator, startSampler, spread, finish, printStep, failures, sumCounts, sleep } from "./lib.mjs";
 
 const opts = parseArgs({ steps: "250,500,1000,2000,4000,8000,12000", rate: 5, rates: "5,10,20,50,100,200", "rate-viewers": 1000 });
 const gen = startGenerator(opts);
@@ -44,7 +44,7 @@ async function measure(ramp, viewers, rate) {
     deliveredRatio: sent ? Math.round((delivered / (sent * got.live)) * 10000) / 10000 : 0,
     deliveriesPerSecond: Math.round(delivered / opts.hold),
     latencyMs: spread(got.histograms.delivery),
-    failures: { ...failures(settling.counters), ...failures(got.counters) },
+    failures: sumCounts(failures(settling.counters), failures(got.counters)),
     generatorBusiestShard: got.busiestShard,
     ...window,
   };

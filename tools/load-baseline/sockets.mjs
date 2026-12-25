@@ -1,5 +1,5 @@
 /** 1. Idle sockets with presence. `--steps` is the total socket count at each step. */
-import { parseArgs, makeServer, joinMembers, spec, startGenerator, startSampler, spread, finish, printStep, failures, sleep } from "./lib.mjs";
+import { parseArgs, makeServer, joinMembers, spec, startGenerator, startSampler, spread, finish, printStep, failures, sumCounts, sleep } from "./lib.mjs";
 
 const opts = parseArgs({ steps: "500,1000,2000,4000,8000,12000,16000", "server-size": 200, "channel-size": 50 });
 const gen = startGenerator(opts);
@@ -36,7 +36,7 @@ for (const total of opts.stepList) {
     connectSeconds,
     connectMs: spread(arriving.histograms.connect),
     pingMs: spread(idle.histograms.ping),
-    failures: { ...failures(arriving.counters), ...failures(idle.counters) },
+    failures: sumCounts(failures(arriving.counters), failures(idle.counters)),
     idleKBps: Math.round((idle.counters.bytes ?? 0) / 1024 / opts.hold),
     generatorBusiestShard: Math.max(arriving.busiestShard, idle.busiestShard),
     whileConnecting: connectWindow,
