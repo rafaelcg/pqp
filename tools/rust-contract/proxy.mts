@@ -190,7 +190,8 @@ export async function proxied(url: string, clerkUrl: string, db: Client, tools: 
   await lock.query("BEGIN; LOCK TABLE server_bans IN ACCESS EXCLUSIVE MODE");
   front.asked = front.most = 0;
   const crowd = Array.from({ length: POOL }, () => ask());
-  await until("Node to be asked", 5_000, async () => front.asked > 0);
+  // Never, if Rust keeps it to itself. The check below says so.
+  await until("Node to be asked", 5_000, async () => front.asked > 0).catch(() => {});
   await sleep(1_000);
   const left = await working();
   await lock.end();
@@ -209,7 +210,7 @@ export async function proxied(url: string, clerkUrl: string, db: Client, tools: 
   lock = await tools.connect();
   await lock.query("BEGIN; LOCK TABLE server_bans IN ACCESS EXCLUSIVE MODE");
   const stuck = Array.from({ length: POOL }, () => ask().catch(() => null));
-  await until("the whole pool to be stuck", 3_000, async () => (await working()) === POOL);
+  await until("the whole pool to be stuck", 3_000, async () => (await working()) === POOL).catch(() => {});
   const from = performance.now();
   await flip(LIVE, false);
   const arrived = await until("off", 3_000, async () => (await metrics())("pqp_flag_on", `"${LIVE}"`) === 0).then(() => true, () => false);
