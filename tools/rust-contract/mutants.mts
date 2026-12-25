@@ -69,9 +69,9 @@ const every: Mutant[] = [
   {
     what: "the flags' connection comes on top of the budget",
     phase: "proxy",
-    file: `${PLATFORM}/config.rs`,
-    from: "const FLAGS_CONNECTION: usize = 1;",
-    to: "const FLAGS_CONNECTION: usize = 0;",
+    file: `${PLATFORM}/db.rs`,
+    from: "if let Some((client, session)) = self.listener() {",
+    to: "if let Some((client, session)) = self.listener().filter(|_| false) {",
   },
   {
     what: "a read that met a connection Node had just closed is given up",

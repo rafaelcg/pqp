@@ -409,12 +409,14 @@ async function switches(url: string, clerkUrl: string, db: import("pg").Client):
   const batch = [{ origin: "contract", topic: "presence" }, { ...frame, data: {} }];
   await db.query(`SELECT pg_notify('pqp_cluster', $1)`, [JSON.stringify({ batch })]);
   await arrives("a batch is read", (now) => now("pqp_flag_on", `"${SHADOW}"`) === 1);
-  await db.query(
+  // Whatever that session did last: the flags are read on it too.
+  const cut = await db.query(
     `WITH gone AS (UPDATE feature_flags SET enabled = FALSE WHERE key = $1)
      SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-      WHERE application_name = 'pqp-server-rs' AND query ~ '^(LISTEN|SELECT payload)'`,
+      WHERE application_name = 'pqp-server-rs' AND query ~ '^(LISTEN|SELECT payload|SELECT key, NULL)'`,
     [SHADOW],
   );
+  check("there was a session to cut", cut.rows.length === 1);
   await arrives("a change missed while disconnected", (now) => now("pqp_flag_on", `"${SHADOW}"`) === 0);
   await flip(LIVE, null, SERVER);
   await flip(SHADOW, null);

@@ -254,7 +254,7 @@ services:
       # `ports:` line for it.
       - METRICS_LISTEN=0.0.0.0:9464
       # On top of PG_POOL_MAX, which stays the Node replicas' own. Ten
-      # connections at most (seven pooled and the flags, breaker probe, bus): docs/DB_RUNBOOK.md §3.
+      # connections at most (pool, breaker probe, bus or flags): docs/DB_RUNBOOK.md §3.
       - PG_POOL_MAX=${RUST_PG_POOL_MAX:-8}
       - DATABASE_URL
       - DATABASE_SSL

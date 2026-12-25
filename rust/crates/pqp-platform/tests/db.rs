@@ -12,6 +12,7 @@ use pqp_platform::breaker::Breaker;
 use pqp_platform::config::{Database, Secret};
 use pqp_platform::db::{Db, DbError, Statement};
 use pqp_platform::flags::Flags;
+use tokio_postgres::types::Type;
 
 fn database(pool_max: usize, query_timeout: Option<Duration>) -> Option<Db> {
     let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
@@ -296,6 +297,42 @@ async fn a_flag_arrives_while_every_pooled_connection_is_stuck() {
     change(&format!("ROLLBACK; DROP SCHEMA {SCHEMA} CASCADE")).await;
     assert_eq!(still_stuck, 8, "nothing was stuck, so nothing was tried");
     assert!(arrived && took < Duration::from_secs(1), "{took:?}");
+}
+
+/// They cost the database no connection while the bus has one, and a bus that
+/// has gone quiet does not keep them from being read.
+#[tokio::test]
+async fn the_flags_are_read_on_the_bus_connection() {
+    let Some(db) = database(1, Some(Duration::from_secs(15))) else {
+        return;
+    };
+    static ASK: Statement = Statement {
+        name: "ask",
+        sql: "SELECT pg_backend_pid(), pg_sleep($1)",
+        params: &[Type::FLOAT8],
+    };
+    let budget = Duration::from_millis(500);
+    let mut line = None;
+    let mut ask = async |seconds: f64| {
+        let rows = db.query_alone(&mut line, &ASK, &[&seconds], budget).await?;
+        Ok::<i32, DbError>(rows[0].get(0))
+    };
+    let own = ask(0.0).await.unwrap();
+    let (send, mut news) = tokio::sync::mpsc::channel(8);
+    let bus = db.listen("rust_test_flags", send).await.unwrap();
+    let pid = async |client: &tokio_postgres::Client| -> i32 {
+        let rows = client.query("SELECT pg_backend_pid()", &[]).await.unwrap();
+        rows[0].get(0)
+    };
+    let theirs = pid(&bus).await;
+    assert_ne!(own, theirs);
+    assert_eq!(ask(0.0).await.unwrap(), theirs);
+
+    // Late: the session is ended, which the bus hears, and we go on without it.
+    assert!(matches!(ask(3.0).await, Err(DbError::NoReply(_))));
+    assert!(news.recv().await.is_none(), "the bus has to open another");
+    let after = ask(0.0).await.unwrap();
+    assert!(after != theirs && after != own, "{after}");
 }
 
 /// Giving up on an answer has to stop the work too, and fit in the time given.

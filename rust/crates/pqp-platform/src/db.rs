@@ -21,7 +21,7 @@
 use std::fmt;
 use std::future::poll_fn;
 use std::pin::pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use deadpool_postgres::{
@@ -29,7 +29,7 @@ use deadpool_postgres::{
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc::Sender;
-use tokio::task::JoinHandle;
+use tokio::task::{AbortHandle, JoinHandle};
 use tokio_postgres::config::SslMode;
 use tokio_postgres::error::SqlState;
 use tokio_postgres::types::{ToSql, Type};
@@ -110,6 +110,8 @@ pub struct Db {
     connect: tokio_postgres::Config,
     tls: Option<MakeRustlsConnect>,
     reply_timeout: Option<Duration>,
+    /// The bus's session, for as long as the bus holds on to it, and how to end it.
+    listener: Mutex<Option<(Weak<Client>, AbortHandle)>>,
 }
 
 impl Db {
@@ -167,6 +169,7 @@ impl Db {
             connect,
             tls,
             reply_timeout,
+            listener: Mutex::default(),
         })
     }
 
@@ -250,9 +253,13 @@ impl Db {
         })
     }
 
-    /// Asks on a connection of its own, kept in `line` for the next time. For a
-    /// question that has to get through while every pooled connection is stuck,
-    /// so the breaker, which speaks for the pool, is not consulted either.
+    /// Asks outside the pool: for a question that has to get through while every
+    /// pooled connection is stuck, so the breaker, which speaks for the pool, is
+    /// not consulted either.
+    ///
+    /// The bus's session is quiet almost always, so while there is one it is
+    /// asked there, and costs the database no connection. Without one it gets a
+    /// connection of its own, kept in `line` for the next time.
     pub async fn query_alone(
         &self,
         line: &mut Option<Client>,
@@ -260,6 +267,24 @@ impl Db {
         params: &[&(dyn ToSql + Sync)],
         budget: Duration,
     ) -> Result<Vec<Row>, DbError> {
+        let typed: Vec<_> = params
+            .iter()
+            .copied()
+            .zip(statement.params.iter().cloned())
+            .collect();
+        if let Some((client, session)) = self.listener() {
+            *line = None;
+            let reply = client.query_typed(statement.sql, &typed);
+            return match tokio::time::timeout(budget, reply).await {
+                Ok(result) => result.map_err(|error| DbError::Query(statement.name, error)),
+                Err(_) => {
+                    // It would not have brought any news either. The bus opens
+                    // another; until it has, we have a connection of our own.
+                    session.abort();
+                    Err(DbError::NoReply(statement.name))
+                }
+            };
+        }
         // Taken out first: after a failure, or a reply that is late, it is gone.
         let kept = line.take().filter(|client| !client.is_closed());
         let ask = async {
@@ -270,11 +295,6 @@ impl Db {
                     .await
                     .map_err(|error| DbError::Connect(error.to_string()))?,
             };
-            let typed: Vec<_> = params
-                .iter()
-                .copied()
-                .zip(statement.params.iter().cloned())
-                .collect();
             let rows = client
                 .query_typed(statement.sql, &typed)
                 .await
@@ -419,7 +439,14 @@ impl Db {
     }
 
     async fn dial(&self) -> Result<Client, tokio_postgres::Error> {
-        self.open(None).await
+        self.open(None).await.map(|(client, _)| client)
+    }
+
+    fn listener(&self) -> Option<(Arc<Client>, AbortHandle)> {
+        let listener = self.listener.lock().unwrap_or_else(PoisonError::into_inner);
+        let (client, session) = listener.as_ref()?;
+        let client = client.upgrade().filter(|client| !client.is_closed())?;
+        Some((client, session.clone()))
     }
 
     /// A session outside the pool that hands over every notification on one
@@ -428,13 +455,19 @@ impl Db {
         &self,
         channel: &'static str,
         payloads: Sender<String>,
-    ) -> Result<Client, tokio_postgres::Error> {
-        let client = self.open(Some((channel, payloads))).await?;
+    ) -> Result<Arc<Client>, tokio_postgres::Error> {
+        let (client, session) = self.open(Some((channel, payloads))).await?;
         client.batch_execute(&format!("LISTEN {channel}")).await?;
+        let client = Arc::new(client);
+        *self.listener.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((Arc::downgrade(&client), session));
         Ok(client)
     }
 
-    async fn open(&self, listener: Listener) -> Result<Client, tokio_postgres::Error> {
+    async fn open(
+        &self,
+        listener: Listener,
+    ) -> Result<(Client, AbortHandle), tokio_postgres::Error> {
         async fn drive<S, T>(mut connection: tokio_postgres::Connection<S, T>, listener: Listener)
         where
             S: AsyncRead + AsyncWrite + Unpin,
@@ -455,13 +488,13 @@ impl Db {
         match &self.tls {
             Some(tls) => {
                 let (client, connection) = self.connect.connect(tls.clone()).await?;
-                tokio::spawn(drive(connection, listener));
-                Ok(client)
+                let session = tokio::spawn(drive(connection, listener));
+                Ok((client, session.abort_handle()))
             }
             None => {
                 let (client, connection) = self.connect.connect(NoTls).await?;
-                tokio::spawn(drive(connection, listener));
-                Ok(client)
+                let session = tokio::spawn(drive(connection, listener));
+                Ok((client, session.abort_handle()))
             }
         }
     }

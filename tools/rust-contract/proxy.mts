@@ -23,8 +23,6 @@ const VIEWER = "203.0.113.77";
 /** Longer than Caddy waits for Rust. */
 const SLOW_NODE = 6_000;
 const POOL = 8;
-/** Of those, what is left for requests: the flags have one. */
-const POOLED = POOL - 1;
 
 interface Tools {
   environment: (databaseUrl: string, extra: Record<string, string>) => Record<string, string>;
@@ -212,7 +210,7 @@ export async function proxied(url: string, clerkUrl: string, db: Client, tools: 
   lock = await tools.connect();
   await lock.query("BEGIN; LOCK TABLE server_bans IN ACCESS EXCLUSIVE MODE");
   const stuck = Array.from({ length: POOL }, () => ask().catch(() => null));
-  await until("the whole pool to be stuck", 3_000, async () => (await working()) >= POOLED).catch(() => {});
+  await until("the whole pool to be stuck", 3_000, async () => (await working()) === POOL).catch(() => {});
   const from = performance.now();
   await flip(LIVE, false);
   const arrived = await until("off", 3_000, async () => (await metrics())("pqp_flag_on", `"${LIVE}"`) === 0).then(() => true, () => false);
@@ -223,11 +221,11 @@ export async function proxied(url: string, clerkUrl: string, db: Client, tools: 
   check(
     "the off switch works while every connection is stuck",
     !arrived && "it did not in three seconds",
-    held < POOLED && `only ${held} were still stuck when it arrived`,
+    held !== POOL && `only ${held} were still stuck when it arrived`,
   );
-  // The flags, the bus and the breaker all have theirs by now.
+  // The bus and the breaker have theirs by now, and the flags just arrived.
   check("no more database connections than a Node with the same setting", open.n !== POOL + 2 && `${open.n}, not ${POOL + 2}`);
-  console.log(`  off after ${Math.round(performance.now() - from)} ms, ${held} of ${POOLED} connections stuck`);
+  console.log(`  off after ${Math.round(performance.now() - from)} ms, ${held} of ${POOL} connections stuck`);
   await lock.end();
   await Promise.all(stuck);
   await flag(LIVE, true);

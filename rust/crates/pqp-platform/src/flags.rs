@@ -6,9 +6,9 @@
 //! `FEATURE_FLAGS_TTL_MS`, and at once when the bus says that one changed.
 //! While Postgres is away the last answer stands.
 //!
-//! They are read on a connection of their own. These are the switches somebody
-//! reaches for when things are stuck, and requests that hold every pooled
-//! connection must not be able to hold the switch as well.
+//! They are read outside the pool ([`Db::query_alone`]). These are the switches
+//! somebody reaches for when things are stuck, and requests that hold every
+//! pooled connection must not be able to hold the switch as well.
 
 use std::collections::HashMap;
 use std::fmt::Write;

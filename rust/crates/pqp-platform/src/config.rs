@@ -71,8 +71,6 @@ pub struct Auth {
     pub authorized_parties: Vec<String>,
 }
 
-const FLAGS_CONNECTION: usize = 1;
-
 #[derive(Debug, Clone)]
 pub struct Database {
     pub url: Secret,
@@ -80,9 +78,6 @@ pub struct Database {
     /// The provider's authority, as PEM. With it the server's certificate and
     /// host name are checked; without it any certificate is believed.
     pub ca: Option<String>,
-    /// One less than `PG_POOL_MAX`: the flags have a connection of their own
-    /// (`flags.rs`), which Node does not need. With it, a server set to N holds
-    /// N, the bus and the breaker's probe, on both sides.
     pub pool_max: usize,
     /// `None` is `PG_QUERY_TIMEOUT_MS=0`: no bound at all.
     pub query_timeout: Option<Duration>,
@@ -169,9 +164,7 @@ impl Config {
                 pool_max: text("PG_POOL_MAX")
                     .and_then(|n| n.parse().ok())
                     .filter(|n| *n > 0)
-                    .unwrap_or(10_usize)
-                    .saturating_sub(FLAGS_CONNECTION)
-                    .max(1),
+                    .unwrap_or(10),
                 query_timeout: query_timeout(text("PG_QUERY_TIMEOUT_MS").as_deref()),
             },
             breaker_enabled: !matches!(text("DB_BREAKER").as_deref(), Some("off" | "false" | "0")),
@@ -296,15 +289,6 @@ mod tests {
                 .dev_bypass
         );
         assert!(!with(&[("DEV_AUTH_BYPASS", "1")]).unwrap().auth.dev_bypass);
-    }
-
-    #[test]
-    fn the_flags_connection_is_inside_the_budget() {
-        let pooled = |max| with(&[("PG_POOL_MAX", max)]).unwrap().database.pool_max;
-        assert_eq!((pooled("32"), pooled("8")), (31, 7));
-        // Nothing can be answered without one.
-        assert_eq!(pooled("1"), 1);
-        assert_eq!(with(&[]).unwrap().database.pool_max, 9);
     }
 
     #[test]
