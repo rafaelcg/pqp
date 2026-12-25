@@ -20,6 +20,7 @@
 
 use std::fmt;
 use std::future::poll_fn;
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -28,6 +29,7 @@ use deadpool_postgres::{
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc::Sender;
+use tokio::task::JoinHandle;
 use tokio_postgres::config::SslMode;
 use tokio_postgres::error::SqlState;
 use tokio_postgres::types::{ToSql, Type};
@@ -48,6 +50,8 @@ const VERIFY_TIMEOUT: Duration = Duration::from_secs(10);
 const CERTIFICATE_TIMEOUT: Duration = Duration::from_secs(5);
 /// For telling Postgres to stop, which takes a connection of its own.
 const CANCEL_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long the caller waits to hear that it did.
+const STOPPED_WAIT: Duration = Duration::from_millis(250);
 
 /// One statement, written down once: what `verify` checks is what `query` runs.
 pub struct Statement {
@@ -185,7 +189,9 @@ impl Db {
 
     /// The same, for somebody who stops waiting at `deadline`: for a connection,
     /// for the reply, for both together. The statement is then stopped in
-    /// Postgres too, or giving up would leave the work behind.
+    /// Postgres too, or giving up would leave the work behind. We wait a moment
+    /// to hear that it was, because the caller may be about to have the same
+    /// question asked elsewhere. A database that says nothing cannot confirm it.
     pub async fn query_by(
         &self,
         deadline: Option<Instant>,
@@ -197,22 +203,44 @@ impl Db {
         }
         let left = || deadline.map(|at| at.saturating_duration_since(Instant::now()));
         let client = self.acquire(left().unwrap_or(ACQUIRE_TIMEOUT)).await?;
-        let reply = run(&client, statement, params);
         let bound = self.reply_timeout.into_iter().chain(left()).min();
-        let result = match bound {
-            Some(bound) => match tokio::time::timeout(bound, reply).await {
-                Ok(result) => result,
-                Err(_) => {
+        let result = {
+            let mut reply = pin!(run(&client, statement, params));
+            match bound {
+                Some(bound) => match tokio::time::timeout(bound, &mut reply).await {
+                    Ok(result) => Ok(result),
                     // Without a deadline Postgres stopped it a second ago, if it
                     // is there at all.
-                    match left() {
-                        Some(Duration::ZERO) => self.cancel(client),
-                        _ => destroy(client, "no-reply"),
+                    Err(_) if left() != Some(Duration::ZERO) => Err(None),
+                    Err(_) => {
+                        let mut stop = self.stop(&client);
+                        let stopped = async {
+                            let _ = (&mut stop).await;
+                            let _ = reply.await;
+                        };
+                        let heard = tokio::time::timeout(STOPPED_WAIT, stopped).await;
+                        Err(heard.is_err().then_some(stop))
                     }
-                    return Err(DbError::NoReply(statement.name));
+                },
+                None => Ok(reply.await),
+            }
+        };
+        let result = match result {
+            Ok(result) => result,
+            Err(unheard) => {
+                // Never used again: a cancel that is still on its way would stop
+                // the next caller's statement. Until it has been sent its place
+                // in the pool stays taken, so that what Postgres may still be
+                // doing for us never exceeds the pool.
+                match unheard {
+                    None => destroy(client, "no-reply"),
+                    Some(stop) => drop(tokio::spawn(async move {
+                        let _ = stop.await;
+                        destroy(client, "no-reply");
+                    })),
                 }
-            },
-            None => reply.await,
+                return Err(DbError::NoReply(statement.name));
+            }
         };
         result.map_err(|error| {
             if connection_is_suspect(&error) {
@@ -263,22 +291,19 @@ impl Db {
         }
     }
 
-    /// Asks Postgres to stop, then drops the connection. It is never used again:
-    /// a cancel can arrive late, and would stop the next caller's statement. Its
-    /// place in the pool stays taken until then, so what Postgres still has to
-    /// do for us never exceeds the pool.
-    fn cancel(&self, client: Object) {
+    /// Asks Postgres to stop what this connection is doing. There is no answer
+    /// to that: the statement's own error is how one knows.
+    fn stop(&self, client: &Object) -> JoinHandle<()> {
         let (token, tls) = (client.cancel_token(), self.tls.clone());
         tokio::spawn(async move {
-            let stop = async {
+            let ask = async {
                 match tls {
                     Some(tls) => token.cancel_query(tls).await,
                     None => token.cancel_query(NoTls).await,
                 }
             };
-            let _ = tokio::time::timeout(CANCEL_TIMEOUT, stop).await;
-            destroy(client, "no-reply");
-        });
+            let _ = tokio::time::timeout(CANCEL_TIMEOUT, ask).await;
+        })
     }
 
     async fn acquire(&self, bound: Duration) -> Result<Object, DbError> {

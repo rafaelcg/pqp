@@ -10,15 +10,14 @@
 //! Caddy gives this process five seconds to begin an answer and then asks Node
 //! itself, which is what saves everybody when this process hangs. So:
 //!
-//! - Our own answer has [`OWN_ANSWER`], everything included. After that it is a
-//!   503 and the statement is stopped. Node is not asked: it would put the same
-//!   question to the same slow database.
+//! - Our own answer has [`OWN_ANSWER`], everything included. After that the
+//!   statement is stopped and Node is asked, through a gate ([`AT_NODE`]).
 //! - Node's answer may take longer than five seconds, as it may today. A read
 //!   that is Node's goes back to Caddy at once ([`Next::Node`]), which asks Node
 //!   the way it asks for everything else: once, and for as long as it takes.
 //! - Where we have to talk to Node ourselves, Caddy asks us again without the
 //!   five seconds ([`Next::Again`]): to compare the two answers in shadow, and
-//!   to hold the line while our database is away ([`AT_NODE`]).
+//!   to keep that gate while our database is slow or away.
 //!
 //! A proxy that does not say which of the two it is doing gets everything from
 //! here, Node's answers included.
@@ -62,16 +61,24 @@ const READY_BUDGET: Bucket = Bucket {
 /// use the same connections as real requests and must never crowd them out.
 const COMPARISONS: usize = 2;
 
-const OWN_ANSWER: Duration = Duration::from_secs(4);
-/// Of those, for the token. It is only ever slow when Clerk's keys are.
-const TOKEN_CHECK: Duration = Duration::from_secs(2);
+/// These reads take milliseconds. The worst we could make on a healthy database,
+/// 20,000 bans on eight cold connections at once, took 0.2 s, and about 1.2 s
+/// with 0.3 s added to every reply. Shorter would send busy but healthy reads to
+/// a gate that holds four; longer is only a longer wait before Node is asked.
+const OWN_ANSWER: Duration = Duration::from_secs(2);
 
-/// Requests at Node at once while our database is away. If only we lost it, Node
-/// answers in milliseconds and these are plenty. If it is gone for everybody,
-/// Node hangs until its own breaker opens, and must not get a queue from us.
+/// Requests at Node at once because our database did not answer in time or is
+/// away. If only we lost it, Node answers in milliseconds and these are plenty.
+///
+/// If everybody lost it, this number is what bounds the damage. Our statement
+/// was cancelled first, so that Postgres is not asked twice at once, but a
+/// database that says nothing cannot confirm that. At worst it then has four
+/// questions of ours a second time, whatever the number of people waiting.
 const AT_NODE: usize = 4;
-const AT_NODE_WAIT: Duration = Duration::from_millis(500);
+/// For a place among them. Longer than a healthy Node needs to free one.
+const AT_NODE_WAIT: Duration = Duration::from_millis(250);
 
+/// Our database, slow or gone. Which of the two is in the log.
 const DATABASE_AWAY: &str = "database-unavailable";
 
 /// Set by the proxy, over whatever the caller sent. The Caddyfile has both sides.
@@ -491,9 +498,9 @@ impl Refusal {
 
     /// Why Node should answer instead, if it should.
     ///
-    /// A refusal we are sure of is final. So is a slow database: Node would ask
-    /// the same one the same question. A database *we* cannot reach is not: that
-    /// may be our problem alone, and when it is not, Node says so at once.
+    /// A refusal we are sure of is final. A database that *we* cannot reach, or
+    /// not in time, is not: that may be our problem alone. When it is not, only
+    /// a few are sent to find out, which is [`sparingly`]'s business.
     /// A write that had begun is never handed on.
     fn for_node(&self, is_read: bool) -> Option<&'static str> {
         if self.stranger.is_some() {
@@ -504,8 +511,8 @@ impl Refusal {
         }
         match self.error {
             ApiError::Internal(_) => Some("failed"),
-            ApiError::DatabaseUnavailable => Some(DATABASE_AWAY),
-            ApiError::Refused(..) | ApiError::DatabaseSlow(_) => None,
+            ApiError::DatabaseUnavailable | ApiError::DatabaseSlow(_) => Some(DATABASE_AWAY),
+            ApiError::Refused(..) => None,
         }
     }
 
@@ -559,7 +566,7 @@ async fn answer(
         let (app, authorization) = (app.clone(), authorization.map(str::to_owned));
         async move { app.verifier.clerk_id(authorization.as_deref()).await }
     });
-    let clerk_id = match tokio::time::timeout(TOKEN_CHECK, check).await {
+    let clerk_id = match tokio::time::timeout_at(deadline.into(), check).await {
         Ok(checked) => checked
             .map_err(|panic| ApiError::Internal(panic.to_string()))?
             .ok(),
@@ -600,7 +607,7 @@ async fn answer(
             event!("auth.resolveFailed", reason = error);
             let slow = matches!(ApiError::from(error), ApiError::DatabaseSlow(_));
             return Err(Refusal {
-                stranger: (!slow).then_some("failed"),
+                stranger: Some(if slow { DATABASE_AWAY } else { "failed" }),
                 ..unresolved().into()
             });
         }
@@ -828,15 +835,21 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_we_are_sure_of_stays_ours_and_a_slow_database_is_not_asked_twice() {
+    fn an_answer_we_are_sure_of_stays_ours_and_a_database_that_fails_us_does_not() {
         for error in [
             ApiError::not_found("Server not found"),
             ApiError::forbidden("No"),
-            ApiError::DatabaseSlow("no reply".into()),
         ] {
             assert_eq!(Refusal::from(error).for_node(true), None);
         }
-        let away = Refusal::from(ApiError::DatabaseUnavailable);
-        assert_eq!(away.for_node(true), Some("database-unavailable"));
+        for error in [
+            ApiError::DatabaseUnavailable,
+            ApiError::DatabaseSlow("no reply".into()),
+        ] {
+            let refusal = Refusal::from(error);
+            assert_eq!(refusal.for_node(true), Some(DATABASE_AWAY));
+            // Begun and not known to have stopped: a write is never repeated.
+            assert_eq!(refusal.for_node(false), None);
+        }
     }
 }

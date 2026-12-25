@@ -24,12 +24,12 @@ from the database. If answers are wrong but quick, start with the switch.
 If Rust is down, hanging or failing, the request already goes to Node by itself.
 These are for a wrong answer, or for peace of mind.
 
-A slow database is different. Rust gives up after 4 s with a 503, stops its
-statement and does not send Node after the same rows. When Postgres goes silent,
-people get those for up to about 12 s, until Rust's breaker opens. After that at
-most four requests at a time go on to Node, and the rest hear
-`database_unavailable` within half a second. If only Rust lost the database,
-those four are quick and everybody gets Node's answer.
+So does a read whose database query takes more than 2 s: Rust stops its statement
+and at most four such requests at a time go on to Node. If only Rust lost the
+database, Node answers everybody, 2 to 2.5 s late for the first 8 s or so and then
+at once. If everybody lost it, four people wait for as long as Node does and the
+rest hear `database_unavailable` within 2.5 s, and sooner once Rust's breaker has
+opened.
 
 ## 0. Before
 
@@ -146,9 +146,9 @@ docker compose --profile rust logs --since 24h api-rust |
   `keys-unavailable`, `auth.resolveFailed`, `http.internalError`, and any share
   you cannot account for.
 
-`skipped` should be near 0, or shadow saw less than you think. A difference that
-reads `status node=200 own=503` is Rust's four seconds running out: live, that
-person would have had an error.
+`skipped` should be near 0, or shadow saw less than you think. An
+`auth.resolveFailed` that ends in `no reply from Postgres` is Rust's two seconds
+running out: live, Node would have answered that person.
 
 **Undo:** the switch off.
 

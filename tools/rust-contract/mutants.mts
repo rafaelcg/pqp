@@ -32,8 +32,15 @@ const every: Mutant[] = [
     what: "a slow database keeps a request past the proxy's limit",
     phase: "proxy",
     file: `${SERVER}/app.rs`,
-    from: "const OWN_ANSWER: Duration = Duration::from_secs(4);",
+    from: "const OWN_ANSWER: Duration = Duration::from_secs(2);",
     to: "const OWN_ANSWER: Duration = Duration::from_secs(40);",
+  },
+  {
+    what: "a read that Rust's database did not answer in time is refused instead of handed to Node",
+    phase: "proxy",
+    file: `${SERVER}/app.rs`,
+    from: 'stranger: Some(if slow { DATABASE_AWAY } else { "failed" }),',
+    to: 'stranger: (!slow).then_some("failed"),',
   },
   {
     what: "everybody is sent to Node while the database is away",

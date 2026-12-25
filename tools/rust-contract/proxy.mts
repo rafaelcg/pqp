@@ -186,21 +186,28 @@ export async function proxied(url: string, clerkUrl: string, db: Client, tools: 
     return rows[0].n as number;
   };
   // On a connection of its own: inside a transaction pg_stat_activity stands still.
-  const lock = await tools.connect();
+  let lock = await tools.connect();
   await lock.query("BEGIN; LOCK TABLE server_bans IN ACCESS EXCLUSIVE MODE");
-  front.asked = 0;
-  const crowd = await Promise.all(Array.from({ length: POOL }, () => ask()));
-  const took = crowd.map((one) => Math.round(one.took));
-  await sleep(500);
+  front.asked = front.most = 0;
+  const crowd = Array.from({ length: POOL }, () => ask());
+  await until("Node to be asked", 5_000, async () => front.asked > 0);
+  await sleep(1_000);
   const left = await working();
+  await lock.end();
+  const answers = await Promise.all(crowd);
+  const refused = answers.filter((one) => one.status === 503);
   check(
-    "a slow database: Rust says so in time, stops its statements, and does not send Node after them",
-    crowd.some((one) => one.status !== 503) && `got ${crowd.map((one) => one.status)}`,
-    Math.max(...took) > 4_900 && `took ${took} ms`,
-    front.asked > 0 && `Node was asked ${front.asked} times`,
-    left > 0 && `${left} statements are still running`,
+    "a slow database: Rust stops its statements and only a few go on to Node",
+    left > 0 && `${left} statements were still running`,
+    (front.asked !== 4 || front.most !== 4) && `Node was asked ${front.asked} times, ${front.most} at once`,
+    refused.length !== POOL - 4 && `got ${answers.map((one) => one.status)}`,
+    refused.some((one) => one.took > 3_000 || one.headers["retry-after"] !== "5") &&
+      `the refused heard after ${refused.map((one) => Math.round(one.took))} ms`,
+    answers.some((one) => one.status === 200 && !one.body.equals(expected)) && "somebody got another answer",
   );
 
+  lock = await tools.connect();
+  await lock.query("BEGIN; LOCK TABLE server_bans IN ACCESS EXCLUSIVE MODE");
   const stuck = Array.from({ length: POOL }, () => ask().catch(() => null));
   await until("the whole pool to be stuck", 3_000, async () => (await working()) === POOL);
   const from = performance.now();
@@ -262,19 +269,23 @@ export async function proxied(url: string, clerkUrl: string, db: Client, tools: 
     return { log, most };
   };
   const alone = await crowded("Rust alone loses its database, in silence", 16, () => rustsRelay.set("silent"), () => rustsRelay.set("up"));
-  const settled = alone.log.filter((one) => one.at > 11_000);
+  const refusals = alone.log.filter((one) => one.what !== "200");
+  const longest = Math.max(...alone.log.map((one) => one.took));
   check(
-    "Rust alone without a database: Node answers everybody",
-    settled.length < 100 && `only ${settled.length} answers`,
-    settled.some((one) => one.what !== "200") && `not all: ${[...new Set(settled.map((one) => one.what))]}`,
+    "Rust alone without a database: Node answers everybody, from the first moment",
+    alone.log.length < 100 && `only ${alone.log.length} answers`,
+    refusals.length > 0 && `${refusals.length} were not: ${[...new Set(refusals.map((one) => one.what))]}`,
+    longest > 3_500 && `somebody waited ${Math.round(longest)} ms`,
+    alone.most > 4 && `${alone.most} at Node at once`,
   );
   const both = [nodesRelay, rustsRelay];
   const gone = await crowded("the database is silent for everybody", 24, () => both.forEach((one) => one.set("silent")), () => both.forEach((one) => one.set("up")));
-  const slowest = Math.max(...gone.log.filter((one) => one.at > 12_000).map((one) => one.took));
+  // The few that Node has wait as long as Node does. Nobody else does.
+  const waited = gone.log.filter((one) => one.took > 3_500).length;
   check(
-    "no database for anybody: Node gets no queue from Rust, and people hear at once",
+    "no database for anybody: Node gets no queue from Rust, and everybody else hears in time",
     gone.most > 4 && `${gone.most} at Node at once`,
-    slowest > 1_500 && `somebody waited ${Math.round(slowest)} ms`,
+    waited > 8 && `${waited} waited for longer than Rust and the gate`,
   );
 
   rust.child.kill("SIGSTOP");
