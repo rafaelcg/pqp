@@ -8,7 +8,8 @@
 //!    headers about the connection itself stay behind.
 //! 2. **A write is sent once.** It moves on to the other Node only while no Node
 //!    has accepted a connection for it. After that nobody can say whether it
-//!    took effect, and the caller hears that it failed. A read may be asked again.
+//!    took effect, and the caller hears that it failed. A read may be asked
+//!    again, once of each Node.
 //! 3. **No wait without a bound** for an answer to begin. The bound includes
 //!    sending the request. The answer's body then takes as long as it takes, as
 //!    it does behind the proxy today.
@@ -134,8 +135,15 @@ impl Nodes {
         let mut last = Failure::Unreachable;
         if safe && body.is_end_stream() {
             let give_up = Instant::now() + SEARCH;
+            // Who has been given it on a new connection and failed. Looking for
+            // a Node goes on for a while, asking one does not: a request that
+            // brings a Node down must not be handed round until none is left.
+            let mut asked: Vec<&Arc<Node>> = Vec::new();
             loop {
                 for node in self.in_order() {
+                    if asked.iter().any(|one| Arc::ptr_eq(one, node)) {
+                        continue;
+                    }
                     let request = || Request::from_parts(parts.clone(), Body::empty());
                     if let Some(kept) = node.take_kept() {
                         match node.read(kept, request()).await {
@@ -146,6 +154,7 @@ impl Nodes {
                             Err(failure) => {
                                 node.set_healthy(false);
                                 last = failure;
+                                asked.push(node);
                                 continue;
                             }
                         }
@@ -162,10 +171,11 @@ impl Nodes {
                         Err(failure) => {
                             node.set_healthy(false);
                             last = failure;
+                            asked.push(node);
                         }
                     }
                 }
-                if Instant::now() >= give_up {
+                if asked.len() == self.nodes.len() || Instant::now() >= give_up {
                     return Err(last);
                 }
                 sleep(SEARCH_PAUSE).await;

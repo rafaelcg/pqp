@@ -330,3 +330,33 @@ async fn nothing_is_kept_to_a_node_that_is_going_away() {
     read(&nodes).await;
     assert!(nodes.nodes[0].kept().is_empty());
 }
+
+#[tokio::test]
+async fn a_read_that_kills_whoever_gets_it_is_not_handed_round() {
+    let (first, one) = node(dies).await;
+    let (second, two) = node(dies).await;
+    let nodes = Nodes::new(&[first, second]);
+    let started = Instant::now();
+    let failure = nodes.send(request(Method::GET, "")).await.unwrap_err();
+    assert_eq!(failure, Failure::Lost("connection closed"));
+    let asked = (one.load(Ordering::SeqCst), two.load(Ordering::SeqCst));
+    assert_eq!(asked, (1, 1));
+    assert!(started.elapsed() < Duration::from_secs(1));
+}
+
+#[tokio::test]
+async fn a_read_still_waits_for_a_node_that_is_being_replaced() {
+    let (dying, asked) = node(dies).await;
+    let coming = nobody().await;
+    let nodes = Nodes::new(&[dying, coming.clone()]);
+    tokio::spawn(async move {
+        sleep(Duration::from_millis(600)).await;
+        let listener = TcpListener::bind(coming).await.unwrap();
+        while let Ok((stream, _)) = listener.accept().await {
+            tokio::spawn(answers(stream));
+        }
+    });
+    let answer = nodes.send(request(Method::GET, "")).await.unwrap();
+    assert_eq!(text(answer).await, "ok");
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+}
