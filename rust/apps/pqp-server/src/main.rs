@@ -6,6 +6,7 @@
 
 mod app;
 mod forward;
+mod gate;
 mod identity;
 mod membership;
 mod routes;

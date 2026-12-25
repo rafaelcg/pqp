@@ -28,14 +28,14 @@ So does a read whose database query takes more than 2 s: Rust stops its statemen
 and at most four such requests at a time go on to Node. If only Rust lost the
 database, Node answers everybody, 2 to 2.5 s late for the first 8 s or so and then
 at once. If everybody lost it, four people wait for as long as Node does and the
-rest hear `database_unavailable` within 2.5 s, and sooner once Rust's breaker has
+rest hear `database_unavailable` within 3 s, and at once when Rust's breaker has
 opened.
 
 ## 0. Before
 
 1. The pull requests are merged and the ordinary deploy went through.
 2. `ssh pqp@<ip> 'curl -sS http://127.0.0.1:3011/ready'` says `ok`.
-3. Connections: the Rust server adds 11 at most. `docs/DB_RUNBOOK.md` §3 has the
+3. Connections: the Rust server adds 10 at most. `docs/DB_RUNBOOK.md` §3 has the
    budget.
 
 ## 1. The database's certificate

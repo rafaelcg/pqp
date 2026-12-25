@@ -53,6 +53,27 @@ const every: Mutant[] = [
     to: "const AT_NODE: usize = 400;",
   },
   {
+    what: "people wait for a place that a hanging Node will not free",
+    phase: "proxy",
+    file: `${SERVER}/gate.rs`,
+    from: "const STILL: Duration = Duration::from_millis(750);",
+    to: "const STILL: Duration = Duration::from_secs(60);",
+  },
+  {
+    what: "a busy Node is taken for one that hangs",
+    phase: "proxy",
+    file: `${SERVER}/gate.rs`,
+    from: "const LONGEST: Duration = Duration::from_secs(5);",
+    to: "const LONGEST: Duration = Duration::from_millis(250);",
+  },
+  {
+    what: "the flags' connection comes on top of the budget",
+    phase: "proxy",
+    file: `${PLATFORM}/config.rs`,
+    from: "const FLAGS_CONNECTION: usize = 1;",
+    to: "const FLAGS_CONNECTION: usize = 0;",
+  },
+  {
     what: "a read that met a connection Node had just closed is given up",
     phase: "reuse",
     file: `${SERVER}/forward.rs`,

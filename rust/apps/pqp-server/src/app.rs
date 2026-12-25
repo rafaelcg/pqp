@@ -48,6 +48,7 @@ use serde_json::json;
 use tokio::sync::Semaphore;
 
 use crate::forward::Nodes;
+use crate::gate::Gate;
 use crate::routes::{self, Handler, Route};
 use crate::{membership, server_admin, shadow};
 
@@ -75,8 +76,6 @@ const OWN_ANSWER: Duration = Duration::from_secs(2);
 /// database that says nothing cannot confirm that. At worst it then has four
 /// questions of ours a second time, whatever the number of people waiting.
 const AT_NODE: usize = 4;
-/// For a place among them. Longer than a healthy Node needs to free one.
-const AT_NODE_WAIT: Duration = Duration::from_millis(250);
 
 /// Our database, slow or gone. Which of the two is in the log.
 const DATABASE_AWAY: &str = "database-unavailable";
@@ -142,7 +141,7 @@ pub struct App {
     pub bus: Bus,
     pub metrics: Metrics,
     comparing: Arc<Semaphore>,
-    at_node: Semaphore,
+    at_node: Gate,
     verifier: Verifier,
     anonymous: RateLimiter,
     api: RateLimiter,
@@ -162,7 +161,7 @@ impl App {
             }),
             bus: Bus::default(),
             comparing: Arc::new(Semaphore::new(COMPARISONS)),
-            at_node: Semaphore::new(AT_NODE),
+            at_node: Gate::new(AT_NODE),
             metrics: Metrics::default(),
             verifier: Verifier::new(&config.auth)?,
             anonymous: RateLimiter::new(config.limits.anonymous),
@@ -322,9 +321,9 @@ async fn api(
 /// Node, a few at a time. Whoever finds them all busy hears what Node would say
 /// if its database were away as well.
 async fn sparingly(app: &App, nodes: &Nodes, route: &Route, request: Request) -> Response<Body> {
-    match tokio::time::timeout(AT_NODE_WAIT, app.at_node.acquire()).await {
-        Ok(_turn) => forward(app, nodes, route.label, DATABASE_AWAY, request).await,
-        Err(_) => {
+    match app.at_node.enter().await {
+        Some(_turn) => forward(app, nodes, route.label, DATABASE_AWAY, request).await,
+        None => {
             app.metrics.forwarded(route.label, "refused");
             let refusal = Refusal::from(ApiError::DatabaseUnavailable);
             app.respond(Err(refusal), request.headers().get(header::ORIGIN))

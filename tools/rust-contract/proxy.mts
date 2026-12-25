@@ -23,6 +23,8 @@ const VIEWER = "203.0.113.77";
 /** Longer than Caddy waits for Rust. */
 const SLOW_NODE = 6_000;
 const POOL = 8;
+/** Of those, what is left for requests: the flags have one. */
+const POOLED = POOL - 1;
 
 interface Tools {
   environment: (databaseUrl: string, extra: Record<string, string>) => Record<string, string>;
@@ -181,7 +183,7 @@ export async function proxied(url: string, clerkUrl: string, db: Client, tools: 
   const working = async () => {
     const { rows } = await db.query(
       `SELECT count(*)::int AS n FROM pg_stat_activity
-        WHERE application_name = 'pqp-server-rs' AND state = 'active' AND wait_event_type = 'Lock'`,
+        WHERE datname = current_database() AND application_name = 'pqp-server-rs' AND state = 'active' AND wait_event_type = 'Lock'`,
     );
     return rows[0].n as number;
   };
@@ -210,17 +212,22 @@ export async function proxied(url: string, clerkUrl: string, db: Client, tools: 
   lock = await tools.connect();
   await lock.query("BEGIN; LOCK TABLE server_bans IN ACCESS EXCLUSIVE MODE");
   const stuck = Array.from({ length: POOL }, () => ask().catch(() => null));
-  await until("the whole pool to be stuck", 3_000, async () => (await working()) === POOL).catch(() => {});
+  await until("the whole pool to be stuck", 3_000, async () => (await working()) >= POOLED).catch(() => {});
   const from = performance.now();
   await flip(LIVE, false);
   const arrived = await until("off", 3_000, async () => (await metrics())("pqp_flag_on", `"${LIVE}"`) === 0).then(() => true, () => false);
   const held = await working();
+  const { rows: [open] } = await db.query(
+    `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'pqp-server-rs'`,
+  );
   check(
     "the off switch works while every connection is stuck",
     !arrived && "it did not in three seconds",
-    held !== POOL && `only ${held} were still stuck when it arrived`,
+    held < POOLED && `only ${held} were still stuck when it arrived`,
   );
-  console.log(`  off after ${Math.round(performance.now() - from)} ms, ${held} of ${POOL} connections stuck`);
+  // The flags, the bus and the breaker all have theirs by now.
+  check("no more database connections than a Node with the same setting", open.n !== POOL + 2 && `${open.n}, not ${POOL + 2}`);
+  console.log(`  off after ${Math.round(performance.now() - from)} ms, ${held} of ${POOLED} connections stuck`);
   await lock.end();
   await Promise.all(stuck);
   await flag(LIVE, true);
@@ -279,10 +286,26 @@ export async function proxied(url: string, clerkUrl: string, db: Client, tools: 
     longest > 3_500 && `somebody waited ${Math.round(longest)} ms`,
     alone.most > 4 && `${alone.most} at Node at once`,
   );
+  // A place at Node is free again after a fifth of a second, so the last of
+  // sixteen waits for several of them. That is no reason to refuse anybody.
+  front.delay = 200;
+  const busy = await crowded("Rust alone loses its database, and Node is busy", 10, () => rustsRelay.set("silent"), () => rustsRelay.set("up"));
+  front.delay = 0;
+  const turned = busy.log.filter((one) => one.what !== "200");
+  check(
+    "Rust alone without a database, and a busy Node: still everybody",
+    busy.log.length < 60 && `only ${busy.log.length} answers`,
+    turned.length > 0 && `${turned.length} of ${busy.log.length} were not: ${[...new Set(turned.map((one) => one.what))]}`,
+    busy.most > 4 && `${busy.most} at Node at once`,
+  );
   const both = [nodesRelay, rustsRelay];
   const gone = await crowded("the database is silent for everybody", 24, () => both.forEach((one) => one.set("silent")), () => both.forEach((one) => one.set("up")));
   // The few that Node has wait as long as Node does. Nobody else does.
   const waited = gone.log.filter((one) => one.took > 3_500).length;
+  // Four reads hang at Node until second 18, and Rust's breaker is open by 10.
+  const between = gone.log.filter((one) => one.at > 11_000 && one.at < 16_000).map((one) => one.took).sort((x, y) => x - y);
+  const usual = between[Math.floor(between.length / 2)] ?? Infinity;
+  check("no database for anybody: nobody waits for places that are not coming free", usual > 100 && `${Math.round(usual)} ms is usual`);
   check(
     "no database for anybody: Node gets no queue from Rust, and everybody else hears in time",
     gone.most > 4 && `${gone.most} at Node at once`,
