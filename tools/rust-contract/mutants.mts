@@ -53,8 +53,8 @@ const mutants: Mutant[] = [
     what: "somebody outside the server can read its cargos",
     phase: "open",
     file: `${SERVER}/membership.rs`,
-    from: "JOIN server_members sm ON sm.server_id = s.id)",
-    to: "LEFT JOIN server_members sm ON FALSE)",
+    from: '.ok_or(ApiError::not_found("Server not found"))?;',
+    to: ".unwrap_or(false);",
   },
   {
     what: "the statement holds back a list from an administrator",

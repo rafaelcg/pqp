@@ -4,6 +4,7 @@
 |---|---|
 | `eval.mts <group>` | May Rust answer this group? All of the below for one group, a scorecard, pass or fail |
 | `run.mts` | Do both give the same answers, byte for byte? |
+| `run.mts --only changed` | Demoted, kicked, banned: does Rust know at once, as the Node that did it does? |
 | `mutants.mts` | Would `run.mts` notice if they did not? |
 | `rehearsal.mts` | Does anybody notice when things break, with production's Caddyfile? |
 | `tls.mts` | Do both check the database's certificate alike? |
