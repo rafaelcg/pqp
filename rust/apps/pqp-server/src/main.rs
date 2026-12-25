@@ -9,10 +9,11 @@ mod forward;
 mod identity;
 mod membership;
 mod routes;
+mod serve;
 mod server_admin;
 mod shadow;
 
-use std::net::{Ipv6Addr, SocketAddr};
+use std::net::Ipv6Addr;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -133,20 +134,14 @@ async fn serve() -> Result<(), String> {
         tokio::spawn(async move { drop(axum::serve(metrics, router).await) });
     }
 
-    let router = Router::new().fallback(app::handle).with_state(app.clone());
     let drain = app.drain.clone();
-    axum::serve(
-        listener,
-        router.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(async move {
+    serve::serve(listener, app.clone(), async move {
         if let Err(error) = drain.until_settled().await {
             event!("server.drain.noSignals", reason = error);
             std::future::pending::<()>().await;
         }
     })
-    .await
-    .map_err(|error| error.to_string())?;
+    .await;
     app.db.close();
     event!("server.stopped");
     Ok(())
