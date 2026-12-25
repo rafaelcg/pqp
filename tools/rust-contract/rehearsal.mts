@@ -288,7 +288,9 @@ async function checkTheWire(): Promise<void> {
   await new Promise<void>((done) => echo.listen(0, "127.0.0.1", done));
   await kill(rust!, "SIGTERM");
   rust = await startRust(`127.0.0.1:${(echo.address() as AddressInfo).port}`);
+  // In shadow Rust asks Node itself. Switched off, it leaves that to Caddy.
   await flip(LIVE, false);
+  await flip(SHADOW, true);
   let seen: { headers: string[] } = { headers: [] };
   await until("Rust to hand a request to the echo", 30_000, async () => {
     const { body } = await ask(ASKS[0]!);
@@ -346,6 +348,7 @@ async function checkTheWire(): Promise<void> {
   await kill(rust, "SIGTERM");
   echo.close();
   rust = await startRust();
+  await flip(SHADOW, false);
   await flip(LIVE, true);
   await isLive();
 }
@@ -400,13 +403,21 @@ const scenarios: Scenario[] = [
   },
   {
     name: "own-database",
-    what: "Rust alone loses Postgres, first cut off, then gone silent",
+    what: "Rust alone is cut off from Postgres",
     rustOnly: true,
     run: async () => {
       rustDb.set("cut");
       await sleep(12_000);
       rustDb.set("up");
       await sleep(6_000);
+    },
+  },
+  {
+    name: "own-database-silent",
+    what: "Rust alone hears nothing from Postgres: refusals until its breaker opens, then Node",
+    rustOnly: true,
+    mayRefuse: true,
+    run: async () => {
       rustDb.set("silent");
       await sleep(12_000);
       rustDb.set("up");

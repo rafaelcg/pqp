@@ -17,6 +17,8 @@ on:
       - "rust/crates/**"
       - "rust/fixtures/**"
       - "tools/rust-contract/**"
+      # The `proxy` phase runs it.
+      - "tools/api-host/Caddyfile"
       - ".github/workflows/rust-contract.yml"
       # What every request goes through on the Node side.
       - "server/src/index.ts"
@@ -75,6 +77,12 @@ jobs:
       - run: pnpm --filter @pqp/shared build && pnpm --filter @pqp/server build
       - run: node tools/rust-contract/fixtures.mts --check
       - run: cargo build --locked --manifest-path rust/Cargo.toml -p pqp-server
+      - name: The Caddy that production runs
+        run: |
+          box=$(docker create mirror.gcr.io/library/caddy:2)
+          sudo docker cp "$box:/usr/bin/caddy" /usr/local/bin/caddy
+          docker rm "$box"
+          caddy version
       - run: node tools/rust-contract/run.mts --verbose
       - name: Both check the database's certificate alike
         run: PG_BINDIR="$(ls -d /usr/lib/postgresql/*/bin | tail -1)" node tools/rust-contract/tls.mts
@@ -83,8 +91,8 @@ jobs:
       - name: The harness still fails when it should
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
-            git diff --quiet HEAD^1 HEAD -- rust tools/rust-contract; then
-            echo "Neither rust/ nor the harness changed."
+            git diff --quiet HEAD^1 HEAD -- rust tools/rust-contract tools/api-host/Caddyfile; then
+            echo "Neither rust/, the harness nor the Caddyfile changed."
           else
             node tools/rust-contract/mutants.mts
           fi

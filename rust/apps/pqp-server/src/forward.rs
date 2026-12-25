@@ -40,9 +40,10 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// `lb_try_duration`, for the same reason: a replica that is being replaced.
 const SEARCH: Duration = Duration::from_secs(5);
 const SEARCH_PAUSE: Duration = Duration::from_millis(250);
-/// Until the first byte of the answer. Longer than Node's own bound on a query.
-const READ_TIMEOUT: Duration = Duration::from_secs(20);
-const WRITE_TIMEOUT: Duration = Duration::from_secs(120);
+/// Until the first byte of the answer. Caddy sets no such bound for Node, and
+/// Cloudflare gives up after 100 seconds: it ends a wait nobody is left in, and
+/// never cuts off a Node that is only slow.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
 const HEALTH_INTERVAL: Duration = Duration::from_secs(2);
 /// How long a connection is kept with nothing to do. `server/src/index.ts` does
 /// not set `keepAliveTimeout`, so Node closes them after its default, 5 seconds.
@@ -91,11 +92,12 @@ pub enum Failure {
 }
 
 const CLOSED: &str = "connection closed";
+const TIMEOUT: &str = "timeout";
 
 impl Failure {
     pub fn status(&self) -> StatusCode {
         match self {
-            Self::Lost("timeout") => StatusCode::GATEWAY_TIMEOUT,
+            Self::Lost(TIMEOUT) => StatusCode::GATEWAY_TIMEOUT,
             _ => StatusCode::BAD_GATEWAY,
         }
     }
@@ -153,9 +155,7 @@ impl Nodes {
                             Err(Failure::Lost(CLOSED)) => {}
                             Err(failure) => {
                                 node.set_healthy(false);
-                                last = failure;
-                                asked.push(node);
-                                continue;
+                                return Err(failure);
                             }
                         }
                     }
@@ -170,6 +170,10 @@ impl Nodes {
                         Ok(response) => return Ok(response),
                         Err(failure) => {
                             node.set_healthy(false);
+                            // Minutes have gone by. Nobody is waiting any more.
+                            if failure == Failure::Lost(TIMEOUT) {
+                                return Err(failure);
+                            }
                             last = failure;
                             asked.push(node);
                         }
@@ -183,7 +187,7 @@ impl Nodes {
         }
 
         let connection = self.connect().await.ok_or(Failure::Unreachable)?;
-        exchange(connection, Request::from_parts(parts, body), WRITE_TIMEOUT).await
+        exchange(connection, Request::from_parts(parts, body), ANSWER_TIMEOUT).await
     }
 
     async fn connect(&self) -> Option<TcpStream> {
@@ -301,7 +305,7 @@ impl Node {
         mut sender: SendRequest<Body>,
         request: Request<Body>,
     ) -> Result<Response<Body>, Failure> {
-        let response = ask(&mut sender, request, READ_TIMEOUT).await?;
+        let response = ask(&mut sender, request, ANSWER_TIMEOUT).await?;
         let node = self.clone();
         tokio::spawn(async move {
             // An error when Node said it would close, or when the caller went
@@ -356,7 +360,7 @@ async fn ask(
             Ok(response)
         }
         Ok(Err(_)) => Err(Failure::Lost(CLOSED)),
-        Err(_) => Err(Failure::Lost("timeout")),
+        Err(_) => Err(Failure::Lost(TIMEOUT)),
     }
 }
 

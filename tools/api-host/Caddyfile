@@ -130,6 +130,15 @@
 # every other request gets, and the person sees Node's answer. That is safe
 # because these are reads. A write must never be sent through here: asking Node
 # again could do it twice.
+#
+# Rust answers well within the five seconds or says at once who should
+# (`X-Pqp-Next`, never delivered to anybody):
+#   node   Caddy asks Node, once and for as long as it takes, as for any other
+#          request. A slow Node is not cut off at five seconds.
+#   again  Rust has to talk to Node itself, to compare the answers in shadow or
+#          to hold back a queue. Asked a second time, with no bound on Node.
+# `X-Pqp-Proxy` tells Rust which of its two turns this is. Without it Rust does
+# all the forwarding itself, inside the five seconds.
 (rust_server_settings) {
 	@rust_server_settings {
 		method GET
@@ -146,14 +155,32 @@
 			max_fails 3
 			flush_interval -1
 			header_up X-Forwarded-For {client_ip}
+			header_up X-Pqp-Proxy first
 			transport http {
 				dial_timeout 1s
 				response_header_timeout 5s
+			}
+			@node header X-Pqp-Next node
+			handle_response @node {
+				vars node_was_asked yes
+				import upstreams
+			}
+			@again header X-Pqp-Next again
+			handle_response @again {
+				reverse_proxy api-rust:3001 {
+					flush_interval -1
+					header_up X-Forwarded-For {client_ip}
+					header_up X-Pqp-Proxy again
+					transport http {
+						dial_timeout 1s
+					}
+				}
 			}
 		}
 	}
 	handle_errors {
 		@rust_server_settings_failed {
+			not vars node_was_asked yes
 			method GET
 			path_regexp ^/api/servers/[^/]+/(roles|invites|bans)$
 		}

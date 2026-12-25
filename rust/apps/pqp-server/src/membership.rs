@@ -11,6 +11,8 @@
 //! saves the work. It does not decide: [`Caller::may`] does, and the statement
 //! only has to let through everybody that would.
 
+use std::time::Instant;
+
 use pqp_platform::db::{Db, DbError, Statement};
 use pqp_platform::error::ApiError;
 use pqp_protocol::permissions::{self, Inputs, Permissions};
@@ -81,16 +83,22 @@ pub struct Caller {
     held: Permissions,
 }
 
-/// The caller, if Node has created their account and is not deleting it, and the rows of the list.
+/// The caller, if Node has created their account and is not deleting it, and the
+/// rows of the list.
 pub async fn ask(
     db: &Db,
     clerk_id: &str,
     server: Option<Uuid>,
     list: &List,
+    deadline: Instant,
 ) -> Result<Option<(Caller, Vec<Row>)>, DbError> {
     let any_of = worth_reading_for(list.needs);
     let mut rows = db
-        .query(list.statement, &[&clerk_id, &server, &any_of])
+        .query_by(
+            Some(deadline),
+            list.statement,
+            &[&clerk_id, &server, &any_of],
+        )
         .await?;
     let Some(row) = rows.first() else {
         return Ok(None);

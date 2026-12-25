@@ -20,7 +20,9 @@
  * restarted or drained), `switch` (its flags and the shadow), `changed` (somebody is
  * demoted, kicked or banned through Node, and Rust is asked at once), `strict`
  * (real signed tokens, CORS list, rate limits), `outage` (Postgres cut off, then
- * silent, and given back), `drain` (SIGTERM). `--only open,strict` picks some.
+ * silent, and given back), `proxy` (behind the real Caddyfile, needs `caddy`
+ * on the PATH: a slow Node, a stuck or missing database, a hanging Rust), `drain`
+ * (SIGTERM). `--only open,strict` picks some.
  *
  * To see it fail on purpose: `node tools/rust-contract/mutants.mts`.
  */
@@ -56,13 +58,14 @@ import {
   type Answer,
   type Api,
 } from "./process.mts";
+import { proxied } from "./proxy.mts";
 import { build, buildChanging, CAST, EMPTY_SERVER, NO_SERVER, SERVER, type Person } from "./world.mts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const { Client } = createRequire(join(REPO, "server/package.json"))("pg") as typeof import("pg");
 
 const flag = process.argv.indexOf("--only");
-const PHASES = flag > 0 ? process.argv[flag + 1]!.split(",") : ["open", "forward", "reuse", "switch", "changed", "strict", "outage", "drain"];
+const PHASES = flag > 0 ? process.argv[flag + 1]!.split(",") : ["open", "forward", "reuse", "switch", "changed", "strict", "outage", "proxy", "drain"];
 const VERBOSE = process.argv.includes("--verbose");
 
 if (!process.env.HARNESS_PG_URL) {
@@ -598,6 +601,14 @@ const url = scratch.toString();
 const clerk = await startClerk();
 const db = new Client({ connectionString: url });
 
+async function connect(): Promise<import("pg").Client> {
+  const client = new Client({ connectionString: url });
+  // Left open when a phase fails, and then the database is dropped under it.
+  client.on("error", () => {});
+  await client.connect();
+  return client;
+}
+
 async function cleanUp(): Promise<void> {
   for (const api of running) api.child.kill("SIGKILL");
   for (const close of closers) close();
@@ -633,6 +644,7 @@ try {
     changed: () => changed(url, clerk.url, db, ids),
     strict: () => strict(url, clerk.url, db),
     outage: () => outage(url, clerk.url),
+    proxy: () => proxied(url, clerk.url, db, { environment, startNode, record, connect, closers }),
     drain: () => drain(url, clerk.url),
   };
   for (const phase of PHASES) {

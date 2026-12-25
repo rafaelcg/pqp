@@ -9,9 +9,9 @@
 //!    an error in Postgres and not a row. The pull request that ports the first
 //!    write removes [`READ_ONLY`], in the open; it is not a setting.
 //! 3. **No wait without a bound.** Postgres cancels a slow statement itself
-//!    (`57014`, the connection is fine). One second later we stop waiting for a
-//!    reply that is never coming and destroy the connection: handed back, the
-//!    next caller would read this one's answer.
+//!    (`57014`, the connection is fine). One second later, or when the caller's
+//!    own deadline passes, we stop waiting for the reply and destroy the
+//!    connection: handed back, the next caller would read this one's answer.
 //! 4. **Each connection plans a statement once.** Our statements ask everything
 //!    in one go, and planning one costs Postgres more than running it. Only the
 //!    plan is kept, never a row: every answer is read from the tables as they
@@ -46,6 +46,8 @@ const REPLY_GRACE: Duration = Duration::from_secs(1);
 /// Per statement at boot, whatever `PG_QUERY_TIMEOUT_MS` says.
 const VERIFY_TIMEOUT: Duration = Duration::from_secs(10);
 const CERTIFICATE_TIMEOUT: Duration = Duration::from_secs(5);
+/// For telling Postgres to stop, which takes a connection of its own.
+const CANCEL_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// One statement, written down once: what `verify` checks is what `query` runs.
 pub struct Statement {
@@ -65,7 +67,7 @@ pub struct PoolStats {
 pub enum DbError {
     /// Refused by the breaker, without touching the pool.
     Unavailable,
-    /// Nobody gave a connection back in ten seconds.
+    /// No connection was to be had in ten seconds, or before the deadline.
     PoolTimeout,
     /// No connection could be opened.
     Connect(String),
@@ -178,16 +180,35 @@ impl Db {
         statement: &'static Statement,
         params: &[&(dyn ToSql + Sync)],
     ) -> Result<Vec<Row>, DbError> {
+        self.query_by(None, statement, params).await
+    }
+
+    /// The same, for somebody who stops waiting at `deadline`: for a connection,
+    /// for the reply, for both together. The statement is then stopped in
+    /// Postgres too, or giving up would leave the work behind.
+    pub async fn query_by(
+        &self,
+        deadline: Option<Instant>,
+        statement: &'static Statement,
+        params: &[&(dyn ToSql + Sync)],
+    ) -> Result<Vec<Row>, DbError> {
         if !self.breaker.admits() {
             return Err(DbError::Unavailable);
         }
-        let client = self.acquire().await?;
+        let left = || deadline.map(|at| at.saturating_duration_since(Instant::now()));
+        let client = self.acquire(left().unwrap_or(ACQUIRE_TIMEOUT)).await?;
         let reply = run(&client, statement, params);
-        let result = match self.reply_timeout {
+        let bound = self.reply_timeout.into_iter().chain(left()).min();
+        let result = match bound {
             Some(bound) => match tokio::time::timeout(bound, reply).await {
                 Ok(result) => result,
                 Err(_) => {
-                    destroy(client, "no-reply");
+                    // Without a deadline Postgres stopped it a second ago, if it
+                    // is there at all.
+                    match left() {
+                        Some(Duration::ZERO) => self.cancel(client),
+                        _ => destroy(client, "no-reply"),
+                    }
                     return Err(DbError::NoReply(statement.name));
                 }
             },
@@ -242,10 +263,29 @@ impl Db {
         }
     }
 
-    async fn acquire(&self) -> Result<Object, DbError> {
+    /// Asks Postgres to stop, then drops the connection. It is never used again:
+    /// a cancel can arrive late, and would stop the next caller's statement. Its
+    /// place in the pool stays taken until then, so what Postgres still has to
+    /// do for us never exceeds the pool.
+    fn cancel(&self, client: Object) {
+        let (token, tls) = (client.cancel_token(), self.tls.clone());
+        tokio::spawn(async move {
+            let stop = async {
+                match tls {
+                    Some(tls) => token.cancel_query(tls).await,
+                    None => token.cancel_query(NoTls).await,
+                }
+            };
+            let _ = tokio::time::timeout(CANCEL_TIMEOUT, stop).await;
+            destroy(client, "no-reply");
+        });
+    }
+
+    async fn acquire(&self, bound: Duration) -> Result<Object, DbError> {
         // The pool bounds waiting and connecting separately; a caller waits
-        // for the sum, and ten seconds is the promise.
-        match tokio::time::timeout(ACQUIRE_TIMEOUT, self.pool.get()).await {
+        // for the sum, and the bound is the promise.
+        let bound = bound.min(ACQUIRE_TIMEOUT);
+        match tokio::time::timeout(bound, self.pool.get()).await {
             Ok(Ok(client)) => Ok(client),
             Ok(Err(PoolError::Timeout(_))) | Err(_) => Err(DbError::PoolTimeout),
             Ok(Err(error)) => Err(DbError::Connect(error.to_string())),
@@ -257,7 +297,7 @@ impl Db {
     /// `Err` means the schema and this build disagree, which no retry fixes and
     /// no traffic should discover. `Ok(false)` means Postgres did not answer.
     pub async fn verify(&self, statements: &[&'static Statement]) -> Result<bool, String> {
-        let client = match self.acquire().await {
+        let client = match self.acquire(ACQUIRE_TIMEOUT).await {
             Ok(client) => client,
             Err(error) => {
                 crate::event!("db.verify.skipped", reason = error);

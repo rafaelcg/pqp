@@ -297,3 +297,46 @@ async fn a_flag_arrives_while_every_pooled_connection_is_stuck() {
     assert_eq!(still_stuck, 8, "nothing was stuck, so nothing was tried");
     assert!(arrived && took < Duration::from_secs(1), "{took:?}");
 }
+
+/// Giving up on an answer has to stop the work too, and fit in the time given.
+#[tokio::test]
+async fn a_deadline_covers_the_wait_and_stops_the_statement() {
+    static SLEEP: Statement = Statement {
+        name: "sleep",
+        sql: "SELECT 'a deadline', pg_sleep(9)",
+        params: &[],
+    };
+    static RUNNING: Statement = Statement {
+        name: "running",
+        sql: "SELECT 1 FROM pg_stat_activity
+               WHERE state = 'active' AND query LIKE '%''a deadline''%'
+                 AND pid <> pg_backend_pid()",
+        params: &[],
+    };
+    let Some(db) = database(1, Some(Duration::from_secs(15))) else {
+        return;
+    };
+    let Some(other) = database(1, None) else {
+        return;
+    };
+    let running = async || other.query(&RUNNING, &[]).await.unwrap().len();
+    let started = Instant::now();
+    let deadline = Some(started + Duration::from_millis(1_500));
+    let asked = db.query_by(deadline, &SLEEP, &[]);
+    // The only connection is taken: this one's time goes by in the queue.
+    let queued = db.query_by(deadline, &SLEEP, &[]);
+    let seen = async {
+        while running().await == 0 && started.elapsed() < Duration::from_secs(1) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        running().await
+    };
+    let (asked, queued, seen) = tokio::join!(asked, queued, seen);
+    assert!(matches!(asked, Err(DbError::NoReply(_))), "{asked:?}");
+    assert!(queued.is_err(), "{queued:?}");
+    assert!(started.elapsed() < Duration::from_millis(2_000));
+    assert_eq!(seen, 1, "nothing ran, so nothing was stopped");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(running().await, 0, "Postgres is still at it");
+    assert_eq!(db.stats().in_use, 0);
+}

@@ -21,8 +21,15 @@ from the database. If answers are wrong but quick, start with the switch.
 | Rust stops answering | dashboard, controles, interruptores: `rust_server_settings` off, and off for any server that has its own value. Works with Rust's connections all stuck; not while Postgres itself is away, when the last value stands | under a second, 12 s at worst |
 | The route is as before | step 3's undo | 30 s later, open sockets reconnect once |
 
-If Rust is down, hanging or failing, Caddy and Rust already hand the request to
-Node. These are for a wrong answer, or for peace of mind.
+If Rust is down, hanging or failing, the request already goes to Node by itself.
+These are for a wrong answer, or for peace of mind.
+
+A slow database is different. Rust gives up after 4 s with a 503, stops its
+statement and does not send Node after the same rows. When Postgres goes silent,
+people get those for up to about 12 s, until Rust's breaker opens. After that at
+most four requests at a time go on to Node, and the rest hear
+`database_unavailable` within half a second. If only Rust lost the database,
+those four are quick and everybody gets Node's answer.
 
 ## 0. Before
 

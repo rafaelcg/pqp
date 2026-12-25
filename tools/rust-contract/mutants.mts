@@ -29,6 +29,20 @@ const PLATFORM = "crates/pqp-platform/src";
 const PROTOCOL = "crates/pqp-protocol/src";
 const every: Mutant[] = [
   {
+    what: "a slow database keeps a request past the proxy's limit",
+    phase: "proxy",
+    file: `${SERVER}/app.rs`,
+    from: "const OWN_ANSWER: Duration = Duration::from_secs(4);",
+    to: "const OWN_ANSWER: Duration = Duration::from_secs(40);",
+  },
+  {
+    what: "everybody is sent to Node while the database is away",
+    phase: "proxy",
+    file: `${SERVER}/app.rs`,
+    from: "const AT_NODE: usize = 4;",
+    to: "const AT_NODE: usize = 400;",
+  },
+  {
     what: "a read that met a connection Node had just closed is given up",
     phase: "reuse",
     file: `${SERVER}/forward.rs`,
@@ -57,7 +71,7 @@ const every: Mutant[] = [
     to: `for node in self.in_order() {
             let kept = node.kept().pop();
             if let Some(mut kept) = kept {
-                return ask(&mut kept.sender, Request::from_parts(parts, body), WRITE_TIMEOUT).await;
+                return ask(&mut kept.sender, Request::from_parts(parts, body), ANSWER_TIMEOUT).await;
             }
         }
         let connection = self.connect().await.ok_or(Failure::Unreachable)?;`,

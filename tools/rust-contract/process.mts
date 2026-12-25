@@ -160,7 +160,9 @@ export async function startRelay(target: URL) {
       from.on("error", () => to.destroy());
       from.on("close", () => {
         sockets.delete(from);
-        to.destroy();
+        // What it said last still has to arrive: asking Postgres to stop a
+        // statement is one message and a goodbye.
+        to.destroySoon();
       });
       if (from === outbound) {
         const late = new Transform({

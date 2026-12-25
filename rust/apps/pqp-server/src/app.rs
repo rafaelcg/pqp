@@ -4,6 +4,24 @@
 //!
 //! The order of the gates is Node's and is part of the contract. Which refusal
 //! somebody gets when two apply is something clients can see.
+//!
+//! # Time, and who asks Node
+//!
+//! Caddy gives this process five seconds to begin an answer and then asks Node
+//! itself, which is what saves everybody when this process hangs. So:
+//!
+//! - Our own answer has [`OWN_ANSWER`], everything included. After that it is a
+//!   503 and the statement is stopped. Node is not asked: it would put the same
+//!   question to the same slow database.
+//! - Node's answer may take longer than five seconds, as it may today. A read
+//!   that is Node's goes back to Caddy at once ([`Next::Node`]), which asks Node
+//!   the way it asks for everything else: once, and for as long as it takes.
+//! - Where we have to talk to Node ourselves, Caddy asks us again without the
+//!   five seconds ([`Next::Again`]): to compare the two answers in shadow, and
+//!   to hold the line while our database is away ([`AT_NODE`]).
+//!
+//! A proxy that does not say which of the two it is doing gets everything from
+//! here, Node's answers included.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -44,6 +62,60 @@ const READY_BUDGET: Bucket = Bucket {
 /// use the same connections as real requests and must never crowd them out.
 const COMPARISONS: usize = 2;
 
+const OWN_ANSWER: Duration = Duration::from_secs(4);
+/// Of those, for the token. It is only ever slow when Clerk's keys are.
+const TOKEN_CHECK: Duration = Duration::from_secs(2);
+
+/// Requests at Node at once while our database is away. If only we lost it, Node
+/// answers in milliseconds and these are plenty. If it is gone for everybody,
+/// Node hangs until its own breaker opens, and must not get a queue from us.
+const AT_NODE: usize = 4;
+const AT_NODE_WAIT: Duration = Duration::from_millis(500);
+
+const DATABASE_AWAY: &str = "database-unavailable";
+
+/// Set by the proxy, over whatever the caller sent. The Caddyfile has both sides.
+const PROXY: &str = "x-pqp-proxy";
+const NEXT: &str = "x-pqp-next";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Hop {
+    /// Not Caddy, or a Caddyfile from before this.
+    Only,
+    First,
+    Again,
+}
+
+impl Hop {
+    fn take(headers: &mut HeaderMap) -> Self {
+        match headers.remove(PROXY).as_ref().map(HeaderValue::as_bytes) {
+            Some(b"first") => Self::First,
+            Some(b"again") => Self::Again,
+            _ => Self::Only,
+        }
+    }
+}
+
+/// What the proxy is to do instead of delivering this answer.
+enum Next {
+    Node,
+    Again,
+}
+
+impl Next {
+    fn into_response(self) -> Response<Body> {
+        let next = match self {
+            Self::Node => "node",
+            Self::Again => "again",
+        };
+        let mut response = empty(StatusCode::MISDIRECTED_REQUEST);
+        response
+            .headers_mut()
+            .insert(NEXT, HeaderValue::from_static(next));
+        response
+    }
+}
+
 fn flag_keys() -> Vec<&'static str> {
     let groups = routes::GROUPS.iter();
     groups
@@ -63,6 +135,7 @@ pub struct App {
     pub bus: Bus,
     pub metrics: Metrics,
     comparing: Arc<Semaphore>,
+    at_node: Semaphore,
     verifier: Verifier,
     anonymous: RateLimiter,
     api: RateLimiter,
@@ -82,6 +155,7 @@ impl App {
             }),
             bus: Bus::default(),
             comparing: Arc::new(Semaphore::new(COMPARISONS)),
+            at_node: Semaphore::new(AT_NODE),
             metrics: Metrics::default(),
             verifier: Verifier::new(&config.auth)?,
             anonymous: RateLimiter::new(config.limits.anonymous),
@@ -141,8 +215,15 @@ pub async fn handle(
             None => ("not-ported", not_ported(&app, request).await),
         },
     };
-    app.metrics
-        .request(label, response.status().as_u16(), started.elapsed());
+    // It comes back in a moment, and is counted then.
+    if response
+        .headers()
+        .get(NEXT)
+        .is_none_or(|next| next != "again")
+    {
+        app.metrics
+            .request(label, response.status().as_u16(), started.elapsed());
+    }
     response
 }
 
@@ -188,9 +269,10 @@ async fn api(
     app: &Arc<App>,
     route: &'static Route,
     params: Vec<String>,
-    request: Request,
+    mut request: Request,
     socket: SocketAddr,
 ) -> Response<Body> {
+    let hop = Hop::take(request.headers_mut());
     let ask = Ask::new(&request, params, socket);
     let Some(nodes) = &app.nodes else {
         let origin = ask.origin();
@@ -201,19 +283,45 @@ async fn api(
     // Every route so far names its server first. An id that is not one cannot
     // have a row of its own, and follows the global answer.
     let server = ask.params.first().and_then(|raw| routes::id(raw).ok());
+    let to_node = async |reason, request| {
+        if is_read && hop == Hop::First {
+            app.metrics.forwarded(route.label, reason);
+            return Next::Node.into_response();
+        }
+        forward(app, nodes, route.label, reason, request).await
+    };
     if !app.flags.is_on(route.group.live, server) {
-        return if is_read && app.flags.is_on(route.group.shadow, server) {
-            shadowed(app, nodes, route, ask, request).await
-        } else {
-            forward(app, nodes, route.label, "flag-off", request).await
+        return match is_read && app.flags.is_on(route.group.shadow, server) {
+            true if hop == Hop::First => Next::Again.into_response(),
+            true => shadowed(app, nodes, route, ask, request).await,
+            false => to_node("flag-off", request).await,
         };
+    }
+    if is_read && hop == Hop::Again {
+        // Judged the first time, and it was our database.
+        return sparingly(app, nodes, route, request).await;
     }
     let origin = ask.origin();
     let outcome = own(app, route, ask, Limits::Apply).await;
     let reason = outcome.as_ref().err().and_then(|r| r.for_node(is_read));
     match reason {
-        Some(reason) => forward(app, nodes, route.label, reason, request).await,
+        Some(DATABASE_AWAY) if is_read && hop == Hop::First => Next::Again.into_response(),
+        Some(DATABASE_AWAY) => sparingly(app, nodes, route, request).await,
+        Some(reason) => to_node(reason, request).await,
         None => app.respond(outcome, origin.as_ref()),
+    }
+}
+
+/// Node, a few at a time. Whoever finds them all busy hears what Node would say
+/// if its database were away as well.
+async fn sparingly(app: &App, nodes: &Nodes, route: &Route, request: Request) -> Response<Body> {
+    match tokio::time::timeout(AT_NODE_WAIT, app.at_node.acquire()).await {
+        Ok(_turn) => forward(app, nodes, route.label, DATABASE_AWAY, request).await,
+        Err(_) => {
+            app.metrics.forwarded(route.label, "refused");
+            let refusal = Refusal::from(ApiError::DatabaseUnavailable);
+            app.respond(Err(refusal), request.headers().get(header::ORIGIN))
+        }
     }
 }
 
@@ -322,13 +430,14 @@ async fn own(
     ask: Ask,
     limits: Limits,
 ) -> Result<Response<Body>, Refusal> {
+    let deadline = Instant::now() + OWN_ANSWER;
     let work = tokio::spawn({
         let app = app.clone();
         async move {
             if ask.preflight {
                 return Ok(empty(StatusCode::NO_CONTENT));
             }
-            answer(&app, route, &ask, limits)
+            answer(&app, route, &ask, limits, deadline)
                 .await
                 .map(|body| json_response(StatusCode::OK, body))
         }
@@ -395,7 +504,7 @@ impl Refusal {
         }
         match self.error {
             ApiError::Internal(_) => Some("failed"),
-            ApiError::DatabaseUnavailable => Some("database-unavailable"),
+            ApiError::DatabaseUnavailable => Some(DATABASE_AWAY),
             ApiError::Refused(..) | ApiError::DatabaseSlow(_) => None,
         }
     }
@@ -425,7 +534,13 @@ impl Refusal {
     }
 }
 
-async fn answer(app: &App, route: &Route, ask: &Ask, limits: Limits) -> Result<Vec<u8>, Refusal> {
+async fn answer(
+    app: &Arc<App>,
+    route: &Route,
+    ask: &Ask,
+    limits: Limits,
+    deadline: Instant,
+) -> Result<Vec<u8>, Refusal> {
     let take = |bucket: &RateLimiter, key: String| match limits {
         Limits::Apply => bucket.take(&key).map_err(Refusal::too_many),
         Limits::Skip => Ok(()),
@@ -438,11 +553,20 @@ async fn answer(app: &App, route: &Route, ask: &Ask, limits: Limits) -> Result<V
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok());
     let unresolved = || ApiError::Refused(503, "Authentication temporarily unavailable".into());
-    let clerk_id = app
-        .verifier
-        .clerk_id(authorization)
-        .await
-        .map_err(|_| Refusal::stranger("no-keys", unresolved()))?
+    // On its own, so that a fetch of Clerk's keys is not dropped halfway with
+    // us, and the next request does not begin the same one again.
+    let check = tokio::spawn({
+        let (app, authorization) = (app.clone(), authorization.map(str::to_owned));
+        async move { app.verifier.clerk_id(authorization.as_deref()).await }
+    });
+    let clerk_id = match tokio::time::timeout(TOKEN_CHECK, check).await {
+        Ok(checked) => checked
+            .map_err(|panic| ApiError::Internal(panic.to_string()))?
+            .ok(),
+        Err(_) => None,
+    };
+    let clerk_id = clerk_id
+        .ok_or_else(|| Refusal::stranger("no-keys", unresolved()))?
         // Not a Clerk token we accept. It may still be a character's.
         .ok_or_else(|| Refusal::stranger("token", ApiError::Refused(401, "Unauthorized".into())))?;
     let list = match route.handler {
@@ -453,7 +577,13 @@ async fn answer(app: &App, route: &Route, ask: &Ask, limits: Limits) -> Result<V
     // An id that is not one is answered below, after the refusals that come
     // first. Until then it is a server that nobody is in.
     let server = routes::id(ask.params.first().map_or("", String::as_str));
-    let asked = membership::ask(&app.db, &clerk_id, server.as_ref().ok().copied(), list);
+    let asked = membership::ask(
+        &app.db,
+        &clerk_id,
+        server.as_ref().ok().copied(),
+        list,
+        deadline,
+    );
     let (caller, rows) = match asked.await {
         Ok(Some(found)) => found,
         // A valid token for an account Node has not created yet. Saying 401
@@ -464,7 +594,7 @@ async fn answer(app: &App, route: &Route, ask: &Ask, limits: Limits) -> Result<V
         }
         Err(DbError::Unavailable) => {
             let error = ApiError::DatabaseUnavailable;
-            return Err(Refusal::stranger("database-unavailable", error));
+            return Err(Refusal::stranger(DATABASE_AWAY, error));
         }
         Err(error) => {
             event!("auth.resolveFailed", reason = error);
