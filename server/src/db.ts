@@ -1053,6 +1053,8 @@ function trackPoolHolds(target: pg.Pool): void {
   const connect = target.connect.bind(target) as (
     ...args: unknown[]
   ) => Promise<pg.PoolClient>;
+  /** The checkout each client is on now, or was on last. */
+  const holdOf = new WeakMap<pg.PoolClient, ReturnType<typeof newPoolHold>>();
   (target as unknown as { connect: unknown }).connect = (...args: unknown[]) => {
     if (typeof args[0] === "function") {
       return connect(...args);
@@ -1062,18 +1064,23 @@ function trackPoolHolds(target: pg.Pool): void {
     }
     const hold = newPoolHold();
     return connect().then((client) => {
-      // pg-pool installs a fresh `release` per checkout, so wrap per checkout.
-      // `query` belongs to the client and is put back, or it would be wrapped
-      // once more every time.
+      // `query` belongs to the client for life, so it is wrapped once and looks
+      // up the checkout it is on; pg-pool installs a fresh `release` per
+      // checkout, so that one is wrapped every time.
+      if (!holdOf.has(client)) {
+        const query = client.query.bind(client) as (...args: unknown[]) => unknown;
+        client.query = ((...args: unknown[]) => {
+          const current = holdOf.get(client);
+          if (current) {
+            usePoolHold(current);
+          }
+          return query(...args);
+        }) as typeof client.query;
+      }
+      holdOf.set(client, hold);
       const release = client.release.bind(client);
-      const query = client.query;
-      client.query = ((...args: unknown[]) => {
-        usePoolHold(hold);
-        return (query as (...args: unknown[]) => unknown).apply(client, args);
-      }) as typeof client.query;
       client.release = (error?: Error | boolean) => {
         hold.released = true;
-        client.query = query;
         release(error);
       };
       return client;
