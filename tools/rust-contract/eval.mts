@@ -104,6 +104,10 @@ process.on("exit", () => {
 });
 process.on("SIGINT", () => process.exit(130));
 process.on("SIGTERM", () => giveUp("it was told to stop"));
+process.on("uncaughtException", (error) => {
+  console.error(error);
+  giveUp("it fell over");
+});
 
 pg("initdb", "-D", DATA, "-U", "eval", "--auth=trust", "-E", "UTF8", "--locale=C");
 appendFileSync(
@@ -729,7 +733,17 @@ if (PARTS.includes("speed") || PARTS.includes("failure")) {
   }
   if (PARTS.includes("speed")) {
     while (rounds.length < ROUNDS) {
-      const round = await oneRound(admin);
+      const round = await oneRound(admin).catch((error: unknown) => {
+        // A free port that somebody else on this laptop took first. Anything
+        // else that stops a server from starting is a result, not bad luck.
+        if (!/address already in use|EADDRINUSE/i.test(String(error))) throw error;
+        return null;
+      });
+      if (!round) {
+        console.log("  a port was taken by somebody else: this round starts again");
+        await stopAll();
+        continue;
+      }
       // Somebody else's work in the middle of it. Decided without looking at
       // who it helped.
       const spoilt = round.others > BUSY_BEFORE;
