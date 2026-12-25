@@ -24,13 +24,12 @@
  * It starts its own Postgres in a temporary folder, on free ports, and leaves
  * nothing behind. `PG_BIN` names other binaries. It needs `caddy` and `openssl`.
  */
-import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { Agent, request as httpsRequest } from "node:https";
 import { createRequire } from "node:module";
-import { cpus, tmpdir } from "node:os";
+import { cpus, release, tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { makeCertificate, writeCaddyfile } from "./caddy.mts";
 import { CLERK_SECRET, startClerk } from "./clerk.mts";
 import { GROUPS, tokenOf } from "./eval-groups.mts";
@@ -48,6 +47,7 @@ import {
   type Limit,
 } from "./eval-limits.mts";
 import { drive } from "./eval-load.mts";
+import { busySince, clock, cores, hostUnseen, usage, type Used } from "./meter.mts";
 import {
   blankedDotenv,
   freePort,
@@ -71,7 +71,14 @@ const option = (name: string) => {
 const group = GROUPS[process.argv[2] ?? ""];
 if (!group) throw new Error(`which group? ${Object.keys(GROUPS).join(", ")}`);
 const PARTS = option("only")?.split(",") ?? ["answers", "bugs", "speed", "failure"];
-const ROUNDS = Number(option("rounds") ?? 5);
+/**
+ * Does every part start, measure and clean up? One short round of each, on a
+ * machine as busy as it is: the numbers are never a result.
+ */
+const SMOKE = process.argv.includes("--smoke");
+const ROUNDS = SMOKE ? 1 : Number(option("rounds") ?? 5);
+/** Plant only the bugs with this in their name. */
+const MUTANT = option("mutant");
 const AGAINST_ITSELF = process.argv.includes("--against-itself");
 /** What each API replica has in production (docs/DB_RUNBOOK.md §3). */
 const POOL = 32;
@@ -79,6 +86,10 @@ const RUST_POOL = Number(option("rust-pool") ?? POOL);
 const RUST = process.env.PQP_SERVER_BIN ?? join(REPO, "rust/target/release/pqp-server");
 const PRELOAD = join(REPO, "tools/rust-contract/clerk-preload.mjs");
 
+if (hostUnseen && (PARTS.includes("speed") || PARTS.includes("failure"))) {
+  console.log("NOT MEASURED: in a container, other work on the computer cannot be seen. Start it with linux.mts");
+  process.exit(2);
+}
 /** Minutes to wait, in all, for other work on this machine to finish. */
 const PATIENCE = Number(option("wait") ?? 15);
 setTimeout(() => {
@@ -237,23 +248,6 @@ function ask(port: number, one: Wanted): Promise<{ status: number; body: string 
 
 // --------------------------------------------------------------- measuring it
 
-const run = promisify(execFile);
-interface Used {
-  parent: number;
-  cpu: number;
-  rss: number;
-}
-/** CPU seconds and MB, by process. */
-async function usage(): Promise<Map<number, Used>> {
-  const { stdout } = await run("ps", ["-Ao", "pid=,ppid=,time=,rss="], { maxBuffer: 1 << 24 });
-  const out = new Map<number, Used>();
-  for (const line of stdout.trim().split("\n")) {
-    const [pid, parent, time, rss] = line.trim().split(/\s+/);
-    const cpu = time!.split(/[:-]/).reduce((sum, part) => sum * 60 + Number(part), 0);
-    out.set(Number(pid), { parent: Number(parent), cpu, rss: Number(rss) / 1024 });
-  }
-  return out;
-}
 /**
  * CPU seconds one process used in between; for Postgres, its children too.
  * Process by process: a connection that closed takes its whole past with it,
@@ -266,16 +260,15 @@ function spent(before: Map<number, Used>, after: Map<number, Used>, pid: number)
   }
   return sum;
 }
-const cores = cpus().length;
-function clock() {
-  const times = cpus().map((cpu) => cpu.times);
-  const idle = times.reduce((sum, one) => sum + one.idle, 0);
-  return { idle, total: times.reduce((sum, one) => sum + one.user + one.nice + one.sys + one.irq + one.idle, 0) };
+/** `busySince`, or the end of the run: a meter that stops is not a quiet machine. */
+function others(before: ReturnType<typeof clock>, ours = 0): number {
+  return busySince(before, ours) ?? giveUp("the computer around this virtual machine could not be measured");
 }
-const busySince = (before: ReturnType<typeof clock>) => {
-  const now = clock();
-  return 1 - (now.idle - before.idle) / (now.total - before.total);
-};
+/** A process that cannot be read would cost nothing and weigh nothing, and pass. */
+function readable(used: Map<number, Used>, pids: number[]): void {
+  const lost = pids.filter((pid) => !(used.get(pid)?.rss! > 0));
+  if (lost.length > 0) giveUp(`CPU and memory of process ${lost.join(", ")} could not be read`);
+}
 /** Other people's work on this laptop. Waits for it to calm down, and gives up rather than guess. */
 const rounds: Round[] = [];
 /** What there is, for whoever wants to look, and no verdict. */
@@ -292,8 +285,8 @@ async function quiet(): Promise<number> {
   for (let said = false; ; ) {
     const before = clock();
     await sleep(3_000);
-    const busy = busySince(before);
-    if (busy <= BUSY_BEFORE) {
+    const busy = others(before);
+    if (SMOKE || busy <= BUSY_BEFORE) {
       patience = Math.max(0, deadline - Date.now());
       return busy;
     }
@@ -327,7 +320,7 @@ async function watchOthers(): Promise<() => Promise<number>> {
     await look();
     const { user, system } = process.cpuUsage(own);
     const seconds = (performance.now() - began) / 1000;
-    return Math.max(0, busySince(from) - (ours + (user + system) / 1e6) / seconds / cores);
+    return others(from, (ours + (user + system) / 1e6) / seconds / cores);
   };
 }
 
@@ -351,7 +344,7 @@ const LEVELS: { name: string; connections: number; rate?: number }[] = [
   { name: "32 at a time", connections: 32 },
   { name: "128 at a time", connections: 128 },
 ];
-const LEVEL_MS = 2_000;
+const LEVEL_MS = SMOKE ? 500 : 2_000;
 const FULL = LEVELS.slice(-2).map((level) => level.name);
 
 interface Measured {
@@ -393,6 +386,7 @@ async function oneRound(admin: import("pg").Client): Promise<Round> {
   };
   const rss = (used: Map<number, Used>, api: Api) => used.get(api.child.pid!)?.rss ?? 0;
   const resting = await usage();
+  readable(resting, [a.child.pid!, live.child.pid!]);
   const round: Round = {
     levels: {},
     idle: { node: rss(resting, a), rust: rss(resting, live) },
@@ -439,6 +433,7 @@ async function oneRound(admin: import("pg").Client): Promise<Round> {
       watching = false;
       await watch;
       const [after, calledAfter] = [await usage(), await calls()];
+      readable(after, [...on.map((api) => api.child.pid!), pgPid]);
       round.loaded.node = Math.max(round.loaded.node, rss(after, a));
       round.loaded.rust = Math.max(round.loaded.rust, rss(after, live));
       if (load.wrong > WRONG_UNDER_LOAD) problems.push(`${seat}, ${level.name}: ${load.wrong} wrong answers, first: ${load.firstWrong}`);
@@ -446,13 +441,17 @@ async function oneRound(admin: import("pg").Client): Promise<Round> {
       const count = load.took.length;
       load.took.sort((x, y) => x - y);
       const at = (share: number) => load.took[Math.floor((count - 1) * share)]!;
+      const spentOn = on.reduce((sum, api) => sum + spent(before, after, api.child.pid!), 0);
+      const spentDb = spent(before, after, pgPid);
+      // A smoke level is too short to be sure of a hundredth of a second.
+      if (!SMOKE && !(spentOn > 0 && spentDb > 0)) giveUp(`no CPU time was read for ${seat}, ${level.name}`);
       round.levels[level.name]![seat] = {
         p50: at(0.5),
         p95: at(0.95),
         p99: at(0.99),
         rps: count / seconds,
-        cpu: (on.reduce((sum, api) => sum + spent(before, after, api.child.pid!), 0) / count) * 1e6,
-        dbCpu: (spent(before, after, pgPid) / count) * 1e6,
+        cpu: (spentOn / count) * 1e6,
+        dbCpu: (spentDb / count) * 1e6,
         queries: (calledAfter - calledBefore) / count,
       };
     }
@@ -462,7 +461,7 @@ async function oneRound(admin: import("pg").Client): Promise<Round> {
   const ours = [...everybody, pgPid].reduce((sum, pid) => sum + spent(roundUsed, roundEnd, pid), 0);
   const cpuSeconds = ours + (own.user + own.system) / 1e6;
   const seconds = (performance.now() - roundBegan) / 1000;
-  round.others = Math.max(0, busySince(roundClock) - cpuSeconds / seconds / cores);
+  round.others = others(roundClock, cpuSeconds / seconds / cores);
   await stopAll();
   return round;
 }
@@ -653,7 +652,7 @@ async function failures(rounds: number): Promise<Record<string, Record<"today" |
     }
     // As with a speed round: decided without looking at who it helped.
     const most = Math.max(...suffered.map((one) => one.others));
-    const spoilt = most > BUSY_BEFORE;
+    const spoilt = !SMOKE && most > BUSY_BEFORE;
     console.log(`  failure round ${round + 1} of ${rounds}: other work took ${percent(most)} of the machine at most${spoilt ? ", thrown away" : ""}`);
     if (spoilt) continue;
     for (const { fault, seat, how } of suffered) (out[fault.name] ??= { today: [], next: [] })[seat].push(how);
@@ -695,18 +694,21 @@ function failureCard(all: Awaited<ReturnType<typeof failures>>): void {
 
 // --------------------------------------------------------------------- main
 
-const sha = execFileSync("git", ["rev-parse", "--short=9", "HEAD"], { cwd: REPO, encoding: "utf8" }).trim();
-const dirty = execFileSync("git", ["status", "--porcelain", "--", "server", "rust", "packages", "tools"], { cwd: REPO, encoding: "utf8" }).trim();
+// A copy of the files without their history (`linux.mts`) says which they are.
+const git = (...args: string[]) => execFileSync("git", args, { cwd: REPO, encoding: "utf8" }).trim();
+const sha = process.env.PQP_EVAL_SHA ?? git("rev-parse", "--short=9", "HEAD");
+const dirty = process.env.PQP_EVAL_DIRTY ?? git("status", "--porcelain", "--", "server", "rust", "packages", "tools");
 console.log(`${group.name}, ${sha}${dirty ? " with uncommitted changes" : ""}, ${cpus()[0]!.model}, ${cores} cores, node ${process.version}`);
+console.log(`${process.platform} ${release()} ${process.arch}${process.env.PQP_EVAL_HOST ? `, in a container on ${process.env.PQP_EVAL_HOST}` : ""}`);
 console.log(`pools: node ${POOL}, rust ${RUST_POOL}${AGAINST_ITSELF ? "; NODE IN BOTH SEATS" : ""}`);
-const record: Record<string, unknown> = { group: group.name, sha, dirty: dirty !== "", limits: LIMITS, rounds };
+const record: Record<string, unknown> = { group: group.name, sha, dirty: dirty !== "", platform: process.platform, smoke: SMOKE, limits: LIMITS, rounds };
 
 function save(): void {
   const out = option("out");
   if (out) writeFileSync(out, `${JSON.stringify(record, null, 1)}\n`);
 }
-const child = (script: string, env: Record<string, string>) => {
-  const done = spawnSync("node", [join(REPO, "tools/rust-contract", script)], {
+const child = (script: string, env: Record<string, string>, args: string[] = []) => {
+  const done = spawnSync("node", [join(REPO, "tools/rust-contract", script), ...args], {
     env: { ...process.env, HARNESS_PG_URL: pgUrl("eval", "postgres"), ...env },
     encoding: "utf8",
   });
@@ -723,7 +725,7 @@ if (PARTS.includes("answers")) {
   row("status, headers and body, every caller", last, "", "", "no difference", ok ? "pass" : "FAIL");
 }
 if (PARTS.includes("bugs")) {
-  const { ok, last } = child("mutants.mts", {});
+  const { ok, last } = child("mutants.mts", {}, MUTANT ? [MUTANT] : []);
   row("bugs planted in Rust", last, "", "", "all caught", ok ? "pass" : "FAIL");
 }
 
@@ -758,7 +760,7 @@ if (PARTS.includes("speed") || PARTS.includes("failure")) {
   await stopAll();
 
   if (PARTS.includes("failure")) {
-    const all = await failures(Number(option("failure-rounds") ?? 3));
+    const all = await failures(SMOKE ? 1 : Number(option("failure-rounds") ?? 3));
     record.failures = Object.fromEntries(
       Object.entries(all).map(([name, both]) => [
         name,
@@ -782,7 +784,7 @@ if (PARTS.includes("speed") || PARTS.includes("failure")) {
       }
       // Somebody else's work in the middle of it. Decided without looking at
       // who it helped.
-      const spoilt = round.others > BUSY_BEFORE;
+      const spoilt = !SMOKE && round.others > BUSY_BEFORE;
       console.log(`  round ${rounds.length + 1} of ${ROUNDS}: other work took ${percent(round.others)} of the machine${spoilt ? ", thrown away" : ""}`);
       if (!spoilt) rounds.push(round);
     }
@@ -796,6 +798,10 @@ for (const problem of problems) console.log(`\nFAIL  ${problem}`);
 failed += problems.length;
 save();
 console.log(`\nWhat this proves: ${group.proves}`);
-const whole = PARTS.length === 4 && !AGAINST_ITSELF && ROUNDS >= 5;
+const whole = PARTS.length === 4 && !AGAINST_ITSELF && ROUNDS >= 5 && !MUTANT;
+if (SMOKE) {
+  console.log(`\nNOT MEASURED: a smoke test. Every part ran; no number above is a result (${failed} outside their limits).`);
+  process.exit(2);
+}
 console.log(`\n${failed > 0 ? `FAIL: ${failed} limits missed` : whole ? "PASS" : "nothing failed, but this was not the whole eval: no verdict"}`);
 process.exit(failed > 0 ? 1 : 0);

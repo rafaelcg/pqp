@@ -20,6 +20,22 @@ node tools/rust-contract/eval.mts settings
 About 25 minutes on a quiet laptop. It needs `caddy`, `openssl` and Postgres 17
 (`PG_BIN`), starts everything itself on free ports, and removes it afterwards.
 
+### On Linux, as production is
+
+```bash
+node tools/rust-contract/linux.mts settings
+```
+
+Needs only Docker and Node here. Linux builds of Node, Rust, Caddy and Postgres
+(`linux.Dockerfile`), with no network. The first build takes a while and uses
+two CPUs. Docker's disk needs a few GB free. Exit codes are the eval's. `--smoke --mutant "<part of a name>"` asks
+only whether every part runs.
+
+A virtual machine does not see work on the computer around it, so `linux.mts`
+measures that too and the same limit holds for both. On a Mac it is still not
+production: ARM and not x86, a virtual machine's CPUs and network, the database
+on the same box, and no limit of one CPU and 256 MB on Rust.
+
 **No group goes live without a PASS here.** The limits and their reasons are in
 `eval-limits.mts`, and were written before the first measurement. A limit is not
 moved to let a result through.
