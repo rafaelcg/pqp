@@ -1,3 +1,4 @@
+import { assertMayJoinLookup } from "../db.js";
 import { isEnabled } from "./flags.js";
 /**
  * A small, generic read-through cache for the "identical query, 500 callers"
@@ -76,7 +77,7 @@ interface Metrics {
 }
 
 const store = new Map<string, Entry<unknown>>();
-const inflight = new Map<string, Promise<unknown>>();
+const inflight = new Map<string, { promise: Promise<unknown>; startedAt: number }>();
 const metrics: Metrics = { hits: 0, misses: 0, coalesced: 0, staleServed: 0 };
 let totalBytes = 0;
 
@@ -234,7 +235,7 @@ function revalidate<T>(
   // load's in-flight entry out from under it.
   const promise: Promise<T> = loader()
     .then((value) => {
-      if (inflight.get(key) === promise) {
+      if (inflight.get(key)?.promise === promise) {
         inflight.delete(key);
         // A refresh that grew past `MAX_CACHEABLE_ROWS`, or that `shouldCache`
         // now refuses (see `coalesce`'s doc for why a caller would), is not
@@ -257,7 +258,7 @@ function revalidate<T>(
       return value;
     })
     .catch((error: unknown) => {
-      if (inflight.get(key) === promise) {
+      if (inflight.get(key)?.promise === promise) {
         inflight.delete(key);
       }
       throw error;
@@ -267,7 +268,7 @@ function revalidate<T>(
   // DID await it (one that raced in as a plain miss, see below) still sees
   // the throw via its own reference to the same promise.
   promise.catch(() => {});
-  inflight.set(key, promise);
+  inflight.set(key, { promise, startedAt: Date.now() });
 }
 
 /**
@@ -279,6 +280,8 @@ function revalidate<T>(
  * - Anything older, or a miss, calls `loader()`; concurrent callers for the
  *   same key while that call is in flight share its result rather than each
  *   starting their own — the 500-tabs-reload case this module exists for.
+ *   While the database is refusing queries, a load that is already stuck is
+ *   not joined: the caller gets the same refusal a load of its own would.
  *
  * `ttlMs` is read per call rather than fixed per key, so a caller may tune it
  * per call site without a second cache instance; it is applied at both the
@@ -342,8 +345,11 @@ export async function coalesce<T>(
 
   const pending = inflight.get(key);
   if (pending) {
+    // Every loader here reads Postgres. Fresh and stale hits have already
+    // returned above, so this only refuses somebody who would have waited.
+    assertMayJoinLookup(pending.startedAt);
     metrics.coalesced += 1;
-    return pending as Promise<T>;
+    return pending.promise as Promise<T>;
   }
 
   metrics.misses += 1;
@@ -358,7 +364,7 @@ export async function coalesce<T>(
   // entry too, letting a THIRD caller start a third redundant query.
   const promise: Promise<T> = loader()
     .then((value) => {
-      if (inflight.get(key) === promise) {
+      if (inflight.get(key)?.promise === promise) {
         inflight.delete(key);
         // Over `MAX_CACHEABLE_ROWS`, or refused by `shouldCache`: every
         // current and coalesced caller still gets this answer (the `.then`
@@ -371,12 +377,12 @@ export async function coalesce<T>(
       return value;
     })
     .catch((error: unknown) => {
-      if (inflight.get(key) === promise) {
+      if (inflight.get(key)?.promise === promise) {
         inflight.delete(key);
       }
       throw error;
     });
-  inflight.set(key, promise);
+  inflight.set(key, { promise, startedAt: Date.now() });
   return promise;
 }
 

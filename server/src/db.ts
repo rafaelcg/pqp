@@ -28,6 +28,7 @@ import { createAdmissionGate } from "./lib/admission.js";
 import { processRole } from "./lib/process-role.js";
 import {
   createDbBreaker,
+  DB_BREAKER_LATENCY_BUDGET_MS,
   DB_BREAKER_PROBE_INTERVAL_MS,
   type DbBreaker,
   type DbBreakerState,
@@ -312,6 +313,23 @@ function shouldRejectDbCall(): boolean {
 /** Is every query refused right now, before it is sent? */
 export function isDatabaseRefusing(): boolean {
   return shouldRejectDbCall();
+}
+
+/**
+ * For code that shares one lookup between callers: may a new caller still join
+ * the one sent at `startedAt` (`Date.now()`)?
+ *
+ * A joiner sends no query, so the breaker has nothing to refuse, and a lookup
+ * sent into a silent database holds everybody who joins it until it times out.
+ * Throws what a new lookup would get, `DatabaseUnavailableError`. One younger
+ * than the breaker's own probe budget may still be joined: the breaker also
+ * opens on queue depth, with the database answering.
+ */
+export function assertMayJoinLookup(startedAt: number): void {
+  if (shouldRejectDbCall() && Date.now() - startedAt > DB_BREAKER_LATENCY_BUDGET_MS) {
+    dbBreaker.noteRejected();
+    throw new DatabaseUnavailableError();
+  }
 }
 
 /**
