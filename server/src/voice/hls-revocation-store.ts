@@ -20,7 +20,15 @@
  * IF THE ROWS CANNOT BE READ AT BOOT the process still starts, and until a
  * later read gets through, a token from before this process is checked against
  * the real permission once per viewer and channel. A token minted since then
- * was checked by a process that is running.
+ * was checked by a process that is running. The permission is the whole
+ * question: every eviction that writes a row follows from losing the channel,
+ * so somebody who can open it now has nothing standing against them.
+ *
+ * IF EVEN THAT CANNOT BE ASKED the viewer keeps the picture. A blip must not
+ * cut off a whole audience over the few who may have been removed. It is
+ * bounded: with no database the playlist proxy stops within minutes on its own
+ * (`STALE_ON_BREAKER_MAX_MS`), and in a process that never confirmed the
+ * broadcast it serves nothing at all.
  */
 import { getPool } from "../db.js";
 import { logEvent } from "../lib/log.js";
@@ -37,6 +45,8 @@ import {
 
 const REFRESH_MS = 30_000;
 const RETRY_MS = 5_000;
+/** A player asks again every 2 s, so no request may sit behind a dead pool. */
+const CHECK_WAIT_MS = 1_500;
 const MAX_UNSAVED = 1_000;
 
 interface Unsaved {
@@ -183,7 +193,7 @@ export async function startHlsRevocations(): Promise<() => Promise<void>> {
 /**
  * Has this token's access been taken away? Memory only, except in the window
  * after a boot whose read failed, where each viewer costs one check. A check
- * that cannot be made throws, and is asked again on the next request.
+ * with no answer refuses nobody, and is asked again on the next request.
  */
 export async function isHlsTokenRefused(viewer: {
   userId: string;
@@ -208,7 +218,17 @@ export async function isHlsTokenRefused(viewer: {
     rechecks.set(key, check);
     check.catch(() => rechecks.delete(key));
   }
-  return !(await check);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const noAnswer = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(true), CHECK_WAIT_MS);
+  });
+  try {
+    return !(await Promise.race([check, noAnswer]));
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function resetHlsRevocationStoreForTests(): void {

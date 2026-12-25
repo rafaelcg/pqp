@@ -625,6 +625,26 @@ automatically**. Paste it by hand into either:
   from the internal track is being promoted to production, since Play asks
   for one string per locale there regardless of what the upload carried.
 
+### 0.4.43 (`versionCode` 50)
+
+Since 0.4.42 (`versionCode` 49): #1860. "Missed call" is translated where it is
+shown. The rest of #1860 (person colours, contrast, very large text) only shows
+in the new pqp look, which stays hidden until the `pqp_look` flag is on, so it is
+left out of the text below.
+
+**pt-BR**:
+
+```
+"Chamada perdida" agora aparece no teu idioma, e a gente deu uma arrumada por
+baixo do capô.
+```
+
+**en-US**:
+
+```
+"Missed call" now shows in your language, plus some tidying under the hood.
+```
+
 ### 0.4.42 (`versionCode` 49)
 
 Since 0.4.41 (`versionCode` 48): sharing your screen works again in the voice

@@ -12,13 +12,38 @@
  * lived through the hole is destroyed (their streams have lost bytes and can
  * never be trusted again, the same as a TCP connection that timed out), and
  * new ones are proxied normally.
+ *
+ * `setDelay(ms)` is the other fault: a database that answers, late. Every
+ * chunk is held that long in each direction, in order, on connections old and
+ * new, so one query costs at least twice the delay and a transaction pays it
+ * per statement. Nothing is lost and nothing is closed.
  */
 import net from "node:net";
 
 export function startBlackholeProxy({ listenPort, targetHost, targetPort }) {
   let holeOpen = false;
+  let delayMs = 0;
   const live = new Set();
   const tainted = new Set();
+
+  function relay(from, to) {
+    // When the last held chunk is due: a chunk that arrives after the delay
+    // was lowered must still not overtake one that is waiting.
+    let lastDueAt = 0;
+    from.on("data", (chunk) => {
+      if (holeOpen) return;
+      const now = performance.now();
+      const dueAt = Math.max(now + delayMs, lastDueAt);
+      if (dueAt <= now) {
+        to.write(chunk);
+        return;
+      }
+      lastDueAt = dueAt;
+      setTimeout(() => {
+        if (!holeOpen && !to.destroyed) to.write(chunk);
+      }, dueAt - now);
+    });
+  }
 
   const server = net.createServer((client) => {
     const entry = { client, upstream: null };
@@ -41,12 +66,8 @@ export function startBlackholeProxy({ listenPort, targetHost, targetPort }) {
     entry.upstream = upstream;
     upstream.on("error", cleanup);
     upstream.on("close", cleanup);
-    client.on("data", (chunk) => {
-      if (!holeOpen) upstream.write(chunk);
-    });
-    upstream.on("data", (chunk) => {
-      if (!holeOpen) client.write(chunk);
-    });
+    relay(client, upstream);
+    relay(upstream, client);
   });
 
   return new Promise((resolve) => {
@@ -65,6 +86,9 @@ export function startBlackholeProxy({ listenPort, targetHost, targetPort }) {
           tainted.clear();
         },
         isOpen: () => holeOpen,
+        setDelay(ms) {
+          delayMs = ms;
+        },
         stop: () =>
           new Promise((done) => {
             for (const entry of live) {

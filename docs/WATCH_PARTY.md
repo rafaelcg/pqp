@@ -4299,7 +4299,8 @@ On the API's own proxy the list of who lost access is memory, and
 (which also covers a bus frame the other instance missed), deleted once every
 token it could catch has expired. No viewer request reads the table. If the
 boot read fails, tokens from before that boot are checked against the real
-permission once per viewer until a read gets through
+permission once per viewer until a read gets through, and a check with no
+answer keeps the viewer watching rather than cutting off an audience
 (`voice/hls-revocation-store.ts`; logs `voice.hlsRevocationLoadFailed` and
 `voice.hlsRevocationSaveFailed`).
 

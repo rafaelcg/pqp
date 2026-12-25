@@ -150,8 +150,8 @@ describeDb("noticing a second checkout", () => {
   it("counts a query or a connect made while holding, and nothing after release", async () => {
     const client = await getPool().connect();
     try {
-      expect(holdingPoolClient()).toBe(true);
       await client.query("SELECT 1");
+      expect(holdingPoolClient()).toBe(true);
       expect(takeNestedCheckouts()).toEqual([]);
       await getPool().query("SELECT 1");
       const second = await getPool().connect();
@@ -173,6 +173,57 @@ describeDb("noticing a second checkout", () => {
     } finally {
       client.release();
     }
+  });
+
+  /** One transaction, and one query once it has given its connection back. */
+  async function transaction(ms: number, inside?: () => Promise<unknown>) {
+    const client = await getPool().connect();
+    try {
+      await client.query("BEGIN");
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      await inside?.();
+      await client.query("COMMIT");
+    } finally {
+      client.release();
+    }
+    await getPool().query("SELECT 1");
+  }
+
+  it("does not mix up what one caller starts side by side", async () => {
+    const reads = async () => {
+      await getPool().query("SELECT 1");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await getPool().query("SELECT 1");
+    };
+    // The short one finishes, and queries, while the long one still holds.
+    await Promise.all([transaction(60), transaction(1), reads()]);
+    void transaction(30);
+    await reads();
+    expect(takeNestedCheckouts()).toEqual([]);
+  });
+
+  it("still finds the one of them that nests", async () => {
+    await Promise.all([
+      transaction(40),
+      transaction(1, () => getPool().query("SELECT 1")),
+    ]);
+    const found = takeNestedCheckouts();
+    expect(found).toHaveLength(1);
+    expect(found[0]!.holders).toHaveLength(1);
+  });
+
+  it("follows a client that a helper opened and handed over", async () => {
+    const open = async () => {
+      const client = await getPool().connect();
+      await client.query("BEGIN");
+      return client;
+    };
+    const client = await open();
+    await client.query("SELECT 1");
+    await getPool().query("SELECT 1");
+    await client.query("COMMIT");
+    client.release();
+    expect(takeNestedCheckouts()).toHaveLength(1);
   });
 
   it("does not blame one request for what another is holding", async () => {

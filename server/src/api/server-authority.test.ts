@@ -2,6 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Permission } from "@pqp/shared";
+import type { PoolClient } from "pg";
 
 /**
  * What a manager who is not the owner may do in one channel, driven through
@@ -33,7 +34,7 @@ const { handleApi, resetApiRateLimits } = await import("./index.js");
 const { getPool, initDb, closePool } = await import("../db.js");
 const { upsertUser } = await import("../services/users.js");
 const { createServer: createChatServer } = await import("../services/servers.js");
-const { assignRole } = await import("../services/roles.js");
+const { assignRole, createRole, listRoles, reorderRoles } = await import("../services/roles.js");
 
 type User = Awaited<ReturnType<typeof upsertUser>>;
 
@@ -291,4 +292,87 @@ describeDb("a manager in one channel", () => {
     expect((await on("/guests", { action: "leave" })).status).toBe(200);
     expect((await on("/state", { state: "ended" })).status).toBe(200);
   });
+
+  it("closing a channel grants everybody on its list in one statement", async () => {
+    await getPool().query(
+      `WITH people AS (
+         INSERT INTO users (clerk_id, display_name)
+         SELECT 'm' || n, 'M' || n FROM generate_series(1, 40) n RETURNING id
+       ), joined AS (
+         INSERT INTO server_members (server_id, user_id, role) SELECT $1, id, 'member' FROM people
+       )
+       INSERT INTO channel_members (channel_id, user_id) SELECT $2, id FROM people`,
+      [serverId, channelId],
+    );
+    const one = await getPool().query<{ user_id: string }>(
+      `SELECT user_id FROM channel_members WHERE channel_id = $1 LIMIT 1`,
+      [channelId],
+    );
+    // What else a rule says about somebody stays.
+    await overwrite("member", one.rows[0]!.user_id, 0n, Permission.VIEW_CHANNEL | Permission.SEND_MESSAGES);
+
+    const seen: string[] = [];
+    const connect = getPool().connect.bind(getPool()) as (...args: unknown[]) => Promise<PoolClient>;
+    const spy = vi.spyOn(getPool(), "connect").mockImplementation((async (...args: unknown[]) => {
+      // `pool.query` borrows with a callback; only a transaction awaits.
+      if (args.length > 0) {
+        return connect(...args);
+      }
+      const client = await connect();
+      const query = vi.spyOn(client, "query");
+      const release = client.release.bind(client);
+      client.release = (...reason) => {
+        seen.push(...query.mock.calls.map(([sql]) => String(sql)));
+        query.mockRestore();
+        client.release = release;
+        release(...reason);
+      };
+      return client;
+    }) as never);
+    try {
+      expect((await call(manager, "PATCH", `/api/channels/${channelId}`, { isPrivate: true })).status).toBe(200);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.length).toBeLessThan(15);
+
+    const rules = await getPool().query<{ target_id: string; allow: string; deny: string }>(
+      `SELECT target_id, allow, deny FROM channel_overwrites
+        WHERE channel_id = $1 AND target_type = 'member'`,
+      [channelId],
+    );
+    expect(rules.rows.length).toBeGreaterThanOrEqual(40);
+    expect(rules.rows.every((rule) => BigInt(rule.allow) & Permission.VIEW_CHANNEL)).toBe(true);
+    expect(rules.rows.find((rule) => rule.target_id === one.rows[0]!.user_id)!.deny).toBe(
+      Permission.SEND_MESSAGES.toString(),
+    );
+  });
+
+  it("roles made and moved at the same time do not block each other", async () => {
+    const made = (n: number) => createRole(serverId, { name: `R${n}`, permissions: 0n });
+    for (let n = 0; n < 20; n += 1) {
+      await made(n);
+    }
+    const order = (await listRoles(serverId)).filter(
+      (role) => !role.is_everyone && role.system_key !== "owner",
+    );
+    const owned = { isOwner: true, hasAdministrator: true, position: 1_000 };
+    // Each starts in a turn of its own, as requests do; the suite's check for
+    // nested connections would otherwise read them all as one.
+    const apart = <T>(work: () => Promise<T>) =>
+      new Promise<T>((resolve, reject) => setImmediate(() => work().then(resolve, reject)));
+    for (let round = 1; round <= 4; round += 1) {
+      const results = await Promise.allSettled([
+        ...Array.from({ length: 24 }, (_, n) => apart(() => made(round * 100 + n))),
+        // Read before the others commit, so it may be told its list is old.
+        apart(() => reorderRoles(serverId, order.map((role) => role.id).reverse(), owned)).catch((error: Error) => {
+          if (!/Role order/.test(error.message)) {
+            throw error;
+          }
+        }),
+      ]);
+      expect(results.filter((result) => result.status === "rejected")).toEqual([]);
+    }
+  }, 60_000);
 });

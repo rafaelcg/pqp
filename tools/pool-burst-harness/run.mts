@@ -17,7 +17,9 @@
  * and drops its own database), BURST_SOCKETS (81), BURST_CHANNELS (64, in the
  * one server everybody is in), BURST_SEATED (24), BURST_IDLE_S (65, long
  * enough for every minute sampler to run once), BURST_PG_LATENCY_MS (1),
- * BURST_POOL_MAX (32), HARNESS_SERVER_DIR (another checkout's `server/`, for a
+ * BURST_POOL_MAX (32), BURST_SERVERS (1; more gives that many people their own
+ * server and call, for work that is done per server or per room), BURST_ONLY
+ * (a regex: run only the phases it matches), HARNESS_SERVER_DIR (another checkout's `server/`, for a
  * before and after with one script).
  */
 import { spawn, type ChildProcess } from "node:child_process";
@@ -47,6 +49,8 @@ const PORT = await new Promise<number>((done) => {
   });
 });
 const VOICE_ROOMS = 6;
+const EXTRA_SERVERS = Math.min(SEATED, Number(process.env.BURST_SERVERS ?? 1) - 1);
+const ONLY = process.env.BURST_ONLY ? new RegExp(process.env.BURST_ONLY) : null;
 
 const ADMIN_URL = process.env.HARNESS_PG_URL;
 if (!ADMIN_URL) {
@@ -199,6 +203,10 @@ try {
       WORKER_MODE: "api",
       ADMIN_METRICS_TOKEN: ADMIN_TOKEN,
       CLERK_SECRET_KEY: "sk_test_dummy",
+      // On in production, and each adds reads of its own.
+      COMMUNITIES_ENABLED: "true",
+      COMMUNITY_HOME_ENABLED: "true",
+      USER_STATS: "true",
       RATE_LIMIT_SOCKET_CAPACITY: "1000000",
       RATE_LIMIT_SOCKET_REFILL: "1000000",
       RATE_LIMIT_ANON_CAPACITY: "1000000",
@@ -266,8 +274,16 @@ try {
     await ageCheck(tokenOf(i));
     await http(`/api/invites/${invite.code}/join`, tokenOf(i), { method: "POST", body: "{}" });
   }
+  const roomOf: string[] = Array.from({ length: SEATED }, (_, i) => voiceIds[i % voiceIds.length]!);
+  for (let i = 0; i < EXTRA_SERVERS; i += 1) {
+    const own = await http<{ channels: { id: string; type: string }[] }>("/api/servers", tokenOf(i), {
+      method: "POST",
+      body: JSON.stringify({ name: `Burst ${i}` }),
+    });
+    roomOf[i] = own.channels.find((c) => c.type === "voice")!.id;
+  }
   for (let i = 0; i < SOCKETS; i += 1) {
-    clients.push(await connect(tokenOf(i), textId, i < SEATED ? voiceIds[i % voiceIds.length]! : null));
+    clients.push(await connect(tokenOf(i), textId, i < SEATED ? roomOf[i]! : null));
   }
   console.log(`${SOCKETS} sockets, ${SEATED} seated, one server with ${CHANNELS} channels, pool ${POOL_MAX}\n`);
   await sleep(3_000);
@@ -336,7 +352,7 @@ try {
     for (let i = 0; i < SEATED; i += 1) {
       send(i, {
         type: "join-voice-room",
-        voiceChannelId: voiceIds[i % voiceIds.length],
+        voiceChannelId: roomOf[i],
         transports: ["mesh", "livekit"],
       });
     }
@@ -344,6 +360,7 @@ try {
   };
 
   const phase = async (name: string, run: () => Promise<unknown>) => {
+    if (ONLY && !ONLY.test(name)) return;
     errors = 0;
     child!.send({ op: "reset" });
     const started = Date.now();
@@ -393,10 +410,16 @@ try {
       `${name.slice(0, 56).padEnd(56)} ${String(r.peakBusy).padStart(5)} ${String(r.peakWaiting).padStart(6)} ${String(r.checkouts).padStart(10)}`,
     );
   }
-  const finalMetrics = await http<{ runtime: { poolWait?: { lastHour?: unknown } } }>(
+  const finalMetrics = await http<{
+    runtime: { poolWait?: { lastHour?: unknown } };
+    dbQueries: { byRoute: Record<string, number> };
+  }>(
     "/api/admin/metrics",
     ADMIN_TOKEN,
   );
+  console.log("\nqueries by route since boot (setup included):");
+  const byRoute = Object.entries(finalMetrics.dbQueries.byRoute).sort((a, b) => b[1] - a[1]);
+  for (const [route, n] of byRoute.slice(0, 20)) console.log(`  ${String(n).padStart(6)}  ${route}`);
   console.log("\nthe API's own poolWait:", JSON.stringify(finalMetrics.runtime.poolWait?.lastHour));
 } finally {
   for (const client of clients) client.ws.close();

@@ -27,6 +27,8 @@ export default defineConfig({
       ...(parallel ? ["./test/setup/worker-database-env.ts"] : []),
       // Fails any test whose code asked the pool for a second connection.
       "./test/setup/no-nested-checkout.ts",
+      // Nothing a test started is still in the database when the next begins.
+      "./test/setup/settle-detached-work.ts",
     ],
     testTimeout: 20_000,
     hookTimeout: 30_000,

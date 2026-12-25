@@ -217,11 +217,13 @@ describeDb("the copy made at send", () => {
     }
   });
 
-  it("two sends of one file copy it once", async () => {
+  it("two sends of one file post one copy and leave no other", async () => {
     const file = await upload("good");
     await Promise.all([send(file.id), send(file.id)]);
-    expect(bucket.copies).toBe(1);
-    expect((await row(file.id)).message_id).not.toBeNull();
+    const sent = await row(file.id);
+    expect(sent.message_id).not.toBeNull();
+    await hourLater();
+    expect([...bucket.objects.keys()]).toEqual([sent.storage_key]);
   });
 
   it("a send that never happened leaves nothing behind", async () => {

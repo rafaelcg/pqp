@@ -256,6 +256,7 @@ import {
   voiceRegistryBatchMetrics,
   type VoiceRegistryBatchMetrics,
 } from "../voice/registry-batch.js";
+import { resetUnsavedRetirementsForTests } from "../voice/retired-peers.js";
 import {
   countAuthenticatedSockets,
   forEachAuthenticatedSocket,
@@ -1690,20 +1691,29 @@ function retirePeerId(peerId: string, voiceChannelId: string): void {
   void rememberRetiredPeerId(peerId);
 }
 
+const RETIRED_SWEEP_MS = 10 * 60_000;
+let retiredSweptAt = 0;
+
 /**
  * The map above is lost with the process and the resume token is not, so the
  * id is written down too, for the token route to read after a restart. Best
  * effort: the map answers for as long as this process lives.
  */
 async function rememberRetiredPeerId(peerId: string): Promise<void> {
+  // A failed write is kept and tried again (`voice/retired-peers.ts`).
+  await retireVoicePeerId(peerId);
+  // No instance heartbeat runs with the registry off, so nothing else drops
+  // the ids whose token has expired. Those live for hours: now and then does.
+  const now = Date.now();
+  if (now - retiredSweptAt < RETIRED_SWEEP_MS) {
+    return;
+  }
+  retiredSweptAt = now;
   try {
-    await retireVoicePeerId(peerId);
-    // No instance heartbeat runs with the registry off, so nothing else
-    // drops the ids whose token has expired.
     await sweepRetiredVoicePeerIds();
   } catch (error) {
     logEvent("voice.registryWriteFailed", {
-      op: "retirePeer",
+      op: "sweepRetired",
       error: error instanceof Error ? error.message : String(error),
     });
   }
@@ -6932,6 +6942,8 @@ export function resetVoicePeers(): void {
   resetAudienceTimersForTests();
   rosterAccessInvalidateAll();
   resetMusicForTests();
+  resetUnsavedRetirementsForTests();
+  retiredSweptAt = 0;
 }
 
 /** Whether a socket currently holds a voice peer (for disconnect diagnostics). */

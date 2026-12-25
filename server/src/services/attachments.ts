@@ -602,24 +602,26 @@ export function attachmentPinMetrics() {
  * The upload URL stays good for its whole TTL, so what was checked at send
  * could be replaced afterwards. No upload URL was ever signed for the copy.
  *
- * The row moves BEFORE the copy, and moving it is the claim: one send wins it,
- * so one key is only ever written once, and a crash half way leaves the row
- * naming the new key and `attachment_upload_cleanup` naming the old one. Null
- * means refused: the copy failed, or another send of this file won.
+ * The row moves only once the copy is there, so stopping at any point leaves
+ * it naming an object that exists and the send can be tried again. The copy's
+ * key is written to `attachment_upload_cleanup` first and taken off it by the
+ * move, so a copy nobody ended up using is deleted like any other leftover.
+ * Null means refused: the copy failed, or another send of this file won.
  */
 async function pinUpload(row: DbAttachment): Promise<DbAttachment | null> {
   const from = row.storage_key;
   if (!from || !isStorageConfigured() || from.startsWith(pinnedPrefix(row.channel_id))) {
     return row;
   }
-  // New each time: the same file can be tried again after a failed copy.
+  // New each time, so no key is ever written twice.
   const key = pinnedPrefix(row.channel_id) + randomUUID() + extname(from);
-  const moved = await moveUpload(row.id, from, key);
-  if (!moved) {
-    return null;
-  }
   const startedAt = Date.now();
   try {
+    await getPool().query(
+      `INSERT INTO attachment_upload_cleanup (object_key, delete_after)
+       VALUES ($1, NOW() + INTERVAL '${ORPHAN_GRACE}')`,
+      [key],
+    );
     await copyObject(from, key);
   } catch (error) {
     pinCounters.refused += 1;
@@ -628,38 +630,33 @@ async function pinUpload(row: DbAttachment): Promise<DbAttachment | null> {
       ms: Date.now() - startedAt,
       error: error instanceof Error ? error.message : String(error),
     });
-    // Back to the upload, so the sender can try again. The copy may still land
-    // after a timeout, which is why its key is queued for deletion too.
-    await moveUpload(row.id, key, from).catch(() => false);
     return null;
   }
   const ms = Date.now() - startedAt;
   pinCounters.copied += 1;
   pinCounters.totalMs += ms;
   pinCounters.maxMs = Math.max(pinCounters.maxMs, ms);
-  return { ...row, storage_key: key };
-}
-
-/** Rename the row's object, and queue the key it leaves for deletion. */
-async function moveUpload(id: string, from: string, to: string): Promise<boolean> {
   const moved = await getPool().query(
     `WITH moved AS (
        UPDATE message_attachments SET storage_key = $3
         WHERE id = $1 AND storage_key = $2 AND message_id IS NULL
         RETURNING id
+     ), used AS (
+       DELETE FROM attachment_upload_cleanup
+        WHERE object_key = $3 AND EXISTS (SELECT 1 FROM moved)
      )
      INSERT INTO attachment_upload_cleanup (object_key, delete_after)
      SELECT $2, NOW() + INTERVAL '${ORPHAN_GRACE}' FROM moved
      ON CONFLICT (object_key) DO UPDATE SET delete_after = EXCLUDED.delete_after`,
-    [id, from, to],
+    [row.id, from, key],
   );
-  return (moved.rowCount ?? 0) > 0;
+  return moved.rowCount ? { ...row, storage_key: key } : null;
 }
 
 /**
- * Delete the uploads that were copied at send. Not done at the send itself: an
+ * Delete the uploads that were copied at send, and the copies no row took. Not done at the send itself: an
  * upload URL still good then could put the object back with nothing naming it.
- * A key some row names again (a failed copy) is left to that row.
+ * A key some row still names is left to that row.
  */
 export async function sweepPinnedUploads(): Promise<number> {
   if (!isStorageConfigured()) {
