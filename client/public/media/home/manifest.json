@@ -5,7 +5,7 @@
   "clips": [
     {
       "name": "appearance",
-      "description": "Settings, Apar\u00eancia e idioma: light then dark mode, the Lareira and Harmonia visuals, purple and pink accents, all applied live, then back to pqp (novo).",
+      "description": "Settings, Aparência e idioma: light then dark mode, the Lareira and Harmonia visuals, purple and pink accents, all applied live, then back to pqp (novo).",
       "appearance.mp4": {
         "width": 1920,
         "height": 1200,
@@ -47,41 +47,41 @@
       "call-join.mp4": {
         "width": 1920,
         "height": 1200,
-        "duration": 8.5,
-        "bytes": 455825
+        "duration": 9.23,
+        "bytes": 430601
       },
       "call-join.webm": {
         "width": 1920,
         "height": 1200,
-        "duration": 8.5,
-        "bytes": 441426
+        "duration": 9.23,
+        "bytes": 510309
       },
       "call-join-960.mp4": {
         "width": 960,
         "height": 600,
-        "duration": 8.5,
-        "bytes": 210251
+        "duration": 9.23,
+        "bytes": 201265
       },
       "call-join-960.webm": {
         "width": 960,
         "height": 600,
-        "duration": 8.5,
-        "bytes": 194859
+        "duration": 9.23,
+        "bytes": 215583
       },
       "call-join.webp": {
         "width": 1920,
         "height": 1200,
-        "bytes": 44874
+        "bytes": 49136
       },
       "call-join-960.webp": {
         "width": 960,
         "height": 600,
-        "bytes": 19400
+        "bytes": 19928
       }
     },
     {
       "name": "chat",
-      "description": "#geral: messages arrive from the crew, a reply, \ud83d\ude4c reactions count up, Bia's poll gets votes (Zeca votes 20h) and Leo rolls 1d20 for initiative.",
+      "description": "#geral: messages arrive from the crew, a reply, 🙌 reactions count up, Bia's poll gets votes (Zeca votes 20h) and Leo rolls 1d20 for initiative.",
       "chat.mp4": {
         "width": 1920,
         "height": 1200,
@@ -183,73 +183,73 @@
         "width": 1920,
         "height": 1200,
         "duration": 5.93,
-        "bytes": 1409776
+        "bytes": 93979
       },
       "raise-hand.webm": {
         "width": 1920,
         "height": 1200,
         "duration": 5.93,
-        "bytes": 1034833
+        "bytes": 81709
       },
       "raise-hand-960.mp4": {
         "width": 960,
         "height": 600,
         "duration": 5.93,
-        "bytes": 518362
+        "bytes": 38834
       },
       "raise-hand-960.webm": {
         "width": 960,
         "height": 600,
         "duration": 5.93,
-        "bytes": 323655
+        "bytes": 37769
       },
       "raise-hand.webp": {
         "width": 1920,
         "height": 1200,
-        "bytes": 108700
+        "bytes": 36798
       },
       "raise-hand-960.webp": {
         "width": 960,
         "height": 600,
-        "bytes": 46776
+        "bytes": 16324
       }
     },
     {
       "name": "share",
-      "description": "Bia starts a screen share in the voice channel sessao-de-sabado: the painted rooftop at dusk fills the stage, with the people in the call under it and the call chat beside it.",
+      "description": "Bia starts a screen share in the voice channel sessao-de-sabado: a painting of a covered market fills the stage, with the people in the call under it and the call chat beside it.",
       "share.mp4": {
         "width": 1920,
         "height": 1200,
-        "duration": 9.13,
-        "bytes": 1438929
+        "duration": 9.33,
+        "bytes": 1344224
       },
       "share.webm": {
         "width": 1920,
         "height": 1200,
-        "duration": 9.13,
-        "bytes": 1042954
+        "duration": 9.33,
+        "bytes": 1006465
       },
       "share-960.mp4": {
         "width": 960,
         "height": 600,
-        "duration": 9.13,
-        "bytes": 552208
+        "duration": 9.33,
+        "bytes": 515854
       },
       "share-960.webm": {
         "width": 960,
         "height": 600,
-        "duration": 9.13,
-        "bytes": 452592
+        "duration": 9.33,
+        "bytes": 419022
       },
       "share.webp": {
         "width": 1920,
         "height": 1200,
-        "bytes": 61378
+        "bytes": 67576
       },
       "share-960.webp": {
         "width": 960,
         "height": 600,
-        "bytes": 27236
+        "bytes": 28598
       }
     }
   ],
@@ -259,21 +259,21 @@
       "width": 1440,
       "height": 900,
       "bytes": 35976,
-      "description": "Settings, Apar\u00eancia e idioma: the Harmonia visual with a pink accent, applied live to the whole app. Smaller copy, 1440 wide."
+      "description": "Settings, Aparência e idioma: the Harmonia visual with a pink accent, applied live to the whole app. Smaller copy, 1440 wide."
     },
     {
       "file": "still-appearance-960.webp",
       "width": 960,
       "height": 600,
       "bytes": 20432,
-      "description": "Settings, Apar\u00eancia e idioma: the Harmonia visual with a pink accent, applied live to the whole app. Smaller copy, 960 wide."
+      "description": "Settings, Aparência e idioma: the Harmonia visual with a pink accent, applied live to the whole app. Smaller copy, 960 wide."
     },
     {
       "file": "still-appearance.webp",
       "width": 2880,
       "height": 1800,
       "bytes": 86960,
-      "description": "Settings, Apar\u00eancia e idioma: the Harmonia visual with a pink accent, applied live to the whole app."
+      "description": "Settings, Aparência e idioma: the Harmonia visual with a pink accent, applied live to the whole app."
     },
     {
       "file": "still-call-join-1440.webp",
@@ -301,42 +301,42 @@
       "width": 1440,
       "height": 900,
       "bytes": 45086,
-      "description": "#geral in A Mesa: a reply, \ud83d\ude4c reactions, a poll with votes for the Saturday session and a 1d20 initiative roll. Smaller copy, 1440 wide."
+      "description": "#geral in A Mesa: a reply, 🙌 reactions, a poll with votes for the Saturday session and a 1d20 initiative roll. Smaller copy, 1440 wide."
     },
     {
       "file": "still-chat-960.webp",
       "width": 960,
       "height": 600,
       "bytes": 25630,
-      "description": "#geral in A Mesa: a reply, \ud83d\ude4c reactions, a poll with votes for the Saturday session and a 1d20 initiative roll. Smaller copy, 960 wide."
+      "description": "#geral in A Mesa: a reply, 🙌 reactions, a poll with votes for the Saturday session and a 1d20 initiative roll. Smaller copy, 960 wide."
     },
     {
       "file": "still-chat.webp",
       "width": 2880,
       "height": 1800,
       "bytes": 111868,
-      "description": "#geral in A Mesa: a reply, \ud83d\ude4c reactions, a poll with votes for the Saturday session and a 1d20 initiative roll."
+      "description": "#geral in A Mesa: a reply, 🙌 reactions, a poll with votes for the Saturday session and a 1d20 initiative roll."
     },
     {
       "file": "still-hero-1440.webp",
       "width": 1440,
       "height": 900,
       "bytes": 77046,
-      "description": "Hero still: the full app with a voice call on the stage (Bia sharing the painted rooftop) and the call's chat side by side. Smaller copy, 1440 wide."
+      "description": "Hero still: the full app with a voice call on the stage (Bia sharing a painting of a market) and the call's chat side by side. Smaller copy, 1440 wide."
     },
     {
       "file": "still-hero-960.webp",
       "width": 960,
       "height": 600,
       "bytes": 44336,
-      "description": "Hero still: the full app with a voice call on the stage (Bia sharing the painted rooftop) and the call's chat side by side. Smaller copy, 960 wide."
+      "description": "Hero still: the full app with a voice call on the stage (Bia sharing a painting of a market) and the call's chat side by side. Smaller copy, 960 wide."
     },
     {
       "file": "still-hero.webp",
       "width": 2880,
       "height": 1800,
       "bytes": 198364,
-      "description": "Hero still: the full app with a voice call on the stage (Bia sharing the painted rooftop) and the call's chat side by side."
+      "description": "Hero still: the full app with a voice call on the stage (Bia sharing a painting of a market) and the call's chat side by side."
     },
     {
       "file": "still-import-1440.webp",

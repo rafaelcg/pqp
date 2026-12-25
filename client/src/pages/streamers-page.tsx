@@ -3,6 +3,7 @@ import { ArrowDown, ArrowRight, Clock } from "lucide-react";
 import { useRef, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { MarketingFooter } from "@/components/marketing/marketing-footer";
+import { PictureCredits } from "@/components/marketing/picture-credits";
 import { MarketingNav } from "@/components/marketing/marketing-nav";
 import { Seo } from "@/components/marketing/seo";
 import { Button } from "@/components/ui/button";
@@ -400,6 +401,7 @@ export function StreamersPage() {
               </li>
             ))}
           </ol>
+          <PictureCredits of={["film"]} className="mt-10 text-text-tertiary" />
         </section>
 
         {/* What comes with it. */}

@@ -1044,8 +1044,8 @@ const LOBBY = [CAST.zeca, CAST.bia, CAST.caio, CAST.nico, CAST.duda, CAST.leo];
 /**
  * The song's art, drawn the way the app draws a track's: a small-radius
  * square on a flat colour, holding the track's thumbnail edge to edge. The
- * thumbnail is the rooftop painting the page opens on, cropped square (the
- * song is "Rooftop at 11"), so no picture here is a gradient made up for it.
+ * thumbnail is the photo the page opens on, cropped square, so no picture here
+ * is a gradient made up for it.
  */
 function AlbumArt({ className }: { className?: string }) {
   return (
@@ -1058,7 +1058,7 @@ function AlbumArt({ className }: { className?: string }) {
         loading="lazy"
         decoding="async"
         draggable={false}
-        className="h-full w-full object-cover object-[42%_55%]"
+        className="h-full w-full object-cover object-[72%_62%]"
       />
     </span>
   );

@@ -88,7 +88,7 @@
   // Which part of the capture shows: `w` is how wide the whole capture is
   // drawn, `x` and `y` the point of it at the window's top left corner.
   const SHOT = {
-    product: { src: "../public/media/home/still-hero.webp", w: 1000, x: 112, y: 42 },
+    product: { src: lang === "en" ? "captures/product-en.webp" : "../public/media/home/still-hero.webp", w: 1000, x: 112, y: 42 },
     streamers: { src: `captures/streamers-${lang}.webp`, w: 556, x: 0, y: 0 },
   }[card];
   document.body.classList.add(card);

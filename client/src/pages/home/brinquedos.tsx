@@ -229,6 +229,7 @@ function Screen({
   lens,
   focus,
   drawn,
+  closeUp = false,
   className,
   controlsClassName = "top-3 right-3 bottom-auto",
 }: {
@@ -241,6 +242,8 @@ function Screen({
    * height times 1200 over the lens band, times 1.6): the still's `sizes`.
    */
   drawn: number;
+  /** See `Clip`. Then the still a phone loads is the 1440-wide one. */
+  closeUp?: boolean;
   className?: string;
   controlsClassName?: string;
 }) {
@@ -249,9 +252,10 @@ function Screen({
       <div className="bq-lens absolute inset-0" style={lensStyle(lens)}>
         <Clip
           src={footage(name)}
-          small
+          small={!closeUp}
+          closeUp={closeUp}
           group={GROUP}
-          fallbackStill={stillImg(name, label, `${drawn}px`)}
+          fallbackStill={stillImg(name, label, closeUp ? `(max-width: 1023px) 480px, ${drawn}px` : `${drawn}px`)}
           label={label}
           focus={focus}
           controlsClassName={controlsClassName}
@@ -362,6 +366,7 @@ function HandTile() {
         // On a phone: the same band, no crop.
         focus={{ x: 0, y: 30, zoom: 1 }}
         drawn={1720}
+        closeUp
         // Right of the names, on the card's empty side: clear of its heading and of the bar.
         controlsClassName="top-[3.25rem] right-3 bottom-auto"
         className="mx-4 mt-auto h-[13rem] rounded-t-2xl sm:mx-5"

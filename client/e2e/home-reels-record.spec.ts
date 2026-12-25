@@ -85,8 +85,15 @@ const RAW = process.env.HOME_REELS_DIR;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUT =
   process.env.HOME_REELS_OUT ?? path.join(HERE, "..", "public", "media", "home");
+/**
+ * The page's footage is Portuguese. `HOME_REELS_LOCALE=en` runs the "share"
+ * test in English with an English server, for the English share card: record it
+ * into another HOME_REELS_OUT, then copy its `still-hero.webp` to
+ * `og/captures/product-en.webp`. PT below is then the app's English words.
+ */
+const LOCALE = process.env.HOME_REELS_LOCALE === "en" ? "en" : "pt-BR";
 const PT = JSON.parse(
-  fs.readFileSync(path.join(HERE, "..", "src", "locales", "pt-BR", "translation.json"), "utf8"),
+  fs.readFileSync(path.join(HERE, "..", "src", "locales", LOCALE, "translation.json"), "utf8"),
 ) as Record<string, string>;
 
 test.skip(!RAW, "Set HOME_REELS_DIR to record the homepage reels");
@@ -97,6 +104,10 @@ test.use({
       "--use-fake-device-for-media-stream",
       "--use-fake-ui-for-media-stream",
       "--autoplay-policy=no-user-gesture-required",
+      // A screencast ignores an emulated scale and sends 1440-wide frames. The
+      // camera's window (`open`) has no emulated viewport and takes its scale
+      // from here, so its frames really are 2x.
+      "--force-device-scale-factor=2",
     ],
   },
   trace: "off",
@@ -104,7 +115,27 @@ test.use({
   screenshot: "off",
 });
 
-const SERVER_NAME = "A Mesa";
+const WORDS = {
+  "pt-BR": {
+    server: "A Mesa",
+    general: "geral",
+    sheets: "fichas",
+    sheetsTopic: "Fichas dos personagens e regras da casa",
+    session: "sessao-de-sabado",
+    master: "Mestre",
+    players: "Jogadores",
+  },
+  en: {
+    server: "The Table",
+    general: "general",
+    sheets: "sheets",
+    sheetsTopic: "Character sheets and house rules",
+    session: "saturday-session",
+    master: "GM",
+    players: "Players",
+  },
+}[LOCALE];
+const SERVER_NAME = WORDS.server;
 const CAST = {
   zeca: "Zeca",
   bia: "Bia",
@@ -271,15 +302,15 @@ async function seed(): Promise<Seeded> {
   let channels = await listChannels();
   const general = channels.find((one) => one.type === "text" && one.name === "general");
   if (general) {
-    await call("zeca", "PATCH", `/api/channels/${general.id}`, { name: "geral" });
+    await call("zeca", "PATCH", `/api/channels/${general.id}`, { name: WORDS.general });
   }
   const wanted: { name: string; type: string; topic?: string }[] = [
-    { name: "geral", type: "text" },
-    { name: "fichas", type: "text", topic: "Fichas dos personagens e regras da casa" },
+    { name: WORDS.general, type: "text" },
+    { name: WORDS.sheets, type: "text", topic: WORDS.sheetsTopic },
     { name: "memes", type: "text" },
     { name: "Lobby", type: "voice" },
     // Channel names are letters, digits, - and _ only, so no accents or spaces.
-    { name: "sessao-de-sabado", type: "voice" },
+    { name: WORDS.session, type: "voice" },
   ];
   channels = await listChannels();
   for (const one of wanted) {
@@ -292,6 +323,9 @@ async function seed(): Promise<Seeded> {
   }
   channels = await listChannels();
   const byName = Object.fromEntries(channels.map((c) => [c.name, c.id]));
+  // The tests name channels by their Portuguese names.
+  byName.geral = byName[WORDS.general]!;
+  byName["sessao-de-sabado"] = byName[WORDS.session]!;
 
   // Members.
   const { invite } = await call("zeca", "POST", `/api/servers/${serverId}/invites`, {});
@@ -315,8 +349,8 @@ async function seed(): Promise<Seeded> {
   for (const role of [
     // Mestre carries ADMINISTRATOR (1 << 3): Bia is the table's admin under
     // the name the group actually uses, so the list shows Mestre, not "Adm".
-    { name: "Mestre", color: "#E8834A", permissions: String(everyonePerms | (1n << 3n)) },
-    { name: "Jogadores", color: "#5FB98E", permissions: String(everyonePerms) },
+    { name: WORDS.master, color: "#E8834A", permissions: String(everyonePerms | (1n << 3n)) },
+    { name: WORDS.players, color: "#5FB98E", permissions: String(everyonePerms) },
   ]) {
     let found = list.find((one) => one.name === role.name);
     if (!found) {
@@ -338,9 +372,9 @@ async function seed(): Promise<Seeded> {
   await call("zeca", "DELETE", `/api/servers/${serverId}/members/${ids.bia}/roles/${roleId("admin")}`, undefined, {
     allow: [404, 409],
   });
-  await give("bia", "Mestre");
+  await give("bia", WORDS.master);
   for (const suffix of ["caio", "nico", "duda", "leo", "lara"] as Suffix[]) {
-    await give(suffix, "Jogadores");
+    await give(suffix, WORDS.players);
   }
 
   seeded = { serverId, ids, channels: byName };
@@ -427,20 +461,31 @@ async function seedHistory(data: Seeded) {
       [
         ["zeca", "Abri a call, chega aí"],
         ["caio", "Tô pegando um café e já entro"],
-        ["bia", "Vou mostrar a arte nova da taverna"],
+        ["bia", "Vou mostrar a arte nova do mercado"],
       ],
     ],
     [
       data.channels["sessao-de-sabado"],
       [
-        ["bia", "Antes de começar, olha a arte nova da taverna"],
-        ["nico", "Fala que a gente vai pro terraço hoje"],
+        ["bia", "Antes de começar, olha a arte nova do mercado"],
+        ["nico", "Fala que a gente vai pra lá hoje"],
         ["caio", "Já tô com a ficha aberta aqui"],
         ["zeca", "Vamos lá. Rolem iniciativa quando eu chamar"],
       ],
     ],
   ];
-  for (const [channelId, lines] of threads) {
+  const english: typeof threads = [
+    [
+      data.channels["sessao-de-sabado"],
+      [
+        ["bia", "Before we start, look at the new market art"],
+        ["nico", "Tell me we are going there tonight"],
+        ["caio", "Got my character sheet open already"],
+        ["zeca", "Here we go. Roll initiative when I call it"],
+      ],
+    ],
+  ];
+  for (const [channelId, lines] of LOCALE === "en" ? english : threads) {
     const existing = await call("zeca", "GET", `/api/channels/${channelId}/messages`);
     if ((existing.messages ?? []).length > 0) {
       continue;
@@ -475,7 +520,12 @@ async function tidy(page: Page) {
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 
-/** Painted rooftop at dusk, slowly panning: what a "screen share" shows. */
+/**
+ * What a "screen share" shows, slowly panning: "The market" by David Revoy
+ * (CC BY 4.0, `art/README.md`), served by the route in `open`. The pan stops
+ * while `__reelsHold` is set: a take that is about something else then has a
+ * still picture on the stage, and its file stays small.
+ */
 function shareOverride() {
   const devices = navigator.mediaDevices;
   if (!devices) {
@@ -483,7 +533,7 @@ function shareOverride() {
   }
   devices.getDisplayMedia = async () => {
     const image = new Image();
-    image.src = "/images/hero/hero-1536.webp";
+    image.src = "/reels-art/the-market.jpg";
     await image.decode();
     const canvas = document.createElement("canvas");
     canvas.width = 1920;
@@ -491,8 +541,9 @@ function shareOverride() {
     const g = canvas.getContext("2d")!;
     const started = performance.now();
     const draw = () => {
-      const t = (performance.now() - started) / 1000;
-      // Cover-fit the 3:2 painting into 16:9, then a slow zoom and drift.
+      const hold = (window as unknown as { __reelsHold?: number }).__reelsHold;
+      const t = ((hold ?? performance.now()) - started) / 1000;
+      // Cover-fit the painting into 16:9, then a slow zoom and drift.
       const zoom = 1.06 + 0.04 * Math.sin((t / 24) * Math.PI * 2);
       const scale = (canvas.width / image.width) * zoom;
       const w = image.width * scale;
@@ -539,15 +590,21 @@ async function open(
   }: { camera?: boolean; phone?: boolean; share?: boolean } = {},
 ): Promise<Person> {
   const context = await browser.newContext({
-    viewport: phone ? PHONE : camera ? DESKTOP : { width: 1100, height: 760 },
-    deviceScaleFactor: phone ? 3 : camera ? 2 : 1,
-    isMobile: phone,
-    hasTouch: phone,
-    locale: "pt-BR",
+    ...(phone
+      ? { viewport: PHONE, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
+      : camera
+        ? { viewport: null, deviceScaleFactor: undefined, isMobile: undefined }
+        : { viewport: { width: 1100, height: 760 }, deviceScaleFactor: 1 }),
+    locale: LOCALE,
     timezoneId: nightZone,
     colorScheme: "dark",
     permissions: ["microphone", "camera"],
   });
+  await context.route("**/reels-art/*.jpg", (route) =>
+    route.fulfill({
+      path: path.join(HERE, "art", path.basename(new URL(route.request().url()).pathname)),
+    }),
+  );
   if (AVATARS) {
     // The picture's address is on the API origin, which has no such route:
     // answer it here, from the folder, so the app draws a normal <img>.
@@ -566,9 +623,9 @@ async function open(
       });
     });
   }
-  await context.addInitScript((value) => {
+  await context.addInitScript(([value, lang]) => {
     localStorage.setItem("pqp:dev-user-suffix", value);
-    localStorage.setItem("pqp:locale", "pt-BR");
+    localStorage.setItem("pqp:locale", lang);
     // The account says so too; this is for the first paint.
     if (!localStorage.getItem("pqp-appearance")) {
       localStorage.setItem("pqp-appearance", "pqp");
@@ -591,11 +648,20 @@ async function open(
     } else {
       document.addEventListener("DOMContentLoaded", hide);
     }
-  }, suffix);
+  }, [suffix, LOCALE] as const);
   if (share) {
     await context.addInitScript(shareOverride);
   }
   const page = await context.newPage();
+  if (camera && !phone) {
+    const session = await context.newCDPSession(page);
+    const { windowId } = await session.send("Browser.getWindowForTarget");
+    await session.send("Browser.setWindowBounds", { windowId, bounds: DESKTOP });
+    await session.detach();
+    expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([
+      DESKTOP.width, DESKTOP.height, 2,
+    ]);
+  }
   const log = path.join(RAW!, "console");
   fs.mkdirSync(log, { recursive: true });
   page.on("console", (message) => {
@@ -686,7 +752,7 @@ class Screencast {
       };
       requestAnimationFrame(tick);
     });
-    const viewport = this.page.viewportSize()!;
+    const viewport = this.page.viewportSize() ?? DESKTOP;
     await this.session.send("Page.startScreencast", {
       format: "jpeg",
       quality: 95,
@@ -756,6 +822,14 @@ interface LoopCut {
   crf?: number;
   crfSmall?: number;
   /**
+   * Rows (of 1200) above which the frame is a still, softened copy of the
+   * loop's first one. Only for footage whose tile never shows them: they were
+   * most of the file's weight.
+   */
+  unseenAbove?: number;
+  /** libvpx-vp9 crf. Default: follows `crf`. */
+  vp9?: number;
+  /**
    * Output files as [name suffix, width]. Default: the page's two sizes,
    * 1920 wide and `-960`. A take that is not 1920 wide to begin with (a phone
    * page, 390 CSS px) asks for the one size it really has, or the encode
@@ -775,6 +849,10 @@ function encodeLoop(name: string, master: string, cut: LoopCut) {
   const dir = path.join(RAW!, name);
   const looped = path.join(dir, "loop.mp4");
   const crop = cut.crop ? `crop=${cut.crop},` : "";
+  const held = cut.unseenAbove
+    ? `split[all][one];[one]trim=end_frame=1,crop=iw:ih*${cut.unseenAbove}/1200:0:0,gblur=sigma=24,` +
+      "loop=-1:1,setpts=N/30/TB[top];[all][top]overlay=0:0:shortest=1,"
+    : "";
   run("ffmpeg", [
     "-y", "-loglevel", "error",
     "-ss", cut.start.toFixed(3), "-t", (cut.length + fade + 0.2).toFixed(3), "-i", master,
@@ -782,7 +860,7 @@ function encodeLoop(name: string, master: string, cut: LoopCut) {
     `[0:v]${crop}setpts=PTS-STARTPTS,split[s1][s2];` +
       `[s1]trim=start=0:end=${fade},setpts=PTS-STARTPTS[head];` +
       `[s2]trim=start=${fade}:end=${cut.length + fade},setpts=PTS-STARTPTS[body];` +
-      `[body][head]xfade=transition=fade:duration=${fade}:offset=${(cut.length - fade).toFixed(3)},fps=30,format=yuv420p[v]`,
+      `[body][head]xfade=transition=fade:duration=${fade}:offset=${(cut.length - fade).toFixed(3)},fps=30,${held}format=yuv420p[v]`,
     "-map", "[v]", "-c:v", "libx264", "-crf", "10", "-preset", "fast", looped,
   ]);
   fs.mkdirSync(OUT, { recursive: true });
@@ -792,7 +870,7 @@ function encodeLoop(name: string, master: string, cut: LoopCut) {
   for (const [suffix, width, h264, vp9] of sizes.map(([one, wide]) => {
     const small = one !== "";
     const rate = small ? crfSmall : crf;
-    return [one, wide, rate, 33 + (rate - 23)] as const;
+    return [one, wide, rate, cut.vp9 ?? 33 + (rate - 23)] as const;
   })) {
     const scale = `scale=${width}:-2:flags=lanczos`;
     run("ffmpeg", [
@@ -1495,7 +1573,7 @@ test("share", async ({ browser }) => {
   test.setTimeout(420_000);
   const data = await seed();
   await seedHistory(data);
-  const room = "sessao-de-sabado";
+  const room = WORDS.session;
   const zeca = await open(browser, "zeca", { camera: true });
   const people: Person[] = [zeca];
   try {
@@ -1539,12 +1617,12 @@ test("share", async ({ browser }) => {
     encodeLoop("share", master, {
       ...span(sharedAt - 0.5, Math.min(endAt, sharedAt + 9.2), 0.9),
       description:
-        "Bia starts a screen share in the voice channel sessao-de-sabado: the painted rooftop at dusk fills the stage, with the people in the call under it and the call chat beside it.",
+        "Bia starts a screen share in the voice channel sessao-de-sabado: a painting of a covered market fills the stage, with the people in the call under it and the call chat beside it.",
     });
 
     // The picture has had time to sharpen: the hero still.
     await wait(zeca.page, 4000);
-    await still(zeca.page, "hero", "Hero still: the full app with a voice call on the stage (Bia sharing the painted rooftop) and the call's chat side by side.");
+    await still(zeca.page, "hero", "Hero still: the full app with a voice call on the stage (Bia sharing a painting of a market) and the call's chat side by side.");
     await still(zeca.page, "share", "Bia's screen share on the stage of the sessao-de-sabado call, with the listener strip and the call chat.");
 
     // Raised hands on the stage: the queue card lists them in order.
@@ -1584,6 +1662,10 @@ test("share", async ({ browser }) => {
     expect(await slack(), "the call chat has room above the card").toBeGreaterThanOrEqual(CHAT_SLACK);
     await peek(zeca.page, "raise-hand-0");
 
+    await cast.bia.page.evaluate(() => {
+      (window as unknown as { __reelsHold?: number }).__reelsHold = performance.now();
+    });
+    await wait(zeca.page, 2500);
     const hands = new Screencast(zeca.page, "raise-hand");
     await hands.start();
     await wait(zeca.page, 1000);
@@ -1606,6 +1688,10 @@ test("share", async ({ browser }) => {
     // before the take does.
     encodeLoop("raise-hand", handsMaster, {
       ...span(raisedAt - 0.5, handsEnd - 1.0),
+      // The tile (`HandTile`) shows rows 952 to 1184.
+      unseenAbove: 936,
+      crf: 28,
+      vp9: 44,
       description:
         "In a call with a screen share on the stage, Caio then Nico raise their hands; the 'Fila pra falar' card lists Caio first, Nico second.",
     });
