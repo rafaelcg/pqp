@@ -8,6 +8,7 @@
 | `mutants.mts` | Would `run.mts` notice if they did not? |
 | `rehearsal.mts` | Does anybody notice when things break, with production's Caddyfile? |
 | `tls.mts` | Do both check the database's certificate alike? |
+| `step3.mts` | Does Node still answer step 3's cases as written? Node alone, until Rust serves them |
 
 ## The eval
 
