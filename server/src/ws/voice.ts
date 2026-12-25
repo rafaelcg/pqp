@@ -240,6 +240,7 @@ import {
   otherLeasesTrustworthy,
   consumeOwnHeartbeatRecovery,
   retireVoicePeerId,
+  sweepRetiredVoicePeerIds,
   setVoiceRaisedHand as setVoiceRaisedHandRow,
   setVoiceServerMute,
   sweepOwnStaleVoicePeers,
@@ -255,6 +256,7 @@ import {
   voiceRegistryBatchMetrics,
   type VoiceRegistryBatchMetrics,
 } from "../voice/registry-batch.js";
+import { resetUnsavedRetirementsForTests } from "../voice/retired-peers.js";
 import {
   countAuthenticatedSockets,
   forEachAuthenticatedSocket,
@@ -906,8 +908,9 @@ async function readClusterRoom(
 const socketToPeerId = new Map<WebSocket, string>();
 /**
  * Peer ids removed in this process (leave / kick / TTL). Blocks reconstruct
- * for the token's life so a hangup cannot resurrect the id. With the
- * registry on this map is never written: `voice_retired_peers` is the one
+ * for the token's life so a hangup cannot resurrect the id. Each is also
+ * written to `voice_retired_peers`, which the token route reads after a
+ * restart (`isVoiceSeatRetired`). With the registry on this map is never written: `voice_retired_peers` is the one
  * store, and it answers for every instance and across a restart.
  */
 const retiredPeerIds = new Map<string, ReturnType<typeof setTimeout>>();
@@ -1684,6 +1687,60 @@ function retirePeerId(peerId: string, voiceChannelId: string): void {
     setTimeout(() => {
       retiredPeerIds.delete(peerId);
     }, VOICE_RESUME_TOKEN_TTL_MS),
+  );
+  void rememberRetiredPeerId(peerId);
+}
+
+const RETIRED_SWEEP_MS = 10 * 60_000;
+let retiredSweptAt = 0;
+
+/**
+ * The map above is lost with the process and the resume token is not, so the
+ * id is written down too, for the token route to read after a restart. Best
+ * effort: the map answers for as long as this process lives.
+ */
+async function rememberRetiredPeerId(peerId: string): Promise<void> {
+  // A failed write is kept and tried again (`voice/retired-peers.ts`).
+  await retireVoicePeerId(peerId);
+  // No instance heartbeat runs with the registry off, so nothing else drops
+  // the ids whose token has expired. Those live for hours: now and then does.
+  const now = Date.now();
+  if (now - retiredSweptAt < RETIRED_SWEEP_MS) {
+    return;
+  }
+  retiredSweptAt = now;
+  try {
+    await sweepRetiredVoicePeerIds();
+  } catch (error) {
+    logEvent("voice.registryWriteFailed", {
+      op: "sweepRetired",
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/**
+ * Has this seat been given up (a hangup, a disconnect, a lapsed hold)? For
+ * the SFU token route, whose caller proves itself with the resume token.
+ *
+ * A seat that is held now is not given up, whatever the retired store says: an
+ * instance that was out of touch can have its seats retired by the other one
+ * and then write them back when it recovers, and those people are in the call.
+ */
+export async function isVoiceSeatRetired(
+  peerId: string,
+  voiceChannelId: string,
+): Promise<boolean> {
+  if (peers.has(peerId)) {
+    return false;
+  }
+  if (!registryOn()) {
+    return retiredPeerIds.has(peerId) || (await isVoicePeerRetired(peerId));
+  }
+  await settledRowWrites(voiceChannelId);
+  return (
+    (await isVoicePeerRetired(peerId)) &&
+    (await getVoicePeerRow(peerId)) === null
   );
 }
 
@@ -6885,6 +6942,8 @@ export function resetVoicePeers(): void {
   resetAudienceTimersForTests();
   rosterAccessInvalidateAll();
   resetMusicForTests();
+  resetUnsavedRetirementsForTests();
+  retiredSweptAt = 0;
 }
 
 /** Whether a socket currently holds a voice peer (for disconnect diagnostics). */

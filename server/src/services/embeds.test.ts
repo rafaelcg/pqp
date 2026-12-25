@@ -32,6 +32,7 @@ const {
   getEmbedImageUrl,
   listEmbedsForMessages,
 } = await import("./embeds.js");
+const { readEmbedImage, resetEmbedImagesForTests } = await import("./embed-images.js");
 
 function htmlResponse(
   body: string,
@@ -110,6 +111,26 @@ describeDb("fetchAndCacheEmbed / cache reads", () => {
     );
   });
 
+  it("reads single quotes, and leaves an impossible character reference as text", async () => {
+    vi.mocked(safeFetch).mockResolvedValueOnce(
+      htmlResponse(`<meta property='og:title' content='A "b" &#99999999; c'>`),
+    );
+    const embed = await fetchAndCacheEmbed("https://example.com/article");
+    expect(embed?.title).toBe('A "b" &#99999999; c');
+  });
+
+  it.each([
+    ["one long attribute name", `<meta ${"a".repeat(190_000)}>`],
+    ["many unclosed tags", "<meta ".repeat(33_000)],
+    ["many names with no value", `<meta ${"a ".repeat(95_000)}>`],
+    ["a long run of spaces", `<meta a${" ".repeat(190_000)}>`],
+  ])("reads an odd page in time proportional to its length: %s", async (_label, html) => {
+    vi.mocked(safeFetch).mockResolvedValueOnce(htmlResponse(html));
+    const started = performance.now();
+    await fetchAndCacheEmbed("https://example.com/article");
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
   it("caches a page with no OG tags at all as a success, not a failure", async () => {
     vi.mocked(safeFetch).mockResolvedValueOnce(
       htmlResponse("<html><head><title>no og tags here</title></head></html>"),
@@ -144,6 +165,55 @@ describeDb("fetchAndCacheEmbed / cache reads", () => {
     expect(await getEmbedImageUrl(await hashOf("https://example.com/pic.png"))).toBe(
       "https://example.com/pic.png",
     );
+  });
+
+  it("downloads a preview picture once for everybody who asks, and a failed one once a minute", async () => {
+    resetEmbedImagesForTests();
+    vi.mocked(safeFetch).mockImplementation(async (url) => ({
+      statusCode: url.endsWith("/gone.png") ? 404 : 200,
+      headers: { "content-type": "image/png" } as IncomingHttpHeaders,
+      body: Buffer.from([1]),
+      finalUrl: url,
+    }));
+    const picture = "https://example.com/pic.png";
+    const together = await Promise.all([readEmbedImage(picture), readEmbedImage(picture)]);
+    expect(together.map((image) => image?.contentType)).toEqual(["image/png", "image/png"]);
+    expect(await readEmbedImage(picture)).not.toBeNull();
+    expect(safeFetch).toHaveBeenCalledTimes(1);
+
+    const gone = "https://example.com/gone.png";
+    expect(await readEmbedImage(gone)).toBeNull();
+    expect(await readEmbedImage(gone)).toBeNull();
+    expect(safeFetch).toHaveBeenCalledTimes(2);
+
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 61_000 });
+    try {
+      await readEmbedImage(gone);
+      expect(safeFetch).toHaveBeenCalledTimes(3);
+      await readEmbedImage(picture);
+      expect(safeFetch).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops the oldest pictures rather than grow without end", async () => {
+    resetEmbedImagesForTests();
+    vi.mocked(safeFetch).mockImplementation(async (url) => ({
+      statusCode: 200,
+      headers: { "content-type": "image/png" } as IncomingHttpHeaders,
+      body: Buffer.alloc(512 * 1024),
+      finalUrl: url,
+    }));
+    const picture = (n: number) => `https://example.com/${n}.png`;
+    for (let n = 0; n < 65; n += 1) {
+      await readEmbedImage(picture(n));
+    }
+    expect(safeFetch).toHaveBeenCalledTimes(65);
+    await readEmbedImage(picture(64));
+    expect(safeFetch).toHaveBeenCalledTimes(65);
+    await readEmbedImage(picture(0));
+    expect(safeFetch).toHaveBeenCalledTimes(66);
   });
 
   it("marks a non-html, non-image response as failed and returns null", async () => {

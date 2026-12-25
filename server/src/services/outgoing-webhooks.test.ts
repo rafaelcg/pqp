@@ -805,6 +805,120 @@ describeDb("outgoing webhooks", () => {
     expect(ownerCreate.status).toBe(201);
   });
 
+  it("asks whoever changes the address to be able to view every channel on the hook", async () => {
+    const secret = await createChannel(serverId, "board", "text", true);
+    const made = await call<{ webhook: OutgoingWebhook }>(
+      owner,
+      "POST",
+      `/api/servers/${serverId}/outgoing-webhooks`,
+      createBody({ channelIds: [channelId, secret.id] }),
+    );
+    expect(made.status).toBe(201);
+    const path = `/api/outgoing-webhooks/${made.body.webhook.id}`;
+    const url = "http://127.0.0.1:9/elsewhere";
+
+    for (const body of [{ url }, { url, channelIds: [channelId, secret.id] }]) {
+      const refused = await call<{ channels: Array<{ id: string; reason: string }> }>(
+        manager,
+        "PATCH",
+        path,
+        body,
+      );
+      expect(refused.status).toBe(400);
+      expect(refused.body.channels).toEqual([
+        expect.objectContaining({ id: secret.id, reason: "channel_not_visible" }),
+      ]);
+      expect(JSON.stringify(refused.body)).not.toContain("board");
+    }
+
+    // The same address again is not a change, and neither is a rename.
+    const same = await call(manager, "PATCH", path, {
+      name: "renamed",
+      url: "http://127.0.0.1:9/hook",
+    });
+    expect(same.status).toBe(200);
+    // Without the channel they cannot view, or as somebody who can, it goes.
+    expect(
+      (await call(owner, "PATCH", path, { url })).status,
+    ).toBe(200);
+    expect(
+      (await call(manager, "PATCH", path, { url: `${url}-2`, channelIds: [channelId] }))
+        .status,
+    ).toBe(200);
+  });
+
+  it("names no channel to a manager who cannot see it, and says how many there are", async () => {
+    const secret = await createChannel(serverId, "board", "text", true);
+    const room = await createChannel(serverId, "board-call", "voice", true);
+    const made = await call<{ webhook: OutgoingWebhook }>(
+      owner,
+      "POST",
+      `/api/servers/${serverId}/outgoing-webhooks`,
+      createBody({ channelIds: [channelId, secret.id] }),
+    );
+    expect(made.body.webhook.channels.map((c) => c.id)).toEqual([channelId, secret.id]);
+    expect(made.body.webhook.hiddenChannelIds).toEqual([]);
+
+    const path = `/api/outgoing-webhooks/${made.body.webhook.id}`;
+    const list = `/api/servers/${serverId}/outgoing-webhooks`;
+    const listed = await call<{ webhooks: OutgoingWebhook[] }>(manager, "GET", list);
+    const renamed = await call<{ webhook: OutgoingWebhook }>(manager, "PATCH", path, { name: "x" });
+    const rotated = await call<{ webhook: OutgoingWebhook }>(manager, "POST", `${path}/rotate-secret`);
+    for (const hook of [listed.body.webhooks[0]!, renamed.body.webhook, rotated.body.webhook]) {
+      expect(hook.channels.map((c) => c.id)).toEqual([channelId]);
+      expect(hook.hiddenChannelIds).toEqual([secret.id]);
+      expect(hook.channelIds).toEqual([channelId, secret.id]);
+      expect(JSON.stringify(hook)).not.toContain("board");
+    }
+
+    // A refusal does not name one either, whatever type it is.
+    const refused = await call(manager, "PATCH", path, { channelIds: [channelId, room.id] });
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(refused.body)).not.toContain("board");
+  });
+
+  it("does not carry a stored auth value to a different address", async () => {
+    const made = await call<{ webhook: OutgoingWebhook }>(
+      owner,
+      "POST",
+      `/api/servers/${serverId}/outgoing-webhooks`,
+      createBody({ authHeaderName: "Authorization", authHeaderValue: "Bearer abc123" }),
+    );
+    expect(made.status).toBe(201);
+    const path = `/api/outgoing-webhooks/${made.body.webhook.id}`;
+    const elsewhere = "http://127.0.0.2:9/hook";
+
+    const bare = await call(manager, "PATCH", path, { url: elsewhere });
+    expect(bare.status).toBe(400);
+    expect(bare.body.code).toBe("outgoing_webhook_auth_value");
+    expect(
+      (await call(manager, "PATCH", path, { url: "http://127.0.0.1:9/other-path" })).status,
+    ).toBe(400);
+    // What the settings form sends when the address did not change.
+    expect(
+      (await call(manager, "PATCH", path, { name: "renamed", url: "http://127.0.0.1:9/hook" }))
+        .status,
+    ).toBe(200);
+    expect(
+      (
+        await call(manager, "PATCH", path, {
+          url: elsewhere,
+          authHeaderName: "Authorization",
+          authHeaderValue: "Bearer fresh",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await call(manager, "PATCH", path, {
+          url: "http://127.0.0.1:9/hook",
+          authHeaderName: null,
+          authHeaderValue: null,
+        })
+      ).status,
+    ).toBe(200);
+  });
+
   it("refuses a channel flagged private that the manager is not a member of", async () => {
     const secret = await createChannel(serverId, "board", "text", true);
     const refused = await call<{ channels: Array<{ reason: string }> }>(

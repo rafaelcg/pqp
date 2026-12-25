@@ -8,9 +8,11 @@ import {
   createAdmissionGate,
   type AdmissionStats,
 } from "../lib/admission.js";
+import { isDatabaseRefusing } from "../db.js";
 import { isEnabled } from "../lib/flags.js";
 import { logEvent, nextConnectionId } from "../lib/log.js";
 import { createRateLimiter, limitFromEnv } from "../lib/rate-limit.js";
+import { runWithRoute } from "../lib/route-context.js";
 import { handleAppSocketClose } from "./apps.js";
 import { handleChatMessage } from "./chat.js";
 import { recordUserCountry } from "../voice/region-audience.js";
@@ -60,6 +62,7 @@ export {
   notifyServerRemoved,
   notifyServerOrder,
   applyAutomodEffects,
+  flushClusterPresence,
   postChannelMessage,
   resolveEmbedInBackground,
   startClusterPresenceRefresh,
@@ -477,7 +480,11 @@ export function handleWsConnection(socket: WebSocket, remoteKey: string) {
         rostersSent = resolve;
       });
       void wsAuthGate
-        .run(() => arriveAuthenticated(authHeader, caps, declaredClient, rostersSent))
+        .run(() =>
+          runWithRoute("ws auth", () =>
+            arriveAuthenticated(authHeader, caps, declaredClient, rostersSent),
+          ),
+        )
         .catch((error: unknown) => {
           console.error("[ws] auth arrival failed:", error);
         })
@@ -516,11 +523,11 @@ export function handleWsConnection(socket: WebSocket, remoteKey: string) {
     }
 
     if (CHAT_MESSAGE_TYPES.has(type)) {
-      await handleChatMessage(session, parsed);
+      await runWithRoute(`ws ${type}`, () => handleChatMessage(session, parsed));
       return;
     }
     if (VOICE_MESSAGE_TYPES.has(type)) {
-      await handleVoiceMessage(session, parsed);
+      await runWithRoute(`ws ${type}`, () => handleVoiceMessage(session, parsed));
     }
   }
 
@@ -672,6 +679,17 @@ export function handleWsConnection(socket: WebSocket, remoteKey: string) {
       });
       return;
     }
+    // AND A SEND THE DATABASE WOULD REFUSE. The frames ahead of it may each be
+    // waiting out a query sent before the breaker opened, so in the chain the
+    // refusal arrives after the client has stopped waiting for it. Its first
+    // read is refused in this same tick, so nothing is stored and there is
+    // nothing to order.
+    if (authenticated && isDatabaseRefusing() && isMessageCreateFrame(data)) {
+      void onMessage(data).catch((error) => {
+        console.error("[ws] message handler failed:", error);
+      });
+      return;
+    }
     messageChain = messageChain
       .then(() => onMessage(data))
       .catch((error) => {
@@ -795,6 +813,16 @@ export function isPingFrame(data: unknown): boolean {
   try {
     const parsed = JSON.parse(text) as { type?: unknown };
     return typeof parsed === "object" && parsed !== null && parsed.type === "ping";
+  } catch {
+    return false;
+  }
+}
+
+/** Only asked while the database is refusing queries, so the parse is rare. */
+function isMessageCreateFrame(data: unknown): boolean {
+  try {
+    const parsed = JSON.parse(String(data)) as { type?: unknown } | null;
+    return parsed?.type === "message-create";
   } catch {
     return false;
   }

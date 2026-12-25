@@ -4,6 +4,12 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  holdingPoolClient,
+  newPoolHold,
+  noteNestedCheckout,
+  usePoolHold,
+} from "./lib/pool-hold.js";
+import {
   clearPoolStats,
   noteRuntimeSample,
   registerPoolStats,
@@ -18,6 +24,7 @@ import {
   startStuckCheckoutSweeper,
   stopStuckCheckoutSweeper,
 } from "./lib/pool-checkouts.js";
+import { createAdmissionGate } from "./lib/admission.js";
 import { processRole } from "./lib/process-role.js";
 import {
   createDbBreaker,
@@ -30,7 +37,7 @@ import { HttpError } from "./lib/http.js";
 import { logEvent } from "./lib/log.js";
 import { noteDbQuery } from "./lib/db-tx-metrics.js";
 import { notePoolWait } from "./lib/pool-wait.js";
-import { currentRoute } from "./lib/route-context.js";
+import { currentRoute, isOperatorRead } from "./lib/route-context.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -300,6 +307,31 @@ function currentDbBreakerPoolStats(): { waiting: number } | null {
  */
 function shouldRejectDbCall(): boolean {
   return isDbBreakerEnabled() && dbBreaker.state() !== "closed";
+}
+
+/** Is every query refused right now, before it is sent? */
+export function isDatabaseRefusing(): boolean {
+  return shouldRejectDbCall();
+}
+
+/**
+ * Did this fail because the database could not be reached in time, as opposed
+ * to a query it answered with an error? The breaker says so itself once it is
+ * open; in the seconds before that, the same outage arrives as a timeout or a
+ * dropped connection. It says nothing about whether a write landed: a caller
+ * that had a COMMIT in flight must not read this as "nothing happened".
+ */
+export function isDatabaseUnreachableError(error: unknown): boolean {
+  if (error instanceof DatabaseUnavailableError || isPoisoningQueryError(error)) {
+    return true;
+  }
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+  return (
+    // Postgres cancelled it: `statement_timeout`.
+    code === "57014" ||
+    // pg-pool: no connection within `connectionTimeoutMillis`.
+    (typeof message === "string" && /timeout exceeded when trying to connect/i.test(message))
+  );
 }
 
 /**
@@ -1012,6 +1044,79 @@ function measurePoolWaits(target: pg.Pool): void {
   };
 }
 
+/**
+ * Watches for a second checkout while one is held (`lib/pool-hold.ts`). The
+ * callback form of `connect()` is pg-pool's own, from inside `query()`, which
+ * is checked at `query()` and releases by itself.
+ */
+function trackPoolHolds(target: pg.Pool): void {
+  const connect = target.connect.bind(target) as (
+    ...args: unknown[]
+  ) => Promise<pg.PoolClient>;
+  /** The checkout each client is on now, or was on last. */
+  const holdOf = new WeakMap<pg.PoolClient, ReturnType<typeof newPoolHold>>();
+  (target as unknown as { connect: unknown }).connect = (...args: unknown[]) => {
+    if (typeof args[0] === "function") {
+      return connect(...args);
+    }
+    if (holdingPoolClient()) {
+      noteNestedCheckout("connect");
+    }
+    const hold = newPoolHold();
+    return connect().then((client) => {
+      // `query` belongs to the client for life, so it is wrapped once and looks
+      // up the checkout it is on; pg-pool installs a fresh `release` per
+      // checkout, so that one is wrapped every time.
+      if (!holdOf.has(client)) {
+        const query = client.query.bind(client) as (...args: unknown[]) => unknown;
+        client.query = ((...args: unknown[]) => {
+          const current = holdOf.get(client);
+          if (current) {
+            usePoolHold(current);
+          }
+          return query(...args);
+        }) as typeof client.query;
+      }
+      holdOf.set(client, hold);
+      const release = client.release.bind(client);
+      client.release = (error?: Error | boolean) => {
+        hold.released = true;
+        release(error);
+      };
+      return client;
+    });
+  };
+  const query = target.query.bind(target) as (...args: unknown[]) => unknown;
+  (target as unknown as { query: unknown }).query = (...args: unknown[]) => {
+    if (holdingPoolClient()) {
+      noteNestedCheckout("query");
+    }
+    return query(...args);
+  };
+}
+
+/**
+ * Every query an operator's read makes, at most four at a time per process.
+ *
+ * `METRICS_QUERY_CONCURRENCY` already said four, but only for one list inside
+ * `GET /api/admin/metrics`. Reads beside that list, and fan-outs inside its
+ * items, went around it: one cold read asked for 21 connections at once, every
+ * time the exporter found the cache expired (2026-12-24). Here nothing can go
+ * around it, however the read is written. Nobody but an operator waits longer.
+ *
+ * Only `pool.query`, never `connect()`: a query always ends and gives its slot
+ * back, so a transaction can hold no slot another one needs.
+ */
+const operatorReadGate = createAdmissionGate({ concurrency: 4, maxWaitMs: 0 });
+
+function boundOperatorReads(target: pg.Pool): void {
+  const query = target.query.bind(target) as (...args: unknown[]) => Promise<unknown>;
+  (target as unknown as { query: unknown }).query = (...args: unknown[]) =>
+    isOperatorRead(currentRoute()) && !shouldRejectDbCall()
+      ? operatorReadGate.run(() => query(...args))
+      : query(...args);
+}
+
 export function getPool(): pg.Pool {
   if (!pool) {
     const connectionString = process.env.DATABASE_URL;
@@ -1073,6 +1178,9 @@ export function getPool(): pg.Pool {
     // Wrapping AFTER the metrics assignment above so this becomes the
     // OUTERMOST layer around `created.query` — see the comment there.
     guardPoolQueries(created);
+    // Outermost, and in the caller's own frame: see `lib/pool-hold.ts`.
+    trackPoolHolds(created);
+    boundOperatorReads(created);
     // Idle-client errors (Postgres restart, network blip) are emitted on the
     // pool; without a listener they crash the process.
     created.on("error", (error) => {

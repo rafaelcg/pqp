@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
+import { currentRoute } from "../lib/route-context.js";
 
 /**
  * TWO FRAMES ON ONE SOCKET, RACING.
@@ -46,7 +47,7 @@ import type { WebSocket } from "ws";
  * cannot reorder under the fix. No database.
  */
 
-const seen: { type: string; at: number }[] = [];
+const seen: { type: string; at: number; route?: string }[] = [];
 
 vi.mock("../auth/clerk.js", () => ({
   DEV_AUTH_TOKEN: "dev-local-token",
@@ -64,7 +65,7 @@ vi.mock("./chat.js", () => ({
     if (payload.type === "typing") {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    seen.push({ type: payload.type, at: Date.now() });
+    seen.push({ type: payload.type, at: Date.now(), route: currentRoute() });
   },
 }));
 
@@ -97,6 +98,7 @@ vi.mock("./status.js", () => ({
 }));
 
 const { handleWsConnection, isPingFrame } = await import("./index.js");
+const { forceDbBreakerStateForTests, resetDbBreakerForTests } = await import("../db.js");
 
 function fakeSocket() {
   const handlers = new Map<string, (...args: never[]) => void>();
@@ -136,6 +138,34 @@ async function connected() {
   });
   return fake;
 }
+
+describe("database queries by route", () => {
+  it("counts a frame's queries under its own type, not under `other`", async () => {
+    const fake = await connected();
+    seen.length = 0;
+    fake.deliver({ type: "typing", channelId: randomUUID() });
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]!.route).toBe("ws typing");
+  });
+});
+
+describe("a send while the database refuses queries", () => {
+  it("does not wait behind a frame that is stuck on the database", async () => {
+    const fake = await connected();
+    seen.length = 0;
+    // Stuck for 2 s, as a query sent before the breaker opened would be.
+    fake.deliver({ type: "set-voice-state", muted: true, deafened: false });
+    forceDbBreakerStateForTests("open");
+    try {
+      fake.deliver({ type: "message-create", channelId: randomUUID(), body: "oi" });
+      await vi.waitFor(() => expect(seen.map((s) => s.type)).toEqual(["message-create"]), {
+        timeout: 500,
+      });
+    } finally {
+      resetDbBreakerForTests();
+    }
+  });
+});
 
 describe("websocket per-socket message ordering", () => {
   beforeEach(() => {

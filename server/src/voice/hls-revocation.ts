@@ -1,5 +1,6 @@
 /**
  * Who may no longer watch a channel's live stream, held in memory.
+ * `hls-revocation-store.ts` is the copy that survives a restart.
  *
  * WHY THIS EXISTS. The playlist proxy used to re-ask the database on every
  * single request whether the caller may see the channel. Every viewer
@@ -92,7 +93,48 @@ function pruneWindowMs(): number {
   return highWaterTtlMs;
 }
 
+/** How long a revocation made now has to be remembered. */
+export function hlsRevocationWindowMs(): number {
+  return pruneWindowMs();
+}
+
 const byChannel = new Map<string, Revocation[]>();
+
+/**
+ * Read back from the table. Apart from `byChannel` because these carry their
+ * own end: it was fixed by the process that made them, whose token lifetime
+ * may have been longer than this one's.
+ */
+export interface SavedHlsRevocation extends Revocation {
+  id: string;
+  channelId: string;
+  expiresAt: number;
+}
+
+const savedByChannel = new Map<string, SavedHlsRevocation[]>();
+
+export function addSavedHlsRevocations(entries: SavedHlsRevocation[]): void {
+  for (const entry of entries) {
+    const held = savedByChannel.get(entry.channelId) ?? [];
+    held.push(entry);
+    savedByChannel.set(entry.channelId, held);
+  }
+}
+
+/** The rows already held, dropping the ones that are over. */
+export function savedHlsRevocationIds(now: number): string[] {
+  const ids: string[] = [];
+  for (const [channelId, entries] of savedByChannel) {
+    const kept = entries.filter((entry) => entry.expiresAt > now);
+    if (kept.length === 0) {
+      savedByChannel.delete(channelId);
+      continue;
+    }
+    savedByChannel.set(channelId, kept);
+    ids.push(...kept.map((entry) => entry.id));
+  }
+  return ids;
+}
 
 function prune(channelId: string, now: number): Revocation[] {
   const entries = byChannel.get(channelId);
@@ -173,25 +215,29 @@ export function isHlsAccessRevoked(
   tokenIssuedAt: number,
   now = Date.now(),
 ): boolean {
-  for (const entry of prune(channelId, now)) {
-    if (entry.at <= tokenIssuedAt) {
-      // Minted after the revocation: this is a fresh grant, not a stale one.
-      continue;
-    }
-    if (entry.only && !entry.only.has(userId)) {
-      continue;
-    }
-    if (entry.except?.has(userId)) {
-      // Named as someone who KEEPS access.
-      continue;
-    }
-    return true;
+  return (
+    prune(channelId, now).some((entry) => catches(entry, userId, tokenIssuedAt)) ||
+    (savedByChannel.get(channelId) ?? []).some(
+      (entry) => entry.expiresAt > now && catches(entry, userId, tokenIssuedAt),
+    )
+  );
+}
+
+function catches(entry: Revocation, userId: string, tokenIssuedAt: number): boolean {
+  if (entry.at <= tokenIssuedAt) {
+    // Minted after the revocation: this is a fresh grant, not a stale one.
+    return false;
   }
-  return false;
+  if (entry.only && !entry.only.has(userId)) {
+    return false;
+  }
+  // `except` names who KEEPS access.
+  return !entry.except?.has(userId);
 }
 
 export function resetHlsRevocationsForTests(): void {
   byChannel.clear();
+  savedByChannel.clear();
   // Same as a real restart: the high-water mark forgets every TTL it has
   // ever observed and starts again from whatever the env says right now.
   highWaterTtlMs = hlsViewerTokenTtlMs();

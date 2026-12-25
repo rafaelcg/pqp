@@ -30,6 +30,7 @@ import {
   flushVoiceRegistryBatch,
   isVoiceRegistryBatchEnabled,
 } from "./registry-batch.js";
+import { isRetirementUnsaved, keepUnsavedRetirement } from "./retired-peers.js";
 
 /**
  * The voice registry: `ws/voice.ts`'s peer map and transport pin, written to
@@ -1725,12 +1726,18 @@ export function retireVoicePeerId(peerId: string): Promise<unknown> {
       `INSERT INTO voice_retired_peers (peer_id) VALUES ($1)
        ON CONFLICT (peer_id) DO UPDATE SET retired_at = NOW()`,
       [peerId],
-    ),
+    ).catch((error: unknown) => {
+      keepUnsavedRetirement(peerId);
+      throw error;
+    }),
     "retirePeer",
   );
 }
 
 export async function isVoicePeerRetired(peerId: string): Promise<boolean> {
+  if (isRetirementUnsaved(peerId)) {
+    return true;
+  }
   const result = await getPool().query(
     `SELECT 1 FROM voice_retired_peers
       WHERE peer_id = $1

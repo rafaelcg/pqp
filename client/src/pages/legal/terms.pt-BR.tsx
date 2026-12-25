@@ -23,7 +23,7 @@ import type { LegalDocument } from "./document";
 export const termsPtBr: LegalDocument = {
   locale: "pt-BR",
   path: "/terms",
-  title: "Termos de Uso — pqp",
+  title: "Termos de Uso · pqp",
   description:
     "Termos de uso do serviço hospedado pqp.gg: o que o pqp é de verdade, quem pode usar (18+), uso aceitável, moderação, denúncias e remoção de conteúdo.",
   heading: "Termos de Uso",

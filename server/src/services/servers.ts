@@ -34,6 +34,7 @@ import {
   bumpPermissionsVersion,
   deleteMemberViewOverwrite,
   seedDefaultRoles,
+  grantViewToChannelMembers,
   upsertMemberViewOverwrite,
 } from "./permissions.js";
 import {
@@ -372,6 +373,7 @@ export async function createServer(
   options: { locale?: string | null } = {},
 ): Promise<{ server: DbServer; channels: ChannelRow[]; replayed: boolean }> {
   const client = await getPool().connect();
+  let created: { server: DbServer; channels: ChannelRow[]; replayed: boolean };
   try {
     await client.query("BEGIN");
 
@@ -458,11 +460,7 @@ export async function createServer(
     }
 
     await client.query("COMMIT");
-    // Funnel step `first_join`: the owner now belongs to a server. Creating one
-    // counts, so a user whose first act is making their own server is not a
-    // hole in the funnel. On the pool, after the commit.
-    await recordActivationStep(ownerId, "first_join");
-    return {
+    created = {
       server,
       channels: category ? [category, ...channelsResult.rows] : channelsResult.rows,
       replayed: false,
@@ -473,6 +471,12 @@ export async function createServer(
   } finally {
     client.release();
   }
+
+  // Funnel step `first_join`: the owner now belongs to a server. Creating one
+  // counts, so a user whose first act is making their own server is not a
+  // hole in the funnel. After the release: it takes its own pooled connection.
+  await recordActivationStep(ownerId, "first_join");
+  return created;
 }
 
 const CHANNEL_LIST_TTL_MS = 2_000;
@@ -839,6 +843,39 @@ export async function moveChannel(
   }
 }
 
+/** The overwrites and the access list that go with a channel's privacy. */
+async function applyChannelPrivacy(
+  client: PoolClient,
+  channelId: string,
+  serverId: string,
+  isPrivate: boolean,
+  keepViewFor: string | undefined,
+): Promise<void> {
+  await applyPrivateChannelOverwrites(client, channelId, serverId, isPrivate);
+  if (!isPrivate) {
+    return;
+  }
+  await grantViewToChannelMembers(client, channelId);
+  if (!keepViewFor) {
+    return;
+  }
+  const sees = await client.query(
+    `SELECT 1 FROM channels c
+       LEFT JOIN server_members sm
+         ON sm.server_id = c.server_id AND sm.user_id = $2
+      WHERE c.id = $1 AND ${channelVisibleSql("$2")}`,
+    [channelId, keepViewFor],
+  );
+  if (sees.rows.length === 0) {
+    await client.query(
+      `INSERT INTO channel_members (channel_id, user_id)
+       VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      [channelId, keepViewFor],
+    );
+    await upsertMemberViewOverwrite(client, channelId, keepViewFor);
+  }
+}
+
 export async function updateChannel(
   channelId: string,
   updates: {
@@ -848,19 +885,26 @@ export async function updateChannel(
     imageUrl?: string | null;
     slowmodeSeconds?: number;
     voiceTransport?: VoiceRoomTransport | null;
+    /** Somebody who must still see the channel if this closes it. */
+    keepViewFor?: string;
   },
 ): Promise<ChannelRow | null> {
-  // A category rename moves the layout version with it, in one transaction
+  // A category rename moves the layout version with it, and a privacy change
+  // moves its overwrites and its access list with it. Each in one transaction
   // that takes the server row first (the lock order every list write keeps).
-  const categoryServer =
-    updates.name !== undefined
-      ? ((
-          await getPool().query<{ server_id: string | null }>(
-            `SELECT server_id FROM channels WHERE id = $1 AND type = 'category'`,
+  const privacy = updates.isPrivate;
+  const current =
+    updates.name !== undefined || privacy !== undefined
+      ? (
+          await getPool().query<{ server_id: string | null; type: string }>(
+            `SELECT server_id, type FROM channels WHERE id = $1`,
             [channelId],
           )
-        ).rows[0]?.server_id ?? null)
-      : null;
+        ).rows[0]
+      : undefined;
+  const serverId = current?.server_id ?? null;
+  const movesLayout =
+    updates.name !== undefined && current?.type === "category";
   const runUpdate = (db: Pick<PoolClient, "query">) => db.query<ChannelRow>(
     `UPDATE channels SET
        name = COALESCE($2, name),
@@ -886,12 +930,26 @@ export async function updateChannel(
     ],
   );
   let result: Awaited<ReturnType<typeof runUpdate>>;
-  if (categoryServer) {
+  if (serverId && (movesLayout || privacy !== undefined)) {
     const client = await getPool().connect();
     try {
       await client.query("BEGIN");
-      await bumpChannelLayoutVersion(client, categoryServer);
+      if (movesLayout) {
+        await bumpChannelLayoutVersion(client, serverId);
+      }
+      if (privacy !== undefined) {
+        await bumpPermissionsVersion(serverId, client);
+      }
       result = await runUpdate(client);
+      if (privacy !== undefined && result.rows[0]) {
+        await applyChannelPrivacy(
+          client,
+          channelId,
+          serverId,
+          privacy,
+          updates.keepViewFor,
+        );
+      }
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK").catch(() => {});
@@ -903,24 +961,6 @@ export async function updateChannel(
     result = await runUpdate(getPool());
   }
   const updated = result.rows[0] ?? null;
-  if (updated && updates.isPrivate !== undefined && updated.server_id) {
-    await applyPrivateChannelOverwrites(
-      getPool(),
-      updated.id,
-      updated.server_id,
-      updated.is_private,
-    );
-    if (updated.is_private) {
-      const members = await getPool().query<{ user_id: string }>(
-        `SELECT user_id FROM channel_members WHERE channel_id = $1`,
-        [updated.id],
-      );
-      for (const member of members.rows) {
-        await upsertMemberViewOverwrite(getPool(), updated.id, member.user_id);
-      }
-    }
-    await bumpPermissionsVersion(updated.server_id);
-  }
   // `is_private` is half of `channelVisibleSql`, so a rename and a
   // public→private flip arrive through the same call and only one of them is
   // safe to keep a cached audience through. Invalidating unconditionally is
@@ -1316,6 +1356,7 @@ export async function joinServerBySso(
   userId: string,
 ): Promise<SsoJoinResult> {
   const client = await getPool().connect();
+  let joined: { server: DbServer; joinedNow: boolean };
   try {
     await client.query("BEGIN");
 
@@ -1359,25 +1400,27 @@ export async function joinServerBySso(
     );
 
     await client.query("COMMIT");
-    const joinedNow = (inserted.rowCount ?? 0) > 0;
-    if (joinedNow) {
-      // Widening, so the cost of missing it is a badge the new member does not
-      // get for a few seconds rather than one they should not have. Done
-      // anyway: "you joined and the server went quiet" is a bad first minute.
-      invalidateServerAudience(serverId, { joinedUserId: userId });
-      // The server bot's welcome, when it has one on. Not awaited: a post in a
-      // channel is no reason for the join to wait, and it never throws.
-      void import("./bots.js").then((bots) => bots.welcomeNewMember(serverId, userId)).catch(() => {});
-      // Funnel step `first_join`, after the commit and on the pool.
-      await recordActivationStep(userId, "first_join");
-    }
-    return { ok: true, server, joinedNow };
+    joined = { server, joinedNow: (inserted.rowCount ?? 0) > 0 };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
   } finally {
     client.release();
   }
+
+  // After the release: these take their own pooled connections.
+  if (joined.joinedNow) {
+    // Widening, so the cost of missing it is a badge the new member does not
+    // get for a few seconds rather than one they should not have. Done
+    // anyway: "you joined and the server went quiet" is a bad first minute.
+    invalidateServerAudience(serverId, { joinedUserId: userId });
+    // The server bot's welcome, when it has one on. Not awaited: a post in a
+    // channel is no reason for the join to wait, and it never throws.
+    void import("./bots.js").then((bots) => bots.welcomeNewMember(serverId, userId)).catch(() => {});
+    // Funnel step `first_join`, after the commit.
+    await recordActivationStep(userId, "first_join");
+  }
+  return { ok: true, server: joined.server, joinedNow: joined.joinedNow };
 }
 
 /**

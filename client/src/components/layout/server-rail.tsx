@@ -61,7 +61,7 @@ import { conversationTitle } from "@/lib/conversations";
 import { UserAvatar } from "@/components/user/user-avatar";
 import { useServerRailReorder } from "@/hooks/use-server-rail-reorder";
 import { UpdateIndicator } from "@/components/layout/update-indicator";
-import { setRedesignChoice, useRedesign, useRedesignSwitchUsed } from "@/lib/redesign";
+import { setRedesignChoice, useRedesign, useRedesignSwitchKind, useRedesignSwitchUsed } from "@/lib/redesign";
 import { useUpdateOffered } from "@/lib/update-prompt-state";
 import { cn } from "@/lib/utils";
 import { RAIL_REDESIGN } from "@/components/ui/pane";
@@ -289,6 +289,7 @@ export function ServerRail({
   const { t } = useTranslation();
   const redesign = useRedesign();
   const switchUsed = useRedesignSwitchUsed();
+  const switchKind = useRedesignSwitchKind();
   // The old look: a new build to take shows the quiet indicator at the foot.
   const updateOffered = useUpdateOffered();
   // Subscribed once for the whole rail: hook rules forbid reading the store
@@ -328,11 +329,22 @@ export function ServerRail({
       }),
   });
 
-  // Between "pqp (novo)" and the look used before it (`lib/redesign.ts`). The
-  // old look draws it only on a device that has used it.
+  // Between "pqp (novo)" and the look used before it, or, where the flag gives
+  // everybody the new layout, the layout alone (`lib/redesign.ts`). The old look
+  // draws it only on a device that has used it.
+  const newLookLabel =
+    switchKind === "look"
+      ? redesign
+        ? t("rail.newLook.on")
+        : t("rail.newLook.off")
+      : !redesign
+        ? t("rail.newLayout.off")
+        : switchKind === "layout"
+          ? t("rail.newLayout.on")
+          : t("rail.newLayout.onPqp");
   const newLookSwitch = (
     <Tooltip
-      label={redesign ? t("rail.newLook.on") : t("rail.newLook.off")}
+      label={newLookLabel}
       side="right"
       tone="rail"
     >
@@ -340,7 +352,11 @@ export function ServerRail({
         type="button"
         data-new-look-rail=""
         aria-pressed={redesign}
-        aria-label={t("rail.newLook.label")}
+        aria-label={
+          switchKind === "look"
+            ? t("rail.newLook.label")
+            : t("rail.newLayout.label")
+        }
         onClick={() => setRedesignChoice(!redesign)}
         className={cn(
           "relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface-2 text-text-secondary transition-colors duration-[var(--duration-fast)] hover:bg-border hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",

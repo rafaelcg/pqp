@@ -187,8 +187,11 @@ export async function listEmbedsForMessages(
 }
 
 const HEAD_SCAN_LIMIT = 200_000;
-const META_TAG_PATTERN = /<meta\b[^>]*>/gi;
-const ATTR_PATTERN = /([a-zA-Z:_-]+)\s*=\s*"([^"]*)"|([a-zA-Z:_-]+)\s*=\s*'([^']*)'/g;
+const META_START_PATTERN = /<meta\b/gi;
+// The lookbehind lets a match begin only at the start of a name, so a long
+// run of name characters is read once and not once per character.
+const ATTR_PATTERN =
+  /(?<![a-zA-Z:_-])([a-zA-Z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 
 const HTML_ENTITIES: Record<string, string> = {
   amp: "&",
@@ -209,37 +212,36 @@ function decodeEntities(value: string): string {
       const code = name[1]?.toLowerCase() === "x"
         ? parseInt(name.slice(2), 16)
         : parseInt(name.slice(1), 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : whole;
+      return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
     }
     return HTML_ENTITIES[name.toLowerCase()] ?? whole;
   });
 }
 
 /**
- * A tolerant Open Graph / Twitter Card reader, not an HTML parser. Every
- * pattern here is bounded to the text of a single already-matched `<meta>`
- * tag (via `META_TAG_PATTERN`'s `[^>]*`, which cannot backtrack
- * pathologically since it is one character class with no nested
- * quantifiers) rather than run once against the whole document, which is
- * what keeps this safe to run against HTML a stranger controls without a
- * real HTML parser or a headless browser.
+ * A tolerant Open Graph / Twitter Card reader, not an HTML parser. The page is
+ * a stranger's, and this runs on the process that serves every socket, so the
+ * work has to stay proportional to the length of the page whatever is in it:
+ * each `<meta` is read up to the next `>` once, and the scan carries on from
+ * there or stops when there is no `>` left.
  */
 function parseMetaTags(html: string): Map<string, string> {
   const found = new Map<string, string>();
   const head = html.slice(0, HEAD_SCAN_LIMIT);
-  META_TAG_PATTERN.lastIndex = 0;
+  META_START_PATTERN.lastIndex = 0;
   let tagMatch: RegExpExecArray | null;
-  while ((tagMatch = META_TAG_PATTERN.exec(head))) {
-    const tag = tagMatch[0];
+  while ((tagMatch = META_START_PATTERN.exec(head))) {
+    const end = head.indexOf(">", tagMatch.index);
+    if (end === -1) {
+      break;
+    }
+    const tag = head.slice(tagMatch.index, end + 1);
+    META_START_PATTERN.lastIndex = end + 1;
     const attrs = new Map<string, string>();
     ATTR_PATTERN.lastIndex = 0;
     let attrMatch: RegExpExecArray | null;
     while ((attrMatch = ATTR_PATTERN.exec(tag))) {
-      const name = (attrMatch[1] ?? attrMatch[3])?.toLowerCase();
-      const value = attrMatch[2] ?? attrMatch[4] ?? "";
-      if (name) {
-        attrs.set(name, value);
-      }
+      attrs.set(attrMatch[1]!.toLowerCase(), attrMatch[2] ?? attrMatch[3] ?? "");
     }
     const key = (attrs.get("property") ?? attrs.get("name"))?.toLowerCase();
     const content = attrs.get("content");

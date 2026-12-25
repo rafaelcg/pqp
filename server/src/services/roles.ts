@@ -10,6 +10,7 @@ import {
   serializePermissions,
   type RoleSystemKey,
 } from "@pqp/shared";
+import type { PoolClient } from "pg";
 import { getPool } from "../db.js";
 import { HttpError } from "../lib/http.js";
 import type { Queryable } from "./invites.js";
@@ -82,6 +83,15 @@ export async function getRole(roleId: string): Promise<RoleRow | null> {
   return result.rows[0] ?? null;
 }
 
+/**
+ * Whoever moves role positions takes the server's row first. The moves touch
+ * many role rows in no particular order, so two at once would each hold rows
+ * the other needs.
+ */
+async function lockServerRoles(client: PoolClient, serverId: string): Promise<void> {
+  await client.query(`SELECT 1 FROM servers WHERE id = $1 FOR NO KEY UPDATE`, [serverId]);
+}
+
 export async function createRole(
   serverId: string,
   input: {
@@ -93,8 +103,10 @@ export async function createRole(
 ): Promise<RoleRow> {
   const parsed = roleNameSchema.parse(input.name);
   const client = await getPool().connect();
+  let created: RoleRow;
   try {
     await client.query("BEGIN");
+    await lockServerRoles(client, serverId);
     // Discord: a new role sits just above @everyone, lowest custom rank.
     await client.query(
       `UPDATE roles SET position = position + 1
@@ -114,9 +126,7 @@ export async function createRole(
       ],
     );
     await client.query("COMMIT");
-    await bumpPermissionsVersion(serverId);
-    invalidateServerAudience(serverId);
-    return result.rows[0]!;
+    created = result.rows[0]!;
   } catch (error) {
     await client.query("ROLLBACK");
     if (isUniqueViolation(error)) {
@@ -126,6 +136,10 @@ export async function createRole(
   } finally {
     client.release();
   }
+  // After the release: the version bump takes its own pooled connection.
+  await bumpPermissionsVersion(serverId);
+  invalidateServerAudience(serverId);
+  return created;
 }
 
 export async function updateRole(
@@ -225,6 +239,7 @@ export async function reorderRoles(
   const client = await getPool().connect();
   try {
     await client.query("BEGIN");
+    await lockServerRoles(client, serverId);
     if (everyone) {
       await client.query(`UPDATE roles SET position = 0 WHERE id = $1`, [
         everyone.id,

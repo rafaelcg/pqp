@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import { outsidePoolHold } from "./pool-hold.js";
 import { z } from "zod";
 import { getPool } from "../db.js";
 import {
@@ -258,6 +259,14 @@ export const FEATURE_FLAGS = {
     description:
       "Compressão uma vez só por envio em massa: um roster ou mensagem grande para muitos sockets é comprimido uma vez e os mesmos bytes vão para todos (desligado: o ws comprime de novo para cada socket).",
     env: "WS_SHARED_DEFLATE",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
+  presence_lean_fanout: {
+    description:
+      "Lista de quem está no canal: manda só o que mudou, entre as máquinas e para os apps, e nada quando nada mudou (desligado: a lista inteira vai para todos de tempos em tempos e cruza as máquinas a cada entrada).",
+    env: "PRESENCE_LEAN_FANOUT",
     parseEnv: exactTrue,
     codeDefault: false,
     perServer: false,
@@ -556,6 +565,18 @@ export const FEATURE_FLAGS = {
     // already running, so it is the kill switch.
     perServer: true,
     clientVia: "GET /api/voice/config?serverId= (soundboard)",
+  },
+  attachment_pin_copy: {
+    description:
+      "Cópia do anexo no envio: a pqp copia o arquivo para um lugar onde quem enviou não consegue mais trocar, e verifica essa cópia antes de publicar (se a cópia falha, o arquivo é recusado; desligado: verifica o próprio upload, como sempre foi).",
+    env: "ATTACHMENT_PIN_COPY",
+    parseEnv: exactTrue,
+    // Off: it adds one storage round trip to every send with a file. One
+    // server first, watching `attachmentPin` on the metrics, then everybody.
+    codeDefault: false,
+    // The one reader is the send, which knows the channel's server (a
+    // conversation reads the global value).
+    perServer: true,
   },
   custom_bots: {
     description:
@@ -1604,7 +1625,8 @@ function maybeRefresh(): void {
   if (loadedGeneration >= wantedGeneration && now - loadedAt < ttlMs()) {
     return;
   }
-  void refresh();
+  // Nobody waits on this, so it is not a second checkout for whoever asked.
+  void outsidePoolHold(refresh);
 }
 
 /**

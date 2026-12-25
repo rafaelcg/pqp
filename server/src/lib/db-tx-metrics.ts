@@ -46,8 +46,9 @@ export function dbTxByPath(): Record<string, number> {
 // wrapped once at the pool itself (`db.ts`'s `getPool`), which is what makes
 // "did the 2026-09-13 cache work actually cut the call volume" a number
 // instead of a guess. `byRoute` breaks that same total down by the HTTP
-// route the query happened inside (`lib/route-context.ts`) — a WS handler, a
-// cold job, or anything at boot has no route and is counted under "other".
+// route the query happened inside (`lib/route-context.ts`), or the
+// WebSocket frame (`ws <type>`). A cold job, a timer, or anything at boot has
+// no route and is counted under "other".
 
 let totalQueries = 0;
 const queriesByRoute = new Map<string, number>();

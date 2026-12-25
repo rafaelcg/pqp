@@ -4294,6 +4294,16 @@ provisioning steps before setting `LIVE_HLS_PLAYLIST_BASE_URL` in production
 — the KV namespace is a separate operator action from the flag itself, worth
 doing in the same sitting rather than after.
 
+On the API's own proxy the list of who lost access is memory, and
+`hls_revocations` is its copy: read before `listen()`, topped up every 30 s
+(which also covers a bus frame the other instance missed), deleted once every
+token it could catch has expired. No viewer request reads the table. If the
+boot read fails, tokens from before that boot are checked against the real
+permission once per viewer until a read gets through, and a check with no
+answer keeps the viewer watching rather than cutting off an audience
+(`voice/hls-revocation-store.ts`; logs `voice.hlsRevocationLoadFailed` and
+`voice.hlsRevocationSaveFailed`).
+
 ### Deploying the Worker
 
 ```sh

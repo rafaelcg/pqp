@@ -41,7 +41,7 @@ import {
   botNoticeSchema,
 } from "@pqp/shared";
 import type { DbUser } from "../db.js";
-import { DatabaseUnavailableError } from "../db.js";
+import { DatabaseUnavailableError, isDatabaseUnreachableError } from "../db.js";
 import {
   isBusConnected,
   isBusEnabled,
@@ -128,6 +128,7 @@ import {
   revokeHlsAccess,
   revokeHlsAccessForUser,
 } from "../voice/hls-revocation.js";
+import { saveHlsRevocation } from "../voice/hls-revocation-store.js";
 import {
   countAuthenticatedSockets,
   forEachAuthenticatedSocket,
@@ -142,6 +143,21 @@ import {
   broadcastEncoded,
   sendEncoded,
 } from "./fanout.js";
+import {
+  announcePresence,
+  attachPresenceHost,
+  diffPresence,
+  expirePresence,
+  flushPresenceChanges,
+  isPresenceAnnounced,
+  leanPresence,
+  mergedPresence,
+  PRESENCE_REFRESH_MS,
+  presenceClusterStats,
+  publishPresenceChanges,
+  publishWholePresence,
+  type PresenceUser,
+} from "./presence-cluster.js";
 import {
   isInvisible,
   isPresentForHere,
@@ -162,6 +178,11 @@ interface ChatConnection {
    * slot, so every fan-out treats the two identically.
    */
   threadChannelId: string | null;
+  /**
+   * channelId → when this socket was last sent that channel's whole viewer
+   * list. No entry means it holds nothing a delta could be applied to.
+   */
+  presenceListAt: Map<string, number>;
 }
 
 const connections = new Map<WebSocket, ChatConnection>();
@@ -219,7 +240,6 @@ export function resetChatRateLimits(): void {
  * instances on the same bus, so fields may be added but never repurposed.
  */
 const BROADCAST_TOPIC = "chat.broadcast";
-const PRESENCE_TOPIC = "chat.presence";
 const TYPING_TOPIC = "chat.typing";
 const ACTIVITY_TOPIC = "chat.activity";
 const EVICT_TOPIC = "chat.evict";
@@ -232,12 +252,6 @@ const MEMBERSHIP_TOPIC = "chat.membership";
 const VOICE_LISTENED_TOPIC = "chat.voice-listened";
 const BOT_NOTICE_TOPIC = "chat.bot-notice";
 const SERVER_ORDER_TOPIC = "chat.server-order";
-
-interface PresenceUser {
-  id: string;
-  name: string;
-  avatarUrl: string | null;
-}
 
 /**
  * WHAT EACH CHANNEL'S VIEWERS WERE LAST TOLD, so the next frame can say only
@@ -314,6 +328,7 @@ export function getPresenceFanoutStats(): {
   snapshots: number;
   sockets: number;
   socketsOnDeltas: number;
+  cluster: ReturnType<typeof presenceClusterStats>;
 } {
   const census = countAuthenticatedSockets(SOCKET_CAPS.presenceDelta);
   return {
@@ -321,6 +336,7 @@ export function getPresenceFanoutStats(): {
     snapshots: presenceFramesSent.snapshots,
     sockets: census.sockets,
     socketsOnDeltas: census.withCap,
+    cluster: presenceClusterStats(),
   };
 }
 
@@ -332,40 +348,6 @@ export function resetPresenceSequences(): void {
   presenceFramesSent.deltas = 0;
   presenceFramesSent.snapshots = 0;
 }
-
-/** Two entries describe the same person the same way. */
-function samePresenceUser(a: PresenceUser, b: PresenceUser): boolean {
-  return a.name === b.name && a.avatarUrl === b.avatarUrl;
-}
-
-/**
- * What *other* instances have told us they are showing this channel to:
- * channelId → instance id → its contribution.
- *
- * Each instance only ever publishes its own viewers, and every instance merges.
- * Nobody owns a global roster, which is what makes an instance dying a bounded
- * problem: its contribution simply stops being refreshed and ages out.
- */
-const remotePresence = new Map<
-  string,
-  Map<string, { users: PresenceUser[]; at: number }>
->();
-
-/**
- * An instance re-announces every channel it holds viewers for on this interval,
- * and contributions older than the TTL are dropped. Both are needed: an
- * instance that exits cleanly publishes an empty contribution, but one that is
- * SIGKILLed or partitioned publishes nothing at all, and without expiry its
- * users would sit in everyone's presence list forever.
- *
- * The cost is one frame per *occupied* channel per instance per interval, so it
- * scales with concurrently-viewed channels rather than with users. At 20s, a
- * thousand busy channels is 50 frames a second — noise next to the message
- * traffic. Raise the interval (and the TTL with it) before that stops being
- * true; the only thing it buys is how long a crashed instance's viewers linger.
- */
-const PRESENCE_REFRESH_MS = 20_000;
-const PRESENCE_TTL_MS = 60_000;
 
 function encode(message: ChatServerMessage): string {
   return JSON.stringify(message);
@@ -425,6 +407,10 @@ function localPresenceUsers(channelId: string): PresenceUser[] {
  * never publish, or two instances would answer each other forever.
  */
 function sendPresence(channelId: string): void {
+  if (leanPresence()) {
+    sendPresenceLean(channelId);
+    return;
+  }
   const present = channelPresence.get(channelId);
   if (!present || present.size === 0) {
     // Nobody left to tell. Forget the sequence and the baseline with it: the
@@ -440,23 +426,10 @@ function sendPresence(channelId: string): void {
     return;
   }
 
-  // The same list `publishPresence` hands the other instances, filtered the same
-  // way, because it is the same function — so the roster this instance renders
-  // and the roster it publishes cannot disagree about who is hidden.
-  const byUser = new Map<string, PresenceUser>(
-    localPresenceUsers(channelId).map((user) => [user.id, user]),
-  );
-  if (isBusEnabled()) {
-    const cutoff = Date.now() - PRESENCE_TTL_MS;
-    for (const contribution of remotePresence.get(channelId)?.values() ?? []) {
-      if (contribution.at < cutoff) {
-        continue;
-      }
-      for (const user of contribution.users) {
-        byUser.set(user.id, user);
-      }
-    }
-  }
+  // The same list the other instances are handed, filtered the same way,
+  // because it is the same function: the roster this instance renders and the
+  // one it publishes cannot disagree about who is hidden.
+  const byUser = mergedPresence(channelId);
 
   const users = [...byUser.values()];
 
@@ -473,7 +446,8 @@ function sendPresence(channelId: string): void {
     !previous ||
     now - (lastPresenceKeyframeAt.get(channelId) ?? 0) >= PRESENCE_KEYFRAME_MS;
 
-  const delta = keyframeDue ? null : diffPresence(previous, byUser);
+  const delta =
+    keyframeDue || !previous ? null : diffPresence(previous, byUser);
   if (!delta) {
     lastPresenceKeyframeAt.set(channelId, now);
   }
@@ -530,12 +504,12 @@ function sendPresence(channelId: string): void {
   // can compress it once for every recipient). Each socket gets one of the two
   // frames from this pass, so its own order of frames does not change.
   const deltaTargets: WebSocket[] = [];
-  const snapshotTargets: WebSocket[] = [];
+  const snapshotTargets: ChatConnection[] = [];
   for (const conn of present) {
     if (deltaFrame && socketHasCap(conn.socket, SOCKET_CAPS.presenceDelta)) {
       deltaTargets.push(conn.socket);
     } else {
-      snapshotTargets.push(conn.socket);
+      snapshotTargets.push(conn);
     }
   }
   if (deltaFrame && deltaTargets.length > 0) {
@@ -543,39 +517,129 @@ function sendPresence(channelId: string): void {
     broadcastEncoded(deltaTargets, deltaFrame);
   }
   if (snapshotTargets.length > 0) {
-    presenceFramesSent.snapshots += broadcastEncoded(snapshotTargets, fullFrame(), {
-      droppable: true,
-    });
+    sendWholeList(channelId, snapshotTargets, fullFrame());
   }
 }
 
+/** The whole list to `targets`, remembering who really got it. Droppable. */
+function sendWholeList(
+  channelId: string,
+  targets: readonly ChatConnection[],
+  frame: Buffer,
+): void {
+  for (const conn of targets) {
+    conn.presenceListAt.delete(channelId);
+  }
+  const now = Date.now();
+  presenceFramesSent.snapshots += broadcastEncoded(
+    targets.map((conn) => conn.socket),
+    frame,
+    {
+      droppable: true,
+      onSent: (_socket, index) =>
+        targets[index]!.presenceListAt.set(channelId, now),
+    },
+  );
+}
+
 /**
- * What changed between the list a channel's viewers were last sent and the
- * list they are about to be sent, or null when there is no baseline to diff
- * against.
- *
- * `joined` is "present with this state", so it carries both genuine arrivals
- * and anybody whose name or picture changed — one verb, because the receiver's
- * operation for both is the same replace-by-id.
+ * Bytes of whole viewer list one pass may spend on sockets that already hold
+ * one. Those repeats are a safety net, not the mechanism: a socket whose list
+ * was dropped has no `presenceListAt` and is served without a budget.
  */
-function diffPresence(
-  previous: ReadonlyMap<string, PresenceUser>,
-  next: ReadonlyMap<string, PresenceUser>,
-): { joined: PresenceUser[]; left: string[] } | null {
-  const joined: PresenceUser[] = [];
-  const left: string[] = [];
-  for (const [id, user] of next) {
-    const held = previous.get(id);
-    if (!held || !samePresenceUser(held, user)) {
-      joined.push(user);
+const PRESENCE_REPEAT_BYTES_PER_PASS = 512 * 1024;
+/** Rough JSON size of one viewer, for that budget only. */
+const PRESENCE_USER_BYTES = 130;
+
+/**
+ * `sendPresence` with `presence_lean_fanout` on. Same frames, same receiver
+ * rule, sent only when they say something:
+ *
+ *  - nothing changed: only a socket that holds no list, or an old one, gets one;
+ *  - something changed: a delta to every socket that can apply it, the whole
+ *    list to those that cannot (no capability, or no list held);
+ *  - the periodic whole list is not sent to everybody at once. Sockets whose
+ *    copy is older than {@link PRESENCE_KEYFRAME_MS} get a fresh one in place of
+ *    a delta, oldest first, as many as the budget allows: all of them in a small
+ *    channel, a few per pass in a big one.
+ *
+ * A socket gets exactly one frame per pass, and the list it may get carries the
+ * same `seq` as the delta the others get, so both are at the same place after.
+ */
+function sendPresenceLean(channelId: string): void {
+  const present = channelPresence.get(channelId);
+  if (!present || present.size === 0) {
+    presenceSeq.delete(channelId);
+    lastPresenceSent.delete(channelId);
+    lastPresenceKeyframeAt.delete(channelId);
+    return;
+  }
+  const byUser = mergedPresence(channelId);
+  const previous = lastPresenceSent.get(channelId);
+  const delta = previous ? diffPresence(previous, byUser) : null;
+  const changed = !delta || delta.joined.length > 0 || delta.left.length > 0;
+  const seq = (presenceSeq.get(channelId) ?? 0) + (changed ? 1 : 0);
+  presenceSeq.set(channelId, seq);
+  lastPresenceSent.set(channelId, byUser);
+
+  const now = Date.now();
+  const lists: ChatConnection[] = [];
+  const deltas: ChatConnection[] = [];
+  const stale: Array<{ conn: ChatConnection; at: number }> = [];
+  for (const conn of present) {
+    const at = conn.presenceListAt.get(channelId);
+    if (at === undefined || !delta) {
+      lists.push(conn);
+    } else if (!socketHasCap(conn.socket, SOCKET_CAPS.presenceDelta)) {
+      if (changed) {
+        lists.push(conn);
+      }
+    } else if (now - at >= PRESENCE_KEYFRAME_MS) {
+      // Unchanged or not: a client that lost its place in a channel that then
+      // went quiet has only the periodic pass to put it right.
+      stale.push({ conn, at });
+    } else {
+      deltas.push(conn);
     }
   }
-  for (const id of previous.keys()) {
-    if (!next.has(id)) {
-      left.push(id);
-    }
+  const repeats = Math.max(
+    1,
+    Math.floor(
+      PRESENCE_REPEAT_BYTES_PER_PASS / (PRESENCE_USER_BYTES * (byUser.size + 1)),
+    ),
+  );
+  if (stale.length > repeats) {
+    stale.sort((a, b) => a.at - b.at);
   }
-  return { joined, left };
+  stale.forEach(({ conn }, index) =>
+    (index < repeats ? lists : deltas).push(conn),
+  );
+
+  if (delta && changed && deltas.length > 0) {
+    presenceFramesSent.deltas += broadcastEncoded(
+      deltas.map((conn) => conn.socket),
+      encodeFrame({
+        type: "presence-delta",
+        channelId,
+        seq,
+        size: byUser.size,
+        ...(delta.joined.length > 0 ? { joined: delta.joined } : {}),
+        ...(delta.left.length > 0 ? { left: delta.left } : {}),
+      } satisfies ChatServerMessage),
+    );
+  }
+  if (lists.length > 0) {
+    sendWholeList(
+      channelId,
+      lists,
+      encodeFrame({
+        type: "presence-update",
+        channelId,
+        users: [...byUser.values()],
+        seq,
+      } satisfies ChatServerMessage),
+    );
+  }
 }
 
 /**
@@ -599,32 +663,28 @@ function diffPresence(
  * coalesced whole list exactly as it always did, and needs no baseline.
  */
 function sendPresenceBaseline(conn: ChatConnection, channelId: string): void {
-  if (!socketHasCap(conn.socket, SOCKET_CAPS.presenceDelta)) {
+  // Whatever it held for this channel is from an earlier visit.
+  conn.presenceListAt.delete(channelId);
+  if (leanPresence()) {
+    // The next pass gives it the list, one frame shared by everybody who
+    // arrived in the same window. Asked for here so the silent joins (a message
+    // posted without `join-channel`) get theirs too.
+    void broadcastPresence(channelId);
     return;
   }
-  const byUser = new Map<string, PresenceUser>(
-    localPresenceUsers(channelId).map((user) => [user.id, user]),
-  );
-  if (isBusEnabled()) {
-    const cutoff = Date.now() - PRESENCE_TTL_MS;
-    for (const contribution of remotePresence.get(channelId)?.values() ?? []) {
-      if (contribution.at < cutoff) {
-        continue;
-      }
-      for (const user of contribution.users) {
-        byUser.set(user.id, user);
-      }
-    }
+  if (!socketHasCap(conn.socket, SOCKET_CAPS.presenceDelta)) {
+    return;
   }
   sendEncoded(
     conn.socket,
     encodeFrame({
       type: "presence-update",
       channelId,
-      users: [...byUser.values()],
+      users: [...mergedPresence(channelId).values()],
       seq: presenceSeq.get(channelId) ?? 0,
     } satisfies ChatServerMessage),
   );
+  conn.presenceListAt.set(channelId, Date.now());
   presenceFramesSent.snapshots += 1;
 }
 
@@ -642,22 +702,21 @@ const presenceCoalescer = createCoalescer<string>(
   sendPresence,
 );
 
+/**
+ * The same for what the other instances are told, with the flag on. Its windows
+ * are half as long because the receiver adds one of its own: worst case 250 ms
+ * here plus 500 ms there, under a second end to end.
+ */
+const presencePublishCoalescer = createCoalescer<string>(
+  (channelId) =>
+    Math.min(250, coalesceWindowFor(channelPresence.get(channelId)?.size ?? 0)),
+  publishPresenceChanges,
+);
+
 /** Test seam: drop any presence frame still waiting for its window. */
 export function resetPresenceCoalescer(): void {
   presenceCoalescer.reset();
-}
-
-/**
- * `refresh` frames are the periodic re-announcement and an answer to somebody
- * else's `update`; `update` frames are a real change. Only an `update` is
- * answered, or every pair of instances would trade presence frames forever.
- */
-function publishPresence(channelId: string, kind: "update" | "refresh"): void {
-  publishToCluster(PRESENCE_TOPIC, {
-    channelId,
-    kind,
-    users: localPresenceUsers(channelId),
-  });
+  presencePublishCoalescer.reset();
 }
 
 /**
@@ -671,7 +730,14 @@ function broadcastPresence(channelId: string): Promise<void> {
   if (isBusEnabled()) {
     // Published even when the local roster is now empty: an empty contribution
     // is how the other instances learn to forget this one's viewers.
-    publishPresence(channelId, "update");
+    if (!leanPresence()) {
+      publishWholePresence(channelId, "update");
+    } else if (isPresenceAnnounced(channelId)) {
+      void presencePublishCoalescer.request(channelId);
+    } else {
+      // First viewer here: ask the others who they have at once.
+      publishPresenceChanges(channelId);
+    }
   }
   return sent;
 }
@@ -703,6 +769,7 @@ function leaveChannel(conn: ChatConnection) {
   const channelId = conn.channelId;
   const presence = channelPresence.get(channelId);
   presence?.delete(conn);
+  conn.presenceListAt.delete(channelId);
   if (presence && presence.size === 0) {
     channelPresence.delete(channelId);
   }
@@ -746,6 +813,7 @@ function leaveThread(conn: ChatConnection): void {
   }
   const presence = channelPresence.get(channelId);
   presence?.delete(conn);
+  conn.presenceListAt.delete(channelId);
   if (presence && presence.size === 0) {
     channelPresence.delete(channelId);
   }
@@ -755,7 +823,13 @@ function leaveThread(conn: ChatConnection): void {
 function ensureConnection(socket: WebSocket, user: DbUser): ChatConnection {
   let conn = connections.get(socket);
   if (!conn) {
-    conn = { socket, user, channelId: null, threadChannelId: null };
+    conn = {
+      socket,
+      user,
+      channelId: null,
+      threadChannelId: null,
+      presenceListAt: new Map(),
+    };
     connections.set(socket, conn);
     socket.on("close", () => {
       const active = connections.get(socket);
@@ -1769,6 +1843,7 @@ export function evictChannelViewers(
   scope?: EvictionScope,
 ): void {
   evictChannelViewersLocally(channelId, scope);
+  saveHlsRevocation([channelId], scope);
   if (isBusEnabled()) {
     publishToCluster(EVICT_TOPIC, { kind: "channel", channelId, scope });
   }
@@ -1811,6 +1886,7 @@ export function evictUserFromChannels(
   channelIds: Set<string>,
 ): void {
   evictUserFromChannelsLocally(userId, channelIds);
+  saveHlsRevocation(channelIds, { onlyUserIds: [userId] });
   if (isBusEnabled()) {
     publishToCluster(EVICT_TOPIC, {
       kind: "user",
@@ -2492,34 +2568,53 @@ export type PostChannelMessageResult =
  * information at all, or an unhandled rejection to reach the generic
  * catch-and-log in `ws/index.ts`'s `onMessage`.
  *
- * ONLY translates a `DatabaseUnavailableError` thrown BEFORE `createMessage`
- * commits. A first review of this change correctly flagged that wrapping the
- * whole function meant a failure in a post-creation step (recording
+ * In the seconds before the breaker opens the same outage arrives as timeouts
+ * and dropped connections, so those are translated too, up to `createMessage`.
+ * From there on only its own `DatabaseUnavailableError` counts, which it throws
+ * for exactly the failures that stored nothing.
+ *
+ * NEVER translates a failure after the message is stored. A first review of
+ * this change correctly flagged that wrapping the whole function meant a failure in a post-creation step (recording
  * mentions, the thread-chip update) also came back as `database-unavailable`
  * — which the client treats as retriable — even though the message had
- * already landed, so a retry would double-post. `created` is the boundary:
- * `postChannelMessageAttempt` fills it in the instant `createMessage`
- * returns a row, and everything after that point is a real bug to fix on
- * its own terms (idempotency, a distinct non-retriable signal), not
- * something this catch may quietly relabel as "nothing happened yet".
+ * already landed, so a retry would double-post. `progress.message` is the
+ * boundary: it is set the instant `createMessage` returns a row, and a failure
+ * after it is logged and answered with that message. Letting it propagate was
+ * the same lie over HTTP: the route answered `503` with a `Retry-After` for a
+ * message everybody had already read.
  */
 export async function postChannelMessage(
   input: PostChannelMessageInput,
 ): Promise<PostChannelMessageResult> {
-  const created: { id?: string } = {};
+  const progress: PostProgress = { creating: false };
   try {
-    return await postChannelMessageAttempt(input, created);
+    return await postChannelMessageAttempt(input, progress);
   } catch (error) {
-    if (error instanceof DatabaseUnavailableError && !created.id) {
+    if (progress.message) {
+      console.error("[chat] a step after the message was stored failed:", error);
+      return { ok: true, message: progress.message };
+    }
+    if (
+      progress.creating
+        ? error instanceof DatabaseUnavailableError
+        : isDatabaseUnreachableError(error)
+    ) {
       return { ok: false, reason: "database-unavailable" };
     }
     throw error;
   }
 }
 
+interface PostProgress {
+  /** `createMessage` has been called: only it knows whether a row landed. */
+  creating: boolean;
+  /** The stored message, once there is one. */
+  message?: ReturnType<typeof mapMessage>;
+}
+
 async function postChannelMessageAttempt(
   input: PostChannelMessageInput,
-  created: { id?: string },
+  progress: PostProgress,
 ): Promise<PostChannelMessageResult> {
   if (!(await canAccessChannel(input.channelId, input.author.id))) {
     return { ok: false, reason: "no-access" };
@@ -2742,6 +2837,7 @@ async function postChannelMessageAttempt(
   // that is used below, so a flip mid-send cannot split the two. Siblings do
   // not consult the flag; they get the ids in the frame.
   const mentionIdsFromDb = isEnabled("mention_ids_from_db");
+  progress.creating = true;
   const dbMessage = await createMessage(
     input.channelId,
     input.author,
@@ -2795,10 +2891,10 @@ async function postChannelMessageAttempt(
     }
     return { ok: false, reason: "empty" };
   }
-  // The boundary `postChannelMessage`'s catch reads: a `DatabaseUnavailableError`
-  // from here on is a bug in a post-creation step, not "nothing happened yet",
-  // and must not come back as the retriable `database-unavailable` rejection.
-  created.id = dbMessage.id;
+  // The boundary `postChannelMessage`'s catch reads: from here on the message
+  // is stored, and no failure may be answered as if it were not.
+  const message = mapMessage(dbMessage);
+  progress.message = message;
 
   // Funnel step `first_message`: a genuinely new, non-duplicate message just
   // committed. This is the human WS send path (the author is a connected
@@ -2824,16 +2920,21 @@ async function postChannelMessageAttempt(
     console.error("[outgoing-webhooks] enqueue failed:", error);
   }
 
-  const message = mapMessage(dbMessage);
   // A forward is its own preview: the fallback line's URL is the card's
   // `url`, and unfurling it would draw the same thing twice under the card.
   const url = input.forward ? null : extractFirstUrl(input.body);
   let cacheFresh = true;
   if (url) {
-    const state = await getEmbedCacheState(url);
-    cacheFresh = state.fresh;
-    if (state.embed) {
-      message.embeds = [state.embed];
+    // A link card is not worth the broadcast below: without it nobody, the
+    // sender included, hears about a message that is already stored.
+    try {
+      const state = await getEmbedCacheState(url);
+      cacheFresh = state.fresh;
+      if (state.embed) {
+        message.embeds = [state.embed];
+      }
+    } catch (error) {
+      console.error("[chat] link card lookup failed:", error);
     }
   }
 
@@ -2988,10 +3089,25 @@ export async function handleChatMessage(
     payload.type === "poll-close" ||
     payload.type === "typing"
   ) {
-    const timeout = await findTimeoutForChannel(
-      conn.user.id,
-      payload.channelId,
-    );
+    let timeout: ActiveTimeout | null;
+    try {
+      timeout = await findTimeoutForChannel(conn.user.id, payload.channelId);
+    } catch (error) {
+      // Nobody can say whether this person is timed out, so nothing passes.
+      // A send is still owed its answer: this read runs before the ones
+      // `postChannelMessage` answers for. The other frames have no refusal on
+      // the wire and are dropped, as they were.
+      if (payload.type === "message-create" && isDatabaseUnreachableError(error)) {
+        sendMessageRejected(
+          conn.socket,
+          payload.channelId,
+          payload.nonce,
+          "database-unavailable",
+        );
+        return;
+      }
+      throw error;
+    }
     if (timeout) {
       // Not for `typing`: that frame fires per keystroke behind its own
       // limiter, and answering each one would turn a notice into a flood. The
@@ -3272,11 +3388,13 @@ export async function handleChatMessage(
       conn.user.id,
       payload.emoji,
     );
+    // The toggle is stored. If a failed name read left it unannounced it would
+    // look like it had not worked, and a second click would take it back.
     const displayName = await resolveChannelMemberName(
       payload.channelId,
       conn.user.id,
       conn.user.display_name,
-    );
+    ).catch(() => conn.user.display_name);
 
     broadcastToChannel(
       payload.channelId,
@@ -3421,23 +3539,6 @@ function asMessagePreview(
   };
 }
 
-function asPresenceUsers(value: unknown): PresenceUser[] | null {
-  if (!Array.isArray(value)) {
-    return null;
-  }
-  const users: PresenceUser[] = [];
-  for (const entry of value) {
-    const record = asRecord(entry);
-    const id = asString(record?.id);
-    const name = asString(record?.name);
-    if (!record || !id || name === null) {
-      continue;
-    }
-    users.push({ id, name, avatarUrl: asString(record.avatarUrl) });
-  }
-  return users;
-}
-
 /**
  * Frames are validated even though they come from our own cluster rather than
  * from a client. The threat is not a hostile publisher, it is version skew: a
@@ -3460,42 +3561,18 @@ subscribeToCluster(BROADCAST_TOPIC, (data) => {
   deliverToChannel(channelId, message as unknown as ChannelFanoutFrame);
 });
 
-subscribeToCluster(PRESENCE_TOPIC, (data, origin) => {
-  const frame = asRecord(data);
-  const channelId = asString(frame?.channelId);
-  const users = asPresenceUsers(frame?.users);
-  if (!channelId || !users) {
-    return;
-  }
-
-  const existing = remotePresence.get(channelId);
-  if (users.length === 0) {
-    // An instance with nobody left in the channel. Forgetting it here is what
-    // makes a clean shutdown or a last viewer leaving take effect immediately
-    // instead of waiting out the TTL.
-    existing?.delete(origin);
-    if (existing && existing.size === 0) {
-      remotePresence.delete(channelId);
+attachPresenceHost({
+  localUsers: localPresenceUsers,
+  hasViewers: (channelId) => (channelPresence.get(channelId)?.size ?? 0) > 0,
+  changed(channelId) {
+    if (leanPresence()) {
+      // In its own window, never inside the bus dispatch: every frame behind
+      // this one, chat included, waits for the handler to return.
+      void presenceCoalescer.request(channelId);
+    } else {
+      sendPresence(channelId);
     }
-  } else {
-    const byInstance = existing ?? new Map();
-    byInstance.set(origin, { users, at: Date.now() });
-    remotePresence.set(channelId, byInstance);
-  }
-
-  sendPresence(channelId);
-
-  // Answer a real change with our own contribution so a channel converges the
-  // moment somebody joins anywhere, rather than at the next refresh tick — the
-  // window that would otherwise show a new joiner an incomplete roster for up
-  // to PRESENCE_REFRESH_MS. Answers are `refresh`, and a `refresh` is never
-  // answered, so this terminates after one round trip.
-  if (
-    frame?.kind === "update" &&
-    (channelPresence.get(channelId)?.size ?? 0) > 0
-  ) {
-    publishPresence(channelId, "refresh");
-  }
+  },
 });
 
 subscribeToCluster(TYPING_TOPIC, (data) => {
@@ -3773,31 +3850,30 @@ export function startClusterPresenceRefresh(
   // Announce at once: a starting instance is invisible to its peers until it
   // says something, and its first user should not have to wait a full tick to
   // appear to everyone else.
-  for (const channelId of channelPresence.keys()) {
-    publishPresence(channelId, "refresh");
-  }
+  announcePresence(channelPresence.keys());
 
   const timer = setInterval(() => {
-    const cutoff = Date.now() - PRESENCE_TTL_MS;
-    for (const [channelId, byInstance] of remotePresence) {
-      let expired = false;
-      for (const [origin, contribution] of byInstance) {
-        if (contribution.at < cutoff) {
-          byInstance.delete(origin);
-          expired = true;
-        }
+    expirePresence();
+    announcePresence(channelPresence.keys());
+    if (leanPresence()) {
+      // Costs a comparison when nothing moved. Catches what no event reports
+      // (somebody going invisible) and sockets still owed a list.
+      for (const channelId of channelPresence.keys()) {
+        void presenceCoalescer.request(channelId);
       }
-      if (byInstance.size === 0) {
-        remotePresence.delete(channelId);
-      }
-      if (expired) {
-        sendPresence(channelId);
-      }
-    }
-    for (const channelId of channelPresence.keys()) {
-      publishPresence(channelId, "refresh");
     }
   }, intervalMs);
   timer.unref?.();
   return () => clearInterval(timer);
+}
+
+/**
+ * Publish the departures still waiting for their window. Called once the
+ * sockets are drained: a withdrawal that misses the bus leaves these people in
+ * every other instance's lists until the TTL.
+ */
+export function flushClusterPresence(): void {
+  if (isBusEnabled() && leanPresence()) {
+    flushPresenceChanges();
+  }
 }

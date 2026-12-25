@@ -1,5 +1,6 @@
 import type { WebSocket } from "ws";
 import { isEnabled } from "../lib/flags.js";
+import { trackDelayedWork } from "../lib/delayed-work.js";
 import { logEvent } from "../lib/log.js";
 import {
   noteSharedDeflateSkipped,
@@ -276,6 +277,7 @@ export function createCoalescer<K>(
         window.timer.unref?.();
       }
       windows.set(key, window);
+      trackDelayedWork(promise);
       return promise;
     },
     pending() {

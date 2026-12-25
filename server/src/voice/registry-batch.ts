@@ -4,6 +4,7 @@ import { INSTANCE_ID } from "../lib/bus.js";
 import { countedQuery } from "../lib/db-tx-metrics.js";
 import { logEvent } from "../lib/log.js";
 import type { VoicePeerWrite } from "./registry.js";
+import { keepUnsavedRetirement } from "./retired-peers.js";
 
 /**
  * THE WRITE COALESCER: one statement per kind per window instead of one
@@ -830,11 +831,13 @@ async function writePerRow(batch: Queue): Promise<void> {
   const one = async (label: string, text: string, params: unknown[]) => {
     try {
       await countedQuery(pool, label, text, params);
+      return true;
     } catch (error) {
       logEvent("voice.registryWriteFailed", {
         op: label,
         error: error instanceof Error ? error.message : String(error),
       });
+      return false;
     }
   };
   for (const peer of plan.upserts) {
@@ -876,7 +879,9 @@ async function writePerRow(batch: Queue): Promise<void> {
     }
   }
   for (const peerId of plan.retires) {
-    await one("registry.batchFallbackRetire", RETIRE_SQL, [[peerId]]);
+    if (!(await one("registry.batchFallbackRetire", RETIRE_SQL, [[peerId]]))) {
+      keepUnsavedRetirement(peerId);
+    }
   }
   for (const channelId of plan.roomTidies) {
     await one("registry.batchFallbackRoomTidy", ROOM_TIDY_SQL, [[channelId]]);

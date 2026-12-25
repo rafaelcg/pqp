@@ -15,6 +15,7 @@ pqp is a small, independently run product, made by two brothers. There is no pub
 - [Claim your @](https://pqp.gg/garanta): how a public handle works
 - [Watch party](https://pqp.gg/watch-party): streaming to hundreds in the browser; early access, switched on one server at a time
 - [For streamers](https://pqp.gg/streamers): a room where a streamer's community watches their shared screen in the browser; asks for watch party access
+- [pqp jam](https://jam.pqp.gg): songs anyone can listen to and record a part on
 - [Blog and release notes](https://pqp.gg/blog): what shipped, and the guides below
 - [iOS beta](https://pqp.gg/beta): TestFlight
 - [Android](https://pqp.gg/android): Google Play, and the direct APK still available
@@ -28,7 +29,7 @@ pqp is a small, independently run product, made by two brothers. There is no pub
 The guides are written in Portuguese; two also have an English version.
 
 - [pqp vs Discord: an honest comparison](https://pqp.gg/blog/pqp-vs-discord-2026): what pqp does, what Discord does better, with sources and the date checked
-- [How to watch a film together online](https://pqp.gg/blog/watch-party-assistir-filme-com-amigos): watch party, step by step
+- [Watch party, step by step](https://pqp.gg/blog/watch-party-assistir-filme-com-amigos): how to watch together online
 - [Screen share with audio](https://pqp.gg/blog/compartilhar-tela-com-audio): what carries sound on Windows, Mac, browsers and phones
 - [Moving a Discord server to pqp](https://pqp.gg/blog/migrar-servidor-discord-para-pqp): the layout import and what does not come along
 - [Voice chat for a streamer's community](https://pqp.gg/blog/chat-de-voz-para-comunidade-de-streamer): why a server beside the live
