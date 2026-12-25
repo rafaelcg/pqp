@@ -450,9 +450,9 @@ if ! wait_healthy worker; then
 fi
 
 # Bring Caddy up if this is the very first run on this box (no container
-# yet), then reload it unconditionally so a Caddyfile that was copied but
-# never applied doesn't sit inert -- `caddy reload` validates first and
-# only swaps in the new config if that passes. Caddy's own active health
+# yet), then ask it to reload so a Caddyfile that was copied but never
+# applied doesn't sit inert -- `caddy reload` validates first and only swaps
+# in the new config if that passes. Caddy's own active health
 # checking (Caddyfile's `upstreams` snippet) is what actually decides
 # whether api-a/api-b are usable at request time; this reload only ever
 # needs to happen once the replica(s) we just brought up are confirmed
@@ -461,6 +461,16 @@ fi
 # The reload is the NORMAL path and stays graceful: the Caddyfile's
 # `stream_close_delay` is what lets `/ws` sockets drain across it instead
 # of being cut, and nothing below touches that.
+#
+# NOT forced unless the certificate changed. A reload that does swap config
+# closes every open `/ws` once `stream_close_delay` runs out, whatever the
+# config says, and `--force` swaps even an identical one: until 2026-12-25
+# every deploy dropped every socket on BOTH replicas a second time, all in
+# the same few milliseconds, 30s after the paced drains had finished
+# (measured: 07:09:02Z reload, 07:09:32Z every socket closed 1001). Without
+# `--force` Caddy compares the adapted config with the one it is running and
+# leaves the sockets alone when they are equal. The one thing that comparison
+# cannot see is a new certificate at the same path, hence the hash.
 #
 # SAFETY NET, not the plan (the directory mount in compose.yaml is the
 # plan): what Caddy is actually running from must be the file this run just
@@ -536,10 +546,34 @@ verify_caddyfile_in_sync() {
   echo "caddy still runs a Caddyfile that differs from $CADDY_DIR/Caddyfile after a recreate (host $(caddy_host_sum), container '$(caddy_container_sum)'); the config on disk is NOT what is live" >&2
   return 1
 }
+# Hash of the certificate Caddy last loaded. The public .pem only: a rotation
+# always replaces it, and nothing derived from the key belongs in a file.
+# "none" is Mode B (no certificate on disk).
+caddy_cert_sum() {
+  local sum
+  sum="$({ sha256sum "$CADDY_DIR/certs/origin.pem" 2>/dev/null || true; } | { grep -Eo '^[0-9a-f]{64}' || true; })"
+  echo "${sum:-none}"
+}
+# Unknown (first run with this file, or it was removed) counts as changed.
+reload_caddy() {
+  local stamp="$CADDY_DIR/.loaded-cert.sha256" now
+  now="$(caddy_cert_sum)"
+  if [[ "$(cat "$stamp" 2>/dev/null || true)" == "$now" ]]; then
+    docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile || return 1
+    echo "caddy-reload=if-changed (open sockets are kept when the config is the same)"
+    return 0
+  fi
+  docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --force || return 1
+  echo "$now" >"$stamp"
+  echo "caddy-reload=forced (new or unrecorded certificate; open sockets reconnect)"
+}
 # <<< caddy-integrity
 
 docker compose up -d caddy
-docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --force
+if ! reload_caddy; then
+  echo "caddy refused the config; it keeps running the previous one" >&2
+  exit 1
+fi
 if ! verify_caddyfile_in_sync; then
   exit 1
 fi

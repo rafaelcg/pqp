@@ -103,7 +103,7 @@
 		# connection's remote address). Only the server-level setting counts.
 		header_up X-Forwarded-For {client_ip}
 
-		# Let a `caddy reload` (every deploy, pqp-deploy.sh) drain open
+		# Let a `caddy reload` that changes the config drain open
 		# WebSockets instead of cutting them: without this, Caddy closes
 		# every open `/ws` connection the instant the new config swaps in.
 		# 30s covers the client's own reconnect-jitter window (CLAUDE.md

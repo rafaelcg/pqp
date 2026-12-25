@@ -226,6 +226,42 @@ mkdir -p "$WORK/opt"
 run_layout
 check "fresh box: caddy/ and caddy/certs/ exist" test -d "$WORK/opt/caddy/certs"
 
+# --- reload: forced only for a new certificate -------------------------------
+# <reload exit code>; records the docker calls in $WORK/calls
+run_reload() {
+  : >"$WORK/calls"
+  (
+    set -euo pipefail
+    export CADDY_DIR="$WORK/reload"
+    rc="$1"
+    docker() { echo "$*" >>"$WORK/calls"; return "$rc"; }
+    # shellcheck disable=SC1091
+    source "$WORK/integrity.sh"
+    reload_caddy
+  ) >"$WORK/out" 2>&1
+}
+forced() { grep -q -- '--force$' "$WORK/calls"; }
+unforced() { [[ "$(grep -c 'caddy reload' "$WORK/calls")" -eq 1 ]] && ! forced; }
+mkdir -p "$WORK/reload/certs"
+echo cert-1 >"$WORK/reload/certs/origin.pem"
+if run_reload 1; then bad "reload: a failure is reported"; else ok "reload: a failure is reported"; fi
+check "reload: a failed forced reload is not recorded as loaded" test ! -e "$WORK/reload/.loaded-cert.sha256"
+run_reload 0
+check "reload: first run is forced" forced
+run_reload 0
+check "reload: same certificate is NOT forced, and still reloads" unforced
+echo cert-2 >"$WORK/reload/certs/origin.pem"
+run_reload 0
+check "reload: a new certificate is forced" forced
+run_reload 0
+check "reload: and only once" unforced
+rm "$WORK/reload/certs/origin.pem"
+run_reload 0
+run_reload 0
+check "reload: no certificate on disk (Mode B) settles to not forced" unforced
+check "the script never forces a reload outside reload_caddy" \
+  test "$(grep -c '^ *docker compose exec.*caddy reload.*--force' "$SCRIPT")" -eq 1
+
 echo
 if ((fails)); then
   echo "$fails check(s) failed"
