@@ -803,7 +803,12 @@ mod tests {
             })
         };
         // For a laptop and for tests; production refuses or ignores them.
-        const LOCAL: [&str; 3] = ["DEV_AUTH_BYPASS", "CLERK_API_URL", "LISTEN_HOST"];
+        const LOCAL: [&str; 4] = [
+            "DEV_AUTH_BYPASS",
+            "CLERK_API_URL",
+            "CLERK_JWKS_TTL_MS",
+            "LISTEN_HOST",
+        ];
         let missing: Vec<_> = asked
             .into_inner()
             .into_iter()

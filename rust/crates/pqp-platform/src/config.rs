@@ -65,6 +65,8 @@ pub struct Auth {
     pub dev_bypass: bool,
     pub clerk_secret_key: Option<Secret>,
     pub clerk_api_url: String,
+    /// Instead of five minutes, for a test that withdraws a key.
+    pub jwks_ttl: Option<Duration>,
     /// Empty accepts a token minted for any origin.
     pub authorized_parties: Vec<String>,
 }
@@ -126,6 +128,12 @@ impl Config {
             Some(url) => url.trim_end_matches('/').to_owned(),
             None => CLERK_API.to_owned(),
         };
+        let jwks_ttl = text("CLERK_JWKS_TTL_MS")
+            .and_then(|ms| ms.parse().ok())
+            .map(Duration::from_millis);
+        if jwks_ttl.is_some() && production {
+            return Err("CLERK_JWKS_TTL_MS is a test hook and is refused in production".into());
+        }
 
         let database_url = text("DATABASE_URL").ok_or("DATABASE_URL is required")?;
         let ca = text("DATABASE_CA_CERT").and_then(pem);
@@ -145,6 +153,7 @@ impl Config {
                 dev_bypass,
                 clerk_secret_key,
                 clerk_api_url,
+                jwks_ttl,
                 authorized_parties: list(text("CLERK_AUTHORIZED_PARTIES")),
             },
             database: Database {
@@ -291,6 +300,8 @@ mod tests {
     fn the_clerk_key_goes_to_clerk_in_production() {
         let elsewhere = ("CLERK_API_URL", "http://127.0.0.1:9/");
         assert!(with(&[elsewhere, ("NODE_ENV", "production")]).is_err());
+        let hurried = ("CLERK_JWKS_TTL_MS", "500");
+        assert!(with(&[hurried, ("NODE_ENV", "production")]).is_err());
         assert_eq!(
             with(&[elsewhere]).unwrap().auth.clerk_api_url,
             "http://127.0.0.1:9"

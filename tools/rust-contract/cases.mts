@@ -5,7 +5,7 @@
  * broken would agree with each other.
  */
 import { mint } from "./clerk.mts";
-import { DARK_SERVER, EMPTY_SERVER, NO_SERVER, SERVER, type Person } from "./world.mts";
+import { DARK_SERVER, EMPTY_SERVER, NO_SERVER, ORPHAN_SERVER, SERVER, type Person } from "./world.mts";
 
 export interface Case {
   name: string;
@@ -16,7 +16,11 @@ export interface Case {
   headers?: Record<string, string>;
   body?: string;
   status: number;
-  /** Sent this many times; only the last answer is compared. */
+  /**
+   * Sent this many times; only the last answer is compared. Each side has its
+   * own bucket, filling again since its own first request, so `Retry-After` is
+   * held against that side's clock and not against the other side.
+   */
   times?: number;
   /** Headers this case may differ in, with the reason beside it. */
   ignoreHeaders?: string[];
@@ -75,6 +79,7 @@ export function openCases(): Case[] {
       cases.push({ name: `${route}: ${name}`, route, status, headers: as("owner"), ...rest });
     add("nothing in the list", 200, { path: path(EMPTY_SERVER) });
     add("a server that does not exist", 404, { path: path(NO_SERVER) });
+    add("its owner, who is not a member of it", 404, { path: path(ORPHAN_SERVER) });
     add("an id that is not one", 404, { path: path("geral") });
     add("an id in capitals", 200, { path: path(SERVER.toUpperCase()) });
     add("an escaped id", 200, { path: path(SERVER.replaceAll("-", "%2D")) });
@@ -208,6 +213,8 @@ export function strictCases(user: string, burner: string): Case[] {
 
 export const ANON_CAPACITY = 30;
 export const API_CAPACITY = 25;
+/** Tokens a second in the strict phase. One takes a hundred seconds. */
+export const REFILL = 0.01;
 
 /** Node streams these without a length; the bytes are the same. */
 const STREAMED = ["content-length"];

@@ -19,7 +19,7 @@
  * hands to Node), `reuse` (the connections it keeps to Node, closed under it,
  * restarted or drained), `switch` (its flags and the shadow), `changed` (somebody is
  * demoted, kicked or banned through Node, and Rust is asked at once), `strict`
- * (real signed tokens, CORS list, rate limits), `outage` (Postgres cut off, then
+ * (real signed tokens, several people, Clerk's keys, CORS list, rate limits), `outage` (Postgres cut off, then
  * silent, and given back), `proxy` (behind the real Caddyfile, needs `caddy`
  * on the PATH: a slow Node, a stuck or missing database, a hanging Rust), `drain`
  * (SIGTERM). `--only open,strict` picks some.
@@ -38,6 +38,7 @@ import {
   HEALTH,
   openCases,
   READY,
+  REFILL,
   strictCases,
   type Case,
 } from "./cases.mts";
@@ -123,16 +124,36 @@ function record(one: Case, problems: string[]): void {
   }
 }
 
+/** When Node first counted a request against an account, which is when it made it. */
+const met = new Map<string, number>();
+
 async function compare(pair: Pair, one: Case, shape = (answer: Answer) => answer): Promise<void> {
   // Each side gets its own burst, so the last answer is a limiter's and not a
   // race between two of them.
   const last = async (api: Api) => {
+    const from = (api === pair.node && met.get(one.headers?.authorization ?? "")) || performance.now();
     for (let i = 1; i < (one.times ?? 1); i += 1) await send(api.port, one);
-    return send(api.port, one);
+    const answer = shape(await send(api.port, one));
+    return { answer, seconds: (performance.now() - from) / 1000 };
   };
-  const node = shape(await last(pair.node));
-  const rust = shape(await last(pair.rust));
-  record(one, differences(one, node, rust));
+  const node = await last(pair.node);
+  const rust = await last(pair.rust);
+  const problems: string[] = [];
+  let compared = one;
+  if (one.times) {
+    // The bucket is empty and one token takes 1 / REFILL seconds. It has been
+    // filling for no longer than we watched.
+    compared = { ...one, ignoreHeaders: [...(one.ignoreHeaders ?? []), "retry-after"] };
+    const most = Math.ceil(1 / REFILL);
+    for (const [side, { answer, seconds }] of Object.entries({ node, rust })) {
+      const least = Math.ceil(1 / REFILL - seconds);
+      const said = answer.headers["retry-after"] ?? "(absent)";
+      if (!/^\d+$/.test(said) || Number(said) < least || Number(said) > most) {
+        problems.push(`retry-after: ${side} ${said}, not ${least} to ${most}`);
+      }
+    }
+  }
+  record(one, [...problems, ...differences(compared, node.answer, rust.answer)]);
 }
 
 // ------------------------------------------------------------- the two APIs
@@ -505,14 +526,17 @@ async function strict(url: string, clerkUrl: string, db: import("pg").Client): P
     CLERK_AUTHORIZED_PARTIES: "https://pqp.gg,https://app.pqp.gg",
     TRUST_PROXY: "1",
     RATE_LIMIT_ANON_CAPACITY: String(ANON_CAPACITY),
-    RATE_LIMIT_ANON_REFILL: "0.01",
+    RATE_LIMIT_ANON_REFILL: String(REFILL),
     RATE_LIMIT_API_CAPACITY: String(API_CAPACITY),
-    RATE_LIMIT_API_REFILL: "0.01",
+    RATE_LIMIT_API_REFILL: String(REFILL),
   });
   // Node creates the accounts; Rust reads them. See identity.rs.
-  const people = ["user_contract", "user_burner"];
+  const people = ["user_contract", "user_burner", "user_invites", "user_bans"];
+  const cases = strictCases("user_contract", "user_burner");
+  const burner = cases.find((one) => one.times === API_CAPACITY + 1)!.headers!.authorization!;
+  met.set(burner, performance.now());
   for (const sub of people) {
-    const authorization = `Bearer ${mint({ sub })}`;
+    const authorization = sub === "user_burner" ? burner : `Bearer ${mint({ sub })}`;
     const answer = await send(pair.node.port, { path: "/api/me", headers: { authorization } });
     if (answer.status !== 200) throw new Error(`/api/me as ${sub}: ${answer.status} ${answer.body}`);
   }
@@ -523,8 +547,123 @@ async function strict(url: string, clerkUrl: string, db: import("pg").Client): P
      INSERT INTO server_members (server_id, user_id, role) SELECT $2, id, 'member' FROM people`,
     [people, SERVER],
   );
-  for (const one of strictCases("user_contract", "user_burner")) await compare(pair, one);
+  await db.query(
+    `INSERT INTO member_roles (server_id, user_id, role_id)
+     SELECT $1, u.id, r.id FROM users u JOIN roles r ON r.server_id = $1
+      AND r.name = CASE u.clerk_id WHEN 'user_invites' THEN 'Gerência ✨' WHEN 'user_bans' THEN 'Porteiro' END`,
+    [SERVER],
+  );
+  for (const one of cases) await compare(pair, one);
+  await inTurns(pair);
+  await expiring(pair);
   await stop(pair);
+  await keys(url);
+}
+
+/** From an address of its own, or the anonymous limit would answer. */
+const signedIn = (token: string, host: number) => ({
+  authorization: `Bearer ${token}`,
+  "x-forwarded-for": `198.51.100.${host}`,
+});
+
+/** Three accounts that may see different lists, one after the other and all at once. */
+async function inTurns(pair: Pair): Promise<void> {
+  const may: Record<string, Record<string, number>> = {
+    user_contract: { roles: 200, invites: 403, bans: 403 },
+    user_invites: { roles: 200, invites: 200, bans: 403 },
+    user_bans: { roles: 200, invites: 403, bans: 200 },
+  };
+  const cases: Case[] = [];
+  for (const list of ["roles", "invites", "bans"]) {
+    for (const [index, [sub, statuses]] of Object.entries(may).entries()) {
+      cases.push({
+        name: `in turns: ${list} as ${sub}`,
+        path: `/api/servers/${SERVER}/${list}`,
+        headers: signedIn(mint({ sub }), 10 + index),
+        status: statuses[list]!,
+      });
+    }
+  }
+  for (const one of cases) await compare(pair, one);
+  const node = await Promise.all(cases.map((one) => send(pair.node.port, one)));
+  const crowd = [...cases, ...cases, ...cases];
+  const rust = await Promise.all(crowd.map((one) => send(pair.rust.port, one)));
+  for (const [index, one] of crowd.entries()) {
+    record({ ...one, name: `${one.name}, all at once` }, differences(one, node[index % cases.length]!, rust[index]!));
+  }
+}
+
+/** The very same token, before its time is up and after. */
+async function expiring(pair: Pair): Promise<void> {
+  // Both allow five seconds of clock skew: two or three of them are left.
+  const exp = Math.floor(Date.now() / 1000) - 2;
+  const headers = signedIn(mint({ sub: "user_invites", exp }), 20);
+  const one = { path: `/api/servers/${SERVER}/invites`, headers };
+  await compare(pair, { ...one, name: "expiring: a token in its last seconds", status: 200 });
+  await sleep((exp + 5) * 1000 - Date.now() + 200);
+  await compare(pair, { ...one, name: "expiring: the same token, too late", status: 401 });
+}
+
+/**
+ * Clerk's keys: one is withdrawn, and Clerk is away. Rust alone, because
+ * Clerk's library keeps a key for five minutes whatever we do, and drops them
+ * all at the first failed fetch, which is the one difference made on purpose.
+ */
+async function keys(databaseUrl: string): Promise<void> {
+  const clerk = await startClerk();
+  closers.push(clerk.close);
+  const startRust = () =>
+    start("rust", RUST_BIN, [], { ...environment(databaseUrl, { TRUST_PROXY: "1" }), CLERK_API_URL: clerk.url, CLERK_JWKS_TTL_MS: "500" });
+  const ask = async (rust: Api, key: "ours" | "next" = "ours") => {
+    const from = performance.now();
+    const token = mint({ sub: "user_contract" }, { key });
+    const { status } = await send(rust.port, { path: `/api/servers/${SERVER}/roles`, headers: signedIn(token, 30) });
+    return { status, took: performance.now() - from };
+  };
+  const check = (name: string, ...problems: (string | false)[]) =>
+    record({ name: `keys: ${name}`, path: "", status: 200 }, problems.filter((one) => one !== false));
+  // Rust asks Clerk at most once in five seconds.
+  const pause = () => sleep(5_200);
+
+  let rust = await startRust();
+  const first = await ask(rust);
+  check("fetched for the first request", first.status !== 200 && `got ${first.status}`);
+  clerk.now.state = "down";
+  await pause();
+  const before = clerk.now.asked;
+  const away = await ask(rust);
+  check(
+    "Clerk is away: a key we have goes on working",
+    away.status !== 200 && `got ${away.status}`,
+    clerk.now.asked === before && "Clerk was not asked, so nothing was tried",
+  );
+  Object.assign(clerk.now, { state: "up", withdrawn: true });
+  await pause();
+  const withdrawn = await ask(rust);
+  check("a withdrawn key is refused", withdrawn.status !== 401 && `got ${withdrawn.status}`);
+  const successor = await ask(rust, "next");
+  check("its successor is accepted", successor.status !== 200 && `got ${successor.status}`);
+  rust.child.kill("SIGKILL");
+  await rust.exited;
+
+  clerk.now.withdrawn = false;
+  for (const state of ["down", "silent"] as const) {
+    clerk.now.state = state;
+    rust = await startRust();
+    // 503 and not 401: an app that hears 401 signs the person out.
+    const cold = await ask(rust);
+    check(
+      `Clerk is ${state} and we have no key: said in time, and not as a 401`,
+      cold.status !== 503 && `got ${cold.status}`,
+      cold.took > 4_000 && `after ${Math.round(cold.took)} ms`,
+    );
+    clerk.now.state = "up";
+    const back = await until("Clerk", 20_000, async () => (await ask(rust)).status === 200).then(() => true, () => false);
+    check(`Clerk was ${state} and is back`, !back && "nobody gets in");
+    rust.child.kill("SIGKILL");
+    await rust.exited;
+  }
+  clerk.close();
 }
 
 async function outage(url: string, clerkUrl: string): Promise<void> {

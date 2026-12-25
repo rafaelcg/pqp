@@ -216,6 +216,38 @@ const every: Mutant[] = [
     to: "if expires <= now - 3600.0",
   },
   {
+    what: "an answer is worked out for whoever asked before",
+    phase: "strict",
+    file: `${SERVER}/app.rs`,
+    from: "    let list = match route.handler {",
+    to: `    static BEFORE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    let before = BEFORE.lock().unwrap().replace(clerk_id.clone());
+    let clerk_id = before.unwrap_or(clerk_id);
+    let list = match route.handler {`,
+  },
+  {
+    what: "a token that was good once is remembered",
+    phase: "strict",
+    file: `${PLATFORM}/auth.rs`,
+    from: "            self.verify(token).await\n",
+    to: `            static GOOD: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+            let known = GOOD.lock().unwrap().iter().find(|(one, _)| one == token).cloned();
+            match known {
+                Some((_, id)) => Ok(id),
+                None => self.verify(token).await.inspect(|id| {
+                    GOOD.lock().unwrap().push((token.to_owned(), id.clone()));
+                }),
+            }
+`,
+  },
+  {
+    what: "Clerk's keys are never fetched again",
+    phase: "strict",
+    file: `${PLATFORM}/auth.rs`,
+    from: "Some((key.clone(), age >= ttl))",
+    to: "Some((key.clone(), age > JWKS_STALE_LIMIT))",
+  },
+  {
     what: "a caller picks their own address and their own bucket",
     phase: "strict",
     file: `${PLATFORM}/limiter.rs`,

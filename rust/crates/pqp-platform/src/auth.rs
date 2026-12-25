@@ -86,10 +86,10 @@ struct KeyCache {
 
 impl KeyCache {
     /// The key, and whether it is due for a refresh.
-    fn get(&self, kid: &str) -> Option<(Jwk, bool)> {
+    fn get(&self, kid: &str, ttl: Duration) -> Option<(Jwk, bool)> {
         let age = self.fetched_at?.elapsed();
         let key = self.keys.get(kid).filter(|_| age < JWKS_STALE_LIMIT)?;
-        Some((key.clone(), age >= JWKS_TTL))
+        Some((key.clone(), age >= ttl))
     }
 }
 
@@ -114,6 +114,7 @@ pub struct Verifier {
     dev_bypass: bool,
     secret: Option<Secret>,
     api_url: String,
+    keys_ttl: Duration,
     authorized_parties: Vec<String>,
     http: reqwest::Client,
     cache: RwLock<KeyCache>,
@@ -135,6 +136,7 @@ impl Verifier {
             dev_bypass: settings.dev_bypass,
             secret: settings.clerk_secret_key.clone(),
             api_url: settings.clerk_api_url.clone(),
+            keys_ttl: settings.jwks_ttl.unwrap_or(JWKS_TTL),
             authorized_parties: settings.authorized_parties.clone(),
             http,
             cache: RwLock::default(),
@@ -238,7 +240,7 @@ impl Verifier {
         self.cache
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(kid)
+            .get(kid, self.keys_ttl)
     }
 
     async fn fetch_keys(&self) -> Result<Vec<Jwk>, String> {
@@ -414,6 +416,7 @@ mod tests {
             dev_bypass,
             clerk_secret_key: None,
             clerk_api_url: "http://127.0.0.1:1".into(),
+            jwks_ttl: None,
             authorized_parties: vec![],
         })
         .unwrap()

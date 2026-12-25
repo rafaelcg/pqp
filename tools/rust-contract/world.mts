@@ -22,6 +22,8 @@ export const SERVER = "5e000000-0000-4000-8000-000000000001";
 export const DARK_SERVER = "5e000000-0000-4000-8000-000000000002";
 /** No cargos, invites or bans: every list is empty. */
 export const EMPTY_SERVER = "5e000000-0000-4000-8000-000000000003";
+/** Its owner has no membership row, so nobody at all is in it. */
+export const ORPHAN_SERVER = "5e000000-0000-4000-8000-000000000004";
 export const NO_SERVER = "5e000000-0000-4000-8000-0000000000ff";
 
 const VIEW = 1n << 6n;
@@ -57,6 +59,8 @@ export async function build(db: Client, ids: Record<Person, string>): Promise<vo
       ]);
     }
   }
+
+  await exec(`INSERT INTO servers (id, name, owner_id) VALUES ($1, 'sem ninguém', $2)`, [ORPHAN_SERVER, ids.owner]);
 
   let next = 0;
   const role = async (
