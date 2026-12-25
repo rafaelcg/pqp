@@ -12,9 +12,11 @@
 //!    (`57014`, the connection is fine). One second later we stop waiting for a
 //!    reply that is never coming and destroy the connection: handed back, the
 //!    next caller would read this one's answer.
-//! 4. **No prepared statements.** `query_typed` sends the text every time, as
-//!    node-postgres does, so a column added by the other process mid-deploy can
-//!    never fail us with "cached plan must not change result type".
+//! 4. **Each connection plans a statement once.** Our statements ask everything
+//!    in one go, and planning one costs Postgres more than running it. Only the
+//!    plan is kept, never a row: every answer is read from the tables as they
+//!    are. A new column cannot upset a plan, because every statement names its
+//!    columns. If one changes its type, Postgres says so, and we plan again.
 
 use std::fmt;
 use std::future::poll_fn;
@@ -44,7 +46,6 @@ const REPLY_GRACE: Duration = Duration::from_secs(1);
 /// Per statement at boot, whatever `PG_QUERY_TIMEOUT_MS` says.
 const VERIFY_TIMEOUT: Duration = Duration::from_secs(10);
 const CERTIFICATE_TIMEOUT: Duration = Duration::from_secs(5);
-const PROBE_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// One statement, written down once: what `verify` checks is what `query` runs.
 pub struct Statement {
@@ -181,12 +182,7 @@ impl Db {
             return Err(DbError::Unavailable);
         }
         let client = self.acquire().await?;
-        let typed: Vec<_> = params
-            .iter()
-            .copied()
-            .zip(statement.params.iter().cloned())
-            .collect();
-        let reply = client.query_typed(statement.sql, &typed);
+        let reply = run(&client, statement, params);
         let result = match self.reply_timeout {
             Some(bound) => match tokio::time::timeout(bound, reply).await {
                 Ok(result) => result,
@@ -287,31 +283,33 @@ impl Db {
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             ticks.tick().await;
-            if !self.breaker.wants_probe(Instant::now()) {
-                continue;
+            // The clock and the queue as they were before the probe, as in Node:
+            // the breaker counts from when it began to look.
+            let (now, waiting) = (Instant::now(), self.stats().waiting);
+            if self.breaker.wants_probe(now) {
+                let ok = self.probe(&mut probe).await;
+                self.breaker.observe(now, ok, waiting);
             }
-            let ok = self.probe(&mut probe).await;
-            self.breaker
-                .observe(Instant::now(), ok, self.stats().waiting);
         }
     }
 
+    /// `SELECT 1` on a connection of its own, opened if there is none, all
+    /// within the budget. The connection is kept only after an answer in time:
+    /// a late one would be read as the answer to the next probe.
     async fn probe(&self, slot: &mut Option<Client>) -> bool {
-        let client = match slot.take().filter(|client| !client.is_closed()) {
-            Some(client) => client,
-            None => match tokio::time::timeout(PROBE_CONNECT_TIMEOUT, self.dial()).await {
-                Ok(Ok(client)) => client,
-                _ => return false,
-            },
+        let kept = slot.take().filter(|client| !client.is_closed());
+        let ask = async {
+            let client = match kept {
+                Some(client) => client,
+                None => self.dial().await?,
+            };
+            client.simple_query("SELECT 1").await?;
+            Ok::<_, tokio_postgres::Error>(client)
         };
-        let answer = tokio::time::timeout(PROBE_BUDGET, client.simple_query("SELECT 1")).await;
-        // Kept only after an answer in time. A late one would be read as the
-        // answer to the next probe.
-        let ok = matches!(answer, Ok(Ok(_)));
-        if ok {
+        if let Ok(Ok(client)) = tokio::time::timeout(PROBE_BUDGET, ask).await {
             *slot = Some(client);
         }
-        ok
+        slot.is_some()
     }
 
     async fn dial(&self) -> Result<Client, tokio_postgres::Error> {
@@ -360,6 +358,26 @@ impl Db {
                 Ok(client)
             }
         }
+    }
+}
+
+async fn run(
+    client: &Object,
+    statement: &Statement,
+    params: &[&(dyn ToSql + Sync)],
+) -> Result<Vec<Row>, tokio_postgres::Error> {
+    let Statement {
+        sql, params: types, ..
+    } = statement;
+    let planned = client.prepare_typed_cached(sql, types).await?;
+    match client.query(&planned, params).await {
+        // "Cached plan must not change result type". It had not run.
+        Err(error) if error.code() == Some(&SqlState::FEATURE_NOT_SUPPORTED) => {
+            client.statement_cache.remove(sql, types);
+            let planned = client.prepare_typed_cached(sql, types).await?;
+            client.query(&planned, params).await
+        }
+        result => result,
     }
 }
 

@@ -32,7 +32,7 @@ use tokio::sync::Semaphore;
 
 use crate::forward::Nodes;
 use crate::routes::{self, Handler, Route};
-use crate::{identity, server_admin, shadow};
+use crate::{membership, server_admin, shadow};
 
 const READY_POSTGRES_TIMEOUT: Duration = Duration::from_secs(2);
 const READY_BUDGET: Bucket = Bucket {
@@ -445,8 +445,17 @@ async fn answer(app: &App, route: &Route, ask: &Ask, limits: Limits) -> Result<V
         .map_err(|_| Refusal::stranger("no-keys", unresolved()))?
         // Not a Clerk token we accept. It may still be a character's.
         .ok_or_else(|| Refusal::stranger("token", ApiError::Refused(401, "Unauthorized".into())))?;
-    let account = match identity::load(&app.db, &clerk_id).await {
-        Ok(Some(account)) => account,
+    let list = match route.handler {
+        Handler::Roles => &server_admin::ROLES,
+        Handler::Invites => &server_admin::INVITES,
+        Handler::Bans => &server_admin::BANS,
+    };
+    // An id that is not one is answered below, after the refusals that come
+    // first. Until then it is a server that nobody is in.
+    let server = routes::id(ask.params.first().map_or("", String::as_str));
+    let asked = membership::ask(&app.db, &clerk_id, server.as_ref().ok().copied(), list);
+    let (caller, rows) = match asked.await {
+        Ok(Some(found)) => found,
         // A valid token for an account Node has not created yet. Saying 401
         // would sign a new person out in the middle of signing up.
         Ok(None) => {
@@ -467,17 +476,17 @@ async fn answer(app: &App, route: &Route, ask: &Ask, limits: Limits) -> Result<V
         }
     };
 
-    take(&app.api, format!("user:{}", account.id))?;
-    if let Some(message) = account.age_gate.refusal() {
+    take(&app.api, format!("user:{}", caller.account.id))?;
+    if let Some(message) = caller.account.age_gate.refusal() {
         return Err(ApiError::forbidden(message).into());
     }
 
-    let id = |index: usize| routes::id(ask.params.get(index).map_or("", String::as_str));
-    let (db, user) = (&*app.db, account.id);
+    server?;
+    caller.may(list.needs)?;
     Ok(match route.handler {
-        Handler::Roles => encode(&server_admin::roles(db, user, id(0)?).await?),
-        Handler::Invites => encode(&server_admin::invites(db, user, id(0)?).await?),
-        Handler::Bans => encode(&server_admin::bans(db, user, id(0)?).await?),
+        Handler::Roles => encode(&server_admin::roles(&rows)),
+        Handler::Invites => encode(&server_admin::invites(&rows)),
+        Handler::Bans => encode(&server_admin::bans(&rows)),
     })
 }
 

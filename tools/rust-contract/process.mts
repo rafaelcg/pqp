@@ -50,6 +50,8 @@ export function send(port: number, one: Request): Promise<Answer> {
     });
     req.setTimeout(20_000, () => req.destroy(new Error(`timed out: ${path}`)));
     req.on("error", fail);
+    // Node leaves the length out for a DELETE, and then the body is not one.
+    if (one.body && !headers?.["transfer-encoding"]) req.setHeader("content-length", Buffer.byteLength(one.body));
     req.end(one.body);
   });
 }

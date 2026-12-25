@@ -92,6 +92,34 @@ async fn a_schema_that_does_not_fit_is_found_at_boot() {
     );
 }
 
+/// What Node's `schema.sql` can do under us while a deploy is half way.
+#[tokio::test]
+async fn a_table_that_changes_does_not_break_the_plans_we_kept() {
+    static READ: Statement = Statement {
+        name: "read",
+        sql: "SELECT n FROM pqp_plan_test",
+        params: &[],
+    };
+    let Some(db) = database(1, None) else { return };
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    let (other, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(connection);
+    let change = async |sql| other.batch_execute(sql).await.unwrap();
+    change(
+        "DROP TABLE IF EXISTS pqp_plan_test;
+         CREATE TABLE pqp_plan_test (n int); INSERT INTO pqp_plan_test VALUES (7)",
+    )
+    .await;
+    assert_eq!(db.query(&READ, &[]).await.unwrap()[0].get::<_, i32>(0), 7);
+    change("ALTER TABLE pqp_plan_test ADD COLUMN later text").await;
+    assert_eq!(db.query(&READ, &[]).await.unwrap()[0].get::<_, i32>(0), 7);
+    change("ALTER TABLE pqp_plan_test ALTER COLUMN n TYPE bigint").await;
+    assert_eq!(db.query(&READ, &[]).await.unwrap()[0].get::<_, i64>(0), 7);
+    change("DROP TABLE pqp_plan_test").await;
+}
+
 /// Port 1 answers nobody. The pool must not matter once the breaker is open.
 #[tokio::test]
 async fn an_absent_database_opens_the_breaker_and_then_costs_nothing() {

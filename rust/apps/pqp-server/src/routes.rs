@@ -5,7 +5,7 @@ use pqp_platform::error::ApiError;
 use pqp_platform::{bus, flags};
 use uuid::Uuid;
 
-use crate::{identity, membership, server_admin};
+use crate::server_admin;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Handler {
@@ -74,9 +74,11 @@ pub static ROUTES: [Route; 3] = [
 /// Every statement this build can run, checked against the schema at boot.
 pub fn statements() -> Vec<&'static Statement> {
     [
-        &identity::STATEMENTS[..],
-        &membership::STATEMENTS[..],
-        &server_admin::STATEMENTS[..],
+        &[
+            server_admin::ROLES.statement,
+            server_admin::INVITES.statement,
+            server_admin::BANS.statement,
+        ][..],
         &bus::STATEMENTS[..],
         &flags::STATEMENTS[..],
     ]

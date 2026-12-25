@@ -53,8 +53,47 @@ const mutants: Mutant[] = [
     what: "somebody outside the server can read its cargos",
     phase: "open",
     file: `${SERVER}/membership.rs`,
-    from: "JOIN server_members sm",
-    to: "LEFT JOIN server_members sm",
+    from: "JOIN server_members sm ON sm.server_id = s.id)",
+    to: "LEFT JOIN server_members sm ON FALSE)",
+  },
+  {
+    what: "the statement holds back a list from an administrator",
+    phase: "open",
+    file: `${SERVER}/membership.rs`,
+    from: "bit | permissions::ADMINISTRATOR",
+    to: "bit",
+  },
+  {
+    what: "a membership is remembered, and never dropped",
+    phase: "changed",
+    file: `${SERVER}/membership.rs`,
+    from: "        is_owner: row.get(3),\n        held: row.get::<_, Option<_>>(4).unwrap_or(0),",
+    to: `        is_owner: remembered(format!("{clerk_id} {server:?} {any_of}"), row).0,
+        held: remembered(format!("{clerk_id} {server:?} {any_of}"), row).1.unwrap_or(0),
+    };
+    type Kept = Vec<(String, (Option<bool>, Option<i64>))>;
+    fn remembered(key: String, row: &Row) -> (Option<bool>, Option<i64>) {
+        static KEPT: std::sync::Mutex<Kept> = std::sync::Mutex::new(Vec::new());
+        let mut kept = KEPT.lock().unwrap();
+        if let Some((_, old)) = kept.iter().find(|(one, _)| *one == key) {
+            return *old;
+        }
+        kept.push((key, (row.get(3), row.get(4))));
+        (row.get(3), row.get(4))`,
+  },
+  {
+    what: "the breaker never opens",
+    phase: "outage",
+    file: `${PLATFORM}/breaker.rs`,
+    from: "if too_long(core.queue_bad_since) || too_long(core.probe_bad_since) {",
+    to: "if false && (too_long(core.queue_bad_since) || too_long(core.probe_bad_since)) {",
+  },
+  {
+    what: "the breaker never closes",
+    phase: "outage",
+    file: `${PLATFORM}/breaker.rs`,
+    from: "if core.good_trials >= SUCCESSES_TO_CLOSE {",
+    to: "if core.good_trials > SUCCESSES_TO_CLOSE + 1_000 {",
   },
   {
     what: "the wrong permission opens the ban list",
@@ -74,8 +113,8 @@ const mutants: Mutant[] = [
     what: "an account that never confirmed its age gets in",
     phase: "open",
     file: `${SERVER}/identity.rs`,
-    from: "(false, _) => AgeGate::Pending",
-    to: "(false, _) => AgeGate::Passed",
+    from: "(false, _) => Self::Pending",
+    to: "(false, _) => Self::Passed",
   },
   {
     what: "timestamps keep their microseconds",

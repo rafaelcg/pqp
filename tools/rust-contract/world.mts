@@ -140,3 +140,32 @@ export async function build(db: Client, ids: Record<Person, string>): Promise<vo
     );
   }
 }
+
+/** A server of its own for `changed` to take apart. Answers with its cargos. */
+export async function buildChanging(db: Client, ids: Record<Person, string>, server: string) {
+  await db.query(`INSERT INTO servers (id, name, owner_id) VALUES ($1, 'muda', $2)`, [server, ids.owner]);
+  for (const who of ["owner", "admin", "manager", "banner", "stacked", "member"] as const) {
+    const rank = who === "owner" || who === "admin" ? who : "member";
+    await db.query(`INSERT INTO server_members (server_id, user_id, role) VALUES ($1, $2, $3)`, [server, ids[who], rank]);
+  }
+  const cargo = async (name: string, permissions: bigint, position: number, key: string | null, to: Person | null) => {
+    const { rows } = await db.query(
+      `INSERT INTO roles (server_id, name, permissions, position, is_everyone, system_key)
+       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+      [server, name, permissions.toString(), position, key === "everyone", key],
+    );
+    const id: string = rows[0].id;
+    if (to) await db.query(`INSERT INTO member_roles (server_id, user_id, role_id) VALUES ($1, $2, $3)`, [server, ids[to], id]);
+    return id;
+  };
+  await cargo("everyone", BITS.everyone, 0, "everyone", null);
+  await cargo("Admin", BITS.administrator, 9, "admin", "admin");
+  await cargo("Porteiro", BITS.banMembers, 2, null, "banner");
+  const manager = await cargo("Gerência", BITS.manageServer, 3, null, "manager");
+  await db.query(`INSERT INTO server_invites (server_id, code, created_by) VALUES ($1, $2, $3)`, [
+    server,
+    `muda-${server.slice(-2)}`,
+    ids.owner,
+  ]);
+  return { manager };
+}

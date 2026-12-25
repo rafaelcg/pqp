@@ -16,9 +16,10 @@
  * says it serves with no 200 case, or with no refusal case, is a failure too.
  *
  * The phases: `open` (dev bypass, permissions, odd rows), `forward` (what Rust
- * hands to Node), `switch` (its flags and the shadow), `strict` (real signed
- * tokens, CORS list, rate limits), `outage` (Postgres cut off and given back),
- * `drain` (SIGTERM). `--only open,strict` picks some.
+ * hands to Node), `switch` (its flags and the shadow), `changed` (somebody is
+ * demoted, kicked or banned through Node, and Rust is asked at once), `strict`
+ * (real signed tokens, CORS list, rate limits), `outage` (Postgres cut off, then
+ * silent, and given back), `drain` (SIGTERM). `--only open,strict` picks some.
  *
  * To see it fail on purpose: `node tools/rust-contract/mutants.mts`.
  */
@@ -53,13 +54,13 @@ import {
   type Answer,
   type Api,
 } from "./process.mts";
-import { build, CAST, EMPTY_SERVER, NO_SERVER, SERVER, type Person } from "./world.mts";
+import { build, buildChanging, CAST, EMPTY_SERVER, NO_SERVER, SERVER, type Person } from "./world.mts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const { Client } = createRequire(join(REPO, "server/package.json"))("pg") as typeof import("pg");
 
 const flag = process.argv.indexOf("--only");
-const PHASES = flag > 0 ? process.argv[flag + 1]!.split(",") : ["open", "forward", "switch", "strict", "outage", "drain"];
+const PHASES = flag > 0 ? process.argv[flag + 1]!.split(",") : ["open", "forward", "switch", "changed", "strict", "outage", "drain"];
 const VERBOSE = process.argv.includes("--verbose");
 
 if (!process.env.HARNESS_PG_URL) {
@@ -138,13 +139,8 @@ interface Pair {
 /** Whatever else has to be closed, however a phase ends. */
 const closers: (() => void)[] = [];
 
-async function startPair(
-  databaseUrl: string,
-  clerkUrl: string,
-  extra: Record<string, string>,
-  forRust: (node: Api) => Record<string, string> = () => ({}),
-): Promise<Pair> {
-  const env = {
+function environment(databaseUrl: string, extra: Record<string, string>): Record<string, string> {
+  return {
     ...blankedDotenv(),
     NODE_ENV: "development",
     // The bypass signs anybody in: never on an interface the LAN can reach.
@@ -155,13 +151,24 @@ async function startPair(
     PG_POOL_MAX: "5",
     ...extra,
   };
-  const node = await start("node", "node", ["--import", join(HERE, "clerk-preload.mjs"), "dist/index.js"], {
-    ...env,
+}
+
+const startNode = (databaseUrl: string, clerkUrl: string, extra: Record<string, string>) =>
+  start("node", "node", ["--import", join(HERE, "clerk-preload.mjs"), "dist/index.js"], {
+    ...environment(databaseUrl, extra),
     DEV_SEED: "false",
     WORKER_MODE: "api",
     CONTRACT_CLERK_URL: clerkUrl,
   });
-  const rust = await start("rust", RUST_BIN, [], { ...env, CLERK_API_URL: clerkUrl, ...forRust(node) });
+
+async function startPair(
+  databaseUrl: string,
+  clerkUrl: string,
+  extra: Record<string, string>,
+  forRust: (node: Api) => Record<string, string> = () => ({}),
+): Promise<Pair> {
+  const node = await startNode(databaseUrl, clerkUrl, extra);
+  const rust = await start("rust", RUST_BIN, [], { ...environment(databaseUrl, extra), CLERK_API_URL: clerkUrl, ...forRust(node) });
   return { node, rust };
 }
 
@@ -300,6 +307,97 @@ async function switches(url: string, clerkUrl: string, db: import("pg").Client):
   await stop(pair);
 }
 
+/**
+ * What somebody may do is changed through one Node, and Rust is the first to be
+ * asked about it. Then that Node, and then the other one, which only knows when
+ * the bus has told it. Nobody warms anything up again in between.
+ */
+async function changed(url: string, clerkUrl: string, db: import("pg").Client, ids: Record<Person, string>) {
+  const shared = { DEV_AUTH_BYPASS: "true", CLUSTER_BUS: "postgres" };
+  const pair = await startPair(url, clerkUrl, shared);
+  const sibling = await startNode(url, clerkUrl, shared);
+  const writers = [
+    { writer: pair.node, other: sibling, server: "5e000000-0000-4000-8000-0000000000c1" },
+    { writer: sibling, other: pair.node, server: "5e000000-0000-4000-8000-0000000000c2" },
+  ];
+  let slowest = 0;
+  for (const [turn, { writer, other, server }] of writers.entries()) {
+    const cargos = await buildChanging(db, ids, server);
+    const asks: [Person, "roles" | "invites" | "bans"][] = [
+      ["owner", "bans"],
+      ["admin", "invites"],
+      ["admin", "roles"],
+      ["manager", "invites"],
+      ["member", "roles"],
+      ["banner", "roles"],
+      ["banner", "bans"],
+      ["stacked", "invites"],
+    ];
+    const look = async (after: string, now: Record<string, number>) => {
+      for (const [who, list] of asks) {
+        const one: Case = {
+          name: `changed, by node ${turn + 1}: ${after}: ${list} as ${who}`,
+          path: `/api/servers/${server}/${list}`,
+          headers: { authorization: `Bearer ${devToken(who)}` },
+          status: now[`${who} ${list}`] ?? 200,
+        };
+        const rust = await send(pair.rust.port, one);
+        const node = await send(writer.port, one);
+        record(one, differences(one, node, rust));
+        const from = performance.now();
+        let late = await send(other.port, one);
+        while (late.status !== node.status && performance.now() - from < 5_000) {
+          await sleep(5);
+          late = await send(other.port, one);
+        }
+        slowest = Math.max(slowest, performance.now() - from);
+        record({ ...one, name: `${one.name}, the other node` }, differences(one, late, rust));
+      }
+    };
+    const write = async (who: Person, method: string, path: string, body?: unknown) => {
+      const headers = { authorization: `Bearer ${devToken(who)}`, "content-type": "application/json" };
+      const answer = await send(writer.port, { method, path, headers, body: body && JSON.stringify(body) });
+      if (answer.status >= 300) throw new Error(`${method} ${path}: ${answer.status} ${answer.body}`);
+    };
+    const here = `/api/servers/${server}`;
+    const now: Record<string, number> = { "stacked invites": 403 };
+    await look("before", now);
+    await write("owner", "PATCH", `${here}/members/${ids.admin}`, { role: "member" });
+    await look("an admin is demoted", Object.assign(now, { "admin invites": 403 }));
+    await write("owner", "DELETE", `${here}/members/${ids.manager}/roles/${cargos.manager}`);
+    await look("a cargo is taken away", Object.assign(now, { "manager invites": 403 }));
+    await write("owner", "DELETE", `${here}/members/${ids.member}`, { ban: false });
+    await look("a member is kicked", Object.assign(now, { "member roles": 404 }));
+    await write("owner", "POST", `${here}/bans`, { userId: ids.banner });
+    await look("a member is banned", Object.assign(now, { "banner roles": 404, "banner bans": 404 }));
+    await write("owner", "PATCH", here, { ownerId: ids.stacked });
+    await look("the server has another owner", Object.assign(now, { "stacked invites": 200 }));
+    // Handing a server over leaves an admin behind.
+    await write("stacked", "PATCH", `${here}/members/${ids.owner}`, { role: "member" });
+    await look("who owned it is demoted", Object.assign(now, { "owner bans": 403 }));
+    await write("stacked", "DELETE", here);
+    const gone = Object.fromEntries(asks.map(([who, list]) => [`${who} ${list}`, 404]));
+    await look("the server is deleted", gone);
+  }
+  // Rust has nobody to hand an account it does not know to, here, and says so.
+  const { rows } = await db.query(`SELECT username || '#' || discriminator AS tag FROM users WHERE id = $1`, [ids.manager]);
+  const headers = { authorization: `Bearer ${devToken("manager")}`, "content-type": "application/json" };
+  const roles = { path: `/api/servers/${SERVER}/roles`, headers };
+  const before = await send(pair.rust.port, roles);
+  const body = JSON.stringify({ confirm: rows[0].tag });
+  const deleted = await send(pair.node.port, { method: "DELETE", path: "/api/me", headers, body });
+  const after = await send(pair.rust.port, roles);
+  record(
+    { name: "changed: an account is deleted", status: 503, ...roles },
+    before.status === 200 && deleted.status < 300 && after.status === 503
+      ? []
+      : [`before ${before.status}, deleting ${deleted.status} ${deleted.body}, after ${after.status}`],
+  );
+  console.log(`  the other node was never more than ${Math.ceil(slowest)} ms behind`);
+  sibling.child.kill("SIGKILL");
+  await stop(pair);
+}
+
 async function strict(url: string, clerkUrl: string, db: import("pg").Client): Promise<void> {
   const pair = await startPair(url, clerkUrl, {
     CORS_ALLOWED_ORIGINS: "https://pqp.gg, https://app.pqp.gg/",
@@ -338,19 +436,35 @@ async function outage(url: string, clerkUrl: string): Promise<void> {
     headers: { authorization: `Bearer ${devToken("owner")}` },
     status: 503,
   };
-  const both = async (status: number, body: string) => {
-    const answers = await Promise.all([send(pair.node.port, read), send(pair.rust.port, read)]);
-    return answers.every((answer) => answer.status === status && answer.body.includes(body));
+  /** A breaker that never moves is a difference, and not a harness that fell over. */
+  const both = async (name: string, status: number, body: string) => {
+    const waits = [pair.node, pair.rust].map(async (api) => {
+      const from = performance.now();
+      const there = async () => {
+        const answer = await send(api.port, read).catch(() => null);
+        return answer?.status === status && answer.body.includes(body);
+      };
+      const arrived = await until(name, 45_000, there).then(() => true, () => false);
+      return { api, arrived, seconds: ((performance.now() - from) / 1000).toFixed(1) };
+    });
+    const all = await Promise.all(waits);
+    console.log(`  ${name}: ${all.map((one) => `${one.api.name} ${one.seconds} s`).join(", ")}`);
+    const never = all.filter((one) => !one.arrived).map((one) => `${one.api.name} never did`);
+    record({ ...read, name: `outage: ${name}` }, never);
+    return never.length === 0;
   };
   await compare(pair, { ...read, name: "outage: before", status: 200 });
-  relay.set("cut");
-  await until("both breakers to open", 30_000, () => both(503, "database_unavailable"));
-  await compare(pair, read);
-  await compare(pair, { ...HEALTH, name: "outage: /health stays green" });
-  await compare(pair, { ...READY, name: "outage: /ready goes red", status: 503 }, steadyReady);
-  relay.set("up");
-  await until("both breakers to close", 30_000, () => both(200, "bans"));
-  await compare(pair, { ...read, name: "outage: after", status: 200 });
+  // Refused at once, and then a network that swallows everything.
+  for (const how of ["cut", "silent"] as const) {
+    relay.set(how);
+    if (!(await both(`${how}: the breaker opens`, 503, "database_unavailable"))) break;
+    await compare(pair, { ...read, name: `outage, ${how}: refused at once` });
+    await compare(pair, { ...HEALTH, name: `outage, ${how}: /health stays green` });
+    await compare(pair, { ...READY, name: `outage, ${how}: /ready goes red`, status: 503 }, steadyReady);
+    relay.set("up");
+    if (!(await both(`${how}: the breaker closes`, 200, "bans"))) break;
+    await compare(pair, { ...read, name: `outage, ${how}: after`, status: 200 });
+  }
   await stop(pair);
 }
 
@@ -417,6 +531,7 @@ try {
     open: () => open(url, clerk.url),
     forward: () => forward(url, clerk.url),
     switch: () => switches(url, clerk.url, db),
+    changed: () => changed(url, clerk.url, db, ids),
     strict: () => strict(url, clerk.url, db),
     outage: () => outage(url, clerk.url),
     drain: () => drain(url, clerk.url),
