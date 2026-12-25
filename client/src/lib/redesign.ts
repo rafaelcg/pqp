@@ -24,10 +24,24 @@ import { isPqpLookUnlocked } from "@/lib/pqp-look";
  *    layout too, unless the person turned it off on this device
  *    (`pqp-redesign` = "off").
  *
+ * THE FLAG'S ANSWER ARRIVES LATE, after sign-in, and a layout that changes
+ * under somebody is a jump. So the last answer is kept on the device
+ * (`pqp-redesign-flag`) and the next load draws with it from the first frame.
+ * `answerRedesignFlag` takes a new answer:
+ *
+ * - while the boot shell is still up it applies at once;
+ * - once the app is on screen it is only kept, and the next load has it. So a
+ *   flip of the flag, on or off, never moves an open page.
+ *
+ * A device with no answer yet (`useRedesignUnsettled`) gets a boot screen that
+ * is neither layout, and the app waits behind it for the answer, two seconds at
+ * most (`SETTLE_MAX_MS` in `lib/hint-config.ts`). The flag is for `/app` only
+ * (`enterRedesignScope`): public pages never followed it.
+ *
  * With the flag off every other look keeps its normal layout. A `pqp-redesign`
  * stored by an older build decides nothing then, so it can hold nobody in new
  * shapes with old colours, or the reverse. The boot script in `index.html`
- * repeats rules 1 and 2.
+ * repeats the three rules, the third from the kept answer.
  *
  * THE SWITCH (`setRedesignChoice`: the rail's palette button, Settings > Beta)
  * moves between `pqp` (novo) and the look used before it. Only where the flag
@@ -45,11 +59,34 @@ import { isPqpLookUnlocked } from "@/lib/pqp-look";
  */
 
 export const REDESIGN_STORAGE_KEY = "pqp-redesign";
+/** The flag's last answer on this device: "1", "0", or absent if never asked. */
+export const REDESIGN_FLAG_KEY = "pqp-redesign-flag";
 const URL_PARAM = "redesign";
 
 type Choice = "on" | "off" | null;
 
-let flagDefault = false;
+function readKeptFlag(): boolean | null {
+  try {
+    const raw = localStorage.getItem(REDESIGN_FLAG_KEY);
+    return raw === "1" ? true : raw === "0" ? false : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `/app` and everything under it. Lockstep with the script in `index.html`. */
+export function isRedesignScope(pathname: string): boolean {
+  return pathname === "/app" || pathname.startsWith("/app/");
+}
+
+function inScope(): boolean {
+  return typeof window !== "undefined" && isRedesignScope(window.location?.pathname ?? "");
+}
+
+/** The flag as this page draws it. */
+let flagDefault = inScope() && readKeptFlag() === true;
+/** The app itself, not its boot shell, has been on screen since `/app` opened. */
+let appDrawn = false;
 const listeners = new Set<() => void>();
 
 /** The look that brings the redesign with it (rule 2 above). */
@@ -172,7 +209,59 @@ export function setRedesignPreview(on: boolean): void {
   changed();
 }
 
-/** The runtime flag's answer, from `GET /api/onboarding/config`. */
+/**
+ * `/app` opened: draw with the kept answer. The returned teardown is for
+ * leaving it, for a public page in the same tab.
+ */
+export function enterRedesignScope(): () => void {
+  appDrawn = false;
+  setRedesignFlag(readKeptFlag() === true);
+  return () => {
+    appDrawn = false;
+    setRedesignFlag(false);
+  };
+}
+
+/** The app replaced its boot shell: from here the layout holds still. */
+export function markRedesignAppDrawn(): void {
+  appDrawn = true;
+}
+
+/** The flag's answer from `GET /api/onboarding/config`. See the top. */
+export function answerRedesignFlag(on: boolean): void {
+  const first = readKeptFlag() === null;
+  try {
+    localStorage.setItem(REDESIGN_FLAG_KEY, on ? "1" : "0");
+  } catch {
+    // Not kept: the next load is a first one again.
+  }
+  if (!appDrawn) {
+    setRedesignFlag(on);
+  }
+  if (first) {
+    changed();
+  }
+}
+
+/** Whether nothing on this device can say yet which layout to draw. */
+export function isRedesignUnsettled(): boolean {
+  return (
+    // The public pages share the loading shell and never have the layout.
+    inScope() &&
+    !appDrawn &&
+    !flagDefault &&
+    readUrlOverride() === null &&
+    !lookBringsRedesign() &&
+    readRedesignChoice() !== "off" &&
+    readKeptFlag() === null
+  );
+}
+
+export function useRedesignUnsettled(): boolean {
+  return useSyncExternalStore(subscribe, isRedesignUnsettled, () => false);
+}
+
+/** Sets what this page draws, now. The app goes through `answerRedesignFlag`. */
 export function setRedesignFlag(on: boolean): void {
   if (on === flagDefault) {
     return;
@@ -251,6 +340,7 @@ export function useRedesignSwitchKind(): RedesignSwitchKind {
 /** Test seam. */
 export function resetRedesignForTests(): void {
   flagDefault = false;
+  appDrawn = false;
   urlOverride = null;
   readSearch = "";
   listeners.clear();

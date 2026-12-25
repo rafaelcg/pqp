@@ -25,6 +25,7 @@ import {
   BootShellHold,
   BootShellHost,
 } from "./components/layout/app-loading-shell";
+import { enterRedesignScope, isRedesignScope } from "@/lib/redesign";
 import { DesktopDeepLinkBridge } from "./components/desktop-bridge";
 import { ErrorBoundary } from "./components/error-boundary";
 import { DesktopTitleBar } from "./components/layout/desktop-title-bar";
@@ -298,6 +299,9 @@ function PublicBauPostRoute() {
 // The host keeps one boot shell mounted from the chunk loading below to the
 // app's own bootstrap (see `BootShellHost`), so the stages read as one screen.
 function AppRoutes({ devBypass = false }: { devBypass?: boolean }) {
+  // Above the Suspense boundary, so the app's own chunk loads in its layout.
+  const inApp = isRedesignScope(useLocation().pathname);
+  useLayoutEffect(() => (inApp ? enterRedesignScope() : undefined), [inApp]);
   return (
     <BootShellHost>
       <AppRouteTable devBypass={devBypass} />

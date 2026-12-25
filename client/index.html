@@ -171,8 +171,9 @@
       The redesign toggle (client/src/lib/redesign.ts), before the first paint
       for the same reason as the theme above. `?redesign=1|0` wins, then the
       look: "pqp" always has the redesign (the script above has already set
-      it), and nothing stored can part the two. The runtime flag is only known once
-      the app has asked the API, so a flag-only rollout applies a moment later.
+      it), and nothing stored can part the two. Then the runtime flag, in /app only:
+      the API answers too late for a first paint, so this is its last answer on
+      this device (`pqp-redesign-flag`), unless the person turned it off here.
     -->
     <script>
       try {
@@ -182,7 +183,10 @@
             ? true
             : param === "0" || param === "off"
               ? false
-              : document.documentElement.dataset.appearance === "pqp";
+              : document.documentElement.dataset.appearance === "pqp" ||
+                (/^\/app(\/|$)/.test(location.pathname) &&
+                  localStorage.getItem("pqp-redesign-flag") === "1" &&
+                  localStorage.getItem("pqp-redesign") !== "off");
         if (on) {
           document.documentElement.dataset.redesign = "";
         }

@@ -938,6 +938,15 @@ page opened with `?redesign=1`, or a browser unlocked by hand with the key the
 localStorage.setItem("pqp:look-preview", "1")   // then reopen Settings
 ```
 
+**When a flip shows.** The answer arrives after sign-in, so every load used to
+draw the old layout first and swap. Now the device keeps the last answer
+(`pqp-redesign-flag`) and the boot script draws with it, in `/app` only. A flip,
+on or off, reaches a person on their next load: if the answer arrives while the
+loading screen is up it applies there, otherwise it is kept for the load after.
+An open page never changes layout under somebody, so to undo a bad flip turn the
+flag off and reload. A device with no kept answer gets a loading screen that is
+neither layout and waits for the answer, two seconds at most.
+
 Do not turn it on until the redesign has shipped. Merging the change that adds
 it restarts the API (`restarts-api`): it touches `server/`.
 

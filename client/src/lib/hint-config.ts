@@ -3,7 +3,7 @@ import { apiFetch } from "@/lib/api";
 import { onConfigRefresh } from "@/lib/config-refresh";
 import { hintDietFromConfig, setHintDiet } from "@/lib/hint-diet";
 import { hintBudgetFromConfig, setHintBudget } from "@/lib/hint-quiet";
-import { redesignFromConfig, setRedesignFlag } from "@/lib/redesign";
+import { answerRedesignFlag, redesignFromConfig } from "@/lib/redesign";
 
 /**
  * The two hint switches, `hint_diet` and `hint_budget` (both global, default
@@ -92,7 +92,7 @@ export async function loadHintConfig(
       setHintDiet(hintDietFromConfig(answer));
       setHintBudget(hintBudgetFromConfig(answer));
       // The same route carries the new look's default (`lib/redesign.ts`).
-      setRedesignFlag(redesignFromConfig(answer));
+      answerRedesignFlag(redesignFromConfig(answer));
     }
   } catch {
     // An older API (404) or a blip: keep the last answer.
@@ -126,7 +126,8 @@ export function startHintConfig(): () => void {
     applied = asked;
     setHintDiet(false);
     setHintBudget(false);
-    setRedesignFlag(false);
+    // Not the redesign: that flag is global, not an account's, and dropping it
+    // here would swap the layout under whoever signs out or changes account.
   };
 }
 

@@ -3,8 +3,8 @@ import { act, lazy, Suspense, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it } from "vitest";
-import { resetRedesignForTests, setRedesignFlag } from "@/lib/redesign";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { REDESIGN_FLAG_KEY, answerRedesignFlag, resetRedesignForTests, setRedesignFlag } from "@/lib/redesign";
 import {
   AppBootstrapError,
   AppLoadingShell,
@@ -17,6 +17,9 @@ import {
 
 let root: Root | null = null;
 let frame: HTMLElement | null = null;
+
+// A device that has been told the flag is off, unless a test says otherwise.
+beforeEach(() => localStorage.setItem(REDESIGN_FLAG_KEY, "0"));
 
 afterEach(() => {
   act(() => root?.unmount());
@@ -76,6 +79,25 @@ describe("AppLoadingShell", () => {
     expect(card.split(" ")).toEqual(expect.arrayContaining(["redesign:w-44", "redesign:h-32"]));
     expect(html).toContain('aria-label="Loading…"');
     expect(html.match(/data-boot-label=""/g)).toHaveLength(1);
+  });
+});
+
+describe("a device never told which layout is on", () => {
+  it("draws neither, through the one hosted shell, then the one it is told", async () => {
+    localStorage.removeItem(REDESIGN_FLAG_KEY);
+    window.history.replaceState(null, "", "/app");
+    const el = await mountShell(
+      <BootShellHost>
+        <BootShellHold label="Entrando…" />
+      </BootShellHost>,
+    );
+    expect(el.querySelectorAll('[role="status"]')).toHaveLength(1);
+    expect(el.querySelector("[data-boot-neutral]")).not.toBeNull();
+    expect(el.querySelector("[data-frame]")).toBeNull();
+    act(() => answerRedesignFlag(true));
+    expect(el.querySelector("[data-boot-neutral]")).toBeNull();
+    expect(el.querySelectorAll('[data-frame="rail"]')).toHaveLength(1);
+    window.history.replaceState(null, "", "/");
   });
 });
 
