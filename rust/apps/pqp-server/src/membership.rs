@@ -22,6 +22,8 @@ use crate::identity::{Account, AgeGate};
 
 /// A list of one server's rows. `$1` is the caller's Clerk id, `$2` the server.
 /// The caller comes first in every row, and is there even when no list is.
+/// An account whose deletion has begun is nobody here: whether it may still be
+/// let in is Node's to say.
 macro_rules! gated {
     ($columns:literal FROM $table:literal ORDER BY $order:literal) => {
         concat!(
@@ -31,7 +33,7 @@ macro_rules! gated {
                  FROM users u
                  LEFT JOIN (servers s JOIN server_members sm ON sm.server_id = s.id)
                    ON s.id = $2 AND sm.user_id = u.id
-                WHERE u.clerk_id = $1
+                WHERE u.clerk_id = $1 AND u.deletion_started_at IS NULL
              ), caller AS MATERIALIZED (
                SELECT person.*,
                       CASE WHEN is_owner IS NOT NULL AND $3::bigint <> 0 THEN (
@@ -79,7 +81,7 @@ pub struct Caller {
     held: Permissions,
 }
 
-/// The caller, if Node has created their account, and the rows of the list.
+/// The caller, if Node has created their account and is not deleting it, and the rows of the list.
 pub async fn ask(
     db: &Db,
     clerk_id: &str,

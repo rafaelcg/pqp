@@ -472,6 +472,16 @@ async function changed(url: string, clerkUrl: string, db: import("pg").Client, i
   const headers = { authorization: `Bearer ${devToken("manager")}`, "content-type": "application/json" };
   const roles = { path: `/api/servers/${SERVER}/roles`, headers };
   const before = await send(pair.rust.port, roles);
+  const stamp = (value: string) =>
+    db.query(`UPDATE users SET deletion_started_at = ${value} WHERE id = $1`, [ids.manager]);
+  await stamp("NOW()");
+  const leaving = await send(pair.rust.port, roles);
+  await stamp("NULL");
+  const stayed = await send(pair.rust.port, roles);
+  record(
+    { name: "changed: an account whose deletion has begun", status: 503, ...roles },
+    leaving.status === 503 && stayed.status === 200 ? [] : [`during ${leaving.status}, called off ${stayed.status}`],
+  );
   const body = JSON.stringify({ confirm: rows[0].tag });
   const deleted = await send(pair.node.port, { method: "DELETE", path: "/api/me", headers, body });
   const after = await send(pair.rust.port, roles);
