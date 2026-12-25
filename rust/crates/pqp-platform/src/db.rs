@@ -201,6 +201,47 @@ impl Db {
         })
     }
 
+    /// Asks on a connection of its own, kept in `line` for the next time. For a
+    /// question that has to get through while every pooled connection is stuck,
+    /// so the breaker, which speaks for the pool, is not consulted either.
+    pub async fn query_alone(
+        &self,
+        line: &mut Option<Client>,
+        statement: &'static Statement,
+        params: &[&(dyn ToSql + Sync)],
+        budget: Duration,
+    ) -> Result<Vec<Row>, DbError> {
+        // Taken out first: after a failure, or a reply that is late, it is gone.
+        let kept = line.take().filter(|client| !client.is_closed());
+        let ask = async {
+            let client = match kept {
+                Some(client) => client,
+                None => self
+                    .dial()
+                    .await
+                    .map_err(|error| DbError::Connect(error.to_string()))?,
+            };
+            let typed: Vec<_> = params
+                .iter()
+                .copied()
+                .zip(statement.params.iter().cloned())
+                .collect();
+            let rows = client
+                .query_typed(statement.sql, &typed)
+                .await
+                .map_err(|error| DbError::Query(statement.name, error))?;
+            Ok((client, rows))
+        };
+        match tokio::time::timeout(budget, ask).await {
+            Ok(Ok((client, rows))) => {
+                *line = Some(client);
+                Ok(rows)
+            }
+            Ok(Err(error)) => Err(error),
+            Err(_) => Err(DbError::NoReply(statement.name)),
+        }
+    }
+
     async fn acquire(&self) -> Result<Object, DbError> {
         // The pool bounds waiting and connecting separately; a caller waits
         // for the sum, and ten seconds is the promise.

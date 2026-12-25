@@ -11,12 +11,14 @@ none of them.
 
 ## If something is wrong
 
-Fastest first. Each one alone is enough to send people back to Node.
+Each one alone is enough to send people back to Node. **If Rust hangs or is slow,
+or if you are not sure, start with `docker stop`:** it needs nothing from Rust or
+from the database. If answers are wrong but quick, start with the switch.
 
 | What | How | Takes |
 |---|---|---|
-| Rust stops answering | dashboard, controles, interruptores: `rust_server_settings` off, and off for any server that has its own value | under a second, 10 s at worst |
-| Rust is out of the way | `ssh pqp@<ip> 'docker stop pqp-api-rust-1'` (check the name with `docker ps`) | at once, Caddy asks Node |
+| Rust is out of the way | `ssh pqp@<ip> 'docker stop --time 5 pqp-api-rust-1'` (check the name with `docker ps`). It stays stopped until the next deploy, or `docker start` | 5 s at most, then Caddy asks Node |
+| Rust stops answering | dashboard, controles, interruptores: `rust_server_settings` off, and off for any server that has its own value. Works with Rust's connections all stuck; not while Postgres itself is away, when the last value stands | under a second, 12 s at worst |
 | The route is as before | step 3's undo | 30 s later, open sockets reconnect once |
 
 If Rust is down, hanging or failing, Caddy and Rust already hand the request to
@@ -26,7 +28,7 @@ Node. These are for a wrong answer, or for peace of mind.
 
 1. The pull requests are merged and the ordinary deploy went through.
 2. `ssh pqp@<ip> 'curl -sS http://127.0.0.1:3011/ready'` says `ok`.
-3. Connections: the Rust server adds 10 at most. `docs/DB_RUNBOOK.md` §3 has the
+3. Connections: the Rust server adds 11 at most. `docs/DB_RUNBOOK.md` §3 has the
    budget.
 
 ## 1. The database's certificate

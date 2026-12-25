@@ -5,17 +5,27 @@
 //! lookup and never waits; the rows are read again every
 //! `FEATURE_FLAGS_TTL_MS`, and at once when the bus says that one changed.
 //! While Postgres is away the last answer stands.
+//!
+//! They are read on a connection of their own. These are the switches somebody
+//! reaches for when things are stuck, and requests that hold every pooled
+//! connection must not be able to hold the switch as well.
 
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
-use tokio::sync::Notify;
+use tokio::sync::{Mutex, Notify};
+use tokio_postgres::Client;
 use tokio_postgres::types::Type;
 use uuid::Uuid;
 
 use crate::db::{Db, DbError, Statement};
+
+/// For one reading, a new connection included.
+const BUDGET: Duration = Duration::from_secs(2);
+/// After a reading that failed, instead of the whole interval.
+const RETRY: Duration = Duration::from_secs(1);
 
 static ROWS: Statement = Statement {
     name: "flags.rows",
@@ -37,6 +47,7 @@ pub struct Flags {
     loaded: RwLock<Option<Instant>>,
     changed: Notify,
     every: Duration,
+    line: Mutex<Option<Client>>,
 }
 
 impl Flags {
@@ -57,6 +68,7 @@ impl Flags {
             loaded: RwLock::default(),
             changed: Notify::new(),
             every,
+            line: Mutex::default(),
         }
     }
 
@@ -76,7 +88,10 @@ impl Flags {
     }
 
     pub async fn load(&self, db: &Db) -> Result<(), DbError> {
-        let rows = db.query(&ROWS, &[&self.keys]).await?;
+        let mut line = self.line.lock().await;
+        let rows = db
+            .query_alone(&mut line, &ROWS, &[&self.keys], BUDGET)
+            .await?;
         let next = rows
             .iter()
             .map(|row| ((row.get(0), row.get(1)), row.get(2)))
@@ -89,7 +104,12 @@ impl Flags {
     pub async fn watch(&self, db: &Db) {
         let mut failing = false;
         loop {
-            let _ = tokio::time::timeout(self.every, self.changed.notified()).await;
+            let pause = if failing {
+                RETRY.min(self.every)
+            } else {
+                self.every
+            };
+            let _ = tokio::time::timeout(pause, self.changed.notified()).await;
             let result = self.load(db).await;
             if let Err(error) = &result
                 && !failing

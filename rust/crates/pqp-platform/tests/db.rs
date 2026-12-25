@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use pqp_platform::breaker::Breaker;
 use pqp_platform::config::{Database, Secret};
 use pqp_platform::db::{Db, DbError, Statement};
+use pqp_platform::flags::Flags;
 
 fn database(pool_max: usize, query_timeout: Option<Duration>) -> Option<Db> {
     let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
@@ -219,4 +220,80 @@ async fn a_reply_that_never_comes_costs_the_connection_and_not_the_pool() {
     db.query(&ONE, &[])
         .await
         .expect("a new connection, not the poisoned one");
+}
+
+/// The off switch is for the moment when everything is stuck.
+#[tokio::test]
+async fn a_flag_arrives_while_every_pooled_connection_is_stuck() {
+    const KEY: &str = "rust_test";
+    const SCHEMA: &str = "pqp_flags_test";
+    let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
+        return;
+    };
+    let mut through = url::Url::parse(&url).unwrap();
+    let path = format!("-c search_path={SCHEMA}");
+    through.query_pairs_mut().append_pair("options", &path);
+    let through = through.to_string().replace('+', "%20");
+    let settings = Database {
+        url: Secret::new(through.clone()),
+        tls: false,
+        ca: None,
+        pool_max: 8,
+        query_timeout: Some(Duration::from_secs(15)),
+    };
+    let db = Arc::new(Db::new(&settings, Arc::new(Breaker::new(true))).unwrap());
+    let (other, connection) = tokio_postgres::connect(&through, tokio_postgres::NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(connection);
+    let change = async |sql: &str| other.batch_execute(sql).await.unwrap();
+    change(&format!(
+        "DROP SCHEMA IF EXISTS {SCHEMA} CASCADE; CREATE SCHEMA {SCHEMA};
+         CREATE TABLE feature_flags (key text, enabled boolean);
+         CREATE TABLE feature_flag_overrides (key text, server_id uuid, enabled boolean);
+         CREATE TABLE stuck (n int);
+         INSERT INTO feature_flags VALUES ('{KEY}', true)"
+    ))
+    .await;
+    // Longer than the test: only the news can be what brings the change.
+    let flags = Arc::new(Flags::new(&[KEY], Duration::from_secs(600), |_| None));
+    flags.load(&db).await.unwrap();
+    assert!(flags.is_on(KEY, None));
+    let watching = tokio::spawn({
+        let (flags, db) = (flags.clone(), db.clone());
+        async move { flags.watch(&db).await }
+    });
+
+    static STUCK: Statement = Statement {
+        name: "stuck",
+        sql: "SELECT n FROM stuck",
+        params: &[],
+    };
+    change("BEGIN; LOCK TABLE stuck IN ACCESS EXCLUSIVE MODE").await;
+    for _ in 0..8 {
+        let db = db.clone();
+        tokio::spawn(async move { db.query(&STUCK, &[]).await.map(drop) });
+    }
+    while db.stats().in_use < 8 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let (switch, connection) = tokio_postgres::connect(&through, tokio_postgres::NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(connection);
+    let off = "UPDATE feature_flags SET enabled = false";
+    switch.batch_execute(off).await.unwrap();
+    flags.refresh();
+    let started = Instant::now();
+    while flags.is_on(KEY, None) && started.elapsed() < Duration::from_secs(4) {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let (arrived, took) = (!flags.is_on(KEY, None), started.elapsed());
+    let still_stuck = db.stats().in_use;
+    watching.abort();
+    change(&format!("ROLLBACK; DROP SCHEMA {SCHEMA} CASCADE")).await;
+    assert_eq!(still_stuck, 8, "nothing was stuck, so nothing was tried");
+    assert!(arrived && took < Duration::from_secs(1), "{took:?}");
 }

@@ -253,8 +253,8 @@ services:
       # Read by Alloy over the Docker bridge, like Caddy's :2020. Never add a
       # `ports:` line for it.
       - METRICS_LISTEN=0.0.0.0:9464
-      # On top of PG_POOL_MAX, which stays the Node replicas' own. Ten
-      # connections at most (pool, breaker probe, bus): docs/DB_RUNBOOK.md §3.
+      # On top of PG_POOL_MAX, which stays the Node replicas' own. Eleven
+      # connections at most (pool, breaker probe, bus, flags): docs/DB_RUNBOOK.md §3.
       - PG_POOL_MAX=${RUST_PG_POOL_MAX:-8}
       - DATABASE_URL
       - DATABASE_SSL
