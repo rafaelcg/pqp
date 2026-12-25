@@ -3,7 +3,6 @@
  * limit and all, with a real Node. In front of Node and of each side's Postgres
  * stands something that can be slow, and that counts.
  */
-import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";

@@ -266,7 +266,7 @@ function others(before: ReturnType<typeof clock>, ours = 0): number {
 }
 /** A process that cannot be read would cost nothing and weigh nothing, and pass. */
 function readable(used: Map<number, Used>, pids: number[]): void {
-  const lost = pids.filter((pid) => !(used.get(pid)?.rss! > 0));
+  const lost = pids.filter((pid) => !((used.get(pid)?.rss ?? 0) > 0));
   if (lost.length > 0) giveUp(`CPU and memory of process ${lost.join(", ")} could not be read`);
 }
 /** Other people's work on this laptop. Waits for it to calm down, and gives up rather than guess. */
