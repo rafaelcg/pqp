@@ -8,7 +8,7 @@ import {
   createAdmissionGate,
   type AdmissionStats,
 } from "../lib/admission.js";
-import { isDatabaseRefusing } from "../db.js";
+import { DatabaseUnavailableError, isDatabaseRefusing } from "../db.js";
 import { isEnabled } from "../lib/flags.js";
 import { logEvent, nextConnectionId } from "../lib/log.js";
 import { createRateLimiter, limitFromEnv } from "../lib/rate-limit.js";
@@ -185,6 +185,12 @@ export function resolveWsAuthConcurrency(
   const max = Number.isFinite(poolMax) && poolMax > 0 ? poolMax : 10;
   return Math.max(2, Math.floor(max / 4));
 }
+
+/**
+ * "Try again later" (1013). A blip to every client: each reconnects on its own
+ * backoff and none counts it as a refused sign-in, which is what 4401 means.
+ */
+export const TRY_AGAIN_LATER = 1013;
 
 /**
  * The longest a socket waits for a slot before it is let through anyway.
@@ -548,7 +554,20 @@ export function handleWsConnection(socket: WebSocket, remoteKey: string) {
     if (closed || socket.readyState !== 1) {
       return;
     }
-    const resolved = await resolveAuthUser(authHeader);
+    let resolved: Awaited<ReturnType<typeof resolveAuthUser>>;
+    try {
+      resolved = await resolveAuthUser(authHeader);
+    } catch (error) {
+      if (!(error instanceof DatabaseUnavailableError)) {
+        throw error;
+      }
+      // Refused because the database is, not because of who is asking. Left
+      // open, the socket would sit until the auth timeout closed it with 4401,
+      // which every client reads as a sign-in that is no longer good.
+      logEvent("ws.authDatabaseUnavailable", { connId });
+      socket.close(TRY_AGAIN_LATER, "Database unavailable");
+      return;
+    }
     if (!resolved) {
       logEvent("ws.authFail", { connId });
       socket.close(4401, "Unauthorized");

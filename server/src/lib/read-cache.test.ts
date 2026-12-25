@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  DatabaseUnavailableError,
+  forceDbBreakerStateForTests,
+  resetDbBreakerForTests,
+} from "../db.js";
+import {
   coalesce,
   invalidate,
   invalidateExact,
@@ -647,6 +652,65 @@ describe("read-cache", () => {
       // been the old TTL window. Because "pending" was never cached, this
       // is a fresh read of the real, current answer rather than a stale hit.
       expect(await readOn("instanceA")).toBe("passed");
+    });
+  });
+
+  // ------------------------------------------- while the database refuses
+
+  describe("while the breaker is refusing queries", () => {
+    const TTL = 60_000;
+
+    afterEach(() => {
+      resetDbBreakerForTests();
+      delete process.env.DB_BREAKER;
+    });
+
+    /** A load sent `ageMs` ago that has not come back, then the breaker opens. */
+    function stuckLoad(ageMs = 5_000) {
+      const gate = deferred<string>();
+      const leader = coalesce("k", TTL, () => gate.promise);
+      age(ageMs);
+      forceDbBreakerStateForTests("open");
+      return { gate, leader };
+    }
+
+    it("does not join a load that is already stuck, and leaves the load alone", async () => {
+      const { gate, leader } = stuckLoad();
+      const own = vi.fn(async () => "own");
+      await expect(coalesce("k", TTL, own)).rejects.toBeInstanceOf(DatabaseUnavailableError);
+      expect(own).not.toHaveBeenCalled();
+      gate.resolve("late");
+      await expect(leader).resolves.toBe("late");
+      await expect(coalesce("k", TTL, own)).resolves.toBe("late");
+    });
+
+    it("still joins a load too young to call stuck", async () => {
+      const { gate } = stuckLoad(500);
+      const joiner = coalesce("k", TTL, async () => "own");
+      gate.resolve("shared");
+      await expect(joiner).resolves.toBe("shared");
+    });
+
+    it("still joins with DB_BREAKER=off", async () => {
+      process.env.DB_BREAKER = "off";
+      const { gate } = stuckLoad();
+      const joiner = coalesce("k", TTL, async () => "own");
+      gate.resolve("shared");
+      await expect(joiner).resolves.toBe("shared");
+    });
+
+    it("serves a fresh and then a stale answer, a stuck refresh behind it or not", async () => {
+      await coalesce("k", TTL, async () => "held");
+      forceDbBreakerStateForTests("open");
+      const never = () => new Promise<string>(() => {});
+      await expect(coalesce("k", TTL, never)).resolves.toBe("held");
+      age(TTL + 1);
+      await expect(coalesce("k", TTL, never)).resolves.toBe("held");
+      age(5_000);
+      await expect(coalesce("k", TTL, never)).resolves.toBe("held");
+      // Past the stale window there is nothing left to serve, only to wait for.
+      age(TTL);
+      await expect(coalesce("k", TTL, never)).rejects.toBeInstanceOf(DatabaseUnavailableError);
     });
   });
 

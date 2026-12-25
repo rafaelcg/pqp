@@ -20,7 +20,7 @@ import {
   isCharacterAccountsEnabled,
   resolveCharacterToken,
 } from "../services/characters.js";
-import type { DbUser } from "../db.js";
+import { assertMayJoinLookup, type DbUser } from "../db.js";
 import {
   isBusEnabled,
   publishToCluster,
@@ -325,7 +325,7 @@ async function loadProfile(clerkId: string): Promise<AuthUser | null> {
  */
 const USER_TTL_MS = 60_000;
 const userCache = new Map<string, { user: DbUser; expiresAt: number }>();
-const userInflight = new Map<string, Promise<DbUser>>();
+const userInflight = new Map<string, { request: Promise<DbUser>; startedAt: number }>();
 
 /**
  * Called after a profile write so the next request sees fresh data.
@@ -688,7 +688,8 @@ async function resolveDbUser(auth: AuthUser): Promise<DbUser> {
 
   const existing = userInflight.get(auth.clerkId);
   if (existing) {
-    return existing;
+    assertMayJoinLookup(existing.startedAt);
+    return existing.request;
   }
 
   // Same guard as `loadProfile`, and the sharper half of it: without this an
@@ -712,7 +713,7 @@ async function resolveDbUser(auth: AuthUser): Promise<DbUser> {
       endEvictionLookup(auth.clerkId);
     });
 
-  userInflight.set(auth.clerkId, request);
+  userInflight.set(auth.clerkId, { request, startedAt: Date.now() });
   return request;
 }
 
