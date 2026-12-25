@@ -241,6 +241,27 @@ export async function upsertMemberViewOverwrite(
   );
 }
 
+/** The same grant for everybody on a private channel's access list, in one statement. */
+export async function grantViewToChannelMembers(
+  db: Queryable,
+  channelId: string,
+): Promise<void> {
+  // Ordered, so two of these on one channel take the rows the same way round.
+  await db.query(
+    `INSERT INTO channel_overwrites (channel_id, target_type, target_id, allow, deny)
+     SELECT cm.channel_id, 'member', cm.user_id, $2, 0
+       FROM channel_members cm
+       JOIN channels c ON c.id = cm.channel_id
+      WHERE cm.channel_id = $1 AND c.kind = 'server' AND c.is_private
+      ORDER BY cm.user_id
+     ON CONFLICT (channel_id, target_type, target_id)
+     DO UPDATE SET
+       allow = channel_overwrites.allow | EXCLUDED.allow,
+       deny = channel_overwrites.deny & ~EXCLUDED.allow`,
+    [channelId, serializePermissions(VIEW)],
+  );
+}
+
 export async function deleteMemberViewOverwrite(
   db: Queryable,
   channelId: string,

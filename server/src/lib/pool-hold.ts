@@ -10,19 +10,22 @@
  * production it counts and logs, and the test setup
  * (`test/setup/no-nested-checkout.ts`) fails on what was counted.
  *
- * WHAT IT DOES NOT SEE: a dedicated `pg.Client`, and a checkout made after an
- * `await` inside a helper that hands the client back to its caller. WHAT IT
- * OVER-REPORTS: work started in parallel with a transaction by the same caller,
- * and background work started while a client is held. The second is what
- * {@link outsidePoolHold} is for.
+ * WHO HOLDS IT: whoever uses it. A context is marked by its first query on the
+ * client, not by `connect()`. `connect()` runs in its caller's own frame, so a
+ * mark left there was inherited by everything that caller started next, and two
+ * transactions side by side looked like one inside the other. A query on the
+ * client can only come after the `await`, in the holder's own continuation.
+ *
+ * WHAT IT DOES NOT SEE: a dedicated `pg.Client`, and a second checkout asked
+ * for before the first query on the client already held (every transaction here
+ * opens with BEGIN at once). WHAT IT OVER-REPORTS: background work started
+ * while a client is held, which is what {@link outsidePoolHold} is for.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { logEvent } from "./log.js";
 
 export interface PoolHold {
-  granted: boolean;
   released: boolean;
-  parent: PoolHold | undefined;
   /** Who took it. Only kept when a test asked (`recordPoolHoldSites`). */
   site: string | undefined;
 }
@@ -34,7 +37,23 @@ export interface NestedCheckout {
   holders: string[];
 }
 
-const holds = new AsyncLocalStorage<PoolHold>();
+/** The checkouts one async context is inside, newest first. */
+interface Held {
+  hold: PoolHold;
+  outer: Held | undefined;
+}
+
+const context = new AsyncLocalStorage<Held | undefined>();
+
+function openHolds(): PoolHold[] {
+  const open: PoolHold[] = [];
+  for (let held = context.getStore(); held; held = held.outer) {
+    if (!held.hold.released) {
+      open.push(held.hold);
+    }
+  }
+  return open;
+}
 
 /** Stacks kept and lines logged; past this only the counter moves. */
 const REPORT_LIMIT = 50;
@@ -45,25 +64,25 @@ const logged = new Set<string>();
 
 /** Is a client checked out by the code that is running right now? */
 export function holdingPoolClient(): boolean {
-  for (let hold = holds.getStore(); hold; hold = hold.parent) {
-    if (hold.granted && !hold.released) {
-      return true;
-    }
-  }
-  return false;
+  return openHolds().length > 0;
 }
 
-/** Called synchronously by `connect()`, so the caller's own context gets it. */
-export function beginPoolHold(): PoolHold {
-  let parent = holds.getStore();
-  // Finished checkouts are dropped here, or a loop would grow the chain forever.
-  while (parent?.released) {
-    parent = parent.parent;
+/** One per checkout. It marks nobody until {@link usePoolHold}. */
+export function newPoolHold(): PoolHold {
+  return { released: false, site: keepSites ? new Error("held since").stack : undefined };
+}
+
+/** Called synchronously by every query on the client: the caller holds it. */
+export function usePoolHold(hold: PoolHold): void {
+  if (hold.released || openHolds().includes(hold)) {
+    return;
   }
-  const site = keepSites ? new Error("held since").stack : undefined;
-  const hold: PoolHold = { granted: false, released: false, parent, site };
-  holds.enterWith(hold);
-  return hold;
+  let outer = context.getStore();
+  // Finished checkouts are dropped here, or a loop would grow the chain forever.
+  while (outer?.hold.released) {
+    outer = outer.outer;
+  }
+  context.enterWith({ hold, outer });
 }
 
 /**
@@ -71,7 +90,7 @@ export function beginPoolHold(): PoolHold {
  * for the rare deliberate case of one holder that cannot deadlock.
  */
 export function outsidePoolHold<T>(fn: () => T): T {
-  return holds.exit(fn);
+  return context.exit(fn);
 }
 
 export function noteNestedCheckout(kind: "query" | "connect"): void {
@@ -80,12 +99,7 @@ export function noteNestedCheckout(kind: "query" | "connect"): void {
     return;
   }
   const stack = new Error(`nested pool ${kind}`).stack ?? kind;
-  const holders: string[] = [];
-  for (let hold = holds.getStore(); hold; hold = hold.parent) {
-    if (hold.granted && !hold.released && hold.site) {
-      holders.push(hold.site);
-    }
-  }
+  const holders = openHolds().flatMap((hold) => hold.site ?? []);
   seen.push({ stack, holders });
   // One line per call site, not one per request.
   const at = stack
@@ -118,11 +132,7 @@ export function recordPoolHoldSites(): void {
   keepSites = true;
 }
 
-/**
- * Test seam: run `fn` in its own async context, as two requests have on a
- * server. Calls fired side by side from one test otherwise look like one caller
- * holding all of their connections.
- */
+/** Test seam: run `fn` in its own async context, as a request has on a server. */
 export function ownRequest<T>(fn: () => Promise<T>): Promise<T> {
   return new Promise<void>((resolve) => setImmediate(resolve)).then(fn);
 }

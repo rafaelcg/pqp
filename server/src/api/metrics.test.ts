@@ -342,6 +342,46 @@ describeDb("GET /api/admin/metrics", () => {
     expect((await call(null, "/api/admin/users/00000000-0000-4000-8000-000000000001/client")).status).toBe(401);
   });
 
+  /**
+   * On 2026-12-24 one cold read put 21 queries on the pool in the same instant,
+   * while the constant beside it said four: reads next to the limited list, and
+   * fan-outs inside its items, were never counted. So this watches the pool
+   * itself, through both ways in, and does not care how the payload is built.
+   */
+  it("never holds more than four connections for its own reads", async () => {
+    process.env.ADMIN_METRICS_TOKEN = TOKEN;
+    const pool = getPool();
+    let held = 0;
+    let peak = 0;
+    const onAcquire = () => {
+      held += 1;
+      peak = Math.max(peak, held);
+    };
+    const onRelease = () => {
+      held -= 1;
+    };
+    pool.on("acquire", onAcquire);
+    pool.on("release", onRelease);
+    try {
+      for (const [as, authorization] of [
+        [null, `Bearer ${TOKEN}`],
+        [operator, "Bearer test"],
+      ] as const) {
+        resetAdminMetricsCache();
+        peak = 0;
+        const read = () => call(as, "/api/admin/metrics", authorization);
+        const answers = await Promise.all([read(), read()]);
+        expect(answers.map((answer) => answer.status)).toEqual([200, 200]);
+        expect(peak).toBeGreaterThan(1);
+        // Four, plus the `/ready` probe each read runs outside the limit.
+        expect(peak).toBeLessThanOrEqual(6);
+      }
+    } finally {
+      pool.off("acquire", onAcquire);
+      pool.off("release", onRelease);
+    }
+  });
+
   it("ignores the token path entirely while ADMIN_METRICS_TOKEN is unset", async () => {
     expect((await call(null, "/api/admin/metrics", `Bearer ${TOKEN}`)).status).toBe(404);
     process.env.ADMIN_METRICS_TOKEN = "tooshort";

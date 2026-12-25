@@ -15786,7 +15786,10 @@ export async function handleApi(
     }
     const query = new URL(req.url ?? "/", "http://localhost").searchParams;
     try {
-      sendJson(res, 200, await machineRoute.run(req, query), req);
+      const answer = await runWithRoute(`${machineRoute.method} ${machineRoute.path}`, () =>
+        machineRoute.run(req, query),
+      );
+      sendJson(res, 200, answer, req);
     } catch (error) {
       if (error instanceof DatabaseUnavailableError) {
         sendDatabaseUnavailable(res, req);

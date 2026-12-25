@@ -34,6 +34,7 @@ import {
   bumpPermissionsVersion,
   deleteMemberViewOverwrite,
   seedDefaultRoles,
+  grantViewToChannelMembers,
   upsertMemberViewOverwrite,
 } from "./permissions.js";
 import {
@@ -854,13 +855,7 @@ async function applyChannelPrivacy(
   if (!isPrivate) {
     return;
   }
-  const members = await client.query<{ user_id: string }>(
-    `SELECT user_id FROM channel_members WHERE channel_id = $1`,
-    [channelId],
-  );
-  for (const member of members.rows) {
-    await upsertMemberViewOverwrite(client, channelId, member.user_id);
-  }
+  await grantViewToChannelMembers(client, channelId);
   if (!keepViewFor) {
     return;
   }
