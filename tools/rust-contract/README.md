@@ -28,7 +28,9 @@ moved to let a result through.
   got into, without looking at who it helped.
 - `same` means the rounds do not agree on who won. `not in every round` means
   that the middle round passes and another one does not, or the other way round.
-- `--against-itself` puts Node in both seats. What is left is noise.
+- `--against-itself` puts Node in both seats. Asked directly, what is left is
+  noise. Through Caddy it is not: `now` has two Node replicas, as production
+  does, and the other seat has one process.
 
 ### Adding a group
 
