@@ -230,9 +230,9 @@ Cloudflare edge, not climb with the room size.
 accept TLS connections, but that TLS requirement belongs on `DATABASE_SSL`,
 not on the connection string. Do **not** put `?sslmode=require` on
 `DATABASE_URL` for the API/worker containers — this codebase's own pool
-(`pgSslConfig` in `server/src/db.ts`) turns TLS on from `DATABASE_SSL=true`
-(or `PGSSLMODE=require`) and always connects with `rejectUnauthorized:
-false`, which is what lets it accept a managed host's certificate at all;
+(`pgSslConfig` in `server/src/lib/db-tls.ts`) turns TLS on from
+`DATABASE_SSL=true` (or `PGSSLMODE=require`), encrypted but believing any
+certificate, unless `DATABASE_CA_CERT` is set (below);
 `sslmode=require` is a libpq-family query parameter for `psql` / `pg_dump`
 (and any other tool that reads connection strings the libpq way), not
 something this pool interprets itself, and it can quietly appear to take
@@ -247,6 +247,33 @@ DATABASE_SSL=true
 Reach for `sslmode=require` only when connecting by hand with `psql` or
 `pg_dump` (as `docs/DB_RUNBOOK.md` already does), never in the `.env` this
 box's containers read.
+
+**Checking the database's certificate.** `DATABASE_SSL=true` keeps the traffic
+private and does not prove who is at the other end. `DATABASE_CA_CERT` does:
+the provider's CA certificate, as PEM in base64 on one line. With it, every
+connection the API, the worker and the Rust server open must be answered by a
+certificate signed by that CA and carrying the host name in `DATABASE_URL`.
+Unset, nothing changes.
+
+A process that finds the certificate unacceptable does not exit and does not
+listen. It logs `[pqp] db.certificate.refused problem=...` every half minute and
+starts by itself if the problem goes away. A rolling deploy therefore stops at
+the first replica, with the other one still serving. To go back, empty the
+variable and recreate the container.
+
+Test the exact values before relying on them. On the box, with the CA saved as
+`/opt/pqp/db-ca.pem` and the host and port of `DATABASE_URL`:
+
+```bash
+openssl s_client -starttls postgres -connect <host>:<port> -servername <host> \
+  -CAfile /opt/pqp/db-ca.pem -verify_hostname <host> -verify_return_error </dev/null 2>&1 |
+  grep -E 'Verif(y|ication)'      # "Verification: OK" and nothing else will do
+base64 -w0 /opt/pqp/db-ca.pem     # the value for DATABASE_CA_CERT
+```
+
+A running process keeps the connections it has. If the provider ever changes its
+CA, new connections start failing on all processes at once, so take the new CA
+before the old one is retired (a PEM file may hold both).
 
 Vultr Managed PostgreSQL's port is not 5432 by default — read it off the
 instance's **Connection Details** tab, don't assume it.

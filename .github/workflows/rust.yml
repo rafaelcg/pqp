@@ -9,6 +9,10 @@ name: rust
 # does not build its `app` feature. What CI does build is the part that can
 # drift silently: the wire module and its replay of the A1 fixtures
 # (`--no-default-features` compiles only serde and serde_json).
+#
+# The backend half (docs/plans/RUST_BACKEND.md) is `backend` and `image`. That
+# the Rust API answers like the Node one is a separate question with separate
+# triggers: rust-contract.yml. Nothing here deploys or publishes anything.
 on:
   push:
     branches: [main]
@@ -16,6 +20,9 @@ on:
       - "rust/**"
       - "packages/shared/fixtures/**"
       - "packages/shared/scripts/**"
+      - "tools/api-host/Caddyfile"
+      - "tools/monitoring/grafana-dashboard-rust.json"
+      - "tools/api-host/compose.yaml"
       - ".github/workflows/rust.yml"
   pull_request:
     branches: [main]
@@ -23,6 +30,9 @@ on:
       - "rust/**"
       - "packages/shared/fixtures/**"
       - "packages/shared/scripts/**"
+      - "tools/api-host/Caddyfile"
+      - "tools/monitoring/grafana-dashboard-rust.json"
+      - "tools/api-host/compose.yaml"
       - ".github/workflows/rust.yml"
   workflow_dispatch:
 
@@ -46,3 +56,78 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --locked -p pqp-desktop-proto --no-default-features --all-targets -- -D warnings
       - run: cargo test --locked -p pqp-desktop-proto --no-default-features
+
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:16-alpine
+        env:
+          POSTGRES_USER: pqp
+          POSTGRES_PASSWORD: pqp
+          POSTGRES_DB: pqp
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pqp" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: rust
+    env:
+      BACKEND: -p pqp-protocol -p pqp-platform -p pqp-server
+      TEST_DATABASE_URL: postgres://pqp:pqp@127.0.0.1:5432/pqp
+      REQUIRE_TEST_DATABASE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - run: cargo clippy --locked $BACKEND --all-targets -- -D warnings
+      - run: cargo test --locked $BACKEND
+
+  # The image is built and started, never pushed: rust-image.yml does that.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: compose.yaml and the Caddyfile are valid, Rust switched off and on
+        run: |
+          box=$(mktemp -d)
+          cp -r tools/api-host/compose.yaml "$box"
+          mkdir -p "$box/caddy/certs" && cp tools/api-host/Caddyfile "$box/caddy"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=api.pqp.gg \
+            -keyout "$box/caddy/certs/origin.key" -out "$box/caddy/certs/origin.pem"
+          chmod -R a+rX "$box"
+          validate() {
+            docker run --rm -v "$box/caddy:/etc/caddy:ro" mirror.gcr.io/library/caddy:2 \
+              caddy validate --config /etc/caddy/Caddyfile
+          }
+          validate
+          mkdir "$box/caddy/rust"
+          echo 'import rust_server_settings' > "$box/caddy/rust/server-settings.caddy"
+          validate
+          printf 'APP_IMAGE_TAG=x\nDATABASE_URL=postgres://u:p@h/d\nJAM_SITE_ORIGIN=" "\n' > "$box/.env"
+          cd "$box"
+          # Off: the service is not there to be started. On: it gets what
+          # .env has, and nothing for a name .env does not.
+          if docker compose config --services | grep -x api-rust; then exit 1; fi
+          docker compose --profile rust config --format json |
+            jq -e '.services["api-rust"].environment |
+              .DATABASE_URL == "postgres://u:p@h/d" and .JAM_SITE_ORIGIN == " "
+              and (.CLERK_SECRET_KEY == null)'
+      - run: docker build --tag pqp-server-rs rust
+      - name: It boots without a database, reports healthy, and drains
+        run: |
+          docker run --detach --name api --publish 127.0.0.1:3001:3001 \
+            --env DATABASE_URL=postgres://nobody@127.0.0.1:1/none \
+            --env CLERK_SECRET_KEY=sk_test_none pqp-server-rs
+          for _ in $(seq 30); do
+            state=$(docker inspect --format '{{.State.Health.Status}}' api)
+            [ "$state" = healthy ] && break
+            sleep 1
+          done
+          docker logs api
+          [ "$state" = healthy ]
+          curl --fail --silent --show-error http://127.0.0.1:3001/health
+          docker stop --time 30 api
+          [ "$(docker inspect --format '{{.State.ExitCode}}' api)" = 0 ]

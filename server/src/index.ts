@@ -89,6 +89,7 @@ import { clientPlatforms, noteSocketClient } from "./services/client-platforms.j
 import { userStats } from "./services/user-stats.js";
 import { startHlsRevocations } from "./voice/hls-revocation-store.js";
 import { processRole, runsColdJobs, servesTraffic } from "./lib/process-role.js";
+import { waitForTrustedDatabase } from "./lib/db-tls.js";
 import { isEnabled, startFeatureFlags } from "./lib/flags.js";
 import { startAppCatalogLoad } from "./apps/catalog.js";
 import { reportCurrentVersionsNotServed } from "./apps/served.js";
@@ -759,6 +760,7 @@ async function main() {
     );
   }
 
+  await waitForTrustedDatabase();
   await initDb();
 
   // After initDb: the bus spills oversize frames into a table that has to

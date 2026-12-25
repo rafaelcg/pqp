@@ -1,0 +1,349 @@
+{
+  "_comment": [
+    "Always-on group for the Rust server (docs/plans/RUST_BACKEND.md). Import once",
+    "the container runs on the API box; until then every rule has no data, which",
+    "counts as OK. The pqp_* series come from the api-rust scrape in",
+    "tools/api-host/config.alloy, which is installed by hand."
+  ],
+  "apiVersion": 1,
+  "groups": [
+    {
+      "orgId": 1,
+      "name": "pqp-rust",
+      "folder": "pqp",
+      "interval": "1m",
+      "rules": [
+        {
+          "uid": "pqp-rust-shadow-different",
+          "title": "Rust: an answer differs from Node's",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "grafanacloud-prom",
+              "relativeTimeRange": {
+                "from": 1800,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "sum by (route) (increase(pqp_shadow_total{result=\"different\"}[15m]))",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        0
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "OK",
+          "for": "0s",
+          "labels": {
+            "severity": "critical",
+            "area": "rust"
+          },
+          "annotations": {
+            "summary": "Rust would have answered differently from Node.",
+            "description": "In shadow the person always got Node's answer, so nobody saw it. Do not make the route live. The container's log line `shadow.different` says which route and what kind of difference. One alone can be a change that landed between the two reads; the same route again is a bug.",
+            "runbook": "docs/plans/RUST_STEP_1_RUNBOOK.md"
+          },
+          "notification_settings": {
+            "receiver": "rafael-email"
+          }
+        },
+        {
+          "uid": "pqp-rust-own-failures",
+          "title": "Rust: it cannot answer its own routes",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "grafanacloud-prom",
+              "relativeTimeRange": {
+                "from": 1800,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "sum by (route) (increase(pqp_forwarded_total{reason=\"failed\"}[10m]))",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        5
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "OK",
+          "for": "0s",
+          "labels": {
+            "severity": "warning",
+            "area": "rust"
+          },
+          "annotations": {
+            "summary": "Rust failed on its own routes and handed them to Node.",
+            "description": "People get Node's answer meanwhile. Turn rust_server_settings off if it goes on. The log line before each one has the error.",
+            "runbook": "docs/plans/RUST_STEP_1_RUNBOOK.md"
+          },
+          "notification_settings": {
+            "receiver": "rafael-email"
+          }
+        },
+        {
+          "uid": "pqp-rust-errors",
+          "title": "Rust: 5xx answers",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "grafanacloud-prom",
+              "relativeTimeRange": {
+                "from": 1800,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "sum by (route, status) (increase(pqp_http_requests_total{status=~\"5..\"}[10m]))",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        5
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "OK",
+          "for": "0s",
+          "labels": {
+            "severity": "critical",
+            "area": "rust"
+          },
+          "annotations": {
+            "summary": "Somebody got a 5xx through Rust.",
+            "description": "502 or 504: neither Node replica could be asked. 503: the database is away, and Node says the same. 500: a bug in Rust. Compare with Caddy's 5xx rate, which also has the routes Rust never sees.",
+            "runbook": "docs/plans/RUST_STEP_1_RUNBOOK.md"
+          },
+          "notification_settings": {
+            "receiver": "rafael-email"
+          }
+        },
+        {
+          "uid": "pqp-rust-unhealthy",
+          "title": "Rust: Caddy has taken it out",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "grafanacloud-prom",
+              "relativeTimeRange": {
+                "from": 1800,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "min(caddy_reverse_proxy_upstreams_healthy{upstream=~\"api-rust:.*\"})",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "lt",
+                      "params": [
+                        1
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "OK",
+          "for": "5m",
+          "labels": {
+            "severity": "warning",
+            "area": "rust"
+          },
+          "annotations": {
+            "summary": "The Rust server does not answer its health check.",
+            "description": "Caddy sends its routes to Node, so nobody notices. `docker compose --profile rust ps api-rust` and its log on the API box. The series exists only while the Caddy rule is in place.",
+            "runbook": "docs/plans/RUST_STEP_1_RUNBOOK.md"
+          },
+          "notification_settings": {
+            "receiver": "rafael-email"
+          }
+        },
+        {
+          "uid": "pqp-rust-flags-stale",
+          "title": "Rust: it cannot read the feature flags",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "grafanacloud-prom",
+              "relativeTimeRange": {
+                "from": 1800,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "max(pqp_flags_age_seconds)",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        120
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "OK",
+          "for": "5m",
+          "labels": {
+            "severity": "warning",
+            "area": "rust"
+          },
+          "annotations": {
+            "summary": "Rust has not been able to read the flags for two minutes.",
+            "description": "It goes on with the last values it saw, so switching rust_server_settings off may have no effect: use the Caddy rule instead. The cause is its way to Postgres.",
+            "runbook": "docs/plans/RUST_STEP_1_RUNBOOK.md"
+          },
+          "notification_settings": {
+            "receiver": "rafael-email"
+          }
+        },
+        {
+          "uid": "pqp-rust-memory",
+          "title": "Rust: near its memory limit",
+          "condition": "C",
+          "data": [
+            {
+              "refId": "A",
+              "datasourceUid": "grafanacloud-prom",
+              "relativeTimeRange": {
+                "from": 1800,
+                "to": 0
+              },
+              "model": {
+                "refId": "A",
+                "expr": "max(container_memory_working_set_bytes{service=\"api-rust\"})",
+                "instant": true,
+                "range": false
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "A",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        200000000.0
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "noDataState": "OK",
+          "execErrState": "OK",
+          "for": "10m",
+          "labels": {
+            "severity": "warning",
+            "area": "rust"
+          },
+          "annotations": {
+            "summary": "The Rust container uses more than 200 MB of the 256 MB it may have.",
+            "description": "It was measured at a few tens of MB. At the limit the kernel kills it, Docker starts it again, and Node answers meanwhile.",
+            "runbook": "docs/plans/RUST_STEP_1_RUNBOOK.md"
+          },
+          "notification_settings": {
+            "receiver": "rafael-email"
+          }
+        }
+      ]
+    }
+  ]
+}
