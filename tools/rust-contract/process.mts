@@ -196,3 +196,64 @@ export async function startRelay(target: URL) {
     },
   };
 }
+
+/**
+ * In Node's place, a server that does what it is told at the moments a real one
+ * cannot be made to hit. `act` answers a request, or closes the connection.
+ */
+export interface Heard {
+  method: string;
+  /** Which connection, and whether it had carried a request before. */
+  line: number;
+  again: boolean;
+}
+export async function startStandIn(act: (one: Heard) => "answer" | "close") {
+  const heard: Heard[] = [];
+  const sockets = new Set<Socket>();
+  let healthy = true;
+  let lines = 0;
+  const listen = async (port: number) => {
+    const server = createServer((socket) => {
+      const line = (lines += 1);
+      let [got, again] = ["", false];
+      sockets.add(socket);
+      socket.on("error", () => {});
+      socket.on("close", () => sockets.delete(socket));
+      socket.on("data", (chunk) => {
+        got += chunk.toString("latin1");
+        const end = got.indexOf("\r\n\r\n");
+        const length = Number(/\r\ncontent-length: (\d+)/i.exec(got)?.[1] ?? 0);
+        if (end < 0 || got.length < end + 4 + length) return;
+        const [method, path] = got.split(" ") as [string, string];
+        got = got.slice(end + 4 + length);
+        const say = (status: string) => socket.write(`HTTP/1.1 ${status}\r\nContent-Length: 2\r\n\r\nok`);
+        if (path === "/health") return void say(healthy ? "200 OK" : "503 Service Unavailable");
+        const one = { method, line, again };
+        again = true;
+        heard.push(one);
+        if (act(one) === "answer") say("200 OK");
+        else socket.destroy();
+      });
+    });
+    await new Promise<void>((done) => server.listen(port, "127.0.0.1", done));
+    return server;
+  };
+  let server = await listen(0);
+  const { port } = server.address() as AddressInfo;
+  const close = () => {
+    server.close();
+    for (const socket of sockets) socket.destroy();
+  };
+  return {
+    port,
+    heard,
+    close,
+    drain: () => void (healthy = false),
+    async restart() {
+      const closed = new Promise((done) => server.once("close", done));
+      close();
+      await closed;
+      server = await listen(port);
+    },
+  };
+}

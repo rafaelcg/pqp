@@ -13,20 +13,22 @@
 //!    sending the request. The answer's body then takes as long as it takes, as
 //!    it does behind the proxy today.
 //!
-//! Each request gets a connection of its own. A kept one can be closed by Node
-//! at the moment it is used, and then rule 2 has no answer. Node closes first
-//! (`Connection: close`), so no local ports pile up. The cost is a handshake
-//! inside one machine; add a pool for reads if that is ever worth measuring.
+//! Connections are kept for reads only. Node can close a kept one at the very
+//! moment it is used, and then nobody can say whether it saw the request: a read
+//! is asked again on a new connection, and a write would break rule 2, so each
+//! write gets a connection of its own. One per read as well would leave a closed
+//! connection behind for every request, for half a minute or more, and the
+//! kernel clearing those away by the thousand holds up everybody's traffic.
 
 use std::fmt;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::body::{Body, HttpBody};
 use axum::http::header::{self, HeaderMap, HeaderName, HeaderValue};
 use axum::http::{Method, Request, Response, StatusCode, Uri, Version};
-use hyper::client::conn::http1;
+use hyper::client::conn::http1::{self, SendRequest};
 use hyper_util::rt::TokioIo;
 use pqp_platform::event;
 use tokio::net::TcpStream;
@@ -41,6 +43,11 @@ const SEARCH_PAUSE: Duration = Duration::from_millis(250);
 const READ_TIMEOUT: Duration = Duration::from_secs(20);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(120);
 const HEALTH_INTERVAL: Duration = Duration::from_secs(2);
+/// How long a connection is kept with nothing to do. `server/src/index.ts` does
+/// not set `keepAliveTimeout`, so Node closes them after its default, 5 seconds.
+/// We have to be the ones who let go first.
+const KEPT_FOR: Duration = Duration::from_secs(3);
+const KEPT_PER_NODE: usize = 64;
 
 /// Headers about this connection and not about the request (RFC 9110, 7.6.1).
 const HOP_BY_HOP: [HeaderName; 8] = [
@@ -60,10 +67,17 @@ struct Node {
     /// back under the same name with another address.
     address: String,
     healthy: AtomicBool,
+    /// Ready for another read, the latest used last.
+    kept: Mutex<Vec<Kept>>,
+}
+
+struct Kept {
+    sender: SendRequest<Body>,
+    since: Instant,
 }
 
 pub struct Nodes {
-    nodes: Vec<Node>,
+    nodes: Vec<Arc<Node>>,
     next: AtomicUsize,
 }
 
@@ -74,6 +88,8 @@ pub enum Failure {
     /// Sent, and no answer came.
     Lost(&'static str),
 }
+
+const CLOSED: &str = "connection closed";
 
 impl Failure {
     pub fn status(&self) -> StatusCode {
@@ -95,9 +111,12 @@ impl fmt::Display for Failure {
 
 impl Nodes {
     pub fn new(addresses: &[String]) -> Self {
-        let node = |address: &String| Node {
-            address: address.clone(),
-            healthy: AtomicBool::new(true),
+        let node = |address: &String| {
+            Arc::new(Node {
+                address: address.clone(),
+                healthy: AtomicBool::new(true),
+                kept: Mutex::default(),
+            })
         };
         Self {
             nodes: addresses.iter().map(node).collect(),
@@ -108,9 +127,6 @@ impl Nodes {
     pub async fn send(&self, request: Request<Body>) -> Result<Response<Body>, Failure> {
         let (mut parts, body) = request.into_parts();
         strip_hop_by_hop(&mut parts.headers);
-        parts
-            .headers
-            .insert(header::CONNECTION, HeaderValue::from_static("close"));
         parts.version = Version::HTTP_11;
         parts.uri = origin_form(&parts.uri);
 
@@ -120,14 +136,31 @@ impl Nodes {
             let give_up = Instant::now() + SEARCH;
             loop {
                 for node in self.in_order() {
-                    let request = Request::from_parts(parts.clone(), Body::empty());
+                    let request = || Request::from_parts(parts.clone(), Body::empty());
+                    if let Some(kept) = node.take_kept() {
+                        match node.read(kept, request()).await {
+                            Ok(response) => return Ok(response),
+                            // Closed while it was idle, most likely. That says
+                            // nothing about this Node: a new connection will.
+                            Err(Failure::Lost(CLOSED)) => {}
+                            Err(failure) => {
+                                node.set_healthy(false);
+                                last = failure;
+                                continue;
+                            }
+                        }
+                    }
                     let Some(connection) = node.connect().await else {
                         continue;
                     };
-                    match exchange(connection, request, READ_TIMEOUT).await {
+                    let answer = match open(connection).await {
+                        Ok(sender) => node.read(sender, request()).await,
+                        Err(failure) => Err(failure),
+                    };
+                    match answer {
                         Ok(response) => return Ok(response),
                         Err(failure) => {
-                            node.healthy.store(false, Ordering::Relaxed);
+                            node.set_healthy(false);
                             last = failure;
                         }
                     }
@@ -140,8 +173,7 @@ impl Nodes {
         }
 
         let connection = self.connect().await.ok_or(Failure::Unreachable)?;
-        let request = Request::from_parts(parts, body);
-        exchange(connection, request, WRITE_TIMEOUT).await
+        exchange(connection, Request::from_parts(parts, body), WRITE_TIMEOUT).await
     }
 
     async fn connect(&self) -> Option<TcpStream> {
@@ -161,7 +193,7 @@ impl Nodes {
 
     /// Takes turns, the healthy ones first. An unhealthy Node is still asked
     /// when there is nobody else: `/health` can be wrong and a try is cheap.
-    fn in_order(&self) -> Vec<&Node> {
+    fn in_order(&self) -> Vec<&Arc<Node>> {
         let turn = self.next.fetch_add(1, Ordering::Relaxed) % self.nodes.len().max(1);
         let mut nodes: Vec<_> = self.nodes[turn..]
             .iter()
@@ -179,9 +211,10 @@ impl Nodes {
             ticks.tick().await;
             for node in &self.nodes {
                 let healthy = node.is_healthy().await;
-                if node.healthy.swap(healthy, Ordering::Relaxed) != healthy {
+                if node.set_healthy(healthy) != healthy {
                     event!("node.health", node = node.address, healthy = healthy);
                 }
+                node.drop_stale();
             }
         }
     }
@@ -201,7 +234,7 @@ impl Node {
                 Some(stream)
             }
             _ => {
-                self.healthy.store(false, Ordering::Relaxed);
+                self.set_healthy(false);
                 None
             }
         }
@@ -214,7 +247,6 @@ impl Node {
         let request = Request::builder()
             .uri("/health")
             .header(header::HOST, &self.address)
-            .header(header::CONNECTION, "close")
             .body(Body::empty());
         match request {
             Ok(request) => exchange(connection, request, CONNECT_TIMEOUT)
@@ -223,27 +255,97 @@ impl Node {
             Err(_) => false,
         }
     }
+
+    /// Returns what it was. Whatever is kept to a Node that is going away, or
+    /// gone, is let go of.
+    fn set_healthy(&self, healthy: bool) -> bool {
+        let before = self.healthy.swap(healthy, Ordering::Relaxed);
+        if !healthy {
+            self.kept().clear();
+        }
+        before
+    }
+
+    fn kept(&self) -> std::sync::MutexGuard<'_, Vec<Kept>> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn take_kept(&self) -> Option<SendRequest<Body>> {
+        let mut kept = self.kept();
+        while let Some(Kept { sender, since }) = kept.pop() {
+            if since.elapsed() < KEPT_FOR && sender.is_ready() {
+                return Some(sender);
+            }
+        }
+        None
+    }
+
+    fn drop_stale(&self) {
+        self.kept()
+            .retain(|one| one.since.elapsed() < KEPT_FOR && one.sender.is_ready());
+    }
+
+    /// Asks, and keeps the connection once the whole answer has been read.
+    async fn read(
+        self: &Arc<Self>,
+        mut sender: SendRequest<Body>,
+        request: Request<Body>,
+    ) -> Result<Response<Body>, Failure> {
+        let response = ask(&mut sender, request, READ_TIMEOUT).await?;
+        let node = self.clone();
+        tokio::spawn(async move {
+            // An error when Node said it would close, or when the caller went
+            // away in the middle of the answer.
+            if sender.ready().await.is_err() {
+                return;
+            }
+            let mut kept = node.kept();
+            // Looked at under the lock, or one could slip in after the rest
+            // were let go of.
+            if node.healthy.load(Ordering::Relaxed) && kept.len() < KEPT_PER_NODE {
+                let since = Instant::now();
+                kept.push(Kept { sender, since });
+            }
+        });
+        Ok(response)
+    }
 }
 
+async fn open(connection: TcpStream) -> Result<SendRequest<Body>, Failure> {
+    let (sender, connection) = http1::handshake(TokioIo::new(connection))
+        .await
+        .map_err(|_| Failure::Lost(CLOSED))?;
+    // Ends when Node closes it, or when the sender and the answer are both
+    // finished with or dropped, because the caller went away.
+    tokio::spawn(connection);
+    Ok(sender)
+}
+
+/// One request on a connection of its own.
 async fn exchange(
     connection: TcpStream,
+    mut request: Request<Body>,
+    patience: Duration,
+) -> Result<Response<Body>, Failure> {
+    // Node closes first, so the port is free again on our side.
+    request
+        .headers_mut()
+        .insert(header::CONNECTION, HeaderValue::from_static("close"));
+    ask(&mut open(connection).await?, request, patience).await
+}
+
+async fn ask(
+    sender: &mut SendRequest<Body>,
     request: Request<Body>,
     patience: Duration,
 ) -> Result<Response<Body>, Failure> {
-    let answer = async {
-        let (mut sender, connection) = http1::handshake(TokioIo::new(connection)).await?;
-        // Ends with the exchange: when the answer has been read, or when either
-        // half of this is dropped because the caller went away.
-        tokio::spawn(connection);
-        sender.send_request(request).await
-    };
-    match timeout(patience, answer).await {
+    match timeout(patience, sender.send_request(request)).await {
         Ok(Ok(response)) => {
             let mut response = response.map(Body::new);
             strip_hop_by_hop(response.headers_mut());
             Ok(response)
         }
-        Ok(Err(_)) => Err(Failure::Lost("connection closed")),
+        Ok(Err(_)) => Err(Failure::Lost(CLOSED)),
         Err(_) => Err(Failure::Lost("timeout")),
     }
 }

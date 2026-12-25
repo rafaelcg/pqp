@@ -243,3 +243,90 @@ async fn an_answer_that_comes_before_the_whole_upload_is_delivered() {
     assert_eq!(answer.status(), StatusCode::PAYLOAD_TOO_LARGE);
     assert_eq!(text(answer).await, "big");
 }
+
+/// Reads one request after another off a connection, as Node does.
+async fn keeps_answering(mut stream: TcpStream) {
+    while let Ok(1) = stream.peek(&mut [0]).await {
+        head(&mut stream).await;
+        stream.write_all(OK).await.unwrap();
+    }
+}
+
+async fn read(nodes: &Nodes) {
+    let answer = nodes.send(request(Method::GET, "")).await.unwrap();
+    assert_eq!(text(answer).await, "ok");
+    // The connection comes back a moment after the answer has been read.
+    sleep(Duration::from_millis(20)).await;
+}
+
+#[tokio::test]
+async fn reads_share_a_connection_and_writes_do_not() {
+    let (up, connections) = node(keeps_answering).await;
+    let nodes = Nodes::new(&[up]);
+    for _ in 0..5 {
+        read(&nodes).await;
+    }
+    assert_eq!(connections.load(Ordering::SeqCst), 1);
+    for _ in 0..2 {
+        nodes.send(request(Method::POST, "{}")).await.unwrap();
+    }
+    assert_eq!(connections.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn a_kept_connection_that_closes_under_a_read_costs_nothing() {
+    // Answers once, and closes when the second request is already there.
+    let (up, connections) = node(|mut stream| async move {
+        head(&mut stream).await;
+        stream.write_all(OK).await.unwrap();
+        let _ = stream.peek(&mut [0]).await;
+    })
+    .await;
+    let nodes = Nodes::new(&[up]);
+    for _ in 0..4 {
+        read(&nodes).await;
+    }
+    assert_eq!(connections.load(Ordering::SeqCst), 4);
+    assert!(nodes.health().all(|(_, healthy)| healthy));
+}
+
+#[tokio::test]
+async fn an_answer_nobody_finished_reading_does_not_lend_its_connection() {
+    let (up, connections) = node(|mut stream| async move {
+        head(&mut stream).await;
+        let start = b"HTTP/1.1 200 OK\r\nContent-Length: 9999999\r\n\r\n";
+        stream.write_all(start).await.unwrap();
+        let _ = tokio::io::copy(&mut stream, &mut tokio::io::sink()).await;
+    })
+    .await;
+    let nodes = Nodes::new(&[up]);
+    for asked in 1..=3 {
+        drop(nodes.send(request(Method::GET, "")).await.unwrap());
+        sleep(Duration::from_millis(20)).await;
+        assert_eq!(connections.load(Ordering::SeqCst), asked);
+        assert!(nodes.nodes[0].kept().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_connection_is_let_go_before_node_would() {
+    let (up, _) = node(keeps_answering).await;
+    let nodes = Nodes::new(&[up]);
+    read(&nodes).await;
+    assert!(nodes.nodes[0].take_kept().is_some());
+    read(&nodes).await;
+    nodes.nodes[0].kept()[0].since -= KEPT_FOR;
+    assert!(nodes.nodes[0].take_kept().is_none());
+}
+
+#[tokio::test]
+async fn nothing_is_kept_to_a_node_that_is_going_away() {
+    let (up, _) = node(keeps_answering).await;
+    let nodes = Nodes::new(&[up]);
+    read(&nodes).await;
+    nodes.nodes[0].set_healthy(false);
+    assert!(nodes.nodes[0].kept().is_empty());
+    // An answer that was still on its way does not bring one back.
+    read(&nodes).await;
+    assert!(nodes.nodes[0].kept().is_empty());
+}

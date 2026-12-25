@@ -29,6 +29,47 @@ const PLATFORM = "crates/pqp-platform/src";
 const PROTOCOL = "crates/pqp-protocol/src";
 const every: Mutant[] = [
   {
+    what: "a read that met a connection Node had just closed is given up",
+    phase: "reuse",
+    file: `${SERVER}/forward.rs`,
+    from: "Err(Failure::Lost(CLOSED)) => {}",
+    to: "Err(Failure::Lost(CLOSED)) => return Err(Failure::Lost(CLOSED)),",
+  },
+  {
+    what: "connections are kept for longer than Node keeps them",
+    phase: "reuse",
+    file: `${SERVER}/forward.rs`,
+    from: "const KEPT_FOR: Duration = Duration::from_secs(3);",
+    to: "const KEPT_FOR: Duration = Duration::from_secs(60);",
+  },
+  {
+    what: "a write whose connection died is sent again",
+    phase: "reuse",
+    file: `${SERVER}/forward.rs`,
+    from: "if safe && body.is_end_stream() {",
+    to: "if body.is_end_stream() {",
+  },
+  {
+    what: "a write goes out on a kept connection",
+    phase: "reuse",
+    file: `${SERVER}/forward.rs`,
+    from: "let connection = self.connect().await.ok_or(Failure::Unreachable)?;",
+    to: `for node in self.in_order() {
+            let kept = node.kept().pop();
+            if let Some(mut kept) = kept {
+                return ask(&mut kept.sender, Request::from_parts(parts, body), WRITE_TIMEOUT).await;
+            }
+        }
+        let connection = self.connect().await.ok_or(Failure::Unreachable)?;`,
+  },
+  {
+    what: "a Node that is going away still gets its turn",
+    phase: "reuse",
+    file: `${SERVER}/forward.rs`,
+    from: "nodes.sort_by_key(|node| !node.healthy.load(Ordering::Relaxed));",
+    to: "nodes.sort_by_key(|_| false);",
+  },
+  {
     what: "a difference in shadow is not noticed (the break itself is in the answer)",
     phase: "switch",
     file: `${SERVER}/server_admin.rs`,

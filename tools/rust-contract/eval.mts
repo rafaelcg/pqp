@@ -305,6 +305,32 @@ async function quiet(): Promise<number> {
   }
 }
 
+/**
+ * Other people's work while ours goes on. Once a second, because a server that
+ * is killed takes the account of its time with it.
+ */
+async function watchOthers(): Promise<() => Promise<number>> {
+  const [from, own, began] = [clock(), process.cpuUsage(), performance.now()];
+  let [last, ours] = [await usage(), 0];
+  let going = true;
+  const look = async () => {
+    const now = await usage();
+    ours += [...[...running].map((api) => api.child.pid!), pgPid].reduce((sum, pid) => sum + spent(last, now, pid), 0);
+    last = now;
+  };
+  const watching = (async () => {
+    for (; going; await sleep(1_000)) await look();
+  })();
+  return async () => {
+    going = false;
+    await watching;
+    await look();
+    const { user, system } = process.cpuUsage(own);
+    const seconds = (performance.now() - began) / 1000;
+    return Math.max(0, busySince(from) - (ours + (user + system) / 1e6) / seconds / cores);
+  };
+}
+
 const percent = (share: number) => `${Math.round(share * 100)}%`;
 const show = (value: number) =>
   value >= 1000 ? Math.round(value).toLocaleString("en") : value >= 100 ? value.toFixed(0) : value >= 10 ? value.toFixed(1) : value.toFixed(2);
@@ -615,13 +641,23 @@ async function failures(rounds: number): Promise<Record<string, Record<"today" |
     };
   };
   const out: Awaited<ReturnType<typeof failures>> = {};
-  for (let round = 0; round < rounds; round += 1) {
+  for (let round = 0; round < rounds; ) {
     await quiet();
+    const suffered: { fault: Fault; seat: "today" | "next"; how: Suffered; others: number }[] = [];
     for (const fault of FAULTS) {
-      const both = (out[fault.name] ??= { today: [], next: [] });
-      for (const seat of ["today", "next"] as const) both[seat].push(await suffer(seat, fault));
+      for (const seat of ["today", "next"] as const) {
+        const others = await watchOthers();
+        const how = await suffer(seat, fault);
+        suffered.push({ fault, seat, how, others: await others() });
+      }
     }
-    console.log(`  failure round ${round + 1} of ${rounds}`);
+    // As with a speed round: decided without looking at who it helped.
+    const most = Math.max(...suffered.map((one) => one.others));
+    const spoilt = most > BUSY_BEFORE;
+    console.log(`  failure round ${round + 1} of ${rounds}: other work took ${percent(most)} of the machine at most${spoilt ? ", thrown away" : ""}`);
+    if (spoilt) continue;
+    for (const { fault, seat, how } of suffered) (out[fault.name] ??= { today: [], next: [] })[seat].push(how);
+    round += 1;
   }
   await stopAll();
   relay.close();

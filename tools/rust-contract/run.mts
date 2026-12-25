@@ -16,7 +16,8 @@
  * says it serves with no 200 case, or with no refusal case, is a failure too.
  *
  * The phases: `open` (dev bypass, permissions, odd rows), `forward` (what Rust
- * hands to Node), `switch` (its flags and the shadow), `changed` (somebody is
+ * hands to Node), `reuse` (the connections it keeps to Node, closed under it,
+ * restarted or drained), `switch` (its flags and the shadow), `changed` (somebody is
  * demoted, kicked or banned through Node, and Rust is asked at once), `strict`
  * (real signed tokens, CORS list, rate limits), `outage` (Postgres cut off, then
  * silent, and given back), `drain` (SIGTERM). `--only open,strict` picks some.
@@ -50,6 +51,7 @@ import {
   sleep,
   start,
   startRelay,
+  startStandIn,
   until,
   type Answer,
   type Api,
@@ -60,7 +62,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const { Client } = createRequire(join(REPO, "server/package.json"))("pg") as typeof import("pg");
 
 const flag = process.argv.indexOf("--only");
-const PHASES = flag > 0 ? process.argv[flag + 1]!.split(",") : ["open", "forward", "switch", "changed", "strict", "outage", "drain"];
+const PHASES = flag > 0 ? process.argv[flag + 1]!.split(",") : ["open", "forward", "reuse", "switch", "changed", "strict", "outage", "drain"];
 const VERBOSE = process.argv.includes("--verbose");
 
 if (!process.env.HARNESS_PG_URL) {
@@ -212,6 +214,92 @@ async function forward(url: string, clerkUrl: string): Promise<void> {
     answer.status === 501 ? [] : [`rust answered ${answer.status}`],
   );
   await stop(pair);
+}
+
+/**
+ * The connections Rust keeps to Node. A stand-in plays Node, because these are
+ * moments that a real one only hits by chance; the rehearsal has the real one.
+ */
+async function reuse(url: string): Promise<void> {
+  type StandIn = Awaited<ReturnType<typeof startStandIn>>;
+  const during = async (name: string, nodes: StandIn[], check: (rust: Api) => Promise<string[]>) => {
+    const rust = await start("rust", RUST_BIN, [], {
+      ...environment(url, { DEV_AUTH_BYPASS: "true" }),
+      NODE_UPSTREAMS: nodes.map((node) => `127.0.0.1:${node.port}`).join(","),
+    });
+    closers.push(...nodes.map((node) => node.close));
+    record({ name: `reuse: ${name}`, path: "", status: 200 }, await check(rust));
+    rust.child.kill("SIGKILL");
+    await rust.exited;
+    for (const node of nodes) node.close();
+  };
+  // A path that is Node's whatever the flags say.
+  const ask = async (rust: Api, method: "GET" | "POST", body?: string) => {
+    const { status } = await send(rust.port, { method, path: "/api/servers", body });
+    await sleep(30); // for the connection to be put back
+    return status;
+  };
+  const reads = async (rust: Api, count: number) => {
+    const got: number[] = [];
+    for (let i = 0; i < count; i += 1) got.push(await ask(rust, "GET"));
+    return got.every((status) => status === 200) ? [] : [`the reads got ${got.join(", ")}`];
+  };
+
+  const closing = await startStandIn(({ again }) => (again ? "close" : "answer"));
+  await during("Node closes a kept connection just as a read arrives", [closing], async (rust) => [
+    ...(await reads(rust, 8)),
+    ...(closing.heard.some((one) => one.again) ? [] : ["no connection was ever used twice, so nothing was tried"]),
+  ]);
+
+  const patient = await startStandIn(() => "answer");
+  await during("a kept connection is let go before Node's five seconds", [patient], async (rust) => {
+    const wrong = await reads(rust, 2);
+    if (!patient.heard[1]!.again) wrong.push("two reads in a row did not share a connection");
+    await sleep(4_000);
+    wrong.push(...(await reads(rust, 1)));
+    if (patient.heard[2]!.again) wrong.push("a connection four seconds old was used again");
+    return wrong;
+  });
+
+  const dying = await Promise.all([0, 1].map(() => startStandIn(({ method }) => (method === "POST" ? "close" : "answer"))));
+  await during("Node dies with a write in its hands: sent once, and the caller hears it", dying, async (rust) => {
+    const wrong = await reads(rust, 4);
+    const writes = () => dying.flatMap((node) => node.heard).filter((one) => one.method === "POST").length;
+    for (const body of ["{}", undefined]) {
+      const before = writes();
+      const status = await ask(rust, "POST", body);
+      if (status !== 502) wrong.push(`the write got ${status}, not 502`);
+      if (writes() !== before + 1) wrong.push(`the write was sent ${writes() - before} times`);
+    }
+    return wrong;
+  });
+
+  const restarted = await startStandIn(() => "answer");
+  await during("Node is restarted between two requests", [restarted], async (rust) => {
+    const wrong: string[] = [];
+    for (const next of ["POST", "GET", "POST", "GET"] as const) {
+      wrong.push(...(await reads(rust, 2)));
+      await restarted.restart();
+      const status = await ask(rust, next);
+      if (status !== 200) wrong.push(`the first ${next} after it got ${status}`);
+    }
+    return wrong;
+  });
+
+  const [leaving, staying] = [await startStandIn(() => "answer"), await startStandIn(() => "answer")];
+  await during("a Node that says it is going away gets no more, kept connections or not", [leaving, staying], async (rust) => {
+    const wrong = await reads(rust, 6);
+    if (!leaving.heard.some((one) => one.again)) wrong.push("no connection was kept to it, so nothing was tried");
+    leaving.drain();
+    // Without a pause, so that its connections never grow old. Rust looks
+    // every two seconds.
+    const until = Date.now() + 2_500;
+    while (Date.now() < until) wrong.push(...(await reads(rust, 1)));
+    const before = leaving.heard.length;
+    wrong.push(...(await reads(rust, 20)));
+    if (leaving.heard.length !== before) wrong.push(`it was asked ${leaving.heard.length - before} more times`);
+    return wrong;
+  });
 }
 
 /** The two flags of a group, flipped the way the dashboard flips them. */
@@ -530,6 +618,7 @@ try {
   const phases: Record<string, () => Promise<void>> = {
     open: () => open(url, clerk.url),
     forward: () => forward(url, clerk.url),
+    reuse: () => reuse(url),
     switch: () => switches(url, clerk.url, db),
     changed: () => changed(url, clerk.url, db, ids),
     strict: () => strict(url, clerk.url, db),
