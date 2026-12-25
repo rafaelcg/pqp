@@ -179,8 +179,10 @@ function environment(databaseUrl: string, extra: Record<string, string>): Record
   };
 }
 
+/** Set by `mutants.mts` when the planted bug is in Node. */
+const PLANTED = process.env.CONTRACT_NODE_PLANTED ? ["--import", process.env.CONTRACT_NODE_PLANTED] : [];
 const startNode = (databaseUrl: string, clerkUrl: string, extra: Record<string, string>) =>
-  start("node", "node", ["--import", join(HERE, "clerk-preload.mjs"), "dist/index.js"], {
+  start("node", "node", ["--import", join(HERE, "clerk-preload.mjs"), ...PLANTED, "dist/index.js"], {
     ...environment(databaseUrl, extra),
     DEV_SEED: "false",
     WORKER_MODE: "api",
@@ -697,7 +699,24 @@ async function outage(url: string, clerkUrl: string): Promise<void> {
   // Refused at once, and then a network that swallows everything.
   for (const how of ["cut", "silent"] as const) {
     relay.set(how);
+    // Nobody either side has met yet, so this waits on their account.
+    const newcomer = { ...read, headers: { authorization: `Bearer ${devToken("admin")}` } };
+    const waiting = new Set([pair.node, pair.rust]);
+    const stuck = [...waiting].map((api) =>
+      send(api.port, newcomer).catch(() => null).finally(() => waiting.delete(api)),
+    );
     if (!(await both(`${how}: the breaker opens`, 503, "database_unavailable"))) break;
+    if (how === "silent") {
+      if (!waiting.has(pair.node)) throw new Error("Node's first lookup was over before the breaker opened");
+      const from = performance.now();
+      await compare(pair, { ...newcomer, name: "outage, silent: nobody joins a lookup that is stuck" });
+      const took = performance.now() - from;
+      record(
+        { ...newcomer, name: "outage, silent: and they are told at once" },
+        took < 2_000 ? [] : [`the two answers took ${Math.round(took)} ms`],
+      );
+    }
+    await Promise.all(stuck);
     await compare(pair, { ...read, name: `outage, ${how}: refused at once` });
     await compare(pair, { ...HEALTH, name: `outage, ${how}: /health stays green` });
     await compare(pair, { ...READY, name: `outage, ${how}: /ready goes red`, status: 503 }, steadyReady);

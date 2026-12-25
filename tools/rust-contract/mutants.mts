@@ -4,7 +4,8 @@
  * Copies the Rust workspace aside, breaks one thing in the copy, builds it and
  * runs `run.mts` against the broken binary. Each break is one somebody could
  * plausibly write, and each has to turn the harness red. The working tree is
- * never touched.
+ * never touched. A break marked `node` is made in Node's compiled code instead,
+ * as it is loaded, for the cases that hold Node to something.
  *
  *   HARNESS_PG_URL=... node tools/rust-contract/mutants.mts ["part of a name"]
  */
@@ -16,6 +17,7 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const RUST = join(HERE, "..", "..", "rust");
+const NODE = join(HERE, "..", "..", "server", "dist");
 
 interface Mutant {
   what: string;
@@ -23,6 +25,7 @@ interface Mutant {
   file: string;
   from: string;
   to: string;
+  node?: true;
 }
 const SERVER = "apps/pqp-server/src";
 const PLATFORM = "crates/pqp-platform/src";
@@ -151,6 +154,14 @@ const every: Mutant[] = [
     to: "if false && (too_long(core.queue_bad_since) || too_long(core.probe_bad_since)) {",
   },
   {
+    what: "Node queues people behind an account lookup that is stuck",
+    phase: "outage",
+    node: true,
+    file: "auth/clerk.js",
+    from: "assertMayJoinLookup(existing.startedAt);",
+    to: "",
+  },
+  {
     what: "the breaker never closes",
     phase: "outage",
     file: `${PLATFORM}/breaker.rs`,
@@ -271,23 +282,40 @@ let survived = 0;
 try {
   cpSync(RUST, copy, { recursive: true, filter: (path) => path !== join(RUST, "target") });
   const env = { ...process.env, CARGO_TARGET_DIR: join(RUST, "target/mutants") };
-  for (const { what, phase, file, from, to } of mutants) {
-    const path = join(copy, file);
+  for (const { what, phase, file, from, to, node } of mutants) {
+    const path = join(node ? NODE : copy, file);
     const original = readFileSync(path, "utf8");
     if (original.split(from).length !== 2) {
       throw new Error(`${file} has not exactly one ${JSON.stringify(from)}: update this mutant`);
     }
-    writeFileSync(path, original.replace(from, () => to));
+    const planted = join(copy, "planted.mjs");
+    if (node) {
+      const swap = `String(loaded.source).replace(${JSON.stringify(from)}, () => ${JSON.stringify(to)})`;
+      writeFileSync(
+        planted,
+        `import { registerHooks } from "node:module";
+        registerHooks({ load(url, context, next) {
+          const loaded = next(url, context);
+          return url.endsWith(${JSON.stringify(`/dist/${file}`)}) ? { ...loaded, source: ${swap} } : loaded;
+        } });`,
+      );
+    } else {
+      writeFileSync(path, original.replace(from, () => to));
+    }
     const build = spawnSync("cargo", ["build", "--quiet", "--locked", "-j4", "-p", "pqp-server"], {
       cwd: copy,
       env,
       encoding: "utf8",
     });
-    writeFileSync(path, original);
+    if (!node) writeFileSync(path, original);
     if (build.status !== 0) throw new Error(`"${what}" does not build:\n${build.stderr}`);
 
     const run = spawnSync("node", [join(HERE, "run.mts"), "--only", phase], {
-      env: { ...process.env, PQP_SERVER_BIN: join(RUST, "target/mutants/debug/pqp-server") },
+      env: {
+        ...process.env,
+        PQP_SERVER_BIN: join(RUST, "target/mutants/debug/pqp-server"),
+        ...(node ? { CONTRACT_NODE_PLANTED: planted } : {}),
+      },
       encoding: "utf8",
     });
     // Red because of a comparison, not because something fell over.
