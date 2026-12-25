@@ -4,9 +4,10 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  beginPoolHold,
   holdingPoolClient,
+  newPoolHold,
   noteNestedCheckout,
+  usePoolHold,
 } from "./lib/pool-hold.js";
 import {
   clearPoolStats,
@@ -1059,23 +1060,24 @@ function trackPoolHolds(target: pg.Pool): void {
     if (holdingPoolClient()) {
       noteNestedCheckout("connect");
     }
-    const hold = beginPoolHold();
-    return connect().then(
-      (client) => {
-        hold.granted = true;
-        // pg-pool installs a fresh `release` per checkout, so wrap per checkout.
-        const release = client.release.bind(client);
-        client.release = (error?: Error | boolean) => {
-          hold.released = true;
-          release(error);
-        };
-        return client;
-      },
-      (error: unknown) => {
+    const hold = newPoolHold();
+    return connect().then((client) => {
+      // pg-pool installs a fresh `release` per checkout, so wrap per checkout.
+      // `query` belongs to the client and is put back, or it would be wrapped
+      // once more every time.
+      const release = client.release.bind(client);
+      const query = client.query;
+      client.query = ((...args: unknown[]) => {
+        usePoolHold(hold);
+        return (query as (...args: unknown[]) => unknown).apply(client, args);
+      }) as typeof client.query;
+      client.release = (error?: Error | boolean) => {
         hold.released = true;
-        throw error;
-      },
-    );
+        client.query = query;
+        release(error);
+      };
+      return client;
+    });
   };
   const query = target.query.bind(target) as (...args: unknown[]) => unknown;
   (target as unknown as { query: unknown }).query = (...args: unknown[]) => {

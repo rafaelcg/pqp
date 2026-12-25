@@ -68,7 +68,10 @@ async function bootInstance(): Promise<Instance> {
   return instance;
 }
 
-const settle = (ms = 500) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Only for "and nothing else arrives", which has no moment to wait for. */
+const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** The bus and the state writes are not awaited by the handlers. */
+const eventually = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { timeout: 10_000, interval: 20 });
 
 describeDb("app sessions across two instances on the Postgres bus", () => {
   let a: Instance;
@@ -80,6 +83,13 @@ describeDb("app sessions across two instances on the Postgres bus", () => {
   const roster = (rec: { ofType: (t: string) => unknown[] }) =>
     (rec.ofType("app-session").at(-1) as { participants: Array<{ userId: string; connection: string }> })
       .participants;
+  /** Until everybody has been told about all `people`. */
+  const seated = (people: number, ...recs: Array<{ ofType: (t: string) => unknown[] }>) =>
+    eventually(() => {
+      for (const rec of recs) {
+        expect(roster(rec)).toHaveLength(people);
+      }
+    });
   const snapshot = (rec: { ofType: (t: string) => unknown[] }) =>
     rec.ofType("app-session").at(-1) as { seatId: string; role: string; participants: unknown[] };
 
@@ -149,11 +159,9 @@ describeDb("app sessions across two instances on the Postgres bus", () => {
     const owner = await join(a, id, world.owner);
     const member = await join(b, id, world.member);
     const moderator = await join(b, id, world.moderator);
-    await settle();
 
     // The roster reached the first machine's participant about people on the second.
-    expect(roster(owner)).toHaveLength(3);
-    expect(roster(member)).toHaveLength(3);
+    await seated(3, owner, member, moderator);
     expect(roster(moderator).map((p) => p.userId).sort()).toEqual(
       [world.owner.id, world.member.id, world.moderator.id].sort(),
     );
@@ -168,13 +176,21 @@ describeDb("app sessions across two instances on the Postgres bus", () => {
       sessionId: id,
       patch: { fromB: 1 },
     });
-    await settle(300);
+    await eventually(() => {
+      for (const rec of [owner, member, moderator]) {
+        expect(rec.ofType("app-state")).toHaveLength(1);
+      }
+    });
     await a.wsApps.handleAppFrame(owner.socket, world.owner, {
       type: "app-state-patch",
       sessionId: id,
       patch: { fromA: 1 },
     });
-    await settle(400);
+    await eventually(() => {
+      for (const rec of [owner, member, moderator]) {
+        expect(rec.ofType("app-state").length).toBeGreaterThanOrEqual(2);
+      }
+    });
     for (const rec of [owner, member, moderator]) {
       const frames = rec.ofType("app-state") as unknown as Array<{
         rev: number;
@@ -194,11 +210,13 @@ describeDb("app sessions across two instances on the Postgres bus", () => {
       name: "wave",
       data: { hi: true },
     });
-    await settle(300);
+    await eventually(() => {
+      expect(owner.ofType("app-event")).toHaveLength(1);
+      expect(member.ofType("app-event")).toHaveLength(1);
+    });
     expect(owner.ofType("app-event")).toEqual([
       { type: "app-event", sessionId: id, fromSeatId: moderatorSeat, name: "wave", data: { hi: true } },
     ]);
-    expect(member.ofType("app-event")).toHaveLength(1);
     expect(moderator.ofType("app-event")).toHaveLength(0);
 
     await a.sessions.endSessionRow(id, "host", world.owner.id);
@@ -208,7 +226,7 @@ describeDb("app sessions across two instances on the Postgres bus", () => {
     const id = await startOn(a, world.owner, world.channels.general);
     const owner = await join(a, id, world.owner);
     const member = await join(b, id, world.member);
-    await settle(300);
+    await seated(2, owner, member);
     for (const rec of [owner, member]) {
       rec.frames.length = 0;
     }
@@ -224,23 +242,26 @@ describeDb("app sessions across two instances on the Postgres bus", () => {
         patch: { b: 1, shared: "from-b" },
       }),
     ]);
-    await settle(500);
-    const row = (
-      await a.db.getPool().query<{ state: Record<string, unknown>; state_rev: string }>(
-        `SELECT state, state_rev FROM app_sessions WHERE id = $1`,
-        [id],
-      )
-    ).rows[0]!;
-    expect(row.state.a).toBe(1);
-    expect(row.state.b).toBe(1);
+    const row = await eventually(async () => {
+      const read = (
+        await a.db.getPool().query<{ state: Record<string, unknown>; state_rev: string }>(
+          `SELECT state, state_rev FROM app_sessions WHERE id = $1`,
+          [id],
+        )
+      ).rows[0]!;
+      expect(read.state).toMatchObject({ a: 1, b: 1 });
+      return read;
+    });
     expect(Number(row.state_rev)).toBeGreaterThanOrEqual(1);
     expect(Number(row.state_rev)).toBeLessThanOrEqual(2);
     // Both participants end on the same revision and the same value as the row.
-    for (const rec of [owner, member]) {
-      const last = rec.ofType("app-state").at(-1) as unknown as { rev: number; value: unknown };
-      expect(last.rev).toBe(Number(row.state_rev));
-      expect(last.value).toEqual(row.state);
-    }
+    await eventually(() => {
+      for (const rec of [owner, member]) {
+        const last = rec.ofType("app-state").at(-1) as { rev: number; value: unknown } | undefined;
+        expect(last?.rev).toBe(Number(row.state_rev));
+        expect(last?.value).toEqual(row.state);
+      }
+    });
     await a.sessions.endSessionRow(id, "host", world.owner.id);
   });
 
@@ -248,13 +269,18 @@ describeDb("app sessions across two instances on the Postgres bus", () => {
     const id = await startOn(a, world.owner, world.channels.general);
     const owner = await join(a, id, world.owner);
     const member = await join(b, id, world.member);
-    await settle(300);
+    await seated(2, owner, member);
     const seat = snapshot(member).seatId;
     owner.frames.length = 0;
 
     await b.wsApps.handleAppSocketClose(member.socket);
-    await settle();
-    expect(roster(owner).find((p) => p.userId === world.member.id)?.connection).toBe("reconnecting");
+    const memberIs = (connection: string) =>
+      eventually(() => {
+        // `owner.frames` was just emptied: no roster yet reads as nobody.
+        const people = owner.ofType("app-session").length > 0 ? roster(owner) : [];
+        expect(people.find((p) => p.userId === world.member.id)?.connection).toBe(connection);
+      });
+    await memberIs("reconnecting");
 
     // The person comes back through the OTHER machine: the same seat, owned by it now.
     const back = await join(a, id, world.member);
@@ -270,8 +296,7 @@ describeDb("app sessions across two instances on the Postgres bus", () => {
     ).rows[0]!;
     expect(row.orphaned_at).toBeNull();
     expect(row.instance_id).toBe(a.bus.INSTANCE_ID);
-    await settle();
-    expect(roster(owner).find((p) => p.userId === world.member.id)?.connection).toBe("present");
+    await memberIs("present");
     await a.sessions.endSessionRow(id, "host", world.owner.id);
   });
 
@@ -280,7 +305,7 @@ describeDb("app sessions across two instances on the Postgres bus", () => {
     const onB = await join(b, id, world.member);
     const onA = await join(a, id, world.member);
     expect(snapshot(onA).seatId).toBe(snapshot(onB).seatId);
-    await settle(300);
+    await seated(1, onA, onB);
     const heldRow = () =>
       a.db
         .getPool()
@@ -328,9 +353,13 @@ describeDb("app sessions across two instances on the Postgres bus", () => {
     const id = await startOn(a, world.owner, world.channels.general);
     const onA = await join(a, id, world.owner);
     const onB = await join(b, id, world.member);
-    await settle(300);
+    await seated(2, onA, onB);
     await b.sessions.endAppSessionAs(world.owner, id);
-    await settle(400);
+    await eventually(() => {
+      for (const rec of [onA, onB]) {
+        expect(rec.ofType("app-ended").length).toBeGreaterThan(0);
+      }
+    });
     for (const rec of [onA, onB]) {
       expect(rec.ofType("app-ended")).toEqual([
         expect.objectContaining({ sessionId: id, reason: "host" }),

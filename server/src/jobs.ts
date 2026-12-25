@@ -57,7 +57,6 @@ import { sweepJamPublic } from "./services/jam-public.js";
 import { pruneJamFunnelEvents } from "./services/jam-funnel.js";
 import { processJamPublicScans, sweepJamPublicQuarantine } from "./services/jam-public-scan.js";
 import { sweepRateLimitBuckets } from "./lib/cluster-rate-limit.js";
-import { outsidePoolHold } from "./lib/pool-hold.js";
 import { sweepExpiredConnectionStates } from "./services/connections.js";
 import {
   deliverDueOutgoingWebhooks,
@@ -418,13 +417,6 @@ export interface ColdJobs {
  * bucket cannot hold up whatever the caller does next.
  */
 export function startColdJobs(): ColdJobs {
-  // A job belongs to nobody, but a timer remembers who created it. The worker
-  // starts these while its catalog load is mid-transaction, and the boot sweeps
-  // were counted as asking for a second connection inside it (2026-12-24).
-  return outsidePoolHold(scheduleColdJobs);
-}
-
-function scheduleColdJobs(): ColdJobs {
   const stoppers: Stopper[] = [
     every(ATTACHMENT_SWEEP_INTERVAL_MS, "attachments", sweepAttachments),
     every(DAILY_MS, "audit", pruneAuditLog),
@@ -645,8 +637,8 @@ function scheduleColdJobs(): ColdJobs {
     }),
   ];
 
-  void outsidePoolHold(sweepAttachments);
-  void outsidePoolHold(sweepCommunityHomeMedia);
+  void sweepAttachments();
+  void sweepCommunityHomeMedia();
 
   let stopped = false;
   return {

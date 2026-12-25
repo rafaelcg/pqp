@@ -64,7 +64,7 @@ const {
 );
 const { setAuthenticatedSocket } = await import("../ws/sockets.js");
 const { mintVoiceResumeToken } = await import("../ws/voice-resume-token.js");
-const { saveRetirements } = await import("../voice/retired-peers.js");
+const { keepUnsavedRetirement, saveRetirements } = await import("../voice/retired-peers.js");
 const { claimVoiceRoomTransport, pinVoiceRoom, retireVoicePeerId } = await import(
   "../voice/registry.js"
 );
@@ -416,6 +416,23 @@ describeDb("POST /api/voice/token with an empty peer map", () => {
       expect(await mint()).toBe(403);
     },
   );
+
+  it("a seat given up again during a blip counts from the last time", async () => {
+    const peerId = randomUUID();
+    await getPool().query(
+      `INSERT INTO voice_retired_peers (peer_id, retired_at) VALUES ($1, NOW() - INTERVAL '1 day')`,
+      [peerId],
+    );
+    const now = Date.now();
+    keepUnsavedRetirement(peerId, now - 60_000);
+    keepUnsavedRetirement(peerId, now);
+    await saveRetirements();
+    const { rows } = await getPool().query<{ at: string }>(
+      `SELECT EXTRACT(EPOCH FROM retired_at) * 1000 AS at FROM voice_retired_peers WHERE peer_id = $1`,
+      [peerId],
+    );
+    expect(Number(rows[0]!.at)).toBeCloseTo(now, 0);
+  });
 
   it("reads the member's permissions once", async () => {
     const peerId = randomUUID();

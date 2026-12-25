@@ -17,9 +17,8 @@ const unsaved = new Map<string, number>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 
 export function keepUnsavedRetirement(peerId: string, at = Date.now()): void {
-  if (!unsaved.has(peerId)) {
-    unsaved.set(peerId, at);
-  }
+  // The latest one counts: a seat can be taken back and given up again.
+  unsaved.set(peerId, Math.max(at, unsaved.get(peerId) ?? 0));
   schedule();
 }
 
@@ -58,11 +57,14 @@ export async function saveRetirements(): Promise<void> {
       `INSERT INTO voice_retired_peers (peer_id, retired_at)
        SELECT id, to_timestamp(at / 1000.0)
          FROM UNNEST($1::uuid[], $2::bigint[]) AS late(id, at)
-       ON CONFLICT (peer_id) DO NOTHING`,
+       ON CONFLICT (peer_id) DO UPDATE
+         SET retired_at = GREATEST(voice_retired_peers.retired_at, EXCLUDED.retired_at)`,
       [batch.map(([peerId]) => peerId), batch.map(([, at]) => at)],
     );
-    for (const [peerId] of batch) {
-      unsaved.delete(peerId);
+    for (const [peerId, at] of batch) {
+      if (unsaved.get(peerId) === at) {
+        unsaved.delete(peerId);
+      }
     }
     logEvent("voice.retirementsSavedLate", { count: batch.length });
   } catch (error) {
