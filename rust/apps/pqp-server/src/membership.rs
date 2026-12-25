@@ -22,7 +22,6 @@ use crate::identity::{Account, AgeGate};
 
 /// A list of one server's rows. `$1` is the caller's Clerk id, `$2` the server.
 /// The caller comes first in every row, and is there even when no list is.
-#[macro_export]
 macro_rules! gated {
     ($columns:literal FROM $table:literal ORDER BY $order:literal) => {
         concat!(
@@ -61,6 +60,8 @@ macro_rules! gated {
         )
     };
 }
+pub(crate) use gated;
+
 /// Where the list's own columns begin.
 pub const LIST: usize = 5;
 pub const PARAMS: &[Type] = &[Type::TEXT, Type::UUID, Type::INT8];

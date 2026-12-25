@@ -32,8 +32,8 @@ const mutants: Mutant[] = [
     what: "a difference in shadow is not noticed (the break itself is in the answer)",
     phase: "switch",
     file: `${SERVER}/server_admin.rs`,
-    from: "ORDER BY position ASC, name ASC",
-    to: "ORDER BY position DESC, name ASC",
+    from: "list.position ASC, list.name ASC",
+    to: "list.position DESC, list.name ASC",
   },
   {
     what: "a server's own switch is ignored",
@@ -127,8 +127,10 @@ const mutants: Mutant[] = [
     what: "a list in the other order",
     phase: "open",
     file: `${SERVER}/server_admin.rs`,
-    from: "ORDER BY b.created_at DESC",
-    to: "ORDER BY b.created_at ASC",
+    from: `FROM server_bans b JOIN users u ON u.id = b.user_id) b"
+            ORDER BY "list.created_at DESC"`,
+    to: `FROM server_bans b JOIN users u ON u.id = b.user_id) b"
+            ORDER BY "list.created_at ASC"`,
   },
   {
     what: "two JSON keys swapped",

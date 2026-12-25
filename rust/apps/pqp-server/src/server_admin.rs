@@ -13,8 +13,7 @@ use pqp_protocol::time::to_iso_string;
 use tokio_postgres::Row;
 use uuid::Uuid;
 
-use crate::gated;
-use crate::membership::{LIST, List, PARAMS};
+use crate::membership::{LIST, List, PARAMS, gated};
 
 pub static ROLES: List = List {
     needs: None,
