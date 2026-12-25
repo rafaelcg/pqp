@@ -802,7 +802,17 @@ try {
     changed: () => changed(url, clerk.url, db, ids),
     strict: () => strict(url, clerk.url, db),
     outage: () => outage(url, clerk.url),
-    proxy: () => proxied(url, clerk.url, db, { environment, startNode, record, connect, closers }),
+    proxy: async () => {
+      const before = failures.length;
+      try {
+        await proxied(url, clerk.url, db, { environment, startNode, record, connect, closers });
+      } catch (error) {
+        // One fault leads into the next here. What a failed check left behind
+        // can stop the rest; with nothing failed, the harness itself is broken.
+        if (failures.length === before) throw error;
+        console.log(`  the rest of proxy was not run: ${error}`);
+      }
+    },
     drain: () => drain(url, clerk.url),
   };
   for (const phase of PHASES) {
