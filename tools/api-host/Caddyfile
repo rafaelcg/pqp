@@ -76,7 +76,11 @@
 		# reconnect-jitter window clients already tolerate (CLAUDE.md
 		# pitfall #11).
 		health_uri /health
-		health_interval 5s
+		# Must stay below DRAIN_SETTLE_MS (2 s, server/src/lib/drain.ts): the API
+		# starts closing connections that long after /health turns 503. At 5s
+		# Caddy could still be sending there, and a write is never retried, so
+		# it became a 502 on a rolling deploy.
+		health_interval 1s
 		health_timeout 3s
 		# Belt-and-braces passive check: if a request to the upstream Caddy
 		# picked still fails (a crash landing inside the active-check gap),
@@ -87,6 +91,13 @@
 		# just drops and reconnects per the drain contract below.
 		lb_try_duration 5s
 		flush_interval -1
+		# Must stay below Node's keepAliveTimeout (5 s, its default; the API
+		# sets none). Caddy's own default is 2 minutes, so on a quiet API it
+		# could reuse a connection in the instant Node was closing it: "read:
+		# connection reset by peer", a 502 for a POST or PATCH.
+		transport http {
+			keepalive 3s
+		}
 
 		# THE VIEWER ADDRESS IS NOT SET HERE. `header_up X-Forwarded-For
 		# {client_ip}` hands the API the address Caddy resolved for the viewer
