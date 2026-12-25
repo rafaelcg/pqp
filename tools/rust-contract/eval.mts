@@ -102,7 +102,8 @@ process.on("exit", () => {
   }
   rmSync(DIR, { recursive: true, force: true });
 });
-for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => process.exit(130));
+process.on("SIGINT", () => process.exit(130));
+process.on("SIGTERM", () => giveUp("it was told to stop"));
 
 pg("initdb", "-D", DATA, "-U", "eval", "--auth=trust", "-E", "UTF8", "--locale=C");
 appendFileSync(
@@ -261,6 +262,15 @@ const busySince = (before: ReturnType<typeof clock>) => {
   return 1 - (now.idle - before.idle) / (now.total - before.total);
 };
 /** Other people's work on this laptop. Waits for it to calm down, and gives up rather than guess. */
+const rounds: Round[] = [];
+/** What there is, for whoever wants to look, and no verdict. */
+function giveUp(why: string): never {
+  if (rounds.length > 0) speed(rounds);
+  print();
+  save();
+  console.log(`\nNOT MEASURED: ${why}. ${rounds.length} of ${ROUNDS} speed rounds were done`);
+  process.exit(2);
+}
 let patience = PATIENCE * 60_000;
 async function quiet(): Promise<number> {
   const deadline = Date.now() + patience;
@@ -273,8 +283,7 @@ async function quiet(): Promise<number> {
       return busy;
     }
     if (Date.now() > deadline) {
-      console.log(`\nNOT MEASURED: the machine is ${percent(busy)} busy with other work`);
-      process.exit(2);
+      giveUp(`the machine is ${percent(busy)} busy with other work`);
     }
     if (!said) console.log(`  waiting: the machine is ${percent(busy)} busy with other work`);
     said = true;
@@ -638,8 +647,12 @@ const sha = execFileSync("git", ["rev-parse", "--short=9", "HEAD"], { cwd: REPO,
 const dirty = execFileSync("git", ["status", "--porcelain", "--", "server", "rust", "packages", "tools"], { cwd: REPO, encoding: "utf8" }).trim();
 console.log(`${group.name}, ${sha}${dirty ? " with uncommitted changes" : ""}, ${cpus()[0]!.model}, ${cores} cores, node ${process.version}`);
 console.log(`pools: node ${POOL}, rust ${RUST_POOL}${AGAINST_ITSELF ? "; NODE IN BOTH SEATS" : ""}`);
-const record: Record<string, unknown> = { group: group.name, sha, dirty: dirty !== "", limits: LIMITS };
+const record: Record<string, unknown> = { group: group.name, sha, dirty: dirty !== "", limits: LIMITS, rounds };
 
+function save(): void {
+  const out = option("out");
+  if (out) writeFileSync(out, `${JSON.stringify(record, null, 1)}\n`);
+}
 const child = (script: string, env: Record<string, string>) => {
   const done = spawnSync("node", [join(REPO, "tools/rust-contract", script)], {
     env: { ...process.env, HARNESS_PG_URL: pgUrl("eval", "postgres"), ...env },
@@ -692,23 +705,6 @@ if (PARTS.includes("speed") || PARTS.includes("failure")) {
   }
   await stopAll();
 
-  if (PARTS.includes("speed")) {
-    const rounds: Round[] = [];
-    for (let tries = 0; rounds.length < ROUNDS; tries += 1) {
-      const round = await oneRound(admin);
-      // Somebody else's work in the middle of it. Decided without looking at
-      // who it helped.
-      const spoilt = round.others > BUSY_BEFORE;
-      console.log(`  round ${rounds.length + 1} of ${ROUNDS}: other work took ${percent(round.others)} of the machine${spoilt ? ", thrown away" : ""}`);
-      if (!spoilt) rounds.push(round);
-      else if (tries >= ROUNDS * 2) {
-        console.log("\nNOT MEASURED: the machine never stayed quiet");
-        process.exit(2);
-      }
-    }
-    record.rounds = rounds;
-    speed(rounds);
-  }
   if (PARTS.includes("failure")) {
     const all = await failures(Number(option("failure-rounds") ?? 3));
     record.failures = Object.fromEntries(
@@ -719,14 +715,27 @@ if (PARTS.includes("speed") || PARTS.includes("failure")) {
     );
     failureCard(all);
   }
+  if (PARTS.includes("speed")) {
+    for (let tries = 0; rounds.length < ROUNDS; tries += 1) {
+      const round = await oneRound(admin);
+      // Somebody else's work in the middle of it. Decided without looking at
+      // who it helped.
+      const spoilt = round.others > BUSY_BEFORE;
+      console.log(`  round ${rounds.length + 1} of ${ROUNDS}: other work took ${percent(round.others)} of the machine${spoilt ? ", thrown away" : ""}`);
+      if (!spoilt) rounds.push(round);
+      else if (tries >= ROUNDS * 2) {
+        giveUp("the machine never stayed quiet");
+      }
+    }
+    speed(rounds);
+  }
   await admin.end();
 }
 clerk.close();
 print();
 for (const problem of problems) console.log(`\nFAIL  ${problem}`);
 failed += problems.length;
-const out = option("out");
-if (out) writeFileSync(out, `${JSON.stringify(record, null, 1)}\n`);
+save();
 console.log(`\nWhat this proves: ${group.proves}`);
 const whole = PARTS.length === 4 && !AGAINST_ITSELF && ROUNDS >= 5;
 console.log(`\n${failed > 0 ? `FAIL: ${failed} limits missed` : whole ? "PASS" : "nothing failed, but this was not the whole eval: no verdict"}`);

@@ -6,6 +6,7 @@
  * with the one expected, byte for byte.
  */
 import { connect, type Socket } from "node:net";
+import { performance } from "node:perf_hooks";
 import { connect as connectTls } from "node:tls";
 import { parentPort, Worker } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
