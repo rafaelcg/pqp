@@ -235,21 +235,32 @@ function ask(port: number, one: Wanted): Promise<{ status: number; body: string 
 
 const run = promisify(execFile);
 interface Used {
+  parent: number;
   cpu: number;
   rss: number;
 }
-/** CPU seconds and MB, by process; Postgres and its children under its own pid. */
+/** CPU seconds and MB, by process. */
 async function usage(): Promise<Map<number, Used>> {
   const { stdout } = await run("ps", ["-Ao", "pid=,ppid=,time=,rss="], { maxBuffer: 1 << 24 });
   const out = new Map<number, Used>();
   for (const line of stdout.trim().split("\n")) {
     const [pid, parent, time, rss] = line.trim().split(/\s+/);
     const cpu = time!.split(/[:-]/).reduce((sum, part) => sum * 60 + Number(part), 0);
-    const owner = Number(parent) === pgPid ? pgPid : Number(pid);
-    const sofar = out.get(owner) ?? { cpu: 0, rss: 0 };
-    out.set(owner, { cpu: sofar.cpu + cpu, rss: sofar.rss + Number(rss) / 1024 });
+    out.set(Number(pid), { parent: Number(parent), cpu, rss: Number(rss) / 1024 });
   }
   return out;
+}
+/**
+ * CPU seconds one process used in between; for Postgres, its children too.
+ * Process by process: a connection that closed takes its whole past with it,
+ * and a difference of sums would go down.
+ */
+function spent(before: Map<number, Used>, after: Map<number, Used>, pid: number): number {
+  let sum = 0;
+  for (const [one, { parent, cpu }] of after) {
+    if (one === pid || (pid === pgPid && parent === pgPid)) sum += cpu - (before.get(one)?.cpu ?? 0);
+  }
+  return sum;
 }
 const cores = cpus().length;
 function clock() {
@@ -367,9 +378,7 @@ async function oneRound(admin: import("pg").Client): Promise<Round> {
   await quiet();
 
   const everybody = [a, b, live, off, ...Object.values(caddies)].map((api) => api.child.pid!);
-  const ours = (used: Map<number, Used>) =>
-    [...everybody, pgPid].reduce((sum, pid) => sum + (used.get(pid)?.cpu ?? 0), 0);
-  const [roundClock, roundUsed, roundOwn] = [clock(), ours(await usage()), process.cpuUsage()];
+  const [roundClock, roundUsed, roundOwn] = [clock(), await usage(), process.cpuUsage()];
   const roundBegan = performance.now();
   for (const level of LEVELS) {
     round.levels[level.name] = {} as Record<Seat, Measured>;
@@ -405,7 +414,6 @@ async function oneRound(admin: import("pg").Client): Promise<Round> {
       if (load.wrong > WRONG_UNDER_LOAD) problems.push(`${seat}, ${level.name}: ${load.wrong} wrong answers, first: ${load.firstWrong}`);
       if (load.busy > GENERATOR_BUSY) problems.push(`${seat}, ${level.name}: the generator was ${percent(load.busy)} busy, so this measured the generator`);
       const count = load.took.length;
-      const spent = (pid: number) => (after.get(pid)?.cpu ?? 0) - (before.get(pid)?.cpu ?? 0);
       load.took.sort((x, y) => x - y);
       const at = (share: number) => load.took[Math.floor((count - 1) * share)]!;
       round.levels[level.name]![seat] = {
@@ -413,14 +421,16 @@ async function oneRound(admin: import("pg").Client): Promise<Round> {
         p95: at(0.95),
         p99: at(0.99),
         rps: count / seconds,
-        cpu: (on.reduce((sum, api) => sum + spent(api.child.pid!), 0) / count) * 1e6,
-        dbCpu: (spent(pgPid) / count) * 1e6,
+        cpu: (on.reduce((sum, api) => sum + spent(before, after, api.child.pid!), 0) / count) * 1e6,
+        dbCpu: (spent(before, after, pgPid) / count) * 1e6,
         queries: (calledAfter - calledBefore) / count,
       };
     }
   }
   const own = process.cpuUsage(roundOwn);
-  const cpuSeconds = ours(await usage()) - roundUsed + (own.user + own.system) / 1e6;
+  const roundEnd = await usage();
+  const ours = [...everybody, pgPid].reduce((sum, pid) => sum + spent(roundUsed, roundEnd, pid), 0);
+  const cpuSeconds = ours + (own.user + own.system) / 1e6;
   const seconds = (performance.now() - roundBegan) / 1000;
   round.others = Math.max(0, busySince(roundClock) - cpuSeconds / seconds / cores);
   await stopAll();
@@ -436,7 +446,9 @@ function row(what: string, node: string, rust: string, change: string, limit: st
 }
 function line(what: string, judged: Judged, limit: Limit | null, unit = ""): void {
   const [middle, low, high] = judged.ratio;
-  const change = `${middle.toFixed(2)}x (${low.toFixed(2)} to ${high.toFixed(2)}) ${judged.verdict}`;
+  const change = Number.isFinite(high)
+    ? `${middle.toFixed(2)}x (${low.toFixed(2)} to ${high.toFixed(2)}) ${judged.verdict}`
+    : `from nothing, ${judged.verdict}`;
   if (limit && !judged.pass) failed += 1;
   row(
     what,
@@ -716,16 +728,13 @@ if (PARTS.includes("speed") || PARTS.includes("failure")) {
     failureCard(all);
   }
   if (PARTS.includes("speed")) {
-    for (let tries = 0; rounds.length < ROUNDS; tries += 1) {
+    while (rounds.length < ROUNDS) {
       const round = await oneRound(admin);
       // Somebody else's work in the middle of it. Decided without looking at
       // who it helped.
       const spoilt = round.others > BUSY_BEFORE;
       console.log(`  round ${rounds.length + 1} of ${ROUNDS}: other work took ${percent(round.others)} of the machine${spoilt ? ", thrown away" : ""}`);
       if (!spoilt) rounds.push(round);
-      else if (tries >= ROUNDS * 2) {
-        giveUp("the machine never stayed quiet");
-      }
     }
     speed(rounds);
   }
