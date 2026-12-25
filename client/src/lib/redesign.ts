@@ -80,7 +80,7 @@ export function isRedesignScope(pathname: string): boolean {
 }
 
 function inScope(): boolean {
-  return typeof window !== "undefined" && isRedesignScope(window.location.pathname);
+  return typeof window !== "undefined" && isRedesignScope(window.location?.pathname ?? "");
 }
 
 /** The flag as this page draws it. */
