@@ -2583,11 +2583,16 @@ function ActiveCall({
       }
     : undefined;
 
+  // Still ringing, and in another call: one line, whoever it is about.
+  const busyLine = soundsRing ? busyWords(t, call.busy, ringFaces) : null;
+  const aloneLine = callingOut ? aloneWords(t, call.phase, ringFaces) : null;
+  // One line has room for one thing. Between two people the news is where
+  // they are; in a group it is about some of them, and the ring is the state.
   const statusLine = joining
     ? t("call.panel.connecting")
-    : callingOut
-      ? aloneWords(t, call.phase, ringFaces)
-      : null;
+    : busyLine && ringFaces.length === 1
+      ? busyLine
+      : aloneLine;
   // Between two people the line itself says who declined.
   const declinedChips =
     callingOut && call.phase === "declined" && ringFaces.length === 1
@@ -3648,7 +3653,12 @@ function ActiveCall({
               faces={ringFaces}
               joining={joining}
               pulsing={joining || soundsRing}
-              label={statusLine ?? t("call.panel.calling")}
+              label={
+                joining
+                  ? t("call.panel.connecting")
+                  : (aloneLine ?? t("call.panel.calling"))
+              }
+              note={busyLine}
             />
           ) : (
             /* Nobody is publishing. Not an empty box: the people who ARE here,
@@ -6254,6 +6264,21 @@ function aloneWords(
   }
 }
 
+/** Who, of the people being rung, is in another call. */
+function busyWords(
+  t: (key: MessageKey, vars?: MessageVars) => string,
+  busy: readonly string[],
+  called: readonly CallStagePerson[],
+): string | null {
+  const names = called.filter((person) => busy.includes(person.id));
+  if (names.length === 0) {
+    return null;
+  }
+  return names.length === 1
+    ? t("call.panel.busy", { name: names[0]!.displayName })
+    : t("call.panel.busyMany", { count: names.length });
+}
+
 /**
  * "Calling…": the people being rung, large, with a pulse that respects
  * `prefers-reduced-motion` (the ring simply holds still).
@@ -6263,12 +6288,15 @@ function RingView({
   joining,
   pulsing,
   label,
+  note,
 }: {
   faces: CallStagePerson[];
   joining: boolean;
   /** Their phone is ringing, or about to. */
   pulsing: boolean;
   label: string;
+  /** Under the label, and hung from it so its arrival moves nothing. */
+  note: string | null;
 }) {
   const shown = faces.slice(0, 3);
   return (
@@ -6292,9 +6320,15 @@ function RingView({
           </span>
         ))}
       </div>
-      <div className="flex items-center gap-2 text-sm text-paper-muted">
+      <div className="relative flex items-center gap-2 text-sm text-paper-muted">
         {joining && <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
         <span>{label}</span>
+        <p
+          role="status"
+          className="absolute left-1/2 top-full mt-1 w-max max-w-[min(20rem,80vw)] -translate-x-1/2 truncate text-center text-paper"
+        >
+          {note}
+        </p>
       </div>
     </div>
   );

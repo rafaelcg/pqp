@@ -882,6 +882,32 @@ export async function listVoicePeersForUser(
   return result.rows.map(mapRow);
 }
 
+/**
+ * Every seat these people hold, cluster-wide, one query. A ring asks it for
+ * the few people it is ringing (`reviewRingBusy` in `ws/voice.ts`).
+ */
+export async function listVoiceSeatsOfUsers(
+  userIds: readonly string[],
+): Promise<{ peerId: string; userId: string; channelId: string }[]> {
+  if (userIds.length === 0) {
+    return [];
+  }
+  const result = await getPool().query<{
+    peer_id: string;
+    user_id: string;
+    channel_id: string;
+  }>(
+    `SELECT peer_id, user_id, channel_id FROM voice_peers
+      WHERE user_id = ANY($1::uuid[])`,
+    [[...userIds]],
+  );
+  return result.rows.map((row) => ({
+    peerId: row.peer_id,
+    userId: row.user_id,
+    channelId: row.channel_id,
+  }));
+}
+
 export async function listVoicePeersInRoom(
   channelId: string,
 ): Promise<VoicePeerRow[]> {
