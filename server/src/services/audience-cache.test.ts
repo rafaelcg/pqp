@@ -445,6 +445,185 @@ describeDb("channel audience cache", () => {
     );
   });
 
+  // ------------------------------------------------- shared lookups
+
+  /**
+   * Hold audience lookups open: each one runs its query for real, so it has
+   * the rows of the moment it began, and hands them over only when released.
+   */
+  function holdLookups() {
+    const pool = getPool();
+    const real = pool.query.bind(pool) as (...args: unknown[]) => Promise<unknown>;
+    const held: { ran: Promise<unknown>; release: (error?: Error) => void }[] = [];
+    let holding = true;
+    const spy = vi.spyOn(pool, "query").mockImplementation(((...args: unknown[]) => {
+      if (typeof args[0] !== "string" || !args[0].includes("array_agg(user_id) AS user_ids")) {
+        return real(...args);
+      }
+      const ran = real(...args);
+      let release!: (error?: Error) => void;
+      const gate = new Promise<void>((resolve, reject) => {
+        release = (error) => (error ? reject(error) : resolve());
+      });
+      // Released with an error before the query is back is not unhandled.
+      gate.catch(() => {});
+      held.push({ ran, release });
+      if (!holding) release();
+      return ran.then(async (rows) => {
+        await gate;
+        return rows;
+      });
+    }) as never);
+    return {
+      held,
+      /** Let everything from here on through, still counting it. */
+      open: () => {
+        holding = false;
+        held.forEach((lookup) => lookup.release());
+      },
+      restore: () => spy.mockRestore(),
+    };
+  }
+
+  it("answers concurrent callers with one query, cold and after expiry", async () => {
+    const lookups = holdLookups();
+    try {
+      const first = Array.from({ length: 50 }, () => audience(publicChannelId));
+      expect(lookups.held).toHaveLength(1);
+      lookups.open();
+      for (const answer of await Promise.all(first)) {
+        expect(answer).toEqual(new Set([owner.id, admin.id, member.id]));
+      }
+      const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 10_000);
+      try {
+        await Promise.all(Array.from({ length: 50 }, () => audience(publicChannelId)));
+      } finally {
+        later.mockRestore();
+      }
+      expect(lookups.held).toHaveLength(2);
+    } finally {
+      lookups.restore();
+    }
+  });
+
+  it("does not serve an expired list while the new one is being read", async () => {
+    await audience(publicChannelId);
+    // Behind the back of every invalidation: only the expiry can notice.
+    await getPool().query(`DELETE FROM server_members WHERE user_id = $1`, [member.id]);
+    const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 10_000);
+    try {
+      expect(await audience(publicChannelId)).not.toContain(member.id);
+    } finally {
+      later.mockRestore();
+    }
+  });
+
+  const revocations: [string, () => Promise<unknown>][] = [
+    ["a ban", () => banMember(serverId, member.id, owner.id, "spam")],
+    ["a kick", () => kickMember(serverId, member.id)],
+    ["a leave", () => leaveServer(serverId, member.id)],
+    ["a removal from the channel", () => removeChannelMember(privateChannelId, member.id)],
+    [
+      "a channel overwrite",
+      () =>
+        upsertChannelOverwrite(
+          privateChannelId, serverId, "member", member.id, 0n, Permission.VIEW_CHANNEL,
+        ),
+    ],
+  ];
+  it.each(revocations)(
+    "never answers from a lookup that began before %s",
+    async (_name, revoke) => {
+      const lookups = holdLookups();
+      try {
+        const before = [audience(privateChannelId), audience(privateChannelId)];
+        expect(lookups.held).toHaveLength(1);
+        // It really does hold the old rows.
+        await lookups.held[0].ran;
+
+        await revoke();
+
+        // Asked after the change, with the old lookup still open.
+        const after = audience(privateChannelId);
+        expect(lookups.held).toHaveLength(2);
+        lookups.open();
+        expect(await after).not.toContain(member.id);
+        // And the ones that were already waiting read again.
+        for (const answer of await Promise.all(before)) {
+          expect(answer).not.toContain(member.id);
+        }
+        // The old rows were not left behind for the next message either.
+        expect(await audience(privateChannelId)).not.toContain(member.id);
+        expect(lookups.held).toHaveLength(2);
+      } finally {
+        lookups.restore();
+      }
+    },
+  );
+
+  it("does not let the old lookup finish over the new one", async () => {
+    const lookups = holdLookups();
+    try {
+      const before = audience(privateChannelId);
+      await lookups.held[0].ran;
+      await removeChannelMember(privateChannelId, member.id);
+      const after = audience(privateChannelId);
+      lookups.held[1].release();
+      expect(await after).not.toContain(member.id);
+
+      lookups.held[0].release();
+      expect(await before).not.toContain(member.id);
+      expect(await audience(privateChannelId)).not.toContain(member.id);
+      expect(lookups.held).toHaveLength(2);
+    } finally {
+      lookups.restore();
+    }
+  });
+
+  it("fails only those waiting on a failed lookup, and recovers", async () => {
+    const lookups = holdLookups();
+    try {
+      const waiting = Array.from({ length: 5 }, () => audience(publicChannelId));
+      const settled = Promise.allSettled(waiting);
+      const other = audience(privateChannelId);
+      expect(lookups.held).toHaveLength(2);
+      lookups.held[0].release(new Error("no answer"));
+      lookups.held[1].release();
+      expect((await settled).map((r) => r.status)).toEqual(Array(5).fill("rejected"));
+      expect(await other).toContain(member.id);
+
+      lookups.open();
+      expect(await audience(publicChannelId)).toContain(member.id);
+      expect(lookups.held).toHaveLength(3);
+    } finally {
+      lookups.restore();
+    }
+  });
+
+  it("never shares a conversation's lookup", async () => {
+    // The message path puts somebody who closed the conversation back into it
+    // and then asks: a lookup from just before would miss that person.
+    const { channelId } = await openConversation(member.id, [admin.id]);
+    await hideConversation(channelId, admin.id);
+    const lookups = holdLookups();
+    try {
+      const before = audience(channelId);
+      await lookups.held[0].ran;
+      await getPool().query(
+        `INSERT INTO channel_members (channel_id, user_id) VALUES ($1, $2)
+         ON CONFLICT DO NOTHING`,
+        [channelId, admin.id],
+      );
+      const after = audience(channelId);
+      lookups.open();
+      await before;
+      expect(await after).toEqual(new Set([member.id, admin.id]));
+      expect(channelAudienceCacheStats().entries).toBe(0);
+    } finally {
+      lookups.restore();
+    }
+  });
+
   // -------------------------------------------------------------- bounds
 
   it("gives its memory back when swept", async () => {
@@ -532,6 +711,32 @@ describeDb("channel audience cache across instances", () => {
 
       const after = await getChannelAudience(channelId);
       expect(after?.has(guest.id)).toBe(false);
+
+      // And while a lookup is open here: the rows are read, B revokes, and
+      // only then does the answer arrive.
+      await addChannelMember(channelId, guest.id);
+      const pool = getPool();
+      const real = pool.query.bind(pool) as (...args: unknown[]) => Promise<unknown>;
+      let revoked = false;
+      const spy = vi.spyOn(pool, "query").mockImplementation((async (...args: unknown[]) => {
+        const rows = await real(...args);
+        if (!revoked && String(args[0]).includes("array_agg(user_id) AS user_ids")) {
+          revoked = true;
+          await serversB.removeChannelMember(channelId, guest.id);
+        }
+        return rows;
+      }) as never);
+      try {
+        const both = await Promise.all([
+          getChannelAudience(channelId),
+          getChannelAudience(channelId),
+        ]);
+        expect(revoked).toBe(true);
+        expect(both.map((a) => a?.has(guest.id))).toEqual([false, false]);
+        expect((await getChannelAudience(channelId))?.has(guest.id)).toBe(false);
+      } finally {
+        spy.mockRestore();
+      }
     } finally {
       busA.setBusTransport(null);
       busB.setBusTransport(null);
