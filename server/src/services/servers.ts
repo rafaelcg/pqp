@@ -7,7 +7,7 @@ import {
   type VoiceRoomTransport,
 } from "@pqp/shared";
 import type { PoolClient } from "pg";
-import { getPool, type DbChannel, type DbServer, type MemberRole } from "../db.js";
+import { assertMayJoinLookup, getPool, type DbChannel, type DbServer, type MemberRole } from "../db.js";
 import {
   isBusEnabled,
   publishToCluster,
@@ -1879,28 +1879,95 @@ function storeAudience(
  * message into a reopened DM reaches nobody, which is the exact failure the
  * comment on `restoreDmParticipants` exists to prevent.
  *
- * There is no in-flight coalescing. The point of a TTL cache on a hot channel
- * is that misses happen once per TTL, so the most a herd can cost is the
- * handful of messages that arrive inside one query's latency, once every three
- * seconds.
+ * CALLERS WHO MISS TOGETHER SHARE ONE LOOKUP, under one rule: nobody is
+ * answered by a lookup that began before a change this process has heard of.
+ *
+ *   * Only a lookup from the current `audienceEpoch` may be joined, so whoever
+ *     asks after an invalidation starts a new one.
+ *   * Whoever was already waiting when it landed asks again. Without that, a
+ *     caller arriving between a ban's COMMIT and its invalidation could join a
+ *     lookup from before the ban, where a query of its own would have seen it.
+ *   * A joined answer about a conversation is thrown away and read again, for
+ *     the reason above: `restoreDmParticipants` changes one without
+ *     invalidating, so a lookup from just before it would miss somebody.
+ *
+ * An expired list is never served while the new one is read, and a failed
+ * lookup is gone by the time its waiters see the error.
  */
 export async function getChannelAudience(
   channelId: string,
 ): Promise<ChannelAudience | null> {
-  const cached = audienceCache.get(channelId);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.audience;
-  }
+  for (let attempt = 0; attempt < MAX_SHARED_AUDIENCE_LOOKUPS; attempt++) {
+    const cached = audienceCache.get(channelId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.audience;
+    }
 
-  const epoch = audienceEpoch;
-  const result = await readChannelAudience(channelId);
-  if (!result) {
-    return null;
+    const epoch = audienceEpoch;
+    const open = audienceLookups.get(channelId);
+    const joined = open?.epoch === epoch ? open : null;
+    if (joined) {
+      assertMayJoinLookup(joined.startedAt);
+    }
+    const result = await (joined ?? startAudienceLookup(channelId, epoch)).promise;
+    if (result?.audience.kind !== "server") {
+      if (joined) {
+        break;
+      }
+      return result?.audience ?? null;
+    }
+    if (audienceEpoch === epoch) {
+      return result.audience;
+    }
   }
-  if (result.audience.kind === "server" && audienceEpoch === epoch) {
-    storeAudience(channelId, result.audience, result.size);
-  }
-  return result.audience;
+  // A query of the caller's own, begun after it asked and shared with nobody.
+  return (await readChannelAudience(channelId))?.audience ?? null;
+}
+
+/**
+ * How often one caller will read again because something was invalidated while
+ * it waited. The epoch is global, so unrelated changes count too, and a steady
+ * run of them must not hold a message for ever.
+ */
+const MAX_SHARED_AUDIENCE_LOOKUPS = 3;
+
+interface AudienceLookup {
+  promise: ReturnType<typeof readChannelAudience>;
+  /** `audienceEpoch` when it began: joinable only while that still stands. */
+  epoch: number;
+  startedAt: number;
+}
+
+const audienceLookups = new Map<string, AudienceLookup>();
+
+function startAudienceLookup(channelId: string, epoch: number): AudienceLookup {
+  // Cleared in the handlers that settle the promise, not in a `finally` behind
+  // them, so a caller who sees it fail and asks again cannot find it here. By
+  // identity, because after an invalidation the slot may hold a newer lookup.
+  const forget = () => {
+    if (audienceLookups.get(channelId) === lookup) {
+      audienceLookups.delete(channelId);
+    }
+  };
+  const lookup: AudienceLookup = {
+    epoch,
+    startedAt: Date.now(),
+    promise: readChannelAudience(channelId).then(
+      (result) => {
+        forget();
+        if (result?.audience.kind === "server" && audienceEpoch === epoch) {
+          storeAudience(channelId, result.audience, result.size);
+        }
+        return result;
+      },
+      (error: unknown) => {
+        forget();
+        throw error;
+      },
+    ),
+  };
+  audienceLookups.set(channelId, lookup);
+  return lookup;
 }
 
 /**

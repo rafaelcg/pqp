@@ -205,6 +205,22 @@ frames are still relayed. Rust and Node already look the same to each other
 here: both are instances on the bus, as `api-a` and `api-b` are today, so people
 on either can talk to each other and sockets can be shifted gradually.
 
+Chat brings one rule with it, for the list of who can see a channel
+(`getChannelAudience` in `server/src/services/servers.ts`). It decides who is
+told about a message, so it is access control before it is a cache:
+
+- Messages that miss together share one lookup, and may only join one begun
+  since the last invalidation this process heard, from itself or from the bus.
+- Whoever was waiting when an invalidation lands reads again, and the old result
+  is not stored.
+- An expired list is never served while the new one is read. A failed lookup
+  fails its own waiters and is then forgotten.
+- A conversation's lookup is neither stored nor shared.
+
+In Node, checking the generation and storing the result cannot be interrupted.
+In Rust they have to happen under the same lock the invalidation takes.
+`audience-cache.test.ts` has the cases.
+
 **Step 10** relies on the same thing: `VOICE_REGISTRY` already lets two
 processes hold seats in one room.
 
