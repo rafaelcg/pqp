@@ -39,6 +39,7 @@ impl AgeGate {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
 pub struct Account {
     pub id: Uuid,
     pub age_gate: AgeGate,

@@ -423,6 +423,14 @@ const config: Mutant[] = [
     caughtBy: "while Rust does not hear the bus",
   },
   {
+    what: "every request looks the account up for itself",
+    phase: "config-switch",
+    file: `${SERVER}/accounts.rs`,
+    from: ".filter(|lookup| !lookup.initialized())",
+    to: ".filter(|_| false)",
+    caughtBy: "forty at once",
+  },
+  {
     what: "nobody is remembered, so an outage takes away what Node still answers",
     phase: "config-proxy",
     file: `${SERVER}/accounts.rs`,

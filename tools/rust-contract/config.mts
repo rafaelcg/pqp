@@ -155,6 +155,18 @@ export async function configSwitch(tools: Tools): Promise<void> {
   await ask(tools, pair, roles);
   check("the first group is still off", (await metrics())("pqp_forwarded_total", "/roles", 'reason="flag-off"') !== 1 && "it is not");
 
+  // Forty requests of one person, whom Rust has not met or never remembers.
+  const connections = async () =>
+    (await db.query(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'pqp-server-rs'`)).rows[0].n as number;
+  for (const [who, status] of [["admin", 200], ["pending", 403]] as const) {
+    const open = await connections();
+    const got = await Promise.all(Array.from({ length: 40 }, () => send(pair.rust.port, { path: PATHS[0]!, headers: asWho(who) })));
+    const more = (await connections()) - open;
+    check(`forty at once as ${who} share a connection or two`,
+      got.some((one) => one.status !== status) && "not all were answered as they should be",
+      more > 2 && `${more} more were opened`);
+  }
+
   // What a person sees when the operator flips something. Node answers the flip
   // after it has read it itself, so its answer is the new one.
   for (const [what, key, enabled, server] of [

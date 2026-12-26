@@ -17,12 +17,17 @@
 //! - `auth.evictUser` on the bus drops it at once. Frames missed while the bus
 //!   was away are why everything is dropped when it is back. A process that does
 //!   not listen to the bus remembers nobody.
+//!
+//! Everybody arrives at once after a deploy, so requests of one person that find
+//! nothing here share a query, and at most [`BEHIND`] are read again at a time.
+//! Otherwise either crowd would open as many connections as the pool may have.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use pqp_platform::db::{Db, DbError, Statement};
+use tokio::sync::{OnceCell, Semaphore};
 use tokio_postgres::types::Type;
 use uuid::Uuid;
 
@@ -32,7 +37,9 @@ const FRESH: Duration = Duration::from_secs(30);
 const KEPT: Duration = Duration::from_secs(60);
 /// Between two attempts to read the same account again.
 const AGAIN: Duration = Duration::from_secs(5);
-/// For reading one again behind the answer.
+/// How many are read again at a time.
+const BEHIND: usize = 2;
+/// For reading one again behind the answer, the wait for its turn included.
 const BUDGET: Duration = Duration::from_secs(2);
 
 /// An account whose deletion has begun is nobody here, as in `membership.rs`.
@@ -51,9 +58,13 @@ struct Entry {
     due: Instant,
 }
 
+/// A query that several requests may be waiting for.
+type Lookup = OnceCell<Option<Account>>;
+
 #[derive(Default)]
 struct Kept {
     entries: HashMap<String, Entry>,
+    lookups: HashMap<String, Weak<Lookup>>,
     /// Counts what was dropped, so that an answer that was on its way meanwhile
     /// is not put back.
     dropped: u64,
@@ -64,6 +75,7 @@ pub struct Accounts {
     /// Whether this process hears that an account is gone.
     listening: bool,
     kept: Mutex<Kept>,
+    behind: Semaphore,
 }
 
 impl Accounts {
@@ -72,6 +84,7 @@ impl Accounts {
             db,
             listening,
             kept: Mutex::default(),
+            behind: Semaphore::new(BEHIND),
         }
     }
 
@@ -82,19 +95,57 @@ impl Accounts {
         deadline: Instant,
     ) -> Result<Option<Account>, DbError> {
         let Some((id, due)) = self.recall(clerk_id, Instant::now()) else {
-            return self.ask(clerk_id, deadline).await;
+            return self.look_up(clerk_id, deadline).await;
         };
         if due {
             let (accounts, clerk_id) = (self.clone(), clerk_id.to_owned());
             // If it fails, there is another attempt in a moment.
-            tokio::spawn(
-                async move { drop(accounts.ask(&clerk_id, Instant::now() + BUDGET).await) },
-            );
+            tokio::spawn(async move {
+                let deadline = Instant::now() + BUDGET;
+                let turn = tokio::time::timeout_at(deadline.into(), accounts.behind.acquire());
+                if let Ok(Ok(_turn)) = turn.await {
+                    drop(accounts.ask(&clerk_id, deadline).await);
+                }
+            });
         }
         Ok(Some(Account {
             id,
             age_gate: AgeGate::Passed,
         }))
+    }
+
+    /// If whoever is asking gives up or fails, the next one waiting asks.
+    async fn look_up(&self, clerk_id: &str, deadline: Instant) -> Result<Option<Account>, DbError> {
+        let mut waited = false;
+        loop {
+            let (lookup, mut own) = (self.board(clerk_id), waited);
+            let account = lookup
+                .get_or_try_init(|| {
+                    own = true;
+                    self.ask(clerk_id, deadline)
+                })
+                .await?;
+            // A refusal may have been read before this request was made, and
+            // somebody who has just said their age has to be let in. The next
+            // one began after that.
+            if own || account.is_some_and(|account| account.age_gate == AgeGate::Passed) {
+                return Ok(*account);
+            }
+            waited = true;
+        }
+    }
+
+    fn board(&self, clerk_id: &str) -> Arc<Lookup> {
+        let mut kept = self.lock();
+        let under_way = kept.lookups.get(clerk_id).and_then(Weak::upgrade);
+        under_way
+            .filter(|lookup| !lookup.initialized())
+            .unwrap_or_else(|| {
+                let lookup = Arc::default();
+                kept.lookups
+                    .insert(clerk_id.to_owned(), Arc::downgrade(&lookup));
+                lookup
+            })
     }
 
     async fn ask(&self, clerk_id: &str, deadline: Instant) -> Result<Option<Account>, DbError> {
@@ -144,20 +195,22 @@ impl Accounts {
     pub fn forget(&self, clerk_id: &str) {
         let mut kept = self.lock();
         kept.entries.remove(clerk_id);
+        kept.lookups.remove(clerk_id);
         kept.dropped += 1;
     }
 
     pub fn forget_everybody(&self) {
         let mut kept = self.lock();
         kept.entries.clear();
+        kept.lookups.clear();
         kept.dropped += 1;
     }
 
     /// Lets go of the memory of people who have left.
     pub fn sweep(&self, now: Instant) {
-        self.lock()
-            .entries
-            .retain(|_, entry| now < entry.read + KEPT);
+        let mut kept = self.lock();
+        kept.entries.retain(|_, entry| now < entry.read + KEPT);
+        kept.lookups.retain(|_, lookup| lookup.strong_count() > 0);
     }
 
     fn lock(&self) -> MutexGuard<'_, Kept> {
@@ -221,6 +274,20 @@ mod tests {
             all.note(ANA, Some(&account(AgeGate::Passed)), now, before);
             assert!(all.recall(ANA, now).is_none());
         }
+    }
+
+    #[test]
+    fn requests_share_a_lookup_until_it_is_answered_or_the_account_is_gone() {
+        let all = accounts(true);
+        let first = all.board(ANA);
+        assert!(Arc::ptr_eq(&first, &all.board(ANA)));
+        all.forget(ANA);
+        let second = all.board(ANA);
+        assert!(!Arc::ptr_eq(&first, &second));
+        second.set(None).unwrap();
+        assert!(!Arc::ptr_eq(&second, &all.board(ANA)));
+        all.sweep(Instant::now());
+        assert!(all.lock().lookups.is_empty());
     }
 
     #[test]
