@@ -2,7 +2,7 @@ import { Phone } from "lucide-react";
 import { Phone as PhoneFill } from "@phosphor-icons/react";
 import { IconSwap } from "@/components/ui/icon";
 import type { DmSummary } from "@pqp/shared";
-import type { VoiceState } from "@/hooks/use-voice";
+import type { VoiceInputMode, VoiceState } from "@/hooks/use-voice";
 import type { CallStageShape } from "@/lib/call-split";
 import type { VideoQuality } from "@/lib/video-quality";
 import type { ScreenFrameRate } from "@/lib/hls-capture-rate";
@@ -52,6 +52,11 @@ export function DmCallStage({
   compactPeers = false,
   fill = false,
   onShapeChange,
+  phoneRoom = false,
+  onRingAgain,
+  onRetryPeer,
+  inputMode,
+  onPushToTalk,
 }: {
   conversation: DmSummary;
   currentUser: {
@@ -97,6 +102,12 @@ export function DmCallStage({
   /** The pane's divider owns the stage's height. See `CallSplit`. */
   fill?: boolean;
   onShapeChange?: (shape: CallStageShape) => void;
+  /** The call has a phone's page (`lib/phone-room.ts`); the rest is only its. */
+  phoneRoom?: boolean;
+  onRingAgain?: () => void;
+  onRetryPeer?: (peerId: string) => void;
+  inputMode?: VoiceInputMode;
+  onPushToTalk?: (held: boolean) => void;
 }) {
   const { t } = useTranslation();
   const channelId = conversation.channelId;
@@ -178,6 +189,11 @@ export function DmCallStage({
       compactPeers={compactPeers}
       fill={fill}
       onShapeChange={onShapeChange}
+      phoneRoom={phoneRoom}
+      privateCall={
+        phoneRoom ? { onRingAgain } : undefined
+      }
+      {...(phoneRoom ? { onRetryPeer, inputMode, onPushToTalk } : {})}
     />
   );
 }

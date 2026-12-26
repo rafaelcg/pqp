@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { VoiceState } from "@/hooks/use-voice";
+import type { MessageKey } from "@/lib/i18n";
 
 /**
  * WHERE A PRIVATE CALL STANDS.
@@ -57,6 +58,36 @@ export function privateCallPhase(input: {
     return "alone";
   }
   return waiting.length === 0 ? "declined" : "unanswered";
+}
+
+/** What a phone's page says under the face of somebody who is not there. */
+export function absentNote(input: {
+  phase: PrivateCallPhase;
+  /** This person said no. */
+  declined: boolean;
+  /** This person was here. */
+  met: boolean;
+}): MessageKey {
+  if (input.phase === "connecting") {
+    return "call.panel.connecting";
+  }
+  if (input.met) {
+    return "call.phone.left";
+  }
+  if (input.declined) {
+    return "call.phone.declined";
+  }
+  switch (input.phase) {
+    // Somebody is here and another phone still rings.
+    case "talking":
+    case "calling":
+      return "call.panel.calling";
+    case "declined":
+    case "unanswered":
+      return "call.phone.unanswered";
+    default:
+      return "call.phone.away";
+  }
 }
 
 export interface PrivateCall {

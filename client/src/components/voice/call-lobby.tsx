@@ -5,7 +5,10 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
 import { CallDuration, rosterCardEntry } from "@/components/voice/call-stage";
 import { RoomCards } from "@/components/voice/room-cards";
-import { callStartedAt } from "@/components/dm/call-stage-state";
+import { callStartKey, callStartedAt } from "@/components/dm/call-stage-state";
+import type { VoiceState } from "@/hooks/use-voice";
+import { onePerPerson } from "@/lib/phone-room";
+import { absentNote, usePrivateCall } from "@/lib/private-call";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
 import type { JoinMic } from "@/lib/join-muted";
 
@@ -86,6 +89,51 @@ export function CallLobby({
         </Button>
       </div>
     </section>
+  );
+}
+
+/**
+ * The same line for a private call. The clock while they are here; the page
+ * itself says "Chamando", so before that the line is what the conversation
+ * always says there, until the chat covers the page.
+ */
+export function PrivateCallLine({
+  voiceState,
+  channelId,
+  invited,
+  subtitle,
+  chatOpen,
+}: {
+  voiceState: VoiceState;
+  channelId: string;
+  /** Everybody in the conversation but us. */
+  invited: readonly string[];
+  subtitle: string;
+  chatOpen: boolean;
+}) {
+  const { t } = useTranslation();
+  const call = usePrivateCall(voiceState, invited);
+  const group = invited.length > 1;
+  const startedAt = voiceState.peerId
+    ? callStartedAt(callStartKey(channelId, voiceState.peerId))
+    : null;
+  if (call.phase !== "talking" || (startedAt === null && !group)) {
+    const note = absentNote({
+      phase: call.phase,
+      declined: call.phase === "declined",
+      met: call.phase === "left",
+    });
+    return <>{chatOpen && !group ? t(note) : subtitle}</>;
+  }
+  return (
+    <span className="tabular-nums">
+      {group &&
+        t("call.phone.inCall", {
+          count: onePerPerson(voiceState.occupancy[channelId] ?? []).length,
+        })}
+      {group && startedAt !== null && " · "}
+      <CallDuration running={startedAt !== null} startedAt={startedAt} />
+    </span>
   );
 }
 

@@ -38,6 +38,7 @@ import {
   MonitorArrowUp,
   MusicNotes,
   PhoneDisconnect,
+  PhoneOutgoing,
   PictureInPicture,
   PushPin,
   PushPinSlash,
@@ -338,7 +339,11 @@ import { useShareUplinkStrain } from "@/hooks/use-share-uplink-strain";
 import { useStreamQualityTelemetry } from "@/hooks/use-stream-quality-telemetry";
 import { cameraBitrateFor } from "@/lib/video-quality";
 import type { VoiceLinkQuality } from "@/lib/voice-link-quality";
-import { usePrivateCall, type PrivateCallPhase } from "@/lib/private-call";
+import {
+  absentNote,
+  usePrivateCall,
+  type PrivateCallPhase,
+} from "@/lib/private-call";
 import { startSoundLoop, stopSoundLoop } from "@/lib/sounds";
 import {
   requestConnectionCheck,
@@ -860,6 +865,10 @@ export interface CallStageStatus {
   onShareAgain: () => void;
 }
 
+export interface PrivateCallStage {
+  onRingAgain?: () => void;
+}
+
 export interface CallStageProps {
   channelId: string;
   /** Set on a server voice channel. A DM has no soundboard. */
@@ -1025,6 +1034,12 @@ export interface CallStageProps {
    */
   phoneRoom?: boolean;
   /**
+   * That page for a private call: who was called is on it before they pick up,
+   * so answering moves nothing. Two people are one face and our own camera in
+   * the corner; a group is the room's cards.
+   */
+  privateCall?: PrivateCallStage;
+  /**
    * THE PRESENTER'S OWN STAGE (2026-09-13). With `watchPartyChrome`, when the
    * lone share on this stage is our own, the pane draws this instead of a
    * full-size mirror of the host's tab: a small monitor, the audience's
@@ -1040,6 +1055,7 @@ export function CallStage({
   watchPartyChrome = false,
   isWatchPartyChannel = false,
   phoneRoom = false,
+  privateCall,
   presenterStage,
   serverName = null,
   serverIconUrl = null,
@@ -1148,6 +1164,7 @@ export function CallStage({
       watchPartyChrome={watchPartyChrome}
       isWatchPartyChannel={isWatchPartyChannel}
       phoneRoom={phoneRoom}
+      privateCall={privateCall}
       serverName={serverName}
       serverIconUrl={serverIconUrl}
       currentUser={currentUser}
@@ -1212,6 +1229,7 @@ function ActiveCall({
   watchPartyChrome = false,
   isWatchPartyChannel = false,
   phoneRoom = false,
+  privateCall,
   presenterStage,
   serverName = null,
   serverIconUrl = null,
@@ -1269,6 +1287,12 @@ function ActiveCall({
   watchPartyChrome?: boolean;
   isWatchPartyChannel?: boolean;
   phoneRoom?: boolean;
+  /**
+   * That page for a private call: who was called is on it before they pick up,
+   * so answering moves nothing. Two people are one face and our own camera in
+   * the corner; a group is the room's cards.
+   */
+  privateCall?: PrivateCallStage;
   presenterStage?: (stream: MediaStream | null) => ReactNode;
   serverName?: string | null;
   serverIconUrl?: string | null;
@@ -1388,7 +1412,8 @@ function ActiveCall({
   const redesign = useRedesign();
   const roomView = showsRoomView({
     redesign,
-    serverCall: serverId !== null,
+    // A private call has the room view on its phone page and nowhere else.
+    serverCall: serverId !== null || privateCall !== undefined,
     watchParty: watchPartyChrome || isWatchPartyChannel,
     wide: wide || phoneRoom,
   });
@@ -2140,6 +2165,68 @@ function ActiveCall({
       ),
     ];
   };
+  /** A private call between two, on its phone page. */
+  const privatePair =
+    phonePage && privateCall !== undefined && ringFaces.length === 1;
+  /**
+   * A private call's page: who is here and, while they may still pick up, who
+   * was called, in the conversation's own order so an answer moves nobody.
+   */
+  const privatePeople = (): RoomCardEntry[] => {
+    const here = phonePeople();
+    const others = here.filter((entry) => !entry.isSelf);
+    const seated = new Set(others.map((entry) => entry.userId));
+    const alone = call.phase !== "talking";
+    const absent = ringFaces.flatMap((person): RoomCardEntry[] => {
+      const declined = voiceState.callDeclinedUserIds.includes(person.id);
+      const met = voiceState.callMetUserIds?.includes(person.id) ?? false;
+      if (seated.has(person.id) || person.id === focusedCamera?.userId) {
+        return [];
+      }
+      if (!alone && (met || !call.ringOpen)) {
+        return [];
+      }
+      // On the way back from a drop nobody has left, and the stage says so.
+      const note =
+        reconnect === null
+          ? absentNote({ phase: call.phase, declined, met })
+          : null;
+      return [
+        {
+          key: `called:${person.id}`,
+          userId: person.id,
+          name: person.displayName,
+          avatarUrl: person.avatarUrl,
+          speaking: false,
+          muted: false,
+          deafened: false,
+          serverMuted: false,
+          handPosition: null,
+          connecting: false,
+          isSelf: false,
+          note: note ? t(note) : undefined,
+          calling: note === "call.panel.calling",
+        },
+      ];
+    });
+    const place = new Map(ringFaces.map((person, at) => [person.id, at]));
+    const at = (entry: RoomCardEntry) =>
+      place.get(entry.userId ?? "") ?? ringFaces.length;
+    return [
+      ...[...others, ...absent].sort((a, b) => at(a) - at(b)),
+      // Two people: our own face is the corner card, when there is one.
+      ...(privatePair ? [] : here.filter((entry) => entry.isSelf)),
+    ];
+  };
+  /** Nobody is coming: the page offers to ring again. */
+  const ringAgain =
+    phonePage && privateCall && reconnect === null && callingOut && !soundsRing
+      ? privateCall.onRingAgain
+      : undefined;
+  // The button goes with the tap that pressed it.
+  useFocusKept(privateCall ? (ringAgain ? "over" : "on") : null, () => [
+    '[data-testid="stage-room-cards"] ul',
+  ]);
   const dockComposer = dockControls && dockPublish !== null;
   // The control bar is drawn over the stage. Outside fullscreen the stage
   // keeps a band for it (a page with no composer); in fullscreen the bar
@@ -2180,7 +2267,11 @@ function ActiveCall({
   // blown up, which is the solo view's job, and not with the music clip on
   // the stage, which `roomView` already rules out.
   const roomStage =
-    roomView && !ringing && !soloPerson && !soloTile && !soloMusic;
+    roomView &&
+    (!ringing || privateCall !== undefined) &&
+    !soloPerson &&
+    !soloTile &&
+    !soloMusic;
   const roomPlan = planRoomStage(staged.tiles);
   // THE MUSIC ON THE ROOM STAGE: with no share above the cards, a track (on,
   // or just ended) or the open queue takes that space as `MusicStagePanel`,
@@ -2202,7 +2293,12 @@ function ActiveCall({
   // to the space above the cards, for this viewer; the rest become cards in
   // the row. Unpinned: a share, then the music, then the room of cards.
   const roomFocus = planRoomFocus({
-    pinnedTileId,
+    // One face already has the page: a pin from a share that ended would
+    // shrink it.
+    pinnedTileId:
+      privatePair && roomShares.length === 0 && !musicShown
+        ? null
+        : pinnedTileId,
     shareIds: roomShares.map((tile) => tile.id),
     cameraIds: allPeople
       .filter((person) => person.stream != null)
@@ -2303,6 +2399,9 @@ function ActiveCall({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queueOpen, roomStage, musicPanel, pinnedTileId]);
+  /** Our own camera, over the other person's page. */
+  const selfCorner =
+    privatePair && roomStage && !phoneChatUnder && self?.stream != null;
   const stripDrawn =
     !roomStage &&
     showStrip &&
@@ -3636,7 +3735,11 @@ function ActiveCall({
               phone={
                 phonePage
                   ? {
-                      joining,
+                      // Nor in a private call, which has nobody to invite.
+                      joining: joining || privateCall !== undefined,
+                      solo: privatePair,
+                      // The page's header has the name, except sideways.
+                      nameless: privatePair && !phoneSideways,
                       stageOnly: phoneChatUnder && roomPicture,
                       pictureLabel: focusedCamera
                         ? cameraLabel(t, focusedCamera)
@@ -3702,7 +3805,9 @@ function ActiveCall({
                 ...(musicCard ? [roomTileEntry(MUSIC_STAGE_TILE_ID)] : []),
                 ...rowShares.map((tile) => roomTileEntry(roomShareKey(tile.id))),
                 ...(phonePage
-                  ? phonePeople()
+                  ? privateCall
+                    ? privatePeople()
+                    : phonePeople()
                   : allPeople.map((person) =>
                       roomCardEntry(person, roomCameraKeys.has(person.key)),
                     )),
@@ -3777,8 +3882,12 @@ function ActiveCall({
                     youLabel={t("voice.tile.you")}
                     rounded
                     onToggleFullscreen={() => toggleCameraFullscreen(person.key)}
-                    onPin={() => togglePin(cameraSoloId(person.key))}
-                    tapToPin={phonePage}
+                    onPin={
+                      privatePair && !roomPicture
+                        ? undefined
+                        : () => togglePin(cameraSoloId(person.key))
+                    }
+                    tapToPin={phonePage && !(privatePair && !roomPicture)}
                     hidden={cameraHideControl(person)}
                     style={style}
                     className={className}
@@ -3866,6 +3975,14 @@ function ActiveCall({
           )}
           {!reconnectOnPicture && reconnectCard}
         </div>
+        {ringAgain && (
+          <div className="flex shrink-0 justify-center px-3 pb-3">
+            <Button size="lg" data-testid="call-ring-again" onClick={ringAgain}>
+              <Icon icon={PhoneOutgoing} kind="object" size="md" />
+              {t("call.phone.ringAgain")}
+            </Button>
+          </div>
+        )}
         {!roomStage && stageRowsNode}
         {ownShareStripDrawn && (
           <OwnShareStrip
@@ -3927,7 +4044,7 @@ function ActiveCall({
           it — somebody else is publishing exactly one picture, so the stage
           belongs to them (`stage-layout.ts`). Hidden while our own camera is
           the thing blown up: a preview of the picture filling the screen. */}
-      {stage.selfPreview && self && !soloPerson?.isSelf && !roomStage && (
+      {self && !soloPerson?.isSelf && (selfCorner || (stage.selfPreview && !roomStage)) && (
         <div
           data-call-tile={self.name}
           data-call-pip=""
@@ -3940,7 +4057,9 @@ function ActiveCall({
             // the row's buttons have to stay pressable on top of it.
             STAGE_LAYER.reactions,
             // `sm:` reads the window, and in that short one the stage is half of it.
-            barBand ? "w-24" : compactPeers ? "w-24 sm:w-32" : "w-28 sm:w-40",
+            selfCorner
+              ? "w-24 rounded-[var(--call-tile-radius)] shadow-[var(--shadow-2)]"
+              : barBand ? "w-24" : compactPeers ? "w-24 sm:w-32" : "w-28 sm:w-40",
             pipDrag ? "cursor-grabbing" : "cursor-grab",
             !pipDrag &&
               (showStrip || ownShareStripDrawn
@@ -3955,7 +4074,13 @@ function ActiveCall({
           onPointerUp={onPipPointerUp}
           onPointerCancel={onPipPointerUp}
         >
-          <div className="relative aspect-video w-full">
+          <div
+            className={cn(
+              "relative w-full",
+              // A phone's camera is as tall as the phone.
+              selfCorner && !phoneSideways ? "aspect-[3/4]" : "aspect-video",
+            )}
+          >
             {self.stream ? (
               <StageVideo
                 stream={self.stream}
@@ -4079,7 +4204,7 @@ function ActiveCall({
                   : t("voice.bar.listenOnly")}
               </span>
             )}
-            {!dockComposer && declinedChips.map((name) => (
+            {!dockComposer && !(phonePage && privateCall) && declinedChips.map((name) => (
               <span key={name} className={cn(STAGE_OVERLAY_PILL, "text-warning")}>
                 {t("call.panel.declined", { name })}
               </span>

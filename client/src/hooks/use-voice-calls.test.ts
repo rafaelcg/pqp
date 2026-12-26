@@ -338,6 +338,25 @@ describe("ringing out", () => {
     expect(voice.getState().callMetUserIds ?? []).toEqual([]);
   });
 
+  it("rings again from the seat it has, as a new ring", async () => {
+    const { transport, sent } = createTransport();
+    const voice = createVoiceController(transport);
+
+    await voice.joinConversationCall(CONVERSATION);
+    voice.handleSignaling(welcome());
+    managers.at(-1)!.peersChanged!([MET]);
+    managers.at(-1)!.peersChanged!([]);
+    voice.ringAgain(CONVERSATION);
+    expect(sent.map((m) => m.type)).toEqual([
+      "join-voice-room",
+      "call-ring",
+      "call-ring",
+    ]);
+    expect(voice.getState().callMetUserIds).toEqual([]);
+    voice.ringAgain(OTHER_CONVERSATION);
+    expect(sent).toHaveLength(3);
+  });
+
   it("a call we answered has no ring of ours", async () => {
     const { transport } = createTransport();
     const voice = createVoiceController(transport);

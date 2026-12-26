@@ -376,7 +376,7 @@ import {
   emitChannelSessionReminderToast,
   isChannelSessionScheduleEnabled,
 } from "@/lib/channel-session-schedule";
-import { CallLobby, PhoneRoomLine } from "@/components/voice/call-lobby";
+import { CallLobby, PhoneRoomLine, PrivateCallLine } from "@/components/voice/call-lobby";
 import {
   onePerPerson,
   phoneRoomOf,
@@ -5195,6 +5195,8 @@ function MainAppContent({
           isVoiceRoomChannelType(one.type) &&
           !(isWatchPartyChannelType(one.type) && isWatchPartyChannelsEnabled()),
       ),
+    // The 2005 look draws a conversation in a window of its own.
+    conversation: selection.kind === "dm" && !retroOn,
     appOnScreen: appPaneOnScreen,
     seated:
       selectedChannelId !== null &&
@@ -12504,7 +12506,7 @@ function MainAppContent({
   const phoneChatPreview = phoneNewest
     ? formatMessagePreview(previewFromMessage(phoneNewest), {
         viewerId: user?.id ?? null,
-        isGroup: true,
+        isGroup: activeConversation?.participants.length !== 1,
       })
     : null;
   /** Either watch-party pane kind — the one distinction most of the chrome
@@ -13843,7 +13845,15 @@ function MainAppContent({
             ) && (
             <p className={cn("truncate text-[11px] text-paper-muted", PANE_HEADER_DETAIL_REDESIGN, "redesign:max-md:text-xs redesign:md:min-w-0 redesign:md:border-l redesign:md:border-[color:var(--pane-header-rule)] redesign:md:pl-3")}>
               {activeConversation
-                ? conversationSubtitle(activeConversation)
+                ? phoneRoom === "call"
+                  ? <PrivateCallLine
+                      voiceState={voiceState}
+                      channelId={activeConversation.channelId}
+                      invited={activeConversation.participants.map((person) => person.id)}
+                      subtitle={conversationSubtitle(activeConversation)}
+                      chatOpen={phoneChatOpen}
+                    />
+                  : conversationSubtitle(activeConversation)
                 : phoneRoom !== null
                   ? // The room is what the page is about, so it says the room.
                     <PhoneRoomLine
@@ -13926,6 +13936,7 @@ function MainAppContent({
               owns everything else (the flag, its states, `/nudge`). */}
           {activeConversation &&
             user &&
+            phoneRoom === null &&
             nudgeChannelId === activeConversation.channelId && (
               <NudgeButton
                 channelId={activeConversation.channelId}
@@ -14814,6 +14825,11 @@ function MainAppContent({
           onFocusScreenShare={(peerId) => voice.focusScreenShare(peerId)}
           onToggleRaisedHand={() => voice.toggleRaisedHand()}
           compactPeers={localSettings.compactPeers}
+          phoneRoom={phoneRoom === "call"}
+          onRingAgain={() => voice.ringAgain(activeConversation.channelId)}
+          onRetryPeer={(peerId) => void voice.retryPeer(peerId)}
+          inputMode={voiceState.inputMode}
+          onPushToTalk={handlePushToTalk}
         />
       )}
           </>
