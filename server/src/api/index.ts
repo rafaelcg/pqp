@@ -63,6 +63,7 @@ import {
   createInviteSchema,
   normalizeJoinRef,
   normalizeCommunityJoinVia,
+  startFirstNightSchema,
   createServerSchema,
   createWebhookSchema,
   deleteAccountSchema,
@@ -889,6 +890,7 @@ import {
 } from "../services/feedback.js";
 import { recordCallRating } from "../services/call-ratings.js";
 import { placeInDefaultCommunity } from "../services/default-community.js";
+import { firstNightState, startFirstNight } from "../services/first-night.js";
 import {
   ADMIN_ACQUISITION_PATH,
   acquisitionQuery,
@@ -7648,6 +7650,20 @@ router.get("/api/onboarding/config", async () => ({
   // loader as the hint switches.
   redesign: isEnabled("redesign"),
 }));
+
+/**
+ * The first-night test (`first_night_test`, off by default;
+ * docs/FIRST_NIGHT_TEST.md). The GET says where this account stands and
+ * changes nothing: the first run asks it on a reload, and to keep the live
+ * call's count honest while the screen is open. The POST is the end of the
+ * profile step: it enrols an eligible account and makes the test half's one
+ * room. `active: false` is all the control half, an ineligible account and a
+ * flag that is off are ever told.
+ */
+router.get("/api/onboarding/first-night", async ({ user }) => firstNightState(user.id));
+router.post("/api/onboarding/first-night", async ({ req, user }) =>
+  startFirstNight(user.id, startFirstNightSchema.parse(await readJsonBody(req))),
+);
 
 /**
  * The small, playful switches a client reads with its other configs

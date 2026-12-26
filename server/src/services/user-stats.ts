@@ -180,7 +180,8 @@ function musicTrackIds(state: MusicState | null): Set<string> {
   return ids;
 }
 
-async function readLiveSeats(): Promise<{
+/** Who is seated right now. Also read by `services/first-night.ts`. */
+export async function readLiveSeats(): Promise<{
   source: Exclude<UserStatsSource, "off">;
   seats: LiveSeat[];
 }> {
