@@ -334,6 +334,7 @@ import { useShareUplinkStrain } from "@/hooks/use-share-uplink-strain";
 import { useStreamQualityTelemetry } from "@/hooks/use-stream-quality-telemetry";
 import { cameraBitrateFor } from "@/lib/video-quality";
 import type { VoiceLinkQuality } from "@/lib/voice-link-quality";
+import { usePrivateCall, type PrivateCallPhase } from "@/lib/private-call";
 import { startSoundLoop, stopSoundLoop } from "@/lib/sounds";
 import {
   requestConnectionCheck,
@@ -1356,13 +1357,18 @@ function ActiveCall({
   // value for every camera on the stage, this one included.
   const selfFit = useVideoFit("camera");
   const joining = voiceState.status === "joining";
-  // "Calling…" is a DM we started that nobody has picked up. Alone in a
-  // server Lobby is occupancy, not an outgoing ring.
+  // A DM with nobody else in it. Alone in a server Lobby is occupancy, not an
+  // outgoing ring. Why we are alone is `call.phase`, and only "calling" rings.
   const callingOut =
     ringWhenAlone &&
     voiceState.status === "connected" &&
     voiceState.remotePeers.length === 0;
   const ringing = callingOut || (joining && ringWhenAlone);
+  const call = usePrivateCall(
+    voiceState,
+    ringFaces.map((person) => person.id),
+  );
+  const soundsRing = callingOut && call.phase === "calling";
   const musicPlacement = useMusicPlacement();
   const musicPresence = useMusicStagePresence();
   const musicOnStage = musicPlacement === "stage" && musicPresence.active;
@@ -1392,13 +1398,13 @@ function ActiveCall({
     });
   const collapsed = !chromeExpanded && !musicPictureOnly;
   useEffect(() => {
-    if (playOutgoingRingtone && callingOut) {
+    if (playOutgoingRingtone && soundsRing) {
       startSoundLoop("outgoingCall");
     } else {
       stopSoundLoop("outgoingCall");
     }
     return () => stopSoundLoop("outgoingCall");
-  }, [callingOut, playOutgoingRingtone]);
+  }, [soundsRing, playOutgoingRingtone]);
   const roster = voiceState.occupancy[channelId] ?? [];
   const rosterByPeerId = new Map(roster.map((p) => [p.peerId, p]));
   const handPositions = raisedHandPositions(roster);
@@ -2580,8 +2586,13 @@ function ActiveCall({
   const statusLine = joining
     ? t("call.panel.connecting")
     : callingOut
-      ? t("call.panel.calling")
+      ? aloneWords(t, call.phase, ringFaces)
       : null;
+  // Between two people the line itself says who declined.
+  const declinedChips =
+    callingOut && call.phase === "declined" && ringFaces.length === 1
+      ? []
+      : declinedNames;
 
   const pushToTalk = inputMode === "push-to-talk";
   const pushToTalkBlocked = voiceState.isMuted || voiceState.isDeafened;
@@ -2660,7 +2671,9 @@ function ActiveCall({
         // While the ring view fills the stage it says Calling in large type;
         // the strip under it names the people instead of saying it again.
         statusLine:
-          dockComposer && ringing && stage.tiles.length === 0 ? null : statusLine,
+          dockComposer && !collapsed && ringing && stage.tiles.length === 0
+            ? null
+            : statusLine,
         peopleLabel: collapsedPeopleLabel(
           people.map((person) => person.displayName),
           (count) => t("call.panel.inCall", { count }),
@@ -2680,7 +2693,7 @@ function ActiveCall({
           >
             <span className="min-w-0 truncate">
               {peopleLine}
-              {declinedNames.map((name) => (
+              {declinedChips.map((name) => (
                 <span key={name} className="ml-2 text-warning">
                   {t("call.panel.declined", { name })}
                 </span>
@@ -3634,6 +3647,7 @@ function ActiveCall({
             <RingView
               faces={ringFaces}
               joining={joining}
+              pulsing={joining || soundsRing}
               label={statusLine ?? t("call.panel.calling")}
             />
           ) : (
@@ -3906,7 +3920,7 @@ function ActiveCall({
                   : t("voice.bar.listenOnly")}
               </span>
             )}
-            {!dockComposer && declinedNames.map((name) => (
+            {!dockComposer && declinedChips.map((name) => (
               <span key={name} className={cn(STAGE_OVERLAY_PILL, "text-warning")}>
                 {t("call.panel.declined", { name })}
               </span>
@@ -6214,6 +6228,32 @@ function RoomFace({
 /** How many faces the empty-stage room view draws before it counts the rest. */
 const ROOM_VIEW_LIMIT = 12;
 
+/** Why nobody else is in a private call. */
+function aloneWords(
+  t: (key: MessageKey, vars?: MessageVars) => string,
+  phase: PrivateCallPhase,
+  called: readonly CallStagePerson[],
+): string {
+  if (phase === "calling") {
+    return t("call.panel.calling");
+  }
+  const name = called.length === 1 ? called[0]!.displayName : null;
+  switch (phase) {
+    case "declined":
+      return name
+        ? t("call.panel.declined", { name })
+        : t("call.panel.nobodyAnswered");
+    case "unanswered":
+      return name
+        ? t("call.panel.noAnswer", { name })
+        : t("call.panel.nobodyAnswered");
+    case "left":
+      return name ? t("call.panel.left", { name }) : t("call.panel.onlyYou");
+    default:
+      return t("call.panel.onlyYou");
+  }
+}
+
 /**
  * "Calling…": the people being rung, large, with a pulse that respects
  * `prefers-reduced-motion` (the ring simply holds still).
@@ -6221,10 +6261,13 @@ const ROOM_VIEW_LIMIT = 12;
 function RingView({
   faces,
   joining,
+  pulsing,
   label,
 }: {
   faces: CallStagePerson[];
   joining: boolean;
+  /** Their phone is ringing, or about to. */
+  pulsing: boolean;
   label: string;
 }) {
   const shown = faces.slice(0, 3);
@@ -6233,10 +6276,12 @@ function RingView({
       <div className="flex -space-x-4">
         {shown.map((person) => (
           <span key={person.id} className="relative inline-flex">
-            <span
-              aria-hidden="true"
-              className="absolute inset-0 animate-ping rounded-full bg-success/30 motion-reduce:animate-none"
-            />
+            {pulsing && (
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 animate-ping rounded-full bg-success/30 motion-reduce:animate-none"
+              />
+            )}
             <UserAvatar
               name={person.displayName}
               avatarUrl={person.avatarUrl}

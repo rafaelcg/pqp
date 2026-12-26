@@ -841,6 +841,10 @@ export interface VoiceState {
   localCameraStream: MediaStream | null;
   /** Users who declined the current call's ring (cleared on join/leave). */
   callDeclinedUserIds: string[];
+  /** When this seat rang the conversation. Absent when it did not. */
+  callRungAt?: number | null;
+  /** Who has been in this mesh call with us, gone or not (cleared on join/leave). */
+  callMetUserIds?: string[];
 }
 
 /** One channel's `channel-live` answer. `stream: null` is "nothing live". */
@@ -2647,6 +2651,7 @@ export function createVoiceController(transport: RealtimeTransport) {
       silenceSoundboardClips();
     }
     soundboardDeafened = state.isDeafened;
+    noteCallMet();
     if (state.voiceChannelId !== soundboardRoom) {
       if (soundboardRoom !== null) {
         stopSoundboardClips();
@@ -2661,6 +2666,25 @@ export function createVoiceController(transport: RealtimeTransport) {
       void refreshHlsSource();
     }
     listener?.(snapshot());
+  }
+
+  function sendCallRing(conversationId: string) {
+    transport.sendVoice({ type: "call-ring", conversationId });
+    state.callRungAt = Date.now();
+  }
+
+  /** Every conversation call is mesh, and a mesh is a handful of people. */
+  function noteCallMet() {
+    if (state.roomTransport !== "mesh") {
+      return;
+    }
+    const met = state.callMetUserIds ?? [];
+    const fresh = state.remotePeers.flatMap((peer) =>
+      peer.userId && !met.includes(peer.userId) ? [peer.userId] : [],
+    );
+    if (fresh.length > 0) {
+      state.callMetUserIds = [...new Set([...met, ...fresh])];
+    }
   }
 
   function sendRelay(message: ClientRelayMessage) {
@@ -6548,10 +6572,7 @@ export function createVoiceController(transport: RealtimeTransport) {
             // never for a join that is about to be refused.
             if (ringOnWelcomeChannelId === channelId) {
               ringOnWelcomeChannelId = null;
-              transport.sendVoice({
-                type: "call-ring",
-                conversationId: channelId,
-              });
+              sendCallRing(channelId);
             }
             startSpeakingLoop();
             emit();
@@ -6566,7 +6587,7 @@ export function createVoiceController(transport: RealtimeTransport) {
         switchingRooms = false;
         if (ringOnWelcomeChannelId === channelId) {
           ringOnWelcomeChannelId = null;
-          transport.sendVoice({ type: "call-ring", conversationId: channelId });
+          sendCallRing(channelId);
         }
         startMeshSession(peerId, welcomePeers);
         if (wasSwitchingRooms) {
@@ -7258,6 +7279,8 @@ export function createVoiceController(transport: RealtimeTransport) {
       // invitation surface for it comes down; declines belong to the last call.
       removeIncomingCall(voiceChannelId);
       state.callDeclinedUserIds = [];
+      state.callRungAt = null;
+      state.callMetUserIds = [];
       // A ring armed for a previous join must not fire for this one.
       if (ringOnWelcomeChannelId && ringOnWelcomeChannelId !== voiceChannelId) {
         ringOnWelcomeChannelId = null;
