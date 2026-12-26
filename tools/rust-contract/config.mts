@@ -297,6 +297,24 @@ export async function configProxy(tools: Tools): Promise<void> {
   await right("live, Rust answers", 2_000, PATHS);
   check("live, Node is not asked", (await metrics())("pqp_forwarded_total") !== before && "it was");
 
+  // One person asks many times at once, and nobody is told anything. On its own,
+  // so that what is timed is Rust and not the Node behind it.
+  const alone = await start("rust alone", RUST_BIN, [], { ...environment(relay.url, shared), CLERK_API_URL: clerkUrl, [LIVE.toUpperCase()]: "true" });
+  await send(alone.port, { path: PATHS[0]!, headers: asWho("pending") });
+  relay.set("silent");
+  const waits = await Promise.all(Array.from({ length: 40 }, async () => {
+    const from = performance.now();
+    const { status } = await send(alone.port, { path: PATHS[0]!, headers: asWho("pending") });
+    return { status, took: performance.now() - from };
+  }));
+  const longest = Math.max(...waits.map((one) => one.took));
+  check("the database is silent: nobody waits for the person before them",
+    longest > 3_000 && `the longest wait was ${Math.round(longest)} ms`,
+    waits.some((one) => one.status !== 503) && "somebody was answered");
+  relay.set("up");
+  alone.child.kill("SIGKILL");
+  await alone.exited;
+
   // Nobody can reach the database. Node remembers whoever it has just met.
   relay.set("silent");
   await right("the database is silent: whoever was here a moment ago is answered at once", 1_000, PATHS);

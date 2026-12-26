@@ -431,6 +431,14 @@ const config: Mutant[] = [
     caughtBy: "forty at once",
   },
   {
+    what: "requests that share a lookup that failed each try again, one after another",
+    phase: "config-proxy",
+    file: `${SERVER}/accounts.rs`,
+    from: "let account = outcome.map_err(|failed| error.unwrap_or_else(|| failed.into()))?;",
+    to: "if !own && outcome.is_err() {\n                continue;\n            }\n            let account = outcome.map_err(|failed| error.unwrap_or_else(|| failed.into()))?;",
+    caughtBy: "nobody waits for the person before them",
+  },
+  {
     what: "nobody is remembered, so an outage takes away what Node still answers",
     phase: "config-proxy",
     file: `${SERVER}/accounts.rs`,

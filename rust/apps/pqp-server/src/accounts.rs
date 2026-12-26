@@ -58,8 +58,38 @@ struct Entry {
     due: Instant,
 }
 
-/// A query that several requests may be waiting for.
-type Lookup = OnceCell<Option<Account>>;
+/// A query that several requests may be waiting for, and how it ended. That it
+/// failed is for all of them: one after another they would each wait in vain.
+type Lookup = OnceCell<Result<Option<Account>, Failed>>;
+
+/// A failure that can be told more than once. Whoever asked has the whole error.
+#[derive(Debug, Clone, Copy)]
+enum Failed {
+    Away,
+    Slow,
+    Otherwise,
+}
+
+impl From<&DbError> for Failed {
+    fn from(error: &DbError) -> Self {
+        match error {
+            DbError::Unavailable => Self::Away,
+            DbError::PoolTimeout | DbError::NoReply(_) => Self::Slow,
+            stopped if stopped.is_cancelled() => Self::Slow,
+            _ => Self::Otherwise,
+        }
+    }
+}
+
+impl From<Failed> for DbError {
+    fn from(failed: Failed) -> Self {
+        match failed {
+            Failed::Away => Self::Unavailable,
+            Failed::Slow => Self::NoReply(ACCOUNT.name),
+            Failed::Otherwise => Self::Connect("the lookup it shared failed".into()),
+        }
+    }
+}
 
 #[derive(Default)]
 struct Kept {
@@ -114,22 +144,24 @@ impl Accounts {
         }))
     }
 
-    /// If whoever is asking gives up or fails, the next one waiting asks.
+    /// If whoever is asking goes away, the next one waiting asks.
     async fn look_up(&self, clerk_id: &str, deadline: Instant) -> Result<Option<Account>, DbError> {
         let mut waited = false;
         loop {
-            let (lookup, mut own) = (self.board(clerk_id), waited);
-            let account = lookup
-                .get_or_try_init(|| {
+            let (lookup, mut own, mut error) = (self.board(clerk_id), waited, None);
+            let outcome = lookup
+                .get_or_init(|| async {
                     own = true;
-                    self.ask(clerk_id, deadline)
+                    let asked = self.ask(clerk_id, deadline).await;
+                    asked.map_err(|why| Failed::from(&*error.insert(why)))
                 })
-                .await?;
+                .await;
+            let account = outcome.map_err(|failed| error.unwrap_or_else(|| failed.into()))?;
             // A refusal may have been read before this request was made, and
             // somebody who has just said their age has to be let in. The next
             // one began after that.
             if own || account.is_some_and(|account| account.age_gate == AgeGate::Passed) {
-                return Ok(*account);
+                return Ok(account);
             }
             waited = true;
         }
@@ -284,7 +316,7 @@ mod tests {
         all.forget(ANA);
         let second = all.board(ANA);
         assert!(!Arc::ptr_eq(&first, &second));
-        second.set(None).unwrap();
+        second.set(Ok(None)).unwrap();
         assert!(!Arc::ptr_eq(&second, &all.board(ANA)));
         all.sweep(Instant::now());
         assert!(all.lock().lookups.is_empty());
