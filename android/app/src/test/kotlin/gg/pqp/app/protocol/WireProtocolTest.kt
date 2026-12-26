@@ -219,11 +219,9 @@ class WireProtocolTest {
             // audience, which is a seat on the media box per viewer and the
             // exact cost the seatless design exists to avoid.
             "watch-party-update",
-            // The server's own "no" to a join. Only ever sent in answer to a
-            // resume today, which this client does not ask for, so the branch
-            // is a floor rather than a live path: `JoinWatchdog` is what
-            // covers the refusals that send nothing. Named here so that it is
-            // deleted deliberately rather than tidied away.
+            // The server's own "no" to a join, sent in answer to a resume. A
+            // held call that drops this branch keeps its media running in a
+            // room this person was banned from or timed out of.
             "voice-join-refused",
             // the Baú's one live frame
             "community-home-update",
@@ -495,7 +493,8 @@ class WireProtocolTest {
             "packages/shared/src/signaling.ts",
             "voiceRoomTransportSchema",
         )
-        val controller = RepoSources.androidSources.getValue("VoiceController.kt")
+        // Where the frame is built; `VoiceController` sends it from three places.
+        val controller = RepoSources.androidSources.getValue("VoiceResume.kt")
 
         listOf("mesh", "livekit").forEach { transport ->
             assertTrue(
@@ -503,7 +502,7 @@ class WireProtocolTest {
                 transports.contains(transport),
             )
             assertTrue(
-                "VoiceController no longer declares the \"$transport\" transport on " +
+                "joinVoiceRoomFrame no longer declares the \"$transport\" transport on " +
                     "join-voice-room. The server treats a transport this client does not " +
                     "name as one it cannot run, so dropping it here silently locks Android " +
                     "out of every room the server puts on it.",
@@ -520,6 +519,44 @@ class WireProtocolTest {
             "voiceTransportKindFor no longer recognises the \"livekit\" transport",
             kinds.contains(""""livekit" -> VoiceTransportKind.LiveKit"""),
         )
+    }
+
+    /** The resume fields, spelled as the schema spells them; a wrong one is ignored, not refused. */
+    @Test
+    fun `the voice resume fields match shared`() {
+        val shared = RepoSources.read("packages/shared/src/signaling.ts")
+        fun schema(name: String) = shared.substringAfter("export const $name").substringBefore("\n});")
+        val claim = gg.pqp.app.voice.ResumeClaim("peer", "proof")
+
+        val join = gg.pqp.app.voice.joinVoiceRoomFrame("c", claim, promisesResume = true)
+        assertEquals(
+            setOf("type", "voiceChannelId", "transports", "resumePeerId", "resumeToken", "resume"),
+            join.keys,
+        )
+        join.keys.forEach { assertTrue("join-voice-room lost \"$it\"", schema("joinVoiceRoomMessageSchema").contains("$it:")) }
+
+        val leave = gg.pqp.app.voice.leaveVoiceRoomFrame(claim)
+        assertEquals(setOf("type", "resumePeerId", "resumeToken"), leave.keys)
+        leave.keys.forEach { assertTrue("leave-voice-room lost \"$it\"", schema("leaveVoiceRoomMessageSchema").contains("$it:")) }
+
+        listOf("resumed:", "resumeToken:").forEach {
+            assertTrue("welcome lost $it", schema("welcomeMessageSchema").contains(it))
+        }
+    }
+
+    /**
+     * The promise is about THIS room. `GET /api/voice/backend` answers what a
+     * new room would get, and an app that read it left a ghost in every
+     * peer-to-peer call for 90 seconds (CLAUDE.md pitfall 13).
+     */
+    @Test
+    fun `the resume promise never comes from the deployment backend`() {
+        RepoSources.androidSources.filterKeys { it == "VoiceController.kt" || it == "VoiceResume.kt" }
+            .forEach { (name, source) ->
+                val code = source.lines().filterNot { it.trim().startsWith("*") || it.trim().startsWith("//") }
+                assertTrue("$name reads /api/voice/backend", code.none { "voice/backend" in it || "voiceBackend" in it })
+            }
+        assertTrue("mesh-resume" !in gg.pqp.app.core.RealtimeClient.WIRE_CAPS)
     }
 
     /**

@@ -68,6 +68,13 @@ fun voiceTransportKindFor(transport: String?): VoiceTransportKind? = when (trans
  */
 interface VoiceTransport {
 
+    /**
+     * The peer id this transport has a session for, up or coming up, and null
+     * once it was stopped or failed. What a resumed seat compares itself with
+     * before deciding there is nothing to rebuild.
+     */
+    val sessionPeerId: String?
+
     /** This device is capturing and publishing its screen. */
     val isSharingScreen: Boolean
 

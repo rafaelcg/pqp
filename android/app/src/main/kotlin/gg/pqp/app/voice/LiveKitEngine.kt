@@ -257,6 +257,8 @@ class LiveKitEngine(
 
     private var screenTrack: LocalScreencastVideoTrack? = null
 
+    override val sessionPeerId: String? get() = localPeerId
+
     override val isSharingScreen: Boolean get() = screenTrack != null
 
     /** The game's sound while a share carries it. See [GameAudioCapture]. */
