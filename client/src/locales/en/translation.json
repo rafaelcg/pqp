@@ -894,7 +894,7 @@
   "desktopLogin.missingReturn": "Open pqp on your computer and click Sign in.",
   "desktopLogin.apiOld": "This server build cannot do that yet. Update and try again.",
   "desktopLogin.handoffFailed": "Could not hand the session to the app. Try again.",
-  "bootstrapError.title": "Can't reach the API",
+  "bootstrapError.title": "pqp didn't respond",
   "bootstrapError.fallback": "Failed to load communities from the API",
   "bootstrapError.deploy.1": "The marketing site on Cloudflare Pages is static. Sign-in works via Clerk, but servers need a hosted API (Railway/Docker) with",
   "bootstrapError.deploy.details": "Details for self-hosters",

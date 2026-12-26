@@ -894,7 +894,7 @@
   "desktopLogin.missingReturn": "Abre o pqp no computador e clica em Entrar.",
   "desktopLogin.apiOld": "Essa versão do servidor ainda não faz isso. Atualiza e tenta de novo.",
   "desktopLogin.handoffFailed": "Não deu pra passar a sessão pro app. Tenta de novo.",
-  "bootstrapError.title": "Não dá para falar com a API",
+  "bootstrapError.title": "O pqp não respondeu",
   "bootstrapError.fallback": "Não foi possível carregar as comunidades da API",
   "bootstrapError.deploy.1": "O site institucional no Cloudflare Pages é estático. O login funciona pelo Clerk, mas os servidores precisam de uma API hospedada (Railway/Docker) com",
   "bootstrapError.deploy.details": "Detalhes para quem hospeda",
