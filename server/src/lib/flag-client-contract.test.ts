@@ -422,6 +422,33 @@ describe("the stream-started frame", () => {
 });
 
 /**
+ * `first_night_test`: the half is decided on the server and the client is only
+ * told `active`, so the two sides meet on one route and one field.
+ */
+describe("first_night_test against the route the first run asks", () => {
+  it("is global, off by default, and named under the field the route serves", () => {
+    const def = FEATURE_FLAGS.first_night_test;
+    expect(def.perServer).toBe(false);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toBe("GET /api/onboarding/first-night (active)");
+  });
+
+  it("both verbs are mounted, and the service asks the flag in each", () => {
+    const api = readFileSync(path.join(serverSrc, "api/index.ts"), "utf8");
+    expect(api).toContain('router.get("/api/onboarding/first-night"');
+    expect(api).toContain('router.post("/api/onboarding/first-night"');
+    const service = readFileSync(path.join(serverSrc, "services/first-night.ts"), "utf8");
+    expect(service.match(/if \(!isEnabled\("first_night_test"\)\)/g)).toHaveLength(2);
+  });
+
+  it("the client asks that route and reads `active`", () => {
+    const lib = readFileSync(path.join(clientSrc, "lib/first-night.ts"), "utf8");
+    expect(lib).toContain("/api/onboarding/first-night");
+    expect(lib).toMatch(/\.active === true/);
+  });
+});
+
+/**
  * `newcomer_invite_moment`, the "chama teus amigos" strip. A global client
  * flag on its own config route: pinned from both sides so the strip cannot
  * ship reading a field the server never sends.

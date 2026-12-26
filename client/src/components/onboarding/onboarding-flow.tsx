@@ -26,6 +26,7 @@ import { UserAvatar } from "@/components/user/user-avatar";
 import { ServerIcon } from "@/components/layout/server-identity";
 import { Confetti } from "@/components/onboarding/confetti";
 import { ServerReadyPanel } from "@/components/onboarding/server-ready-panel";
+import { useCrewStep, type FirstNightCall } from "@/components/onboarding/crew-step";
 import { JamArrivalCard } from "@/components/onboarding/jam-arrival-card";
 import { StepDots } from "@/components/onboarding/step-dots";
 import {
@@ -42,6 +43,11 @@ import { rememberInviteCode } from "@/lib/invite-paste-copy";
 import { uploadAvatar } from "@/lib/avatar-upload";
 import { IdempotencyAttempt } from "@/lib/idempotency";
 import { firstDroppedFile, type DroppedItems } from "@/lib/file-drop";
+import {
+  beginFirstNight,
+  readFirstNight,
+  type ActiveFirstNight,
+} from "@/lib/first-night";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
 import type { JamHandover } from "@/lib/jam-handover";
 import {
@@ -142,12 +148,25 @@ interface OnboardingFlowProps {
   onServerCreated: (serverId: string) => Promise<void> | void;
   /** A typed invite on step 3 worked. The parent opens the server. */
   onServerJoined: (serverId: string) => Promise<void> | void;
+  /**
+   * This visit may be asked about the first-night test (`lib/first-night.ts`):
+   * nobody invited it and it came for nothing in particular. The server still
+   * decides whether the account is in it, and in which half.
+   */
+  firstNight?: boolean;
+  /**
+   * The test half left for a call: their own room's, or one with people in it.
+   * The parent opens the server and joins once the wizard is gone.
+   */
+  onEnterCall?: (call: FirstNightCall) => Promise<void> | void;
+  /** The test half's room, once known: whoever comes first is announced. */
+  onFirstNightRoom?: (room: ActiveFirstNight["room"]) => void;
   /** Finished or skipped. The parent stops rendering this. */
   onDone: () => void;
 }
 
 /** What one step hands the shared dialog. */
-interface StepView {
+export interface StepView {
   eyebrow: string;
   title: string;
   description: string;
@@ -182,9 +201,12 @@ export function OnboardingFlow({
   onUserUpdated,
   onServerCreated,
   onServerJoined,
+  firstNight = false,
+  onEnterCall,
+  onFirstNightRoom,
   onDone,
 }: OnboardingFlowProps) {
-  const { locale } = useTranslation();
+  const { t, locale } = useTranslation();
   // Frozen at mount: the intents that decide it are spent as the app acts on
   // them, and the dots must not change count under somebody mid-flow.
   const [path] = useState(pathProp);
@@ -194,7 +216,12 @@ export function OnboardingFlow({
   const leaveTimer = useRef<number | null>(null);
   /** The room made on step 3 and its invite, for step 4. */
   const [created, setCreated] = useState<CreatedRoom | null>(null);
+  const stepRef = useRef(step);
+  stepRef.current = step;
   const finished = useRef(false);
+  /** The test half's room, made by the server at the end of step 2. */
+  const [night, setNight] = useState<ActiveFirstNight | null>(null);
+  const [askingNight, setAskingNight] = useState(false);
   // A visitor from the jam site whose account already has a name has nothing
   // to answer here (the room step is not on their path either): the first run
   // is over the moment the age gate is. Frozen at mount like the path.
@@ -227,6 +254,59 @@ export function OnboardingFlow({
     }
   }, [step, skipAll]);
 
+  // A reload on the last screen: the room is there already, so back to it.
+  const asksNight = firstNight && path === "cold";
+  useEffect(() => {
+    if (!asksNight) {
+      return;
+    }
+    let stale = false;
+    readFirstNight().then(
+      (state) => {
+        if (state && !stale && !finished.current) {
+          keepNight(state);
+          if (stepRef.current === "you") {
+            goTo("crew");
+          }
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      stale = true;
+    };
+    // Once, at mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function keepNight(state: ActiveFirstNight) {
+    setNight(state);
+    onFirstNightRoom?.(state.room);
+  }
+
+  /** Past step 2 on the cold path: the test half's screen, or today's. */
+  async function leaveYou(name: string) {
+    if (!asksNight) {
+      goTo("room");
+      return;
+    }
+    setAskingNight(true);
+    const state = await beginFirstNight({
+      roomName: t("newcomerInvite.roomName", { name }).slice(0, 100),
+      ...(locale === "pt-BR" || locale === "en" || locale === "es" ? { locale } : {}),
+    });
+    setAskingNight(false);
+    if (finished.current) {
+      return;
+    }
+    if (state) {
+      keepNight(state);
+      goTo("crew");
+    } else {
+      goTo("room");
+    }
+  }
+
   useEffect(
     () => () => {
       if (leaveTimer.current !== null) {
@@ -249,7 +329,11 @@ export function OnboardingFlow({
     requestAnimationFrame(() => {
       document
         .querySelector<HTMLElement>(
-          `[data-onboarding-step="${next}"] button, [data-onboarding-step="${next}"] input`,
+          // The crew step starts with a filled-in field; focusing it would
+          // raise a phone's keyboard over the one button that matters.
+          next === "crew"
+            ? "[data-crew-send]"
+            : `[data-onboarding-step="${next}"] button, [data-onboarding-step="${next}"] input`,
         )
         ?.focus();
     });
@@ -292,9 +376,10 @@ export function OnboardingFlow({
     arrival,
     jam,
     onUserUpdated,
-    onNext: () => {
+    advancing: askingNight,
+    onNext: (name) => {
       if (path === "cold") {
-        goTo("room");
+        void leaveYou(name);
       } else if (path === "import") {
         finish();
         onImportDiscord();
@@ -304,7 +389,24 @@ export function OnboardingFlow({
     },
     onSkip: () => finish("you"),
   });
+  const crew = useCrewStep({
+    night,
+    current: step === "crew",
+    onEnterCall: async (call) => {
+      await onEnterCall?.(call);
+      finish();
+    },
+    onOther: () => goTo("room"),
+    // The room exists, so leaving opens it, with its invite strip on top.
+    onSkip: () => {
+      if (night) {
+        void Promise.resolve(onServerCreated(night.room.serverId)).catch(() => undefined);
+      }
+      finish("crew");
+    },
+  });
   const room = useRoomStep({
+    canCreate: night === null,
     loadCreated: (serverId) => Promise.resolve(onServerCreated(serverId)),
     onCreated: (room) => {
       if (room.invite) {
@@ -342,10 +444,10 @@ export function OnboardingFlow({
     onEnter: () => finish(),
   });
 
-  const views: Record<OnboardingStep, StepView> = { you, room, ready };
+  const views: Record<OnboardingStep, StepView> = { you, room, ready, crew };
   const view = views[step];
   // The gate was screen one, so the wizard's first step is dot two.
-  const position = screenPosition(path, step);
+  const position = screenPosition(path, night ? "crew" : step);
 
   if (skipAll) {
     return null;
@@ -406,6 +508,7 @@ function useYouStep({
   path,
   arrival,
   jam,
+  advancing,
   onUserUpdated,
   onNext,
   onSkip,
@@ -414,8 +517,11 @@ function useYouStep({
   path: OnboardingPath;
   arrival: OnboardingFlowProps["arrival"];
   jam: JamHandover | null;
+  /** The next step is being fetched. */
+  advancing: boolean;
   onUserUpdated: (user: User) => void;
-  onNext: () => void;
+  /** Gets the name as it now stands: `user` may not have caught up yet. */
+  onNext: (name: string) => void;
   onSkip: () => void;
 }): StepView {
   const { t } = useTranslation();
@@ -429,7 +535,8 @@ function useYouStep({
   const [username, setUsername] = useState(user.username ?? "");
   const [tag, setTag] = useState(user.tag);
   const [reassignedTag, setReassignedTag] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [savingProfile, setSaving] = useState(false);
+  const saving = savingProfile || advancing;
   /** Pressed the invite CTA before the join behind the wizard resolved. */
   const [waitingForJoin, setWaitingForJoin] = useState(false);
   const [errorKey, setErrorKey] = useState<MessageKey | null>(null);
@@ -470,10 +577,10 @@ function useYouStep({
       return;
     }
     if (arrival !== "pending") {
-      onNext();
+      onNext(displayName);
       return;
     }
-    const timer = window.setTimeout(onNext, 10_000);
+    const timer = window.setTimeout(() => onNext(displayName), 10_000);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waitingForJoin, arrival]);
@@ -515,7 +622,7 @@ function useYouStep({
         setWaitingForJoin(true);
         return;
       }
-      onNext();
+      onNext(trimmed || user.displayName);
     };
 
     // Nothing to save: they read it and kept it, which is a complete answer.
@@ -1046,6 +1153,7 @@ function PhotoRow({
 type Door = "create" | "import" | "invite";
 
 function useRoomStep({
+  canCreate,
   loadCreated,
   onCreated,
   openJoined,
@@ -1053,6 +1161,8 @@ function useRoomStep({
   onImportDiscord,
   onSkip,
 }: {
+  /** False when the first-night test already made their room. */
+  canCreate: boolean;
   /** Open the new room behind the dialog. Rejects when that failed. */
   loadCreated: (serverId: string) => Promise<void>;
   onCreated: (room: CreatedRoom) => void;
@@ -1166,6 +1276,8 @@ function useRoomStep({
     { id: "invite", icon: Link2, title: "onboarding.room.invite.title", body: "onboarding.room.invite.body" },
   ];
 
+  const shown = canCreate ? doors : doors.filter((door) => door.id !== "create");
+
   return {
     eyebrow: t("onboarding.room.eyebrow"),
     title: t("onboarding.room.title"),
@@ -1179,7 +1291,7 @@ function useRoomStep({
     ),
     body: (
       <div className="space-y-2 px-5 py-4" role="list">
-        {doors.map((door, index) => {
+        {shown.map((door, index) => {
           const isOpen = open === door.id;
           const collapsed = open !== null && !isOpen;
           const Icon = door.icon;

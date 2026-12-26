@@ -725,6 +725,13 @@ import {
   PhoneYouScreen,
 } from "@/components/conversations/phone-screens";
 import { clearListTyping, noteListTyping } from "@/lib/conversation-typing";
+import { FirstFriendToast } from "@/components/onboarding/first-friend-toast";
+import type { FirstNightCall } from "@/components/onboarding/crew-step";
+import {
+  arrivedWithIntent,
+  awaitFirstFriend,
+  noteArrivedWithIntent,
+} from "@/lib/first-night";
 import { FriendAcceptedToast } from "@/components/conversations/friend-accepted-toast";
 import { ConversationsEmpty } from "@/components/conversations/conversations-empty";
 import { trackDmOpen, trackDmStart, type DmDoor } from "@/lib/conversation-events";
@@ -2673,6 +2680,17 @@ function MainAppContent({
    * changing is how a dialog closes itself halfway through.
    */
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
+  /**
+   * The first-night test (`lib/first-night.ts`). `cameForSomething`: this visit
+   * carried an intent, so it is never asked about. `firstNightCall`: the call
+   * the wizard left for, opened and joined once the app is on screen.
+   */
+  const [cameForSomething, setCameForSomething] = useState(() =>
+    arrivedWithIntent(sessionStore()),
+  );
+  const [firstNightCall, setFirstNightCall] = useState<
+    (FirstNightCall & { opened: boolean }) | null
+  >(null);
   const [channelsLoading, setChannelsLoading] = useState(false);
   const [messagesLoading, setMessagesLoading] = useState(false);
   /** The channel whose history request last failed; see `historyFailed`. */
@@ -10397,6 +10415,35 @@ function MainAppContent({
   }, [bootstrapReady, needsOnboarding, pendingCreate]);
 
   /**
+   * The call the first-night screen left for. Two passes: open its server and
+   * channel, then join from the render where that channel is the open one, so
+   * the join reads the right server. If the person went elsewhere meanwhile,
+   * or it would not open, nobody is put in a call.
+   */
+  useEffect(() => {
+    if (!bootstrapReady || needsOnboarding || !firstNightCall) {
+      return;
+    }
+    const { serverId, channelId, opened } = firstNightCall;
+    if (!opened) {
+      void applyChannelRoute(serverId, channelId).then(() =>
+        setFirstNightCall((current) =>
+          current?.channelId === channelId && selectedChannelIdRef.current === channelId
+            ? { ...current, opened: true }
+            : null,
+        ),
+      );
+      return;
+    }
+    setFirstNightCall(null);
+    if (selectedServerId === serverId && selectedChannelId === channelId) {
+      guardVoiceJoin(channelId, () => handleJoinVoice(channelId));
+    }
+    // The two functions are remade every render and read what is current.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bootstrapReady, needsOnboarding, firstNightCall, selectedServerId, selectedChannelId]);
+
+  /**
    * `?intent=watch-party-waitlist` (the public `/watch-party` page's button):
    * the waitlist dialog, once the account exists and onboarding is done, on
    * whatever server is open. Only while the deployment runs the campaign: a
@@ -10591,6 +10638,21 @@ function MainAppContent({
     const create = createIntentFromSearch(location.search) ?? stashedCreate;
     const waitlistIntent =
       waitlistIntentFromSearch(location.search) || stashedWaitlist !== null;
+    // Anything but the site's own "create a room" button, which is exactly the
+    // person the first-night test is about.
+    if (
+      claim ||
+      add ||
+      join ||
+      waitlistIntent ||
+      jamIntent ||
+      create?.mode === "import" ||
+      jamBetaIntentFromSearch(location.search) ||
+      stashedJamBeta !== null
+    ) {
+      noteArrivedWithIntent(sessionStore());
+      setCameForSomething(true);
+    }
     if (waitlistIntent) {
       const source = waitlistSourceFor(location.search, stashedWaitlist);
       setPendingWaitlist(true);
@@ -11898,6 +11960,20 @@ function MainAppContent({
             rememberArrival(storage, serverId);
           }
         }}
+        firstNight={!cameForSomething}
+        onEnterCall={async (call) => {
+          if (call.kind === "own") {
+            setCreatedServerIds((prev) => new Set(prev).add(call.serverId));
+            await refreshAfterJoin(call.serverId);
+            rememberArrival(browserStorage(), call.serverId);
+          } else {
+            // Their own room was made a moment ago and belongs on the rail.
+            const { servers: fresh } = await fetchServers();
+            setServers(fresh);
+          }
+          setFirstNightCall({ ...call, opened: false });
+        }}
+        onFirstNightRoom={(room) => awaitFirstFriend(browserStorage(), user.id, room)}
         onDone={() => {
           setNeedsOnboarding(false);
           setJustOnboarded(true);
@@ -15004,6 +15080,17 @@ function MainAppContent({
       {conversationsHome && (
         <FriendAcceptedToast
           onSayHi={(person) => stableOnMessagePerson(person.id, "friend-accepted")}
+        />
+      )}
+      {user && (
+        <FirstFriendToast
+          key={user.id}
+          userId={user.id}
+          inRoomCall={voiceState.status === "idle" ? null : voiceState.voiceChannelId}
+          callOccupants={(channelId) => voiceState.occupancy[channelId]?.length ?? 0}
+          onEnterCall={(serverId, channelId) =>
+            setFirstNightCall({ kind: "own", serverId, channelId, opened: false })
+          }
         />
       )}
       <DmToasts

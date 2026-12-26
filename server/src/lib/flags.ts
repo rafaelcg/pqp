@@ -849,6 +849,18 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/onboarding/config (inviteMoment)",
   },
+  first_night_test: {
+    description:
+      "Teste da primeira noite: de quem chega sozinho (sem convite nem intenção de entrar em algum lugar), metade ganha uma sala já criada com um link que não vence e, se tiver gente numa call do QG, um botão pra entrar nela. A outra metade segue como hoje. Desligado, ninguém entra no teste e todo mundo vê o de hoje.",
+    env: "FIRST_NIGHT_TEST",
+    parseEnv: exactTrue,
+    // Off: it is started by hand, once, and left alone until it has its
+    // numbers (docs/FIRST_NIGHT_TEST.md).
+    codeDefault: false,
+    // About an account with no server of its own yet.
+    perServer: false,
+    clientVia: "GET /api/onboarding/first-night (active)",
+  },
   conversations_home: {
     description:
       "Conversas (só cliente): a porta das DMs na barra ganha nome e mostra quem te escreveu, a lista vira estilo WhatsApp (presença, prévia, digitando, fixadas, filtros), Nova conversa já lista os amigos e Ctrl/Cmd+K vira \"ir pra\".",
