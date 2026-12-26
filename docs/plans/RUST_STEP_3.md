@@ -41,6 +41,11 @@ flags are for everybody or nobody.
   never kept past 60. `auth.evictUser` drops it, a bus that was away drops them
   all, and without `CLUSTER_BUS=postgres` nobody is remembered. Permissions are not:
   step 1's reads still ask every time.
+  Requests of one person share a lookup, and two at most are read again at a time.
+- **The eval does not pass yet, so this group may not go live.** One limit is
+  missed: at its busiest Rust held 15 database connections and Node 5 (34 before
+  lookups were shared), on 2026-12-26 on a Mac. The limit is 1x. Everything else in
+  it passes. It has not been run on Linux.
 - **Both sides need the same variables.** `compose.yaml` passes the sixteen flags'
   to `api-rust`, from the same `.env`.
 
