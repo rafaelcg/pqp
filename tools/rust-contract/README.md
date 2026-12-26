@@ -22,7 +22,7 @@ cargo build --release -j4 --manifest-path rust/Cargo.toml -p pqp-server
 node tools/rust-contract/eval.mts settings
 ```
 
-About 25 minutes on a quiet laptop. It needs `caddy`, `openssl` and Postgres 17
+About 30 minutes on a quiet laptop for `config` and 45 for `settings`. It needs `caddy`, `openssl` and Postgres 17
 (`PG_BIN`), starts everything itself on free ports, and removes it afterwards.
 
 ### On Linux, as production is
@@ -47,7 +47,11 @@ moved to let a result through.
 
 - Exit 0 is a pass, 1 a fail, 2 "not measured": the machine was busy with other
   work. It waits for quiet, and throws away a round that somebody else's work
-  got into, without looking at who it helped.
+  got into, without looking at who it helped. The same for a figure that one step
+  of the clock it was read from could have turned around (`NOT MEASURED` on its
+  line).
+- What Postgres spends and is asked is counted with one server running at a time,
+  for a minute each: everything that either does by itself comes round within one.
 - `same` means the rounds do not agree on who won. `not in every round` means
   that the middle round passes and another one does not, or the other way round.
 - `--against-itself` puts Node in both seats. Asked directly, what is left is

@@ -25,8 +25,24 @@ test("one bad round is shaky, not a failure", () => {
 test("for a rate, more is better", () => {
   assert.deepEqual(judge([100, 100], [200, 210], rate).verdict, "better");
   assert.deepEqual(judge([100, 100], [90, 80], rate), {
-    node: 100, rust: 85, ratio: [0.8500000000000001, 0.8, 0.9], verdict: "worse", pass: false, shaky: false,
+    node: 100, rust: 85, ratio: [0.8500000000000001, 0.8, 0.9], verdict: "worse", pass: false, shaky: false, measured: true,
   });
+});
+const work = { times: 1.1, why: "" };
+test("a figure below one step of the clock is not measured, whoever it helps", () => {
+  assert.equal(judge([0, 0, 0], [5, 5, 5], work, [5, 5]).measured, false);
+  assert.equal(judge([0, 0, 0], [0, 0, 0], work, [5, 5]).measured, false);
+  assert.equal(judge([0, 0, 0], [500, 500, 500], work, [5, 5]).measured, false);
+});
+test("nor is one that a step could have turned around", () => {
+  assert.equal(judge([10, 10, 10], [10, 10, 10], work, [5, 5]).measured, false);
+  assert.equal(judge([20, 20, 20], [30, 30, 30], work, [5, 5]).measured, false);
+});
+test("many steps are a measurement", () => {
+  for (const [rust, pass] of [[90, true], [130, false]] as const) {
+    const got = judge([100, 100, 100], [rust, rust, rust], work, [5, 5]);
+    assert.deepEqual([got.measured, got.pass], [true, pass]);
+  }
 });
 test("zero against zero is the same", () => {
   assert.equal(judge([0, 0], [0, 0], wait).verdict, "same");

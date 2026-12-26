@@ -12,8 +12,9 @@
  * file `PQP_HOST_METER` names, and both are held to the same limit.
  */
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { cpus } from "node:os";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpus, tmpdir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 
 if (process.platform !== "darwin" && process.platform !== "linux") {
@@ -120,4 +121,79 @@ export function busySince(before: ReturnType<typeof clock>, ours = 0): number | 
   // What the computer did beyond what this virtual machine did.
   const around = share(before.host, now.host) - (inside * cores) / now.host.cores;
   return Math.max(others, around);
+}
+
+/**
+ * CPU of a process and its children, much finer than `usage()`: `ps` and /proc
+ * count in hundredths of a second, and a second's worth of queries can cost
+ * Postgres less than one of those.
+ */
+export interface Family {
+  /** Seconds, for the parent and every child there is. */
+  now: Map<number, number>;
+  /** Seconds, for all the children that have ended. */
+  ended: number;
+}
+
+let helper: string | null = null;
+/** The macOS call for it can only be made from C. Whoever builds Rust has a compiler. */
+function cpuHelper(): string {
+  if (helper) return helper;
+  const dir = mkdtempSync(join(tmpdir(), "pqp-eval-cpu-"));
+  process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
+  helper = join(dir, "cpu");
+  execFileSync("cc", ["-O1", "-o", helper, join(import.meta.dirname, "cpu.c")]);
+  return helper;
+}
+
+export async function family(parent: number): Promise<Family> {
+  const now = new Map<number, number>();
+  if (process.platform === "darwin") {
+    const { stdout } = await run(cpuHelper(), [String(parent)]);
+    let ended = NaN;
+    for (const line of stdout.trim().split("\n")) {
+      const [who, ns] = line.split(" ");
+      if (who === "ended") ended = Number(ns) / 1e9;
+      else now.set(Number(who), Number(ns) / 1e9);
+    }
+    return { now, ended };
+  }
+  const fields = (pid: string) => {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+  };
+  // Postgres has one thread for each process, and this is that thread's.
+  const spent = (pid: string) => Number(readFileSync(`/proc/${pid}/schedstat`, "utf8").split(" ")[0]) / 1e9;
+  for (const pid of readdirSync("/proc")) {
+    if (!/^\d+$/.test(pid)) continue;
+    try {
+      if (Number(pid) === parent || Number(fields(pid)[1]) === parent) now.set(Number(pid), spent(pid));
+    } catch {
+      // Gone between the listing and the reading.
+    }
+  }
+  const of = fields(String(parent));
+  return { now, ended: (Number(of[13]) + Number(of[14])) / ticks };
+}
+
+/** The most a CPU time can be wrong by, in seconds: one step of what it was read from. */
+export const STEP = 0.01;
+const FINE_STEP = 0.000_01;
+
+/**
+ * What the family spent between two readings, without the members in `apart`.
+ * Whoever ended in between is counted to the end, and whoever was born too.
+ */
+export function familySpent(before: Family, after: Family, apart: Set<number>): { cpu: number; step: number; ended: number } {
+  let cpu = 0;
+  for (const [pid, now] of after.now) {
+    if (!apart.has(pid)) cpu += now - (before.now.get(pid) ?? 0);
+  }
+  const ended = after.ended - before.ended;
+  cpu += ended;
+  for (const [pid, had] of before.now) {
+    if (!after.now.has(pid) && !apart.has(pid)) cpu -= had;
+  }
+  // Linux says what the ended ones spent in hundredths of a second again.
+  return { cpu, step: process.platform === "linux" ? STEP : FINE_STEP, ended };
 }
