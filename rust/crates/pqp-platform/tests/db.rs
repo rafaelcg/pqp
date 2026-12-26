@@ -5,6 +5,7 @@
 //! no database can still run the suite; CI sets it and `REQUIRE_TEST_DATABASE`,
 //! which turns the skip into a failure.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -377,4 +378,24 @@ async fn a_deadline_covers_the_wait_and_stops_the_statement() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(running().await, 0, "Postgres is still at it");
     assert_eq!(db.stats().in_use, 0);
+}
+
+/// Or a trickle of queries keeps everything a burst has opened in use, and
+/// `close_idle` never finds anything to close.
+#[tokio::test]
+async fn after_a_burst_one_connection_does_the_work_and_the_others_rest() {
+    static WHO: Statement = Statement {
+        name: "who",
+        sql: "SELECT pg_backend_pid() FROM pg_sleep(0.1)",
+        params: &[],
+    };
+    let Some(db) = database(4, None) else { return };
+    let ask = async || -> i32 { db.query(&WHO, &[]).await.unwrap()[0].get(0) };
+    let (a, b, c, d) = tokio::join!(ask(), ask(), ask(), ask());
+    assert_eq!(HashSet::from([a, b, c, d]).len(), 4, "a burst opens four");
+    let mut after = HashSet::new();
+    for _ in 0..8 {
+        after.insert(ask().await);
+    }
+    assert_eq!(after.len(), 1);
 }
