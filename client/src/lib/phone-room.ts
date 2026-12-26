@@ -119,18 +119,36 @@ export function unseenMessages<T extends UnseenMessage>(
 }
 
 /**
- * Who is in the room, one entry a person: a seat held for a tab that just
- * reloaded sits beside the new one for a minute, and it is nobody else.
+ * Who is in the room, one entry a person: a seat held for a tab that just died
+ * sits beside the new one for up to 90 s, and it is nobody else. The person
+ * keeps the place of their first seat and is drawn from their best one:
+ * `rank`'s highest, and the newest when it cannot tell.
  */
-export function onePerPerson<T extends { userId: string }>(
+export function onePerPerson<T extends { userId?: string }>(
   people: readonly T[],
+  rank: (person: T) => number = () => 0,
 ): T[] {
-  const seen = new Set<string>();
-  return people.filter((person) => {
-    if (seen.has(person.userId)) {
-      return false;
+  const at = new Map<string, number>();
+  const listed: T[] = [];
+  for (const person of people) {
+    const index = person.userId ? at.get(person.userId) : undefined;
+    if (index === undefined) {
+      if (person.userId) {
+        at.set(person.userId, listed.length);
+      }
+      listed.push(person);
+    } else if (rank(person) >= rank(listed[index]!)) {
+      listed[index] = person;
     }
-    seen.add(person.userId);
-    return true;
-  });
+  }
+  return listed;
+}
+
+/** How alive a seat is, for `onePerPerson`: a picture, then sound, then less. */
+export function seatRank(seat: {
+  camera?: boolean;
+  connecting: boolean;
+  failed?: boolean;
+}): number {
+  return seat.failed ? 0 : seat.connecting ? 1 : seat.camera ? 3 : 2;
 }

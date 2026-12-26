@@ -280,7 +280,7 @@ import {
   useCallDockHintHost,
   useCallDockPublisher,
 } from "@/components/voice/call-dock";
-import { usePhoneSideways } from "@/lib/phone-room";
+import { onePerPerson, seatRank, usePhoneSideways } from "@/lib/phone-room";
 import { useAppColumn } from "@/components/apps/app-column";
 import { useCallApps } from "@/components/apps/call-apps";
 import { useCallBarFold } from "@/components/voice/use-call-bar-fold";
@@ -2108,19 +2108,22 @@ function ActiveCall({
         continue;
       }
       seated.delete(person.peerId);
-      // The large picture is this person: not a second time under it.
-      if (person.peerId === focusedCamera?.key) {
-        continue;
-      }
       listed.push(entry ?? rosterCardEntry(person, true));
     }
-    const rest = [...seated.values()].filter(
-      (entry) => entry.key !== focusedCamera?.key,
-    );
+    const rest = [...seated.values()];
     return [
-      ...listed,
-      ...rest.filter((entry) => !entry.isSelf),
-      ...rest.filter((entry) => entry.isSelf),
+      // The large picture is one of them: not a second time under it.
+      ...onePerPerson(
+        [...listed, ...rest.filter((entry) => !entry.isSelf)],
+        seatRank,
+      ).filter(
+        (entry) =>
+          entry.key !== focusedCamera?.key &&
+          (!focusedCamera?.userId || entry.userId !== focusedCamera.userId),
+      ),
+      ...rest.filter(
+        (entry) => entry.isSelf && entry.key !== focusedCamera?.key,
+      ),
     ];
   };
   const dockComposer = dockControls && dockPublish !== null;

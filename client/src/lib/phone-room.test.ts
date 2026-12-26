@@ -3,6 +3,7 @@ import {
   onePerPerson,
   phoneRoomCollapsed,
   phoneRoomOf,
+  seatRank,
   unseenMessages,
 } from "./phone-room";
 
@@ -98,6 +99,20 @@ describe("onePerPerson", () => {
       { userId: "b", peerId: "2" },
       { userId: "a", peerId: "3" },
     ];
-    expect(onePerPerson(seats).map((seat) => seat.peerId)).toEqual(["1", "2"]);
+    expect(onePerPerson(seats).map((seat) => seat.peerId)).toEqual(["3", "2"]);
+  });
+
+  it("draws the seat that is live, whichever came first", () => {
+    const seat = (peerId: string, connecting: boolean, failed = false) => ({
+      userId: "a",
+      peerId,
+      connecting,
+      failed,
+    });
+    const drawn = (...seats: ReturnType<typeof seat>[]) =>
+      onePerPerson(seats, seatRank).map((one) => one.peerId);
+    expect(drawn(seat("dead", true), seat("live", false))).toEqual(["live"]);
+    expect(drawn(seat("live", false), seat("dead", true))).toEqual(["live"]);
+    expect(drawn(seat("dead", false, true), seat("new", true))).toEqual(["new"]);
   });
 });
