@@ -10,7 +10,7 @@ import {
   type CallSplitPreference,
   type CallStageShape,
 } from "@/lib/call-split";
-import { CallSplit } from "./call-split";
+import { CallSplit, type CallSplitPhoneRoom } from "./call-split";
 import { AppColumnContext } from "@/components/apps/app-column";
 import { appColumnStageTarget } from "@/lib/call-split";
 
@@ -757,5 +757,64 @@ describe("CallSplit beside an app (app_pane_layout_v2)", () => {
     expect(appColumnStageTarget(320, 900)).toBe(268);
     expect(appColumnStageTarget(320, 500)).toBe(250 - 40);
     expect(appColumnStageTarget(320, 0)).toBe(0);
+  });
+});
+
+describe("a voice room on a phone", () => {
+  const PHONE = { width: 390, height: 700 };
+  const room: CallSplitPhoneRoom = {
+    chatOpen: false,
+    sideways: false,
+    unseen: 0,
+    preview: null,
+    onOpenChat: () => {},
+    onCloseChat: () => {},
+  };
+  const phone = (
+    over: Partial<CallSplitPhoneRoom>,
+    preference = CALL_SPLIT_DEFAULT,
+    stageShape: CallStageShape = "expanded",
+  ) =>
+    render(
+      <CallSplit
+        shape={stageShape}
+        preference={preference}
+        onPreferenceChange={() => {}}
+        paneSize={PHONE}
+        chatHeader={{ title: "Chat" }}
+        phoneRoom={{ ...room, ...over }}
+        stage={<div data-testid="stage" />}
+      >
+        <div data-testid="chat" />
+      </CallSplit>,
+    );
+
+  it("gives the people the page, with the chat one tap away and its count", () => {
+    const html = phone({ unseen: 3, preview: "Bia: oi" });
+    expect(html).toContain('data-call-split-collapsed="chat"');
+    expect(html).toContain('data-testid="phone-chat-door"');
+    expect(html).toContain("Bia: oi");
+    expect(html).toContain("3 new messages");
+    // Both stay mounted: the pictures keep arriving, the draft keeps waiting.
+    expect(html).toContain('data-testid="stage"');
+    expect(html).toContain('data-testid="chat"');
+  });
+
+  it("gives the chat the page once opened, with a way back", () => {
+    const html = phone({ chatOpen: true });
+    expect(html).toContain('data-call-split-collapsed="stage"');
+    expect(html).toContain('data-testid="phone-chat-back"');
+    expect(html).not.toContain('data-testid="phone-chat-door"');
+  });
+
+  it("has the same way back before joining, where there is no stage", () => {
+    expect(phone({ chatOpen: true }, CALL_SPLIT_DEFAULT, "none")).toContain(
+      'data-testid="phone-chat-back"',
+    );
+  });
+
+  it("does not read a collapse chosen on a wider window", () => {
+    const html = phone({}, { ...CALL_SPLIT_DEFAULT, collapsed: "stage" });
+    expect(html).toContain('data-call-split-collapsed="chat"');
   });
 });

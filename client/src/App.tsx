@@ -376,6 +376,15 @@ import {
   emitChannelSessionReminderToast,
   isChannelSessionScheduleEnabled,
 } from "@/lib/channel-session-schedule";
+import { CallLobby, PhoneRoomLine } from "@/components/voice/call-lobby";
+import {
+  onePerPerson,
+  phoneRoomOf,
+  unseenMessages,
+  usePhoneSideways,
+} from "@/lib/phone-room";
+import { callStartKey } from "@/components/dm/call-stage-state";
+import { reserveCornerSpace } from "@/lib/corner-space";
 import { CallSplit, type CallSplitState } from "@/components/layout/call-split";
 import {
   CALL_SPLIT_DEFAULT,
@@ -758,6 +767,8 @@ import {
   type LatestPreview,
 } from "@/lib/community-home/latest";
 import {
+  formatMessagePreview,
+  previewFromMessage,
   applyConversationMessage,
   conversationChannel,
   conversationSubtitle,
@@ -1666,6 +1677,10 @@ export interface UnreadState {
   count: number;
   mentions: number;
 }
+
+/** One identity, so a render does not let go of the space and take it again. */
+const reserveCornerSpaceRef = (element: HTMLDivElement | null) =>
+  element ? reserveCornerSpace(element) : undefined;
 
 function MainAppContent({
   resolveToken,
@@ -5157,7 +5172,45 @@ function MainAppContent({
   // the Communities directory (an opaque full-screen overlay), and the thread
   // panel where it sits on top of the transcript instead of beside it, or
   // has taken the transcript's place.
+  /**
+   * A VOICE ROOM ON A PHONE has two screens (`lib/phone-room.ts`): the people,
+   * and the chat. Which channel's chat is open; the next visit starts on the
+   * people again.
+   */
+  const [phoneChatChannelId, setPhoneChatChannelId] = useState<string | null>(
+    null,
+  );
+  const phoneNarrow = usePhoneWidth();
+  const phoneSideways = usePhoneSideways();
+  const phoneRoom = phoneRoomOf({
+    redesign,
+    phone: phoneNarrow || phoneSideways,
+    voiceRoom:
+      selection.kind === "server" &&
+      channels.some(
+        (one) =>
+          one.id === selectedChannelId &&
+          isVoiceRoomChannelType(one.type) &&
+          !(isWatchPartyChannelType(one.type) && isWatchPartyChannelsEnabled()),
+      ),
+    appOnScreen: appPaneOnScreen,
+    seated:
+      selectedChannelId !== null &&
+      voiceState.voiceChannelId === selectedChannelId &&
+      voiceState.status !== "idle",
+    watchable:
+      selectedChannelId !== null &&
+      voiceState.channelLive[selectedChannelId]?.stream != null,
+  });
+  const phoneChatOpen =
+    phoneRoom !== null && phoneChatChannelId === selectedChannelId;
+  /** The people have the screen, so nothing in the transcript is being read. */
+  const phoneChatAway = phoneRoom !== null && !phoneChatOpen;
+  useEffect(() => {
+    setPhoneChatChannelId(null);
+  }, [selectedChannelId]);
   const transcriptObscured =
+    phoneChatAway ||
     whatsNewOpen ||
     (directoryOpen && communitiesEnabled) ||
     (openThread !== null && (!columnLayout || threadTakeover));
@@ -10961,6 +11014,74 @@ function MainAppContent({
     () => new Set(blockedUsers.map((blocked) => blocked.id)),
     [blockedUsers],
   );
+  /**
+   * WHAT THE CHAT HOLDS THAT NOBODY HAS READ, while the people have a phone's
+   * screen. `since` is the last thing that was on screen: the read cursor this
+   * visit started with, then the newest message when the chat was left.
+   */
+  const [phoneChatSeen, setPhoneChatSeen] = useState<{
+    channelId: string;
+    since: string | null;
+  } | null>(null);
+  const phoneChatLoaded = !messagesLoading;
+  useEffect(() => {
+    if (!phoneChatAway || !phoneChatLoaded || !selectedChannelId) {
+      return;
+    }
+    setPhoneChatSeen((previous) =>
+      previous?.channelId === selectedChannelId
+        ? previous
+        : {
+            channelId: selectedChannelId,
+            since: unreadSince ?? chat.getMessages().at(-1)?.createdAt ?? null,
+          },
+    );
+  }, [phoneChatAway, phoneChatLoaded, selectedChannelId, unreadSince, chat]);
+  const phoneUnseen =
+    phoneChatAway && phoneChatLoaded && phoneChatSeen?.channelId === selectedChannelId
+      ? unseenMessages(chat.getMessages(), {
+          since: phoneChatSeen.since,
+          selfId: user?.id ?? null,
+          blocked: blockedUserIds,
+        })
+      : [];
+  // Opening a channel marks it read, and here nobody has read it: what was
+  // waiting goes on waiting, in the channel list too, until the chat is opened.
+  const phoneFirstUnseen = unreadSince ? phoneUnseen[0] : undefined;
+  const phoneFirstUnseenId = phoneFirstUnseen?.id;
+  useEffect(() => {
+    if (phoneFirstUnseen && !unreadHoldRef.current.has(phoneFirstUnseen.channelId)) {
+      handleMarkUnread(phoneFirstUnseen);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phoneFirstUnseenId]);
+  const openPhoneChat = useCallback(() => {
+    const channelId = selectedChannelIdRef.current;
+    if (!channelId) {
+      return;
+    }
+    setPhoneChatChannelId(channelId);
+    if (unreadHoldRef.current.has(channelId)) {
+      void clearUnread(channelId);
+    }
+  }, [clearUnread]);
+  const closePhoneChat = useCallback(() => {
+    const channelId = selectedChannelIdRef.current;
+    if (channelId) {
+      setPhoneChatSeen({
+        channelId,
+        since: chat.getMessages().at(-1)?.createdAt ?? null,
+      });
+    }
+    setPhoneChatChannelId(null);
+  }, [chat]);
+  // Something that lives in the transcript was asked for: a jump to a message,
+  // a mention started from somebody's card.
+  useEffect(() => {
+    if (phoneChatAway && (highlightMessageId !== null || composerInsert !== null)) {
+      openPhoneChat();
+    }
+  }, [phoneChatAway, highlightMessageId, composerInsert, openPhoneChat]);
   // The open channel's banner (`notify_open_channel`) has to skip the same
   // authors the server skips for every other channel's activity.
   useEffect(() => {
@@ -11710,7 +11831,9 @@ function MainAppContent({
     enabled: phoneMenu && bootstrapReady,
     open: mobileNavOpen,
     tabs: phoneMenuTabs,
-    holdsBack: phoneMenuTabs ? phoneLanded && !phoneAtRoot : mobileNavOpen,
+    holdsBack: phoneMenuTabs
+      ? phoneLanded && !phoneAtRoot
+      : mobileNavOpen || phoneChatOpen,
     routed: () => routeRef.current ?? "",
     onOpen: () => setMobileNavOpen(true),
     onClose: () => setMobileNavOpen(false),
@@ -11722,6 +11845,9 @@ function MainAppContent({
         if (phoneMenuTabs && phoneTab === "tu") {
           setMobileNavOpen(false);
         }
+      } else if (phoneChatOpen && !mobileNavOpen) {
+        // The chat is a screen over the call: Back goes to the people.
+        closePhoneChat();
       } else {
         setMobileNavOpen(phoneMenuTabs);
       }
@@ -12289,6 +12415,13 @@ function MainAppContent({
     voiceState.status !== "idle" &&
     (stageShape === "expanded" || stageShape === "fullscreen") &&
     !splitState.stageHidden;
+  const phoneNewest = phoneUnseen.at(-1);
+  const phoneChatPreview = phoneNewest
+    ? formatMessagePreview(previewFromMessage(phoneNewest), {
+        viewerId: user?.id ?? null,
+        isGroup: true,
+      })
+    : null;
   /** Either watch-party pane kind — the one distinction most of the chrome
    * around the split actually cares about is "is this a watch party room at
    * all", not which of its two surfaces is currently up. */
@@ -13527,7 +13660,10 @@ function MainAppContent({
         </Suspense>
       )}
       {!partyOwnsHeader && !voiceStageOwnsHeader && !retroWindow && (
-      <header data-chat-header="" className={cn("flex h-14 shrink-0 items-center border-b border-ink-4/60 px-3 sm:px-4", PANE_HEADER_REDESIGN, "redesign:max-sm:px-2")}>
+      <header data-chat-header="" className={cn("flex h-14 shrink-0 items-center border-b border-ink-4/60 px-3 sm:px-4", PANE_HEADER_REDESIGN, "redesign:max-sm:px-2",
+        // A call on a phone held sideways: the people get its height, and
+        // everything in here is back when the phone is.
+        phoneRoom === "call" && phoneSideways && "hidden")}>
         <button
           type="button"
           className={cn("relative mr-2 shrink-0 rounded-md p-1.5 hover:bg-ink-3 md:hidden", PANE_HEADER_ACTION_REDESIGN, "redesign:mr-0 redesign:flex redesign:items-center redesign:justify-center redesign:p-0 redesign:md:hidden")}
@@ -13623,6 +13759,23 @@ function MainAppContent({
             <p className={cn("truncate text-[11px] text-paper-muted", PANE_HEADER_DETAIL_REDESIGN, "redesign:max-md:text-xs redesign:md:min-w-0 redesign:md:border-l redesign:md:border-[color:var(--pane-header-rule)] redesign:md:pl-3")}>
               {activeConversation
                 ? conversationSubtitle(activeConversation)
+                : phoneRoom !== null
+                  ? // The room is what the page is about, so it says the room.
+                    <PhoneRoomLine
+                      count={
+                        onePerPerson(
+                          voiceState.occupancy[selectedChannel.id] ?? [],
+                        ).length
+                      }
+                      callKey={
+                        phoneRoom === "call" &&
+                        voiceState.status === "connected" &&
+                        voiceState.peerId
+                          ? callStartKey(selectedChannel.id, voiceState.peerId)
+                          : null
+                      }
+                      listening={phoneRoom === "call" && !voiceState.canSpeak}
+                    />
                 : redesign
                   ? // "4 online · Papo geral do Sandbox": the count only while
                     // the member list is closed, since the list shows the same
@@ -13661,6 +13814,8 @@ function MainAppContent({
               voiceState.voiceChannelId === selectedChannel.id &&
               voiceState.status !== "idle"
             ) &&
+            // On a phone the room's own page carries it, full width.
+            !(phoneRoom === "lobby" && phoneChatAway) &&
             // With an app on screen the strip above it carries the one
             // "Entrar na call" (beside the share it unlocks): two join
             // buttons a few pixels apart read as two different things.
@@ -14148,6 +14303,18 @@ function MainAppContent({
         shape={stageShape}
         kind={splitKind}
         phoneChatFloor={partyPhoneLayout}
+        phoneRoom={
+          phoneRoom === null
+            ? undefined
+            : {
+                chatOpen: phoneChatOpen,
+                sideways: phoneSideways,
+                unseen: phoneUnseen.length,
+                preview: phoneChatPreview,
+                onOpenChat: openPhoneChat,
+                onCloseChat: closePhoneChat,
+              }
+        }
         preference={callSplit}
         onPreferenceChange={handleCallSplitChange}
         onSplitStateChange={handleSplitState}
@@ -14383,6 +14550,18 @@ function MainAppContent({
       {watchDock.placement === "stage" && user && (
         <WatchStageOutlet host={watchDock.host} home={watchDock.dockRef} />
       )}
+      {phoneRoom === "lobby" && user && (
+        <CallLobby
+          people={onePerPerson(voiceState.occupancy[selectedChannel.id] ?? [])}
+          serverMutedPeerIds={voiceState.serverMutedPeerIds}
+          selfUserId={user.id}
+          onJoin={() =>
+            guardVoiceJoin(selectedChannel.id, () =>
+              handleJoinVoice(selectedChannel.id),
+            )
+          }
+        />
+      )}
       {selectedChannel.kind === "server" &&
         isVoiceRoomChannelType(selectedChannel.type) &&
         user && (
@@ -14406,6 +14585,7 @@ function MainAppContent({
             // instant a seat lands, and `VoiceChannelStage` never mounts
             // `CallStage` before the seat does. See `CallStage.isWatchPartyChannel`.
             isWatchPartyChannel={isWatchPartySplit}
+            phoneRoom={phoneRoom === "call"}
             presenterStage={(stream) => (
               /* ONE STAGE (pass 3 of `docs/plans/WATCH_PARTY_UI.md`): what
                  the audience sees once the transcode is up, the host's own
@@ -14635,7 +14815,8 @@ function MainAppContent({
         onDismissBotNotice={chat.dismissBotNotice}
         canModerate={canManageMessages}
         blockedAuthorIds={blockedUserIds}
-        highlightMessageId={highlightMessageId}
+        // Held while the chat is away: a list off screen cannot scroll to it.
+        highlightMessageId={phoneChatAway ? null : highlightMessageId}
         onHighlightHandled={clearHighlight}
         onReplyTo={setReplyTarget}
         onToggleReaction={chat.toggleReaction}
@@ -16971,7 +17152,11 @@ function MainAppContent({
         // person has just left. Fixed rather than in flow so it cannot push the
         // chat around at the exact moment somebody is scrolling back through
         // what they missed.
-        <div className="fixed bottom-4 left-4 z-40 w-[19rem] max-w-[calc(100vw-2rem)]">
+        // On a phone the page ends above it, so "Entra na call" stays in reach.
+        <div
+          ref={redesign ? reserveCornerSpaceRef : undefined}
+          className="fixed bottom-4 left-4 z-40 w-[19rem] max-w-[calc(100vw-2rem)]"
+        >
           <CallRatingPrompt call={ratableCall} onDone={dismissCallRating} />
         </div>
       )}

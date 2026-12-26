@@ -295,3 +295,30 @@ describe("the room cards and the floating dock", () => {
     expect(cards.style.paddingBottom).toBe("12px");
   });
 });
+
+describe("a voice room on a phone", () => {
+  const me = () => entry("Rafa", { isSelf: true });
+
+  it("does not call somebody alone while they are still joining", () => {
+    mount(<RoomCards people={[me()]} youLabel="(you)" phone={{ joining: true }} />);
+    expect(host!.querySelector('[data-testid="room-cards-alone"]')).toBeNull();
+  });
+
+  it("says so once they are in and alone", () => {
+    mount(<RoomCards people={[me()]} youLabel="(you)" phone={{}} />);
+    expect(host!.querySelector('[data-testid="room-cards-alone"]')).not.toBeNull();
+  });
+
+  it("draws the picture and not the people over an open chat", () => {
+    mount(
+      <RoomCards
+        people={[entry("Bia"), me()]}
+        youLabel="(you)"
+        phone={{ picture: "video", stageOnly: true }}
+        stage={<video />}
+      />,
+    );
+    expect(host!.querySelector("video")).not.toBeNull();
+    expect(host!.querySelector("[data-call-listener]")).toBeNull();
+  });
+});
