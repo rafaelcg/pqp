@@ -609,6 +609,9 @@ export function PictureVolume({
         aria-label={silenced ? unmuteLabel : muteLabel}
         className={cn(
           "flex h-6 w-6 items-center justify-center rounded-full hover:bg-ink-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-signal",
+          // 44 px of finger round a 24 px glyph, most of it over the name
+          // beside it, which takes no taps, and little over the slider.
+          "redesign:relative redesign:pointer-coarse:after:absolute redesign:pointer-coarse:after:-inset-y-2.5 redesign:pointer-coarse:after:-left-3.5 redesign:pointer-coarse:after:-right-1.5 redesign:pointer-coarse:after:content-['']",
           silenced && "text-danger",
         )}
         onClick={() => track.onSetVolume(silenced ? restoreRef.current : 0)}
