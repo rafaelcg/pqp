@@ -1806,7 +1806,8 @@ device, and watching a stream without a seat.
 
 No config endpoint serves it: the frame itself is how a client knows. Read when
 a ring starts and at each look at the seats, so a flip reaches the next ring; a
-ring that was announced is always ended. Costs one query per ring (two more only
+ring that was announced is always ended. Costs one query per look at the seats: one per ring, and one when a seat of
+somebody in it changes (three more only
 when somebody is in another call) and nothing per message. With `VOICE_REGISTRY`
 off only calls on the ring's own machine are known. During a rolling deploy an
 older sibling drops the frame, so turn it on once every API instance runs a
