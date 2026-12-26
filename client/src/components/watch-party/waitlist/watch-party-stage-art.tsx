@@ -8,9 +8,9 @@ import { cn } from "@/lib/utils";
 /**
  * What a watch party looks like, drawn from the product's own parts.
  *
- * NOT A SCREENSHOT AND NOT A STOCK PHOTO. The picture on the stage is the
- * landing page's own hero painting (a rooftop full of people at dusk, which is
- * also the whole idea), cut down to a 96 KB webp in
+ * NOT A SCREENSHOT. The picture on the stage is the landing page's own hero
+ * photo (friends on a hill at sunset, which is also the whole idea; CC0, see
+ * `docs/SITE_PICTURES.md`), cut down to a small webp in
  * `public/images/watch-party/stage.webp`. Everything drawn over it is the
  * real thing: `LivePill` is the badge a live party wears in the sidebar,
  * `UserAvatar` is the avatar every chat line uses, and the reactions float on
