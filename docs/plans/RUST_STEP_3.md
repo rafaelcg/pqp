@@ -42,8 +42,9 @@ flags are for everybody or nobody.
   all, and without `CLUSTER_BUS=postgres` nobody is remembered. Permissions are not:
   step 1's reads still ask every time.
   Requests of one person share a lookup, and two at most are read again at a time.
-- **The eval passes on Linux** (2026-12-26, `7d75f47f6`, in a container on a Mac),
-  with the limits it had. The first run on the Mac missed one: Rust held 34 database
+- **The eval passes on the Mac and on Linux** (2026-12-26, `0e3f1f838`, Linux in a
+  container on a Mac), with the limits it had. Before that commit its line for
+  Postgres's CPU was too coarse for this group to mean anything. The first run on the Mac missed one: Rust held 34 database
   connections and Node 5. Lookups are shared since, and the pool, which is every
   group's, hands out its warmest connection first (`QueueMode::Lifo`), as
   node-postgres does. In turn, a trickle of queries kept everything a burst had
