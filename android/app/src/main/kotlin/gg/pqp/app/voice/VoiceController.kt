@@ -147,13 +147,11 @@ enum class Refusal {
     /**
      * The server said no to the join, in as many words.
      *
-     * Rare, because `voice-join-refused` is only sent in answer to a join that
-     * carried a `resumePeerId` and this client never sends one. Handled all
-     * the same: the branch costs a line, it turns a twelve second wait into an
-     * immediate answer the day the server starts sending it on a cold join,
-     * and the alternative is a frame this client can see arriving and chooses
-     * to sit through. [JoinTimedOut] is the backstop that covers every refusal
-     * that says nothing at all, which today is all of them.
+     * `voice-join-refused` answers a join that carried a `resumePeerId`, which
+     * is how a held call learns that this person may not be in the room any
+     * more (a ban, a timeout, a lost CONNECT bit): the media has to stop, not
+     * wait. A first join refused for the same reasons mostly gets no frame at
+     * all, and [JoinTimedOut] is the backstop for those.
      */
     JoinRefused,
 
@@ -420,7 +418,7 @@ class VoiceController(
             // one. It is the only proof that works when the mint lands on an
             // API instance that never saw the join, which is every promotion
             // followed on a two-machine deployment.
-            session.api.voiceSession(channelId, peerId, resumeToken)
+            session.api.voiceSession(channelId, peerId, seats.currentClaim?.token)
         },
         onPeerState = ::onPeerMediaState,
         // Same callback and the same reason as the mesh engine's: the system's
@@ -442,6 +440,7 @@ class VoiceController(
             // between the two, the publication was created from the local
             // flags and the roster has to be told the same thing.
             pushVoiceState()
+            promiseResume()
         },
         onRemoteScreen = ::onRemoteScreen,
         onRemoteCamera = ::onRemoteCamera,
@@ -553,24 +552,25 @@ class VoiceController(
     private var pendingIce: List<IceServer> = emptyList()
 
     /**
-     * The peer id and resume token `welcome` handed us, kept for two purposes.
+     * Whether this seat outlives its socket, and the proof that it is ours.
      *
-     * `POST /api/voice/leave` is the only way to leave a room when the socket
-     * has already gone, and this pair is its credential. The route is handled
-     * before Clerk resolution precisely so a dying client can still use it.
-     *
-     * `POST /api/voice/token` is the other: the same HMAC proves this seat is
-     * ours when the mint lands on an API instance that never saw the join.
-     *
-     * **This client still never asks to resume a call.** It rebuilds after a
-     * socket drop rather than resuming one (see [followConnection]), and
-     * claiming `resume: true` without resuming would make the server hold the
-     * seat for 90 seconds. Holding the token, and presenting it to prove who
-     * we are, is not the same as sending it back on a *join*.
+     * The proof has three uses: reclaiming the seat on a new socket (LiveKit
+     * rooms only), `POST /api/voice/leave` when the socket is already gone,
+     * and `POST /api/voice/token` when the mint lands on an API instance that
+     * never saw the join. See [VoiceSeatKeeper] for when a promise to resume
+     * is made and why a first join never makes it.
      */
-    @Volatile private var resumePeerId: String? = null
+    private val seats = VoiceSeatKeeper()
 
-    @Volatile private var resumeToken: String? = null
+    /**
+     * The last roster of our room that arrived while the seat was being kept.
+     * It lists people whose own sockets are still coming back, whom `welcome`
+     * leaves out on purpose.
+     */
+    private var rosterDuringHold: List<VoiceParticipant> = emptyList()
+
+    /** A share went down with the media; said if the seat turns out lost too. */
+    private var shareStoppedWithMedia = false
 
     init {
         scope.launch { listen() }
@@ -602,6 +602,12 @@ class VoiceController(
             return
         }
         this.toleratesMicrophonePublishFailure = tolerateMicrophonePublishFailure
+        // Walking out of one room into another. On a live socket the server
+        // swaps the seats itself; on one that is away it is still keeping the
+        // old seat, and the join that would replace it will arrive on a socket
+        // that never owned it. Either way the old seat stays owed until a
+        // fresh socket has said so.
+        if (seats.holding) releaseSeat() else seats.release()
         enter(channelId, channelName)
     }
 
@@ -641,31 +647,29 @@ class VoiceController(
 
         scope.launch {
             pendingIce = resolveIceServers()
-            session.realtime.send(
-                buildJsonObject {
-                    put("type", "join-voice-room")
-                    put("voiceChannelId", channelId)
-                    // Declared up front so the server refuses the join *before*
-                    // creating a peer, rather than admitting somebody who then
-                    // sits in everyone's roster unable to hear or be heard.
-                    //
-                    // Both, now that [LiveKitEngine] exists. Widening this array
-                    // is the single line that turns a clean refusal into a
-                    // silent ghost if the transport it names does not actually
-                    // work, so it is also the last line to change and the one
-                    // pinned by `WireProtocolTest`. Omitting the field entirely
-                    // would be worse again: the server reads an absent
-                    // `transports` as "both".
-                    put(
-                        "transports",
-                        buildJsonArray {
-                            add(JsonPrimitive("mesh"))
-                            add(JsonPrimitive("livekit"))
-                        },
-                    )
-                },
-            )
+            // Hung up, or gone elsewhere, while the servers were being fetched.
+            if (wantedChannel?.first != channelId) return@launch
+            // No promise to resume: which kind of room this is is not known
+            // until `welcome`. See [promiseResume].
+            seats.joinSent(promisesResume = false)
+            session.realtime.send(joinVoiceRoomFrame(channelId))
         }
+    }
+
+    /**
+     * The room is on LiveKit and our media is up, so the seat can outlive the
+     * socket. Tell the server, by claiming the seat we already have.
+     *
+     * A second `join-voice-room` on the same socket is a reattach: same peer
+     * id, nothing torn down, nobody told that anybody left. It is the only
+     * frame that carries the promise, and sending it with the first join would
+     * be a guess that costs a 90 second ghost in every peer-to-peer room.
+     */
+    private fun promiseResume() {
+        val channelId = _state.value.channelId ?: return
+        val claim = seats.promiseDue() ?: return
+        seats.joinSent(promisesResume = true)
+        session.realtime.send(joinVoiceRoomFrame(channelId, claim, promisesResume = true))
     }
 
     /**
@@ -703,10 +707,7 @@ class VoiceController(
         joinWatchdog.settled()
         wantedChannel = null
         needsRejoin = false
-        if (_state.value.channelId != null) {
-            val sent = session.realtime.send(buildJsonObject { put("type", "leave-voice-room") })
-            if (!sent) beaconLeave()
-        }
+        if (_state.value.channelId != null) releaseSeat()
         teardown()
         _state.value = VoiceState(
             muted = _state.value.muted,
@@ -715,22 +716,30 @@ class VoiceController(
     }
 
     /**
-     * `POST /api/voice/leave`, best effort, fire and forget.
+     * Tell the server the seat is over, by whichever door is open.
      *
-     * Failure is swallowed deliberately: the person has already hung up and
-     * there is nothing they could do about a failed leave, and the server's
-     * orphan window is the backstop this is trying to avoid needing, not a
-     * correctness requirement.
+     * The proof travels on the socket frame too, because a socket that has
+     * just come back does not own the seat yet. When there is no socket the
+     * HTTP beacon carries it, and when that fails as well (the server is the
+     * thing that is down) [VoiceSeatKeeper.owedLeave] keeps it for the next
+     * `Ready`. A frame can also be accepted by a socket that is already dead,
+     * so the debt stands even after a send that said yes.
      */
-    private fun beaconLeave() {
-        val peerId = resumePeerId ?: return
-        val token = resumeToken ?: return
-        resumePeerId = null
-        resumeToken = null
+    private fun releaseSeat() {
+        val claim = seats.release()
+        val sent = session.realtime.send(leaveVoiceRoomFrame(claim))
+        if (sent || claim == null) return
         scope.launch {
-            runCatching { session.api.leaveVoiceBeacon(peerId, token) }
+            runCatching { session.api.leaveVoiceBeacon(claim.peerId, claim.token) }
+                .onSuccess { seats.leaveDelivered(claim) }
                 .onFailure { Log.w(TAG, "leave beacon failed: ${it.message}") }
         }
+    }
+
+    /** First thing on a fresh socket: end a seat we left while it was away. */
+    private fun sendOwedLeave() {
+        val owed = seats.takeOwedLeave() ?: return
+        session.realtime.send(leaveVoiceRoomFrame(owed))
     }
 
     /**
@@ -751,6 +760,13 @@ class VoiceController(
      */
     private fun onJoinTimedOut(channelId: String) {
         if (_state.value.channelId != channelId || !_state.value.isActive) return
+        if (seats.holding) {
+            // Not a join that failed: a call we are still in, whose resume was
+            // never answered. Join it again from nothing rather than hang up.
+            Log.w(TAG, "resume unanswered after ${VOICE_JOIN_TIMEOUT_MS}ms in $channelId")
+            giveUpSeat()
+            return
+        }
         Log.w(TAG, "join timed out after ${VOICE_JOIN_TIMEOUT_MS}ms in $channelId")
         wantedChannel = null
         needsRejoin = false
@@ -784,11 +800,17 @@ class VoiceController(
             TAG,
             failure.logLine(_state.value.channelId, _state.value.localPeerId, SFU_CONNECT_ATTEMPTS),
         )
+        if (seats.holding) {
+            // The network took the media as well as the socket. The seat is
+            // still ours, so keep it and rebuild the media when it is back:
+            // hanging up here would end a call for walking out of the Wi-Fi.
+            stopMedia()
+            return
+        }
         joinWatchdog.settled()
         wantedChannel = null
         needsRejoin = false
-        val sent = session.realtime.send(buildJsonObject { put("type", "leave-voice-room") })
-        if (!sent) beaconLeave()
+        releaseSeat()
         teardown()
         _state.value = VoiceState(
             stage = VoiceStage.Refused,
@@ -952,19 +974,7 @@ class VoiceController(
         // Announced after the capture is alive, never before: a roster that
         // says somebody is presenting while nothing is on the wire puts an
         // empty tile in front of everybody else.
-        session.realtime.send(
-            buildJsonObject {
-                put("type", "set-sharing-screen")
-                put("sharing", true)
-                // No separate share-audio stream. From Android 10 the phone's
-                // playback (the game) is captured and mixed into the
-                // microphone track instead (see [GameAudioCapture]), because
-                // neither WebRTC build here can publish an app-fed second
-                // audio track. Announcing a stream id would tell receivers to
-                // look for a track that does not exist.
-                put("audioStreamId", JsonNull)
-            },
-        )
+        sendSharingScreen(true)
     }
 
     /**
@@ -985,10 +995,20 @@ class VoiceController(
         engine.stopScreenShare()
         VoiceService.dropProjection(context)
         _state.value = _state.value.copy(sharingScreen = false, sharingScreenAudio = false)
+        sendSharingScreen(false)
+    }
+
+    private fun sendSharingScreen(sharing: Boolean) {
         session.realtime.send(
             buildJsonObject {
                 put("type", "set-sharing-screen")
-                put("sharing", false)
+                put("sharing", sharing)
+                // No separate share-audio stream. From Android 10 the phone's
+                // playback (the game) is captured and mixed into the
+                // microphone track instead (see [GameAudioCapture]), because
+                // neither WebRTC build here can publish an app-fed second
+                // audio track. Announcing a stream id would tell receivers to
+                // look for a track that does not exist.
                 put("audioStreamId", JsonNull)
             },
         )
@@ -1033,23 +1053,30 @@ class VoiceController(
     }
 
     /**
-     * A call survives a socket drop by being **rebuilt, not resumed**.
+     * What a socket drop does to a call depends on where its media is.
      *
-     * The server drops the voice peer when the socket closes, and a reconnect
-     * mints a *new* peer id, so every peer connection in the old mesh is
-     * addressed to a peer that no longer exists.
+     * **LiveKit:** the media is a separate connection to a separate host and
+     * does not notice an API restart. It is left running, the seat is claimed
+     * back with the proof `welcome` issued, and nobody sees anybody leave.
      *
-     * The flag is set on the way down, in the branch that actually observes the
-     * drop. Trying to infer it from a second `Ready` does not work: the socket
-     * always passes through `Reconnecting`, and the previous attempt cleared
-     * its own evidence on the way past.
+     * **Peer to peer:** rebuilt, not resumed. The server drops the peer with
+     * the socket and a reconnect mints a new peer id, so every connection in
+     * the old mesh is addressed to a peer that no longer exists.
+     *
+     * The decision is taken on the way down, in the branch that observes the
+     * drop. Inferring it from a second `Ready` does not work: the socket
+     * always passes through `Reconnecting` first.
      */
     private suspend fun followConnection() {
         session.realtime.state.collect { state ->
             when (state) {
                 RealtimeState.Ready -> {
+                    sendOwedLeave()
                     val wanted = wantedChannel
-                    if (needsRejoin && wanted != null) {
+                    if (wanted == null) return@collect
+                    if (seats.holding) {
+                        claimSeat(wanted.first)
+                    } else if (needsRejoin) {
                         Log.i(TAG, "socket back; rebuilding the call in ${wanted.first}")
                         engine.stop()
                         enter(wanted.first, wanted.second)
@@ -1066,7 +1093,7 @@ class VoiceController(
                     if (RealtimeClient.refusedForGood(session.realtime.unauthorizedStreak.value)) {
                         leave()
                     } else {
-                        holdForRejoin()
+                        onSocketLost()
                     }
                 }
 
@@ -1075,34 +1102,88 @@ class VoiceController(
                 RealtimeState.Idle,
                 -> {
                     if (wantedChannel == null) return@collect
-                    holdForRejoin()
+                    onSocketLost()
                 }
             }
         }
     }
 
-    /**
-     * The server has already dropped our peer. Say so rather than keep
-     * showing a room we are no longer in, and keep the intent so `Ready`
-     * can rebuild the call.
-     */
-    private fun holdForRejoin() {
-        // The attempt this deadline belongs to is over; `enter()` arms a fresh
-        // one when the socket comes back. Without this the old deadline fires
-        // during the rebuild and refuses a call nobody refused.
+    private fun onSocketLost() {
+        // The attempt this deadline belongs to is over; the join that goes out
+        // when the socket comes back arms a fresh one. Without this the old
+        // deadline fires during the reconnect and refuses a call nobody refused.
         joinWatchdog.settled()
-        needsRejoin = true
-        engine.stop()
-        // The seat is gone with the socket, so the resume identity it was
-        // minted for is stale: rebuilding the call asks for a fresh one.
-        resumePeerId = null
-        resumeToken = null
-        peerMedia.clear()
         // The socket is what carried the sequence, and a fresh one may land on
         // a server process that restarted its numbering at 1. Holding the old
-        // number would refuse every delta of the rebuilt call until a keyframe;
-        // holding no number accepts the first one it is offered.
+        // number would refuse every delta until a keyframe.
         rosterTracker.forget()
+        val mediaUp = engineKind == VoiceTransportKind.LiveKit &&
+            _state.value.stage == VoiceStage.Connected
+        when (seats.dropped(mediaUp)) {
+            DropPlan.Rebuild -> {
+                needsRejoin = true
+                stopMedia()
+            }
+
+            DropPlan.KeepMedia -> {
+                Log.i(TAG, "socket lost; keeping the media and the seat")
+                startHoldDeadline()
+            }
+
+            DropPlan.KeepSeat -> {
+                stopMedia()
+                startHoldDeadline()
+            }
+
+            DropPlan.AlreadyHeld -> Unit
+        }
+    }
+
+    private fun startHoldDeadline() {
+        rosterDuringHold = emptyList()
+        val ticket = seats.holdTicket
+        scope.launch {
+            delay(VOICE_RESUME_GRACE_MS)
+            if (seats.isStillHolding(ticket)) {
+                Log.w(TAG, "socket away for ${VOICE_RESUME_GRACE_MS}ms; rebuilding the call instead")
+                giveUpSeat()
+            }
+        }
+    }
+
+    /** The socket is back: ask for the seat we never gave up. */
+    private fun claimSeat(channelId: String) {
+        val claim = seats.currentClaim ?: return
+        Log.i(TAG, "socket back; claiming seat ${claim.peerId} in $channelId")
+        val ticket = joinWatchdog.arm(channelId)
+        scope.launch {
+            delay(VOICE_JOIN_TIMEOUT_MS)
+            joinWatchdog.claim(ticket)?.let { onJoinTimedOut(it) }
+        }
+        seats.joinSent(promisesResume = true)
+        session.realtime.send(joinVoiceRoomFrame(channelId, claim, promisesResume = true))
+    }
+
+    /** The seat is not coming back. Stop the media and join from nothing. */
+    private fun giveUpSeat() {
+        joinWatchdog.settled()
+        seats.abandon()
+        stopMedia()
+        needsRejoin = true
+        val wanted = wantedChannel ?: return
+        if (session.realtime.state.value != RealtimeState.Ready) return
+        sendOwedLeave()
+        enter(wanted.first, wanted.second)
+    }
+
+    /**
+     * The media is gone or has to go, and the call is not over. Say so rather
+     * than keep showing a room this device is not hearing.
+     */
+    private fun stopMedia() {
+        shareStoppedWithMedia = shareStoppedWithMedia || _state.value.sharingScreen
+        engine.stop()
+        peerMedia.clear()
         _speakingPeers.value = emptySet()
         _remoteScreens.value = emptyMap()
         _remoteCameras.value = emptyMap()
@@ -1121,9 +1202,57 @@ class VoiceController(
         )
     }
 
+    /**
+     * Our seat, back on a new socket, with the media never having stopped.
+     *
+     * No engine call that builds or tears down, no change of stage (Telecom
+     * and the notification follow it) and no audio focus dance. What happened
+     * while nobody could tell us is applied from the frame, and what this
+     * person did while we could not tell anybody is sent.
+     */
+    private fun onSeatKept(frame: JsonObject) {
+        val self = frame.participant("self")
+        val rule = speakRule(canSpeakFrom(frame), was = _state.value.canSpeak, source = SpeakRuleSource.Change)
+        val canStream = rule.canSpeak && canStreamFrom(frame)
+        val spokeBefore = _state.value.canSpeak
+        if (!canStream && (_state.value.sharingScreen || engine.isSharingScreen)) stopScreenShare()
+
+        // `welcome` leaves out people whose own socket is still away, which
+        // after a restart can be everybody. The roster that came with the new
+        // socket has them.
+        val listed = frame.participants("peers") + listOfNotNull(self)
+        val listedIds = listed.map { it.peerId }.toSet()
+        val room = listed + rosterDuringHold.filterNot { it.peerId in listedIds }
+        rosterDuringHold = emptyList()
+
+        _state.value = _state.value.copy(
+            canSpeak = rule.canSpeak,
+            screenShareSupported = canStream,
+            muted = _state.value.muted || rule.mute,
+            notice = rule.notice?.let(::noticeText) ?: _state.value.notice,
+        )
+        if (rule.canSpeak != spokeBefore) engine.setCanPublishAudio(rule.canSpeak)
+        engine.setCanPublishScreen(canStream)
+        engine.setMuted(_state.value.muted || _state.value.deafened)
+        absorbRoster(room)
+
+        // A restarted server rebuilt this seat unmuted and not sharing.
+        pushVoiceState()
+        if (_state.value.sharingScreen || self?.sharingScreen == true) {
+            sendSharingScreen(_state.value.sharingScreen)
+        }
+    }
+
     private fun onWelcome(frame: JsonObject) {
         val channelId = frame.str("voiceChannelId") ?: return
-        if (channelId != _state.value.channelId) return
+        if (channelId != _state.value.channelId) {
+            // Hung up while a join was in flight. Whatever seat this frame
+            // names, nobody is behind it.
+            if (wantedChannel == null) {
+                session.realtime.send(leaveVoiceRoomFrame(frame.resumeClaim()))
+            }
+            return
+        }
 
         // The server answered, so the deadline is over whatever it goes on to
         // say. Cleared before the transport check below rather than after,
@@ -1142,8 +1271,32 @@ class VoiceController(
         }
 
         val peerId = frame.str("peerId") ?: return
-        resumePeerId = peerId
-        resumeToken = frame.str("resumeToken")
+        val plan = seats.welcomed(
+            channelId = channelId,
+            peerId = peerId,
+            token = frame.str("resumeToken"),
+            transport = kind,
+            resumed = (frame["resumed"] as? JsonPrimitive)?.booleanOrNull == true,
+            mediaHeldFor = engine.sessionPeerId.takeIf { engineKind == kind },
+        )
+        val seatLost = when (plan) {
+            WelcomePlan.Promised -> return
+            WelcomePlan.Keep -> {
+                Log.i(TAG, "seat $peerId kept; the media never stopped")
+                onSeatKept(frame)
+                return
+            }
+            is WelcomePlan.Build -> plan.seatLost
+        }
+        if (seatLost) Log.w(TAG, "the seat was not given back; joining again as $peerId")
+        // Media of a seat that is no longer ours, or none at all.
+        if (engine.sessionPeerId != null) stopMedia()
+        val lostNotice = when {
+            !seatLost -> null
+            shareStoppedWithMedia -> context.getString(R.string.voice_seat_lost_share)
+            else -> context.getString(R.string.voice_seat_lost)
+        }
+        shareStoppedWithMedia = false
 
         swapTransport(kind)
         acquireAudioFocus()
@@ -1184,7 +1337,7 @@ class VoiceController(
             screenShareSupported = canStream,
             canSpeak = rule.canSpeak,
             muted = _state.value.muted || rule.mute,
-            notice = rule.notice?.let(::noticeText) ?: _state.value.notice,
+            notice = rule.notice?.let(::noticeText) ?: lostNotice ?: _state.value.notice,
         )
 
         engine.start(peerId, pendingIce)
@@ -1214,6 +1367,11 @@ class VoiceController(
         // live while their microphone was off. The web does the same thing on
         // every new peer id (`client/src/components/voice/voice-state-sync.ts`).
         pushVoiceState()
+
+        seats.retractionDue()?.let { claim ->
+            seats.joinSent(promisesResume = false)
+            session.realtime.send(joinVoiceRoomFrame(channelId, claim))
+        }
     }
 
     /**
@@ -1225,8 +1383,7 @@ class VoiceController(
      * roster all survive: only the media path changes.
      *
      * Deliberately NOT a rejoin, which is what makes it different from every
-     * other way this client rebuilds a call ([followConnection] rebuilds,
-     * never resumes). A rejoin would mint a new peer id and tell the room we
+     * other way this client rebuilds a call (see [followConnection]). A rejoin would mint a new peer id and tell the room we
      * left and arrived; the seat is still ours and the server still holds it,
      * so this is the media half of [onWelcome]'s SFU branch and nothing else,
      * run against the peer id we already have.
@@ -1276,6 +1433,7 @@ class VoiceController(
         // and a stale tile; disposing it is also what hands the microphone
         // back before LiveKit's own recorder asks for it.
         swapTransport(plan.transport)
+        seats.promoted(plan.transport)
         peerMedia.clear()
 
         // Before any media is built, exactly as on `welcome`: a fresh engine
@@ -1426,7 +1584,7 @@ class VoiceController(
         // Recorded even though the participants are used verbatim: a snapshot
         // is the baseline every following delta is measured against, and its
         // `seq` is the number they have to follow on from.
-        absorbRoster(
+        absorbRosterFrame(
             rosterTracker.snapshot(
                 channelId,
                 frame.participants("participants"),
@@ -1463,7 +1621,17 @@ class VoiceController(
             updated = frame.participants("updated"),
             left = frame.peerIds("left"),
         ) ?: return
-        absorbRoster(participants)
+        absorbRosterFrame(participants)
+    }
+
+    /** While the seat is being kept, a roster is remembered and not believed. */
+    private fun absorbRosterFrame(participants: List<VoiceParticipant>) {
+        if (seats.holding) {
+            rosterDuringHold = participants
+            absorbRoster(rosterWhileHolding(_state.value.participants, participants))
+        } else {
+            absorbRoster(participants)
+        }
     }
 
     /**
@@ -1645,12 +1813,11 @@ class VoiceController(
 
     private fun teardown() {
         engine.stop()
-        // The resume credentials belong to the peer that just went away.
-        // Keeping them would aim a later leave beacon at a peer id the server
-        // has already forgotten, which is harmless but is also a lie about what
-        // this client is currently in.
-        resumePeerId = null
-        resumeToken = null
+        // The proof belongs to the seat that just went away. A leave the
+        // server may have missed is kept apart from it.
+        seats.forget()
+        rosterDuringHold = emptyList()
+        shareStoppedWithMedia = false
         peerMedia.clear()
         rosterTracker.forget()
         _speakingPeers.value = emptySet()
@@ -1662,6 +1829,11 @@ class VoiceController(
 
     private fun JsonObject.str(key: String): String? =
         (this[key] as? JsonPrimitive)?.contentOrNull
+
+    private fun JsonObject.resumeClaim(): ResumeClaim? {
+        val peerId = str("peerId") ?: return null
+        return str("resumeToken")?.let { ResumeClaim(peerId, it) }
+    }
 
     private fun JsonObject.participant(key: String): VoiceParticipant? = runCatching {
         PqpJson.decodeFromJsonElement(VoiceParticipant.serializer(), this[key]!!.jsonObject)
