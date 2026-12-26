@@ -79,6 +79,10 @@ export interface RoomCardEntry {
   badLink?: boolean;
   /** Their camera goes in this card (`renderCamera` draws it). */
   camera?: boolean;
+  /** They are not here: why, under their face. */
+  note?: string;
+  /** Their phone is ringing: a ring breathes around the face. */
+  calling?: boolean;
   audio?: {
     voice?: PeerAudioTrack;
     share?: PeerAudioTrack;
@@ -104,6 +108,10 @@ const PHONE_SHOW_ALL_WIDTH = 104;
 export interface RoomCardsPhone {
   /** The connection is coming up: nobody is "alone" yet. */
   joining?: boolean;
+  /** One face has the page, whatever its shape (a private call). */
+  solo?: boolean;
+  /** The page's header says the name; the card keeps what the face cannot say. */
+  nameless?: boolean;
   /** The chat is open under the picture, which is all there is room for. */
   stageOnly?: boolean;
   /**
@@ -286,6 +294,9 @@ export function RoomCards({
     );
     cardWidth = Math.floor((phoneBox.width - gap * (columns - 1)) / columns);
     cardHeight = cardWidth;
+  } else if (phoneGrid && phone?.solo && cells === 1) {
+    cardWidth = Math.floor(phoneBox.width);
+    cardHeight = Math.floor(phoneBox.height);
   } else if (phoneGrid) {
     const fit = fitPhoneCards(cells, phoneBox, gap);
     cardWidth = fit.width;
@@ -360,6 +371,7 @@ export function RoomCards({
             compact={strip || (Boolean(phone) && small)}
             onPhone={Boolean(phone)}
             faceUp={phoneGrid && small}
+            nameless={phone?.nameless}
             menuFor={menuFor}
           />
         ),
@@ -541,6 +553,7 @@ function RoomCard({
   compact = false,
   onPhone = false,
   faceUp = false,
+  nameless = false,
   menuFor,
 }: {
   person: RoomCardEntry;
@@ -556,6 +569,7 @@ function RoomCard({
   onPhone?: boolean;
   /** A small card on a phone: the face sits above the name, not behind it. */
   faceUp?: boolean;
+  nameless?: boolean;
   menuFor?: RoomCardMenuFor;
 }) {
   const { t } = useTranslation();
@@ -588,7 +602,7 @@ function RoomCard({
     <>
       <span
         className={cn(
-          "aspect-square min-h-10 rounded-full transition-shadow duration-[var(--duration-fast)] motion-reduce:transition-none",
+          "relative aspect-square min-h-10 rounded-full transition-shadow duration-[var(--duration-fast)] motion-reduce:transition-none",
           onPhone ? "h-[56%] max-h-40 max-w-[72%]" : "h-[42%] max-h-28",
           person.speaking && !onPhone && "shadow-[var(--shadow-speaking)]",
         )}
@@ -609,8 +623,32 @@ function RoomCard({
           tint={person.userId ?? person.key}
           dimmed={silent && !onPhone}
         />
+        {person.calling && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -inset-1 rounded-full opacity-70 ring-2 ring-[color:var(--call-speaking)] motion-safe:animate-[call-ring_1.6s_ease-in-out_infinite]"
+          />
+        )}
+        {/* Out of the flow: coming and going, it leaves the face where it is. */}
+        {person.note && !faceUp && (
+          <span
+            role="status"
+            className={cn(
+              "absolute left-1/2 top-full -translate-x-1/2 whitespace-nowrap text-text-secondary",
+              compact ? "mt-1 text-xs" : "mt-4 text-base",
+            )}
+          >
+            {person.note}
+          </span>
+        )}
       </span>
-      <RoomCardBadge person={person} youLabel={youLabel} compact={compact} />
+      <RoomCardBadge
+        person={person}
+        youLabel={youLabel}
+        compact={compact}
+        nameless={nameless}
+        note={faceUp ? person.note : undefined}
+      />
     </>
   );
   const cardClass = cn(
@@ -687,12 +725,28 @@ export function RoomCardBadge({
   person,
   youLabel,
   compact = false,
+  nameless = false,
+  note,
 }: {
   person: RoomCardEntry;
   youLabel: string;
   compact?: boolean;
+  nameless?: boolean;
+  /** A small card has no room under the face for it. */
+  note?: string;
 }) {
   const { t } = useTranslation();
+  if (
+    nameless &&
+    !note &&
+    !person.serverMuted &&
+    !person.deafened &&
+    !person.muted &&
+    !person.connecting &&
+    person.handPosition === null
+  ) {
+    return null;
+  }
   return (
     <span
       className={cn(
@@ -736,9 +790,11 @@ export function RoomCardBadge({
           <span className="tabular-nums">{person.handPosition}</span>
         </span>
       )}
-      <span className="truncate">
+      <span className={nameless ? "sr-only" : "truncate"}>
         {person.isSelf ? `${person.name} ${youLabel}` : person.name}
+        {note && !nameless && ` · ${note}`}
       </span>
+      {note && nameless && <span role="status">{note}</span>}
       {person.connecting && !person.isSelf && (
         <Icon
           icon={SpinnerGap}

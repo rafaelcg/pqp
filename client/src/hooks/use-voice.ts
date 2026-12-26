@@ -8628,6 +8628,23 @@ export function createVoiceController(transport: RealtimeTransport) {
       await this.join(conversationId, options);
     },
 
+    /**
+     * Ring the conversation again from the seat we already have: nobody came,
+     * or they left. Joining again would do nothing, we are in the room.
+     */
+    ringAgain(conversationId: string) {
+      if (
+        state.status !== "connected" ||
+        state.voiceChannelId !== conversationId
+      ) {
+        return;
+      }
+      state.callDeclinedUserIds = [];
+      state.callMetUserIds = [];
+      sendCallRing(conversationId);
+      emit();
+    },
+
     /** Accepting an incoming call is joining its room — no extra frame. */
     async acceptIncomingCall(
       conversationId: string,
