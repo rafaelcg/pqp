@@ -19,6 +19,7 @@ import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { useMediaQuery } from "@/components/ui/use-media-query";
+import { TILE_BUTTON_REDESIGN } from "@/components/voice/call-control-classes";
 import { usePhoneWidth } from "@/lib/phone-tabs";
 import type { CallReconnect } from "@/lib/call-reconnect";
 import { desktopShareCapabilities } from "@/lib/desktop";
@@ -310,11 +311,15 @@ export function OwnShareNoSoundStrip({
 export function PeerShareNoSoundStrip({
   name,
   onDismiss,
+  whole = false,
 }: {
   name: string;
+  /** Asked for, so it comes with its explanation open. */
+  whole?: boolean;
   onDismiss: () => void;
 }) {
   const { t } = useTranslation();
+  const tight = useMediaQuery(TIGHT_STAGE_QUERY, false);
   return (
     <StageStrip
       data-testid="stage-peer-share-no-sound"
@@ -322,10 +327,40 @@ export function PeerShareNoSoundStrip({
       icon={<Icon icon={SpeakerSlash} size="lg" />}
       title={t("voice.stage.noSoundPeer.title", { name })}
       body={t("voice.stage.noSoundPeer.body", { name })}
-      compact={useMediaQuery(TIGHT_STAGE_QUERY, false)}
+      compact={tight && !whole}
       onDismiss={onDismiss}
       dismissLabel={t("common.close")}
     />
+  );
+}
+
+/** The same on a phone: a glyph on the picture, and the row when it is tapped. */
+export function PeerShareNoSoundGlyph({
+  name,
+  open,
+  onToggle,
+}: {
+  name: string;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <span className={cn("absolute left-2 top-2", STAGE_LAYER.tileControls)}>
+      <button
+        type="button"
+        data-testid="stage-peer-share-no-sound-glyph"
+        aria-label={t("voice.stage.noSoundPeer.title", { name })}
+        aria-expanded={open}
+        className={cn(
+          "flex items-center justify-center rounded-full",
+          TILE_BUTTON_REDESIGN,
+        )}
+        onClick={onToggle}
+      >
+        <Icon icon={SpeakerSlash} size="sm" />
+      </button>
+    </span>
   );
 }
 

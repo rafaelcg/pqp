@@ -807,6 +807,13 @@ describe("a voice room on a phone", () => {
     expect(html).not.toContain('data-testid="phone-chat-door"');
   });
 
+  it("puts mute and leave beside the way back while in the call", () => {
+    const html = phone({ chatOpen: true, controls: <i data-testid="talk" /> });
+    const header = html.slice(html.indexOf("call-split-chat-header"));
+    expect(header.indexOf("phone-chat-back")).toBeLessThan(header.indexOf("talk"));
+    expect(phone({ controls: <i data-testid="talk" /> })).toContain("phone-chat-door");
+  });
+
   it("has the same way back before joining, where there is no stage", () => {
     expect(phone({ chatOpen: true }, CALL_SPLIT_DEFAULT, "none")).toContain(
       'data-testid="phone-chat-back"',

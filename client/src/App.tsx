@@ -384,6 +384,8 @@ import {
   usePhoneSideways,
 } from "@/lib/phone-room";
 import { callStartKey } from "@/components/dm/call-stage-state";
+import { useFocusKept } from "@/hooks/use-focus-kept";
+import { useMicrophoneRefused } from "@/hooks/use-microphone-refused";
 import { reserveCornerSpace } from "@/lib/corner-space";
 import { CallSplit, type CallSplitState } from "@/components/layout/call-split";
 import {
@@ -914,7 +916,7 @@ import type { VideoQuality } from "@/lib/video-quality";
 import { cn } from "@/lib/utils";
 import { markRedesignAppDrawn, useRedesign, useRedesignUnsettled } from "@/lib/redesign";
 import { useThreadTakesOver } from "@/lib/thread-layout";
-import { shouldJoinMuted } from "@/lib/join-muted";
+import { joinMic, shouldJoinMuted, type JoinMic } from "@/lib/join-muted";
 import { setInCall, setWatchingParty } from "@/lib/in-call-state";
 import { useUpdateOffered } from "@/lib/update-prompt-state";
 import { useHlsHostAck } from "@/hooks/use-hls-host-ack";
@@ -5209,6 +5211,29 @@ function MainAppContent({
   useEffect(() => {
     setPhoneChatChannelId(null);
   }, [selectedChannelId]);
+  // Each of these pages replaces the button that opened it. Another channel is
+  // an arrival, so the channel is part of the name.
+  useFocusKept(
+    phoneRoom === null
+      ? null
+      : `${phoneChatOpen ? "chat" : phoneRoom} ${selectedChannelId}`,
+    (view, previous) => {
+      const [page, channel] = view.split(" ");
+      const [from, before] = previous.split(" ");
+      if (channel !== before) {
+        return [];
+      }
+      if (page === "chat") {
+        return ['[data-testid="phone-chat-back"]'];
+      }
+      if (from === "chat") {
+        return ['[data-testid="phone-chat-door"]'];
+      }
+      return page === "lobby"
+        ? ['[data-testid="call-lobby-join"]']
+        : ['[data-testid="call-stage"] [data-mic-toggle]:enabled'];
+    },
+  );
   const transcriptObscured =
     phoneChatAway ||
     whatsNewOpen ||
@@ -8099,6 +8124,52 @@ function MainAppContent({
     prefetchShareGuardFlag(serverId);
   }
 
+  /** Whether a join from outside a call starts muted: the join and its line. */
+  function startsMuted(occupantsAlreadyInRoom: number): boolean {
+    return shouldJoinMuted(localSettings.muteOnJoin, occupantsAlreadyInRoom);
+  }
+
+  /**
+   * What "Entra na call" will do to the microphone (`lib/join-muted.ts`), from
+   * the same answers `handleJoinVoice` and `voice.join` go by. Null when this
+   * page cannot be sure.
+   */
+  function lobbyMic(channelId: string): JoinMic | null {
+    const occupants = voiceState.occupancy[channelId]?.length ?? 0;
+    const elsewhere = voiceState.status !== "idle";
+    const runsStage =
+      perms.can(Permission.ADMINISTRATOR, channelId) ||
+      perms.can(Permission.MUTE_MEMBERS, channelId) ||
+      perms.can(Permission.MANAGE_CHANNELS, channelId);
+    const canSpeak = perms.knows(channelId)
+      ? perms.can(Permission.SPEAK, channelId)
+      : null;
+    if (
+      canSpeak !== false &&
+      elsewhere &&
+      (!voiceState.canSpeak ||
+        voiceState.isAudienceSeat ||
+        voiceState.self?.serverMuted)
+    ) {
+      // Locked where they are now: what they come out with is not theirs yet.
+      return null;
+    }
+    return joinMic({
+      startMuted:
+        voiceState.isDeafened ||
+        // From another call the choice made there comes along.
+        (elsewhere ? voiceState.isMuted : startsMuted(occupants)),
+      canSpeak,
+      // It dies with the call, so an empty room has none.
+      mayBeAudience:
+        voiceConfig.audienceMode !== false && !runsStage && occupants > 0,
+      mayBeBlocked:
+        microphoneRefused ||
+        (occupants > 0 && moderatorMutedInRef.current === channelId),
+      pushToTalk: localSettings.inputMode === "push-to-talk",
+    });
+  }
+
   async function handleJoinVoice(
     channelId: string,
     joinOptions?: { startMuted?: boolean },
@@ -8128,10 +8199,7 @@ function MainAppContent({
         ? joinOptions.startMuted
         : inCall
           ? undefined
-          : shouldJoinMuted(
-              localSettings.muteOnJoin,
-              occupantsAlreadyInRoom,
-            );
+          : startsMuted(occupantsAlreadyInRoom);
     await voice.join(channelId, {
       inputDeviceId: localSettings.inputDeviceId,
       inputVolume: localSettings.inputVolume,
@@ -9129,6 +9197,16 @@ function MainAppContent({
   // the media server did with the host's last change (who is still audible),
   // which the strip shows until the room's own state says otherwise.
   const voiceConfig = useVoiceConfig(selectedServerId);
+  const microphoneRefused = useMicrophoneRefused(phoneRoom === "lobby");
+  // A moderator's mute outlives the seat, and only the seat is told about it.
+  const moderatorMutedInRef = useRef<string | null>(null);
+  if (voiceState.self && voiceState.voiceChannelId) {
+    if (voiceState.self.serverMuted) {
+      moderatorMutedInRef.current = voiceState.voiceChannelId;
+    } else if (moderatorMutedInRef.current === voiceState.voiceChannelId) {
+      moderatorMutedInRef.current = null;
+    }
+  }
   // `forum_channels` for this server: the "+" menu's Fórum, and whether an
   // open forum takes new posts. Asked here, once, for every surface.
   const forumConfig = useForumConfig(selectedServerId);
@@ -12415,6 +12493,13 @@ function MainAppContent({
     voiceState.status !== "idle" &&
     (stageShape === "expanded" || stageShape === "fullscreen") &&
     !splitState.stageHidden;
+  // With the chat open on a phone, mute and leave sit beside the way back and
+  // the message field has the bottom to itself. Push-to-talk keeps the bar
+  // there: its button is held while reading.
+  const phoneTalkInHeader =
+    phoneRoom === "call" &&
+    phoneChatOpen &&
+    localSettings.inputMode !== "push-to-talk";
   const phoneNewest = phoneUnseen.at(-1);
   const phoneChatPreview = phoneNewest
     ? formatMessagePreview(previewFromMessage(phoneNewest), {
@@ -14313,6 +14398,9 @@ function MainAppContent({
                 preview: phoneChatPreview,
                 onOpenChat: openPhoneChat,
                 onCloseChat: closePhoneChat,
+                controls: phoneTalkInHeader ? (
+                  <CallDockOutlet channelId={selectedChannel.id} bare />
+                ) : undefined,
               }
         }
         preference={callSplit}
@@ -14555,6 +14643,7 @@ function MainAppContent({
           people={onePerPerson(voiceState.occupancy[selectedChannel.id] ?? [])}
           serverMutedPeerIds={voiceState.serverMutedPeerIds}
           selfUserId={user.id}
+          mic={lobbyMic(selectedChannel.id)}
           onJoin={() =>
             guardVoiceJoin(selectedChannel.id, () =>
               handleJoinVoice(selectedChannel.id),
@@ -14921,7 +15010,9 @@ function MainAppContent({
         // drawn here while the composer, which normally holds them, is hidden.
         <div>
           {musicBarInComposer ? <MusicComposer voiceState={voiceState} /> : null}
-          <CallDockOutlet channelId={selectedChannel.id} />
+          {!phoneTalkInHeader && (
+            <CallDockOutlet channelId={selectedChannel.id} />
+          )}
           <ComposerReadOnlyNotice />
         </div>
       )}
@@ -15007,7 +15098,11 @@ function MainAppContent({
         placeholder={t("composer.placeholder", { name: selectedChannel.name })}
         // The voice-only call bar, when this channel is the one we are in.
         // Keyed by channel so the composer of any other channel stays plain.
-        dock={canSendHere ? <CallDockOutlet channelId={selectedChannel.id} /> : undefined}
+        dock={
+          canSendHere && !phoneTalkInHeader ? (
+            <CallDockOutlet channelId={selectedChannel.id} />
+          ) : undefined
+        }
         music={
           musicBarInComposer && canSendHere ? <MusicComposer voiceState={voiceState} /> : undefined
         }
@@ -17148,12 +17243,13 @@ function MainAppContent({
         onClose={joinGuard.cancel}
       />
 
-      {ratableCall && (
+      {/* A phone's room keeps its page: the card lifted "Entra na call" from
+          under a thumb. It waits for the next page that has no call on it. */}
+      {ratableCall && phoneRoom === null && (
         // Bottom-left, clear of the channel dialogs and of the voice panel the
         // person has just left. Fixed rather than in flow so it cannot push the
         // chat around at the exact moment somebody is scrolling back through
         // what they missed.
-        // On a phone the page ends above it, so "Entra na call" stays in reach.
         <div
           ref={redesign ? reserveCornerSpaceRef : undefined}
           className="fixed bottom-4 left-4 z-40 w-[19rem] max-w-[calc(100vw-2rem)]"

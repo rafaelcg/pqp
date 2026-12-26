@@ -264,7 +264,14 @@ const EXIT_BACKSTOP_MS = 600;
  *
  * Under reduced motion the row snaps both ways.
  */
-export function CallDockOutlet({ channelId }: { channelId: string }) {
+export function CallDockOutlet({
+  channelId,
+  bare = false,
+}: {
+  channelId: string;
+  /** The bar alone, for a row that is already there: no box and no unfolding. */
+  bare?: boolean;
+}) {
   const store = useContext(StoreContext);
   const published = useSyncExternalStore(
     store ? store.subscribe : subscribeNone,
@@ -375,6 +382,10 @@ export function CallDockOutlet({ channelId }: { channelId: string }) {
     }
     setHeld(null);
   };
+
+  if (bare) {
+    return content;
+  }
 
   // Under reduced motion there is no exit to draw, so the leaving render
   // drops the bar itself rather than waiting on the effect above to commit

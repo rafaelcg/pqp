@@ -6,7 +6,15 @@ import { Icon } from "@/components/ui/icon";
 import { CallDuration, rosterCardEntry } from "@/components/voice/call-stage";
 import { RoomCards } from "@/components/voice/room-cards";
 import { callStartedAt } from "@/components/dm/call-stage-state";
-import { useTranslation } from "@/lib/i18n";
+import { useTranslation, type MessageKey } from "@/lib/i18n";
+import type { JoinMic } from "@/lib/join-muted";
+
+const MIC_LINE: Record<JoinMic, MessageKey> = {
+  open: "call.phone.micOpen",
+  hold: "call.phone.micHold",
+  muted: "call.phone.micMuted",
+  listen: "call.phone.micListen",
+};
 
 /**
  * A voice room on a phone, before joining (`lib/phone-room.ts`): who is in
@@ -17,11 +25,14 @@ export function CallLobby({
   people,
   serverMutedPeerIds,
   selfUserId,
+  mic,
   onJoin,
 }: {
   people: readonly VoiceParticipant[];
   serverMutedPeerIds: readonly string[];
   selfUserId: string;
+  /** What the button does to the microphone, or null when that is not certain. */
+  mic: JoinMic | null;
   onJoin: () => void;
 }) {
   const { t } = useTranslation();
@@ -54,9 +65,19 @@ export function CallLobby({
         )}
       </div>
       <div className="shrink-0 px-3 pb-3 pt-1">
+        {mic && (
+          <p
+            id="call-lobby-mic"
+            data-testid="call-lobby-mic"
+            className="pb-2 text-center text-xs text-text-secondary"
+          >
+            {t(MIC_LINE[mic])}
+          </p>
+        )}
         <Button
           size="lg"
           data-testid="call-lobby-join"
+          aria-describedby={mic ? "call-lobby-mic" : undefined}
           className="h-[52px] w-full text-base"
           onClick={onJoin}
         >

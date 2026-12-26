@@ -165,6 +165,8 @@ export interface CallSplitPhoneRoom {
   preview: string | null;
   onOpenChat: () => void;
   onCloseChat: () => void;
+  /** Mute and leave, for the chat's header. Absent before joining. */
+  controls?: ReactNode;
 }
 
 export interface CallSplitChatHeader {
@@ -1082,6 +1084,7 @@ export function CallSplit({
             // with it (they live on the stage there, not in the composer).
             canHideChat={resizable && !appColumn.active}
             onBackToRoom={phoneRoom?.onCloseChat}
+            roomControls={phoneRoom?.controls}
             onHideChat={() => setCollapsed("chat")}
             onHideVideo={() => setCollapsed("stage")}
             onShowVideo={() => setCollapsed("none")}
@@ -1306,6 +1309,7 @@ function ChatPaneHeader({
   room = false,
   canHideChat,
   onBackToRoom,
+  roomControls,
   onHideChat,
   onHideVideo,
   onShowVideo,
@@ -1321,6 +1325,8 @@ function ChatPaneHeader({
   canHideChat: boolean;
   /** On a phone the chat is a page over the room's, and this is the way back. */
   onBackToRoom?: () => void;
+  /** The call's mute and leave, beside the way back to it. */
+  roomControls?: ReactNode;
   onHideChat: () => void;
   onHideVideo: () => void;
   onShowVideo: () => void;
@@ -1344,7 +1350,29 @@ function ChatPaneHeader({
       data-testid="call-split-chat-header"
       className="flex shrink-0 items-center gap-2 border-b border-ink-4/60 bg-ink-2 px-3 py-1.5"
     >
-      <span className="flex min-w-0 flex-1 items-center gap-1 truncate text-xs">
+      {/* The way back leads, as on any page. Its label gives way before it
+          covers anything (text at 200% on the smallest phone). */}
+      {onBackToRoom && (
+        <Button
+          size="sm"
+          variant="secondary"
+          data-testid="phone-chat-back"
+          className={cn("min-w-0 shrink", TOUCH_REACH_CHIP_REDESIGN)}
+          onClick={onBackToRoom}
+        >
+          <Icon icon={UsersThree} kind="object" size="sm" className="shrink-0" />
+          <span className="truncate">{t("call.phone.backToRoom")}</span>
+        </Button>
+      )}
+      <span
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-1 truncate text-xs",
+          onBackToRoom && "justify-end",
+          // Mute and leave need the room, and the button beside them already
+          // says this is not the call.
+          roomControls && "sr-only",
+        )}
+      >
         {header.tabs ? (
           <Tabs
             variant="pill"
@@ -1361,7 +1389,11 @@ function ChatPaneHeader({
             }))}
           />
         ) : (
-          <span className="font-semibold text-paper">{header.title}</span>
+          <span
+            className={cn("font-semibold text-paper", onBackToRoom && "truncate")}
+          >
+            {header.title}
+          </span>
         )}
         {header.meta && (
           <span className="text-paper-muted"> · {header.meta}</span>
@@ -1379,6 +1411,9 @@ function ChatPaneHeader({
         >
           {header.actions}
         </span>
+      )}
+      {roomControls && (
+        <span className="ml-auto flex shrink-0 items-center">{roomControls}</span>
       )}
       {header.orientation?.canToggle && !videoHidden && !onBackToRoom && (
         <Tooltip
@@ -1405,18 +1440,7 @@ function ChatPaneHeader({
           </button>
         </Tooltip>
       )}
-      {onBackToRoom ? (
-        <Button
-          size="sm"
-          variant="secondary"
-          data-testid="phone-chat-back"
-          className={TOUCH_REACH_CHIP_REDESIGN}
-          onClick={onBackToRoom}
-        >
-          <Icon icon={UsersThree} kind="object" size="sm" />
-          {t("call.phone.backToRoom")}
-        </Button>
-      ) : videoHidden ? (
+      {onBackToRoom ? null : videoHidden ? (
         // Labelled, not an icon: with the video away this is the only sign
         // that there is a picture to get back, a share included.
         <button

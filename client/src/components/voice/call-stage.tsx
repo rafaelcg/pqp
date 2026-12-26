@@ -218,6 +218,7 @@ import {
   HiddenPreviewCard,
   HiddenPreviewStrip,
   OwnShareNoSoundStrip,
+  PeerShareNoSoundGlyph,
   PeerShareNoSoundStrip,
   ReconnectCard,
   ReconnectStrip,
@@ -280,6 +281,7 @@ import {
   useCallDockHintHost,
   useCallDockPublisher,
 } from "@/components/voice/call-dock";
+import { useFocusKept } from "@/hooks/use-focus-kept";
 import { onePerPerson, seatRank, usePhoneSideways } from "@/lib/phone-room";
 import { useAppColumn } from "@/components/apps/app-column";
 import { useCallApps } from "@/components/apps/call-apps";
@@ -2329,12 +2331,18 @@ function ActiveCall({
     Boolean(musicPanel) ||
     Boolean(focusedCamera) ||
     stageShares.length > 0;
+  /**
+   * On a phone "no sound" is a glyph on the picture and its words are a tap
+   * away: the row took a line from the people, or from the open chat.
+   */
+  const [soundWordsOpen, setSoundWordsOpen] = useState(false);
+  const soundGlyph = phonePage && peerSilentStrip;
   const stageRows =
     stageRowsFit &&
     (!roomStage || roomPicture) &&
     (callStillUp ||
       ownSilentStrip ||
-      peerSilentStrip ||
+      (peerSilentStrip && (!soundGlyph || soundWordsOpen)) ||
       voiceState.isSharingScreen ||
       ownShareHidden);
   // A short, wide window with the chat beside the call (a phone held sideways,
@@ -2668,6 +2676,18 @@ function ActiveCall({
   const togglePin = (tileId: string) => {
     setPin(pinnedTileId === tileId ? null : tileId);
   };
+  // On a phone a tap makes a picture the large one, and the tapped card is gone.
+  useFocusKept(
+    phonePage ? (pinnedTileId ?? "people") : null,
+    (view, previous) =>
+      view === "people"
+        ? [
+            `[data-pin-id="${CSS.escape(previous)}"] button`,
+            '[data-testid="stage-room-cards"] [data-testid="tile-click-target"]',
+            '[data-testid="call-stage"] [data-mic-toggle]',
+          ]
+        : ['[data-testid="call-stage"] [data-testid="tile-pin"][aria-pressed="true"]'],
+  );
   const toggleCameraFullscreen = (key: string) => {
     fullscreen.toggleScreen(cameraSoloId(key));
   };
@@ -2990,10 +3010,15 @@ function ActiveCall({
     >
       {reconnectRow}
       {ownSilentRow}
-      {peerSilentStrip && presenterName && (
+      {peerSilentStrip && presenterName && (!soundGlyph || soundWordsOpen) && (
         <PeerShareNoSoundStrip
           name={presenterName}
-          onDismiss={() => setSoundStripClosedFor(screenStream)}
+          whole={soundGlyph}
+          onDismiss={() =>
+            soundGlyph
+              ? setSoundWordsOpen(false)
+              : setSoundStripClosedFor(screenStream)
+          }
         />
       )}
       {ownShareHidden && !hiddenPreviewOnStage && (
@@ -3013,8 +3038,11 @@ function ActiveCall({
     </div>
   ) : null;
 
+  /** The chat has a phone's page: mute and leave sit in its header. */
+  const talkOnly = phonePage && dockComposer && !pushToTalk;
   const controls = (
     <CallControls
+      talkOnly={talkOnly}
       voiceState={voiceState}
       serverId={serverId}
       rowRef={controlRowRef}
@@ -3160,7 +3188,7 @@ function ActiveCall({
       {/* The bar is drawn from a store, in the composer, outside this tree,
           so the hand actions (sticky hands) have to travel with it. */}
       <HandBadgeActionsContext.Provider value={handActionsHere}>
-        {dockedBar}
+        {talkOnly ? controls : dockedBar}
       </HandBadgeActionsContext.Provider>
     </CallDockPortal>
   ) : (
@@ -3589,7 +3617,17 @@ function ActiveCall({
                   : undefined
               }
               below={stageRowsNode}
-              stageOverlay={reconnectOnPicture ? reconnectCard : undefined}
+              stageOverlay={
+                reconnectOnPicture ? (
+                  reconnectCard
+                ) : soundGlyph && stageRowsFit && presenterName ? (
+                  <PeerShareNoSoundGlyph
+                    name={presenterName}
+                    open={soundWordsOpen}
+                    onToggle={() => setSoundWordsOpen((open) => !open)}
+                  />
+                ) : undefined
+              }
               stage={
                 hiddenPreviewOnStage ? (
                   <HiddenPreviewCard onShow={() => setHideScreenPreview(false)} />
@@ -4417,6 +4455,7 @@ export function CallControls({
   leading = null,
   rowRef,
   videoOnStage = false,
+  talkOnly = false,
 }: {
   voiceState: VoiceState;
   serverId?: string | null;
@@ -4474,6 +4513,11 @@ export function CallControls({
    * the quality control has something to govern, so it stays.
    */
   videoOnStage?: boolean;
+  /**
+   * A phone's chat is open: the mic and the way out, in the chat's header, and
+   * the rest of the bar is one tap back, with the people.
+   */
+  talkOnly?: boolean;
   /** Audience mode, for somebody who runs the stage. See `audience-mode.tsx`. */
   audienceHost?: AudienceModeHostControls | null;
 }) {
@@ -4563,8 +4607,10 @@ export function CallControls({
   const smallLandscape = useSmallLandscape();
   const phoneBar = redesignOn && (phoneWidth || smallLandscape) && !appColumn.active;
   const tileName = (key: MessageKey) =>
-    phoneBar ? <PhoneTileName>{t(key)}</PhoneTileName> : null;
-  const size = phoneBar
+    phoneBar && !talkOnly ? <PhoneTileName>{t(key)}</PhoneTileName> : null;
+  const size = talkOnly
+    ? "h-9 w-11 redesign:relative redesign:pointer-coarse:after:absolute redesign:pointer-coarse:after:-inset-y-1 redesign:pointer-coarse:after:inset-x-0 redesign:pointer-coarse:after:content-['']"
+    : phoneBar
     ? PHONE_TILE
     : appColumn.active
     ? "h-9 w-9 pointer-coarse:h-11 pointer-coarse:w-11"
@@ -4572,7 +4618,7 @@ export function CallControls({
       ? "h-9 w-9 @max-[24rem]:h-8 @max-[24rem]:w-8"
       : "h-10 w-10 redesign:h-11 redesign:w-11";
   // The redesign's filled glyphs read small at 16 px in a 44 px well.
-  const iconSize = phoneBar ? PHONE_TILE_ICON : collapsed ? "h-4 w-4 redesign:h-[1.125rem] redesign:w-[1.125rem]" : "h-4 w-4 redesign:h-5 redesign:w-5";
+  const iconSize = talkOnly ? "h-5 w-5" : phoneBar ? PHONE_TILE_ICON : collapsed ? "h-4 w-4 redesign:h-[1.125rem] redesign:w-[1.125rem]" : "h-4 w-4 redesign:h-5 redesign:w-5";
   // Docked in the composer the controls sit in a row of the composer's own
   // icons, so at rest they are ghosts; on the open stage they are wells.
   const idle = collapsed ? CALL_CONTROL_REDESIGN.dock : CALL_CONTROL_REDESIGN.idle;
@@ -4869,6 +4915,115 @@ export function CallControls({
       />
     ) : null;
 
+  const micControl = showMute && (
+        <Tooltip
+          label={
+            audienceLocked
+              ? t("voice.audience.locked")
+              : listenOnly
+                ? t("voice.control.listenOnlyLocked")
+                : voiceState.self?.serverMuted
+                  ? t("voice.control.serverMuted")
+                  : micShownOff
+                    ? t("voice.control.unmute")
+                    : t("voice.control.mute")
+          }
+          detail={
+            audienceLocked
+              ? t("voice.audience.lockedDetail")
+              : !listenOnly && voiceState.self?.serverMuted
+                ? t("voice.serverMuted.self")
+                : voiceState.isDeafened && !listenOnly
+                  ? t("voice.control.unmuteAlsoHears")
+                  : undefined
+          }
+        >
+          {/* Neither a listen-only lock nor a moderator's mute is this
+              person's to lift, so the button says so and does nothing,
+              rather than flicking to "unmuted" for a frame and snapping back
+              on the next roster. The wrapper span is what the tooltip
+              hovers, since a disabled button drops pointer events. */}
+          <span className={cn("inline-flex", phoneBar && !talkOnly && "min-w-0 flex-1 basis-0")}>
+            <button
+              type="button"
+              aria-pressed={micShownOff}
+              disabled={listenOnly || voiceState.self?.serverMuted === true}
+              data-mic-toggle=""
+              data-speak-locked={
+                listenOnly ? (voiceState.speakReason ?? "permission") : undefined
+              }
+              aria-label={
+                audienceLocked
+                  ? t("voice.audience.locked")
+                  : listenOnly
+                    ? t("voice.control.listenOnlyLocked")
+                    : voiceState.self?.serverMuted
+                    ? t("voice.control.serverMuted")
+                    : micShownOff
+                      ? t("voice.control.unmute")
+                      : t("voice.control.mute")
+              }
+              className={cn(
+                "flex items-center justify-center rounded-full disabled:cursor-not-allowed",
+                size,
+                !listenOnly && voiceState.self?.serverMuted
+                  ? "bg-warning/20 text-warning"
+                  : micShownOff
+                    ? "bg-danger/20 text-danger"
+                    : "bg-ink-3 text-paper hover:bg-ink-4",
+                listenOnly && "opacity-60",
+                CALL_CONTROL_REDESIGN.base,
+                !listenOnly && voiceState.self?.serverMuted
+                  ? CALL_CONTROL_REDESIGN.warn
+                  : micShownOff
+                    ? CALL_CONTROL_REDESIGN.off
+                    : idle,
+              )}
+              onClick={onToggleMute}
+            >
+              {!listenOnly && voiceState.self?.serverMuted ? (
+                <IconSwap off={ShieldBan} on={ShieldSlash} offClassName={iconSize} className={iconSize} />
+              ) : micShownOff ? (
+                <IconSwap off={MicOff} on={MicrophoneSlash} offClassName={iconSize} className={iconSize} />
+              ) : (
+                <IconSwap off={Mic} on={Microphone} offClassName={iconSize} className={iconSize} />
+              )}
+              {tileName("call.barTile.mic")}
+            </button>
+          </span>
+        </Tooltip>
+      );
+  const leaveControl = (
+      <Tooltip label={appColumn.active ? t("call.panel.leaveCall") : t("call.panel.leave")}>
+        <button
+          type="button"
+          aria-label={appColumn.active ? t("call.panel.leaveCall") : t("call.panel.leave")}
+          className={cn(
+            "flex shrink-0 items-center justify-center rounded-full bg-danger/90 text-paper hover:bg-danger",
+            appColumn.active
+              ? "h-9 w-12 pointer-coarse:h-11 pointer-coarse:w-11"
+              : collapsed || phoneBar
+                ? size
+                : "h-10 w-14 redesign:h-11 redesign:w-16",
+            CALL_CONTROL_REDESIGN.base,
+            CALL_CONTROL_REDESIGN.leave,
+          )}
+          onClick={onLeave}
+        >
+          <IconSwap off={PhoneOff} on={PhoneDisconnect} offClassName={iconSize} className={iconSize} />
+          {tileName("call.panel.leave")}
+        </button>
+      </Tooltip>
+  );
+  if (talkOnly) {
+    return (
+      <div data-call-talk-only="" className="flex shrink-0 items-center gap-1">
+        {micControl}
+        {leaveControl}
+      </div>
+    );
+  }
+
   return (
     <div
       className={cn(
@@ -5094,84 +5249,7 @@ export function CallControls({
           and it opens on focus. */}
       {/* Mute stays on the expanded stage, and on the slim bar when the
           input mode is voice activity. Push-to-talk owns the mic there. */}
-      {showMute && (
-        <Tooltip
-          label={
-            audienceLocked
-              ? t("voice.audience.locked")
-              : listenOnly
-                ? t("voice.control.listenOnlyLocked")
-                : voiceState.self?.serverMuted
-                  ? t("voice.control.serverMuted")
-                  : micShownOff
-                    ? t("voice.control.unmute")
-                    : t("voice.control.mute")
-          }
-          detail={
-            audienceLocked
-              ? t("voice.audience.lockedDetail")
-              : !listenOnly && voiceState.self?.serverMuted
-                ? t("voice.serverMuted.self")
-                : voiceState.isDeafened && !listenOnly
-                  ? t("voice.control.unmuteAlsoHears")
-                  : undefined
-          }
-        >
-          {/* Neither a listen-only lock nor a moderator's mute is this
-              person's to lift, so the button says so and does nothing,
-              rather than flicking to "unmuted" for a frame and snapping back
-              on the next roster. The wrapper span is what the tooltip
-              hovers, since a disabled button drops pointer events. */}
-          <span className={cn("inline-flex", phoneBar && "min-w-0 flex-1 basis-0")}>
-            <button
-              type="button"
-              aria-pressed={micShownOff}
-              disabled={listenOnly || voiceState.self?.serverMuted === true}
-              data-mic-toggle=""
-              data-speak-locked={
-                listenOnly ? (voiceState.speakReason ?? "permission") : undefined
-              }
-              aria-label={
-                audienceLocked
-                  ? t("voice.audience.locked")
-                  : listenOnly
-                    ? t("voice.control.listenOnlyLocked")
-                    : voiceState.self?.serverMuted
-                    ? t("voice.control.serverMuted")
-                    : micShownOff
-                      ? t("voice.control.unmute")
-                      : t("voice.control.mute")
-              }
-              className={cn(
-                "flex items-center justify-center rounded-full disabled:cursor-not-allowed",
-                size,
-                !listenOnly && voiceState.self?.serverMuted
-                  ? "bg-warning/20 text-warning"
-                  : micShownOff
-                    ? "bg-danger/20 text-danger"
-                    : "bg-ink-3 text-paper hover:bg-ink-4",
-                listenOnly && "opacity-60",
-                CALL_CONTROL_REDESIGN.base,
-                !listenOnly && voiceState.self?.serverMuted
-                  ? CALL_CONTROL_REDESIGN.warn
-                  : micShownOff
-                    ? CALL_CONTROL_REDESIGN.off
-                    : idle,
-              )}
-              onClick={onToggleMute}
-            >
-              {!listenOnly && voiceState.self?.serverMuted ? (
-                <IconSwap off={ShieldBan} on={ShieldSlash} offClassName={iconSize} className={iconSize} />
-              ) : micShownOff ? (
-                <IconSwap off={MicOff} on={MicrophoneSlash} offClassName={iconSize} className={iconSize} />
-              ) : (
-                <IconSwap off={Mic} on={Microphone} offClassName={iconSize} className={iconSize} />
-              )}
-              {tileName("call.barTile.mic")}
-            </button>
-          </span>
-        </Tooltip>
-      )}
+      {micControl}
       {listenOnly && !collapsed && !audienceLocked && (
         <span
           data-listen-only
@@ -5268,7 +5346,8 @@ export function CallControls({
           implements the constraint at all, so what a `hide` actually buys is
           the line under the share saying this surface carries the pointer and
           a tab does not. `lib/screen-capture-cursor.ts` has the measurements. */}
-      {!canShare && !noVideo && onStartScreenShare && (
+      {/* A phone's bar has room for what works there: no dead tile. */}
+      {!canShare && !phoneBar && !noVideo && onStartScreenShare && (
         <Tooltip
           label={t("voice.control.shareUnavailable")}
           detail={screenShareUnavailableMessage("no-api")}
@@ -5525,26 +5604,7 @@ export function CallControls({
       )}
       {/* Beside an app "Sair" could mean the app: there the call's hang-up says
           whose it is ("Sair da call"), next to the strip's "Sair do app". */}
-      <Tooltip label={appColumn.active ? t("call.panel.leaveCall") : t("call.panel.leave")}>
-        <button
-          type="button"
-          aria-label={appColumn.active ? t("call.panel.leaveCall") : t("call.panel.leave")}
-          className={cn(
-            "flex shrink-0 items-center justify-center rounded-full bg-danger/90 text-paper hover:bg-danger",
-            appColumn.active
-              ? "h-9 w-12 pointer-coarse:h-11 pointer-coarse:w-11"
-              : collapsed || phoneBar
-                ? size
-                : "h-10 w-14 redesign:h-11 redesign:w-16",
-            CALL_CONTROL_REDESIGN.base,
-            CALL_CONTROL_REDESIGN.leave,
-          )}
-          onClick={onLeave}
-        >
-          <IconSwap off={PhoneOff} on={PhoneDisconnect} offClassName={iconSize} className={iconSize} />
-          {tileName("call.panel.leave")}
-        </button>
-      </Tooltip>
+      {leaveControl}
       </div>
       </div>
     {/* Mounted whether or not it is open: it is what says there are apps here. */}
@@ -5995,6 +6055,7 @@ export function CameraTile({
     <li
       ref={boxRef}
       data-call-tile={person.name}
+      data-pin-id={tapToPin ? cameraSoloId(person.key) : undefined}
       style={style}
       className={cn(
         className,

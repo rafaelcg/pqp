@@ -21,3 +21,48 @@ export function shouldJoinMuted(
   }
   return occupantsAlreadyInRoom >= LARGE_ROOM_JOIN_MUTED_THRESHOLD;
 }
+
+/** What joining will do to the microphone, said before the join. */
+export type JoinMic =
+  /** It opens. */
+  | "open"
+  /** It opens while the push-to-talk button is held. */
+  | "hold"
+  /** Muted, and one tap from talking. */
+  | "muted"
+  /** The channel does not let this person speak. */
+  | "listen";
+
+/**
+ * The line over "Entra na call", or null where it could be wrong: nobody should
+ * walk into a room live after reading that they would not, or the other way
+ * round. `startMuted` is the answer the join itself uses.
+ */
+export function joinMic(input: {
+  startMuted: boolean;
+  /** SPEAK in this channel; null until the permissions have arrived. */
+  canSpeak: boolean | null;
+  /**
+   * Audience mode may be on in there and may silence this person. Only the
+   * welcome says whether it does.
+   */
+  mayBeAudience: boolean;
+  /** The browser refuses the microphone, or this account's last seat was muted by a moderator. */
+  mayBeBlocked: boolean;
+  pushToTalk: boolean;
+}): JoinMic | null {
+  if (input.canSpeak === false) {
+    return "listen";
+  }
+  if (input.canSpeak === null || input.mayBeAudience) {
+    // Muted by the join itself stays true whatever the room's rules are.
+    return input.startMuted ? "muted" : null;
+  }
+  if (input.startMuted) {
+    return "muted";
+  }
+  if (input.mayBeBlocked) {
+    return null;
+  }
+  return input.pushToTalk ? "hold" : "open";
+}
