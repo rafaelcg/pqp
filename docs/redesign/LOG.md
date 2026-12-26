@@ -2265,6 +2265,20 @@ retro, Halloween and high contrast; 390px is the native width; keyboard
 focus shot. Toggle off: the only pixels that differ are timestamps and the
 test user's random tag. No new copy.
 
+### Phone call, people first (2026-12-26)
+
+A server call on a phone was two small circles over an empty chat, and the
+channel before joining showed no way in but a green glyph. The room is now two
+screens, people and chat (`docs/DESIGN.md`, "The call"). Two review rounds with
+real taps at 390x844, 360x640, 844x390 and 640x360. Fixed in them: names under
+the face on short cards, picture buttons over the name on small camera cards, a
+chat with no lines left when the keyboard was up, the sideways chat off screen,
+and the call rating card covering "Entra na call".
+
+Weak: sideways with a shared screen, notices and the hand queue are not drawn;
+ten people leave one card alone on the last row; DM calls on a phone still have
+the old layout.
+
 ## Open questions for André
 
 - Popover behaviour: eight popovers each place, portal and dismiss

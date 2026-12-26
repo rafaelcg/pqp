@@ -31,7 +31,10 @@ import {
 import { SoundboardFloat } from "@/components/voice/soundboard-float";
 import {
   ROOM_CARD_RATIO,
+  fitPhoneCards,
   fitRoomCards,
+  phoneCardCapacity,
+  phonePictureHeight,
   planRoomCards,
   roomStripFit,
 } from "@/components/voice/stage-layout";
@@ -89,6 +92,25 @@ const PAD = 12;
 /** "Ver todos" lays cards at least this wide and scrolls. */
 const SHOW_ALL_MIN_WIDTH = 200;
 
+/** On a phone the cards sit closer, and the column beside a sideways picture. */
+const PHONE_GAP = 8;
+const PHONE_SIDE_WIDTH = 148;
+/** On a phone, "Ver todos" is a scroll of cards about this wide. */
+const PHONE_SHOW_ALL_WIDTH = 104;
+
+/** What a phone's room needs said beside the people (`lib/phone-room.ts`). */
+export interface RoomCardsPhone {
+  /** The connection is coming up: nobody is "alone" yet. */
+  joining?: boolean;
+  /** The chat is open under the picture, which is all there is room for. */
+  stageOnly?: boolean;
+  /**
+   * What `stage` is: video takes its picture's shape, a panel (the Rádio) the
+   * most a picture may. The people get the rest.
+   */
+  picture?: "video" | "panel";
+}
+
 /** How a card's size change animates: a camera or a share arriving. */
 const RESIZE =
   "transition-[width,height] duration-[var(--duration-slow)] ease-out motion-reduce:transition-none";
@@ -118,6 +140,7 @@ export function RoomCards({
   below,
   renderCamera,
   menuFor,
+  phone,
 }: {
   people: RoomCardEntry[];
   youLabel: string;
@@ -146,9 +169,15 @@ export function RoomCards({
    * Absent, a card has no menu beyond the audio panel its click opens.
    */
   menuFor?: RoomCardMenuFor;
+  /** The room has a phone's screen. Absent, nothing here differs. */
+  phone?: RoomCardsPhone;
 }) {
   const { t } = useTranslation();
-  const [showAll, setShowAll] = useState(false);
+  const gap = phone ? PHONE_GAP : GAP;
+  const [cardsEl, setCardsEl] = useState<HTMLDivElement | null>(null);
+  const cardsBox = useElementSize(cardsEl);
+  const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null);
+  const [wantsAll, setShowAll] = useState(false);
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [banners, setBanners] = useState(0);
   const [dockReserve, setDockReserve] = useState(0);
@@ -219,18 +248,44 @@ export function RoomCards({
   }, []);
 
   const strip = stage !== undefined;
+  // A phone with a picture: the picture first, and the people in what is left,
+  // under it, or beside it when the phone is held sideways.
+  const phoneBeside = Boolean(phone) && strip && box.width > box.height * 1.3;
+  const phoneUnder = Boolean(phone?.picture) && !phoneBeside;
+  const phoneGrid = Boolean(phone) && (!strip || phoneBeside || phoneUnder);
+  const pictureAspect = usePictureAspect(
+    phone?.picture === "video" && phoneUnder ? stageEl : null,
+  );
+  const phoneBox = strip ? cardsBox : box;
   // One cell per person, plus the "+N" card only when they cannot all fit.
-  const stripFit = roomStripFit(box, GAP, people.length);
+  const stripFit = roomStripFit(box, gap, people.length);
   const plan = planRoomCards(people, {
-    aloneCard: !strip,
-    limit: strip ? Math.max(1, stripFit.perRow - 1) : undefined,
+    aloneCard: !strip && !phone?.joining,
+    limit: phoneGrid
+      ? Math.max(1, phoneCardCapacity(phoneBox, gap) - 1)
+      : strip
+        ? Math.max(1, stripFit.perRow - 1)
+        : undefined,
   });
+  // On a phone, once everybody fits there is no "all" to be showing.
+  const showAll = wantsAll && (!phone || plan.overflow > 0);
   const shown = showAll ? people : plan.shown;
   const overflow = showAll ? 0 : plan.overflow;
   const cells = showAll ? people.length + 1 : plan.cells;
   let cardWidth = 0;
   let cardHeight = 0;
-  if (strip) {
+  if (phoneGrid && showAll && phoneBox.width > 0) {
+    const columns = Math.max(
+      1,
+      Math.floor((phoneBox.width + gap) / (PHONE_SHOW_ALL_WIDTH + gap)),
+    );
+    cardWidth = Math.floor((phoneBox.width - gap * (columns - 1)) / columns);
+    cardHeight = cardWidth;
+  } else if (phoneGrid) {
+    const fit = fitPhoneCards(cells, phoneBox, gap);
+    cardWidth = fit.width;
+    cardHeight = fit.height;
+  } else if (strip) {
     cardWidth = stripFit.width;
     cardHeight = stripFit.height;
   } else if (showAll && box.width > 0) {
@@ -246,11 +301,17 @@ export function RoomCards({
     cardHeight = fit.height;
   }
   // Unmeasured (the first paint, a test without layout): the plain grid.
-  const sized = box.width > 0 && cardWidth > 0;
+  /** Too short for a face and a name on one axis: the face moves up. */
+  const small = cardWidth > 0 && (cardWidth < 140 || cardHeight < 130);
+  const sized = (strip && phoneGrid ? phoneBox : box).width > 0 && cardWidth > 0;
   const cell: CSSProperties | undefined = sized
     ? { width: cardWidth, height: cardHeight }
     : undefined;
-  const alone = !strip && people.length === 1 && people[0]?.isSelf === true;
+  const alone =
+    !strip &&
+    !phone?.joining &&
+    people.length === 1 &&
+    people[0]?.isSelf === true;
   const firstCamera = shown.find(
     (person) => person.camera === true && renderCamera,
   )?.key;
@@ -259,14 +320,18 @@ export function RoomCards({
       aria-label={t("voice.room.label")}
       className={cn(
         "flex w-full flex-wrap justify-center",
-        strip
+        strip && phoneGrid
+          ? showAll
+            ? "max-h-full content-start overflow-y-auto"
+            : "h-full content-center"
+          : strip
           ? cn("shrink-0", showAll && "max-h-[50%] overflow-y-auto")
           : showAll
             ? "content-start"
             : "h-full content-center",
       )}
       style={{
-        gap: GAP,
+        gap,
         ...(sized
           ? {}
           : {
@@ -284,7 +349,8 @@ export function RoomCards({
             person={person}
             youLabel={youLabel}
             style={cell}
-            compact={strip}
+            compact={strip || (Boolean(phone) && small)}
+            faceUp={phoneGrid && small}
             menuFor={menuFor}
           />
         ),
@@ -317,7 +383,13 @@ export function RoomCards({
           </button>
         </li>
       )}
-      {alone && <AloneCard style={cell} short={sized && cardHeight < ALONE_FULL_MIN} />}
+      {alone && (
+        <AloneCard
+          style={cell}
+          short={sized && cardHeight < ALONE_FULL_MIN}
+          touch={Boolean(phone)}
+        />
+      )}
     </ul>
   );
   return (
@@ -327,7 +399,9 @@ export function RoomCards({
       data-room-layout={strip ? "share" : "grid"}
       className={cn(
         "h-full w-full",
-        strip ? "flex flex-col" : showAll && "overflow-y-auto",
+        strip
+          ? cn("flex", phoneBeside ? "flex-row" : "flex-col")
+          : showAll && "overflow-y-auto",
       )}
       // Each side on its own: a `padding` shorthand beside `paddingTop` is
       // re-applied on update and wipes the banner offset.
@@ -336,19 +410,105 @@ export function RoomCards({
         paddingRight: PAD,
         paddingBottom: PAD + dockReserve,
         paddingLeft: PAD,
-        gap: GAP,
+        gap,
       }}
     >
       {strip && (
-        <div data-testid="room-cards-stage" className="relative min-h-0 flex-1">
+        <div
+          ref={setStageEl}
+          data-testid="room-cards-stage"
+          className={cn(
+            "relative min-h-0",
+            phoneUnder && !phone?.stageOnly
+              ? "shrink-0 transition-[height] duration-[var(--duration-slow)] ease-out motion-reduce:transition-none"
+              : "min-w-0 flex-1",
+          )}
+          style={
+            phoneUnder && !phone?.stageOnly && box.height > 0
+              ? {
+                  height: phonePictureHeight(
+                    box,
+                    phone?.picture === "panel" ? null : pictureAspect,
+                  ),
+                }
+              : undefined
+          }
+        >
           {stage}
           {stageOverlay}
         </div>
       )}
-      {strip && below}
-      {cards}
+      {strip && !phoneBeside && below}
+      {phone?.stageOnly && strip ? null : strip && phoneGrid ? (
+        <div
+          ref={setCardsEl}
+          data-testid="room-cards-people"
+          className={cn("min-h-0", phoneBeside ? "h-full shrink-0" : "flex-1")}
+          style={phoneBeside ? { width: PHONE_SIDE_WIDTH } : undefined}
+        >
+          {cards}
+        </div>
+      ) : (
+        cards
+      )}
     </div>
   );
+}
+
+/** The box an element has, followed as it changes. */
+function useElementSize(element: HTMLElement | null) {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    if (!element || typeof ResizeObserver === "undefined") {
+      setSize({ width: 0, height: 0 });
+      return;
+    }
+    const read = () =>
+      setSize({ width: element.clientWidth, height: element.clientHeight });
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return size;
+}
+
+/**
+ * The shape of the one picture in `element`, 16:9 until it says. Null with
+ * several pictures, which share a box of their own. A phone's own screen is
+ * tall and a computer's is wide, and both arrive in the same place.
+ */
+function usePictureAspect(element: HTMLElement | null): number | null {
+  const [aspect, setAspect] = useState<number | null>(16 / 9);
+  useEffect(() => {
+    if (!element) {
+      return;
+    }
+    const read = () => {
+      const videos = element.querySelectorAll("video");
+      const video = videos[0];
+      setAspect(
+        videos.length > 1
+          ? null
+          : video && video.videoWidth > 0 && video.videoHeight > 0
+            ? video.videoWidth / video.videoHeight
+            : 16 / 9,
+      );
+    };
+    read();
+    // Neither bubbles, so they are heard on the way down.
+    element.addEventListener("loadedmetadata", read, true);
+    element.addEventListener("resize", read, true);
+    const mutations =
+      typeof MutationObserver === "undefined" ? null : new MutationObserver(read);
+    mutations?.observe(element, { childList: true, subtree: true });
+    return () => {
+      element.removeEventListener("loadedmetadata", read, true);
+      element.removeEventListener("resize", read, true);
+      mutations?.disconnect();
+    };
+  }, [element]);
+  return aspect;
 }
 
 function RoomCard({
@@ -356,6 +516,7 @@ function RoomCard({
   youLabel,
   style,
   compact = false,
+  faceUp = false,
   menuFor,
 }: {
   person: RoomCardEntry;
@@ -363,6 +524,8 @@ function RoomCard({
   style?: CSSProperties;
   /** In the row under a share: a smaller badge. */
   compact?: boolean;
+  /** A small card on a phone: the face sits above the name, not behind it. */
+  faceUp?: boolean;
   menuFor?: RoomCardMenuFor;
 }) {
   const { t } = useTranslation();
@@ -415,6 +578,7 @@ function RoomCard({
     // select-none: a right-click on the initials selected them.
     "@container relative flex select-none h-full w-full flex-col items-center justify-center overflow-hidden rounded-[var(--call-tile-radius)] bg-[color:var(--call-tile-bg)] ring-2 ring-inset ring-[color:var(--call-tile-edge)] transition-shadow duration-[var(--duration-fast)] motion-reduce:transition-none",
     person.speaking && "ring-[color:var(--call-speaking)]",
+    faceUp && "pb-[18px]",
   );
   return (
     <li
@@ -480,7 +644,7 @@ function RoomCard({
  * no sound wins over muted (a person who cannot hear is muted too, and the
  * sidebar draws it the same way), and a moderator's mute has its own glyph.
  */
-function RoomCardBadge({
+export function RoomCardBadge({
   person,
   youLabel,
   compact = false,
@@ -560,7 +724,16 @@ const ALONE_FULL_MIN = 176;
  * `short`: beside an app the card is about 90 px tall, so it keeps the title
  * and the invite and nothing else.
  */
-function AloneCard({ style, short }: { style?: CSSProperties; short: boolean }) {
+function AloneCard({
+  style,
+  short,
+  touch = false,
+}: {
+  style?: CSSProperties;
+  short: boolean;
+  /** On a phone the buttons are a thumb's size. */
+  touch?: boolean;
+}) {
   const { t, locale } = useTranslation();
   const { serverId, canCreateInvite } = useBringFriendsServer();
   const [state, setState] = useState<"idle" | "busy" | "copied" | "failed">(
@@ -625,7 +798,7 @@ function AloneCard({ style, short }: { style?: CSSProperties; short: boolean }) 
       <div className="flex flex-wrap items-center justify-center gap-2">
         {showInvite && (
           <Button
-            size="sm"
+            size={touch ? "lg" : "sm"}
             data-testid="room-cards-invite"
             disabled={state === "busy"}
             onClick={() => void copyInvite()}
@@ -638,7 +811,7 @@ function AloneCard({ style, short }: { style?: CSSProperties; short: boolean }) 
         )}
         {short && showInvite ? null : (
           <Button
-            size="sm"
+            size={touch ? "lg" : "sm"}
             variant="secondary"
             data-testid="room-cards-music"
             onClick={() => setMusicOpen(true)}

@@ -21,14 +21,16 @@ import {
   Video,
   VideoOff,
 } from "lucide-react";
-import { ChatCircle, X as XIcon } from "@phosphor-icons/react";
+import { CaretUp, ChatCircle, UsersThree, X as XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
-import { IconSwap } from "@/components/ui/icon";
+import { CountBadge } from "@/components/ui/count-badge";
+import { Icon, IconSwap } from "@/components/ui/icon";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Tabs } from "@/components/ui/tabs";
 import { TOUCH_REACH_CHIP_REDESIGN } from "@/components/voice/call-control-classes";
 import { useAppColumn } from "@/components/apps/app-column";
 import {
+  MIN_ROOM_CHAT_WIDTH_PX,
   appColumnStageTarget,
   CALL_SPLIT_DIVIDER_PX,
   CALL_SPLIT_STEP_COARSE_PX,
@@ -53,6 +55,7 @@ import {
   type CallSplitPreference,
   type CallStageShape,
 } from "@/lib/call-split";
+import { phoneRoomCollapsed } from "@/lib/phone-room";
 import { useTranslation } from "@/lib/i18n";
 import { useRedesign } from "@/lib/redesign";
 import {
@@ -144,6 +147,24 @@ export interface CallSplitProps {
    * Off (the default) changes nothing. A drag stores a fraction, which wins.
    */
   phoneChatFloor?: boolean;
+  /**
+   * A server voice room on a phone (`lib/phone-room.ts`): the people have the
+   * page and the chat is a page of its own, so the stored collapse is not read
+   * and nothing here is written.
+   */
+  phoneRoom?: CallSplitPhoneRoom;
+}
+
+export interface CallSplitPhoneRoom {
+  chatOpen: boolean;
+  /** The phone is held sideways. */
+  sideways: boolean;
+  /** Messages that arrived while the people had the page. */
+  unseen: number;
+  /** The newest of them, on one line. */
+  preview: string | null;
+  onOpenChat: () => void;
+  onCloseChat: () => void;
 }
 
 export interface CallSplitChatHeader {
@@ -433,6 +454,7 @@ export function CallSplit({
   children,
   chatHeader,
   phoneChatFloor = false,
+  phoneRoom,
 }: CallSplitProps) {
   const paneRef = useRef<HTMLDivElement>(null);
   const stagePaneRef = useRef<HTMLDivElement>(null);
@@ -448,7 +470,11 @@ export function CallSplit({
   // the stacked layout without touching what is stored: widening the window,
   // or somebody turning a camera on, brings the choice back on its own.
   const orientation = resolveOrientation(
-    effectiveOrientation(preference, kind),
+    phoneRoom
+      ? phoneRoom.sideways
+        ? "side-by-side"
+        : "stacked"
+      : effectiveOrientation(preference, kind),
     width,
     shape,
     kind,
@@ -468,7 +494,21 @@ export function CallSplit({
   const isWatchAudience = kind === "watch-audience";
   // Same rule as the orientation, one line below it on purpose: stored is what
   // they asked for, this is what the pane can honour now.
-  const collapsed = resolveCollapsed(preference.collapsed, shape);
+  const {
+    need: measuredChatNeed,
+    music: musicNeed,
+    fila: filaHeight,
+  } = useChatPaneNeed(chatPaneRef, !sideBySide);
+  const shareLeads = useStageMark(stagePaneRef, "data-share-leads");
+  const collapsed = phoneRoom
+    ? phoneRoomCollapsed({
+        chatOpen: phoneRoom.chatOpen,
+        shareLeads: shareLeads && shape === "expanded",
+        sideways: phoneRoom.sideways,
+        besideFits: sideBySide,
+        shareRoom: height - measuredChatNeed,
+      })
+    : resolveCollapsed(preference.collapsed, shape);
   // The audience's own column is the one exception to "unset means the stage
   // keeps its old sizing": nobody dragging it yet should still look like
   // Twitch, not like whatever a video's intrinsic width happens to be. So a
@@ -483,11 +523,6 @@ export function CallSplit({
         : preference.side
     : preference.stacked;
   const container = sideBySide ? width : height;
-  const {
-    need: measuredChatNeed,
-    music: musicNeed,
-    fila: filaHeight,
-  } = useChatPaneNeed(chatPaneRef, !sideBySide);
   const redesignOn = useRedesign();
   // In a wide window under the redesign the chat under a call also keeps room
   // for a couple of messages, until somebody drags. The composer's own need
@@ -535,6 +570,8 @@ export function CallSplit({
     shape === "expanded" &&
     collapsed === "none" &&
     !chatAway &&
+    // Fingers move between two pages there, not a divider.
+    !phoneRoom &&
     splitAvailable(container, orientation, kind);
   // Nobody has dragged and an app is beside us: the picture is a tile. Also in
   // a column too short to offer a divider (a phone): there the tile leaves the
@@ -570,7 +607,6 @@ export function CallSplit({
   // Not while the controls float on the picture (held sideways): there the
   // picture has the screen.
   const barFloats = useStageMark(stagePaneRef, "data-bar-floats");
-  const shareLeads = useStageMark(stagePaneRef, "data-share-leads");
   const phoneCall =
     redesignOn &&
     (kind === "room" || kind === "dm") &&
@@ -579,12 +615,17 @@ export function CallSplit({
     collapsed === "none" &&
     !sideBySide &&
     !barFloats &&
-    fraction === null &&
+    // A height dragged on another screen says nothing about a phone's.
+    (fraction === null || phoneRoom !== undefined) &&
     chatNeed > 0 &&
     container > 0 &&
     width > 0 &&
     width < PHONE_PANE_MAX_WIDTH_PX;
+  // A phone held sideways with the chat open: the chat takes the least it can
+  // be read at, and the call the rest.
+  const phoneSide = phoneRoom?.sideways === true && collapsed === "none";
   const sizedByChoice =
+    phoneSide ||
     (resizable && (fraction !== null || phoneFloor)) ||
     phoneShort ||
     appDefault ||
@@ -670,6 +711,8 @@ export function CallSplit({
         : // No divider and no minimums to share: the composer keeps what it
           // needs, the stage takes the rest.
           Math.max(0, Math.min(squeezedFrom ?? 0, container - chatNeed))
+      : phoneSide
+      ? Math.max(0, container - MIN_ROOM_CHAT_WIDTH_PX)
       : phoneCall
       ? phoneCallStageTarget(container, chatNeed, shareLeads ? phoneShareNeed(width) : 0)
       : phoneShort
@@ -898,7 +941,9 @@ export function CallSplit({
       data-call-split-collapsed={collapsed === "none" ? undefined : collapsed}
       className={cn(
         "flex min-h-0 min-w-0 flex-1",
-        sideBySide ? "flex-row" : "flex-col",
+        // Also where a sideways phone is too narrow for both columns: the way to
+        // the chat is a column beside the people either way.
+        sideBySide || phoneRoom?.sideways ? "flex-row" : "flex-col",
       )}
     >
       {/* HIDDEN, NOT UNMOUNTED, and the first version of this made exactly
@@ -979,7 +1024,7 @@ export function CallSplit({
             takes every click across the stage's whole width (it once sat
             there, drawn but dead). Above the bar's layer (`STAGE_LAYER`
             chrome, z-50), under its menus (z-60). */}
-        {collapsed === "chat" && (
+        {collapsed === "chat" && !phoneRoom && (
           <button
             type="button"
             data-testid="call-split-restore"
@@ -996,6 +1041,9 @@ export function CallSplit({
           </button>
         )}
       </div>
+      {phoneRoom && !phoneRoom.chatOpen && (
+        <PhoneChatDoor room={phoneRoom} />
+      )}
       {collapsed !== "none" ? null : resizable ? (
         <SplitDivider
           sideBySide={sideBySide}
@@ -1024,7 +1072,7 @@ export function CallSplit({
             : ({ "--fila-room": `${filaRoom}px` } as CSSProperties)
         }
       >
-        {chatHeader && shape !== "none" && (
+        {chatHeader && (shape !== "none" || phoneRoom) && (
           <ChatPaneHeader
             header={chatHeader}
             videoHidden={collapsed === "stage"}
@@ -1033,6 +1081,7 @@ export function CallSplit({
             // chat away, and hiding the video would take the call's controls
             // with it (they live on the stage there, not in the composer).
             canHideChat={resizable && !appColumn.active}
+            onBackToRoom={phoneRoom?.onCloseChat}
             onHideChat={() => setCollapsed("chat")}
             onHideVideo={() => setCollapsed("stage")}
             onShowVideo={() => setCollapsed("none")}
@@ -1057,6 +1106,65 @@ export function CallSplit({
           </Button>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * THE WAY TO THE CHAT ON A PHONE: one line where the message box was, under
+ * the call's bar, with the newest message nobody has read and how many there
+ * are. The whole line is the button.
+ */
+function PhoneChatDoor({ room }: { room: CallSplitPhoneRoom }) {
+  const { t } = useTranslation();
+  const label =
+    room.unseen > 0
+      ? t("call.phone.openChatUnread", { count: room.unseen })
+      : t("call.phone.openChat");
+  if (room.sideways) {
+    // Height is what a sideways phone has least of: a column beside the
+    // people instead of a line under them.
+    return (
+      <div className="flex shrink-0 items-center bg-[color:var(--call-stage-bg)] py-3 pr-[max(0.75rem,env(safe-area-inset-right))]">
+        <button
+          type="button"
+          data-testid="phone-chat-door"
+          aria-label={label}
+          className="relative flex h-full w-12 items-center justify-center rounded-[var(--call-tile-radius)] bg-[color:var(--call-tile-bg)] text-text-secondary transition-colors duration-[var(--duration-fast)] active:bg-[color:var(--call-control-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-focus-ring)] motion-reduce:transition-none"
+          onClick={room.onOpenChat}
+        >
+          <Icon icon={ChatCircle} kind="object" size="md" />
+          <CountBadge
+            count={room.unseen}
+            pop
+            className="absolute left-1/2 top-3 -translate-x-1/2"
+          />
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="shrink-0 bg-[color:var(--call-stage-bg)] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <button
+        type="button"
+        data-testid="phone-chat-door"
+        aria-label={label}
+        className="flex h-12 w-full items-center gap-3 rounded-[var(--call-tile-radius)] bg-[color:var(--call-tile-bg)] px-4 text-left text-sm text-text-secondary transition-colors duration-[var(--duration-fast)] active:bg-[color:var(--call-control-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-focus-ring)] motion-reduce:transition-none"
+        onClick={room.onOpenChat}
+      >
+        <Icon icon={ChatCircle} kind="object" size="md" className="shrink-0" />
+        <span
+          key={room.preview ?? ""}
+          className={cn(
+            "min-w-0 flex-1 truncate",
+            room.preview ? "animate-fade-in text-text" : "font-medium",
+          )}
+        >
+          {room.preview ?? t("call.split.chatTitle")}
+        </span>
+        <CountBadge count={room.unseen} pop />
+        <Icon icon={CaretUp} kind="symbol" size="sm" className="shrink-0" />
+      </button>
     </div>
   );
 }
@@ -1197,6 +1305,7 @@ function ChatPaneHeader({
   videoHidden,
   room = false,
   canHideChat,
+  onBackToRoom,
   onHideChat,
   onHideVideo,
   onShowVideo,
@@ -1210,6 +1319,8 @@ function ChatPaneHeader({
    */
   room?: boolean;
   canHideChat: boolean;
+  /** On a phone the chat is a page over the room's, and this is the way back. */
+  onBackToRoom?: () => void;
   onHideChat: () => void;
   onHideVideo: () => void;
   onShowVideo: () => void;
@@ -1269,7 +1380,7 @@ function ChatPaneHeader({
           {header.actions}
         </span>
       )}
-      {header.orientation?.canToggle && !videoHidden && (
+      {header.orientation?.canToggle && !videoHidden && !onBackToRoom && (
         <Tooltip
           label={
             header.orientation.sideBySide
@@ -1294,7 +1405,18 @@ function ChatPaneHeader({
           </button>
         </Tooltip>
       )}
-      {videoHidden ? (
+      {onBackToRoom ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          data-testid="phone-chat-back"
+          className={TOUCH_REACH_CHIP_REDESIGN}
+          onClick={onBackToRoom}
+        >
+          <Icon icon={UsersThree} kind="object" size="sm" />
+          {t("call.phone.backToRoom")}
+        </Button>
+      ) : videoHidden ? (
         // Labelled, not an icon: with the video away this is the only sign
         // that there is a picture to get back, a share included.
         <button

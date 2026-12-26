@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import {
+  fitPhoneCards,
+  phoneCardCapacity,
+  phonePictureHeight,
+  PHONE_CARD_MIN,
+} from "./stage-layout";
+
+const PHONES = [
+  { width: 366, height: 560 },
+  { width: 336, height: 380 },
+];
+
+describe("fitPhoneCards", () => {
+  it("stacks two people as two halves of an upright phone", () => {
+    const fit = fitPhoneCards(2, PHONES[0]!, 8);
+    expect(fit.columns).toBe(1);
+    expect(fit.height).toBe(276);
+    expect(fit.width).toBe(366);
+  });
+
+  it("pairs five people, and gives ten the grid with the largest faces", () => {
+    expect(fitPhoneCards(5, PHONES[0]!, 8).columns).toBe(2);
+    expect(fitPhoneCards(10, PHONES[0]!, 8).columns).toBe(3);
+  });
+
+  it("keeps every cell inside the box and big enough for a name", () => {
+    for (const box of PHONES) {
+      for (let cells = 1; cells <= phoneCardCapacity(box, 8); cells += 1) {
+        const fit = fitPhoneCards(cells, box, 8);
+        const rows = Math.ceil(cells / fit.columns);
+        expect(fit.columns * fit.width + 8 * (fit.columns - 1)).toBeLessThanOrEqual(box.width);
+        expect(rows * fit.height + 8 * (rows - 1)).toBeLessThanOrEqual(box.height);
+        expect(fit.height).toBeGreaterThanOrEqual(PHONE_CARD_MIN.height - 1);
+      }
+    }
+  });
+});
+
+describe("phonePictureHeight", () => {
+  it("takes the picture's shape, and never most of the page", () => {
+    const box = { width: 366, height: 560 };
+    expect(phonePictureHeight(box, 16 / 9)).toBe(205);
+    expect(phonePictureHeight(box, 9 / 16)).toBe(347);
+    expect(phonePictureHeight(box, null)).toBe(347);
+  });
+});
