@@ -596,7 +596,12 @@ export function phonePictureHeight(
 
 export function planRoomCards<T extends RoomCardPerson>(
   people: readonly T[],
-  options: { aloneCard: boolean; limit?: number },
+  options: {
+    aloneCard: boolean;
+    limit?: number;
+    /** Beside a picture on a phone two or three fit, and nobody needs their own face. */
+    selfLast?: boolean;
+  },
 ): RoomCardPlan<T> {
   const limit = options.limit ?? ROOM_CARD_LIMIT;
   let shown: T[];
@@ -611,14 +616,21 @@ export function planRoomCards<T extends RoomCardPerson>(
         picked.set(person.key, person);
       }
     };
-    people.filter((person) => person.isSelf).forEach(take);
-    people.filter((person) => person.camera === true).forEach(take);
-    people.filter((person) => person.speaking).forEach(take);
-    people
+    const self = people.filter((person) => person.isSelf);
+    const others = options.selfLast
+      ? people.filter((person) => !person.isSelf)
+      : people;
+    if (!options.selfLast) {
+      self.forEach(take);
+    }
+    others.filter((person) => person.camera === true).forEach(take);
+    others.filter((person) => person.speaking).forEach(take);
+    others
       .filter((person) => (person.handPosition ?? null) !== null)
       .sort((a, b) => (a.handPosition ?? 0) - (b.handPosition ?? 0))
       .forEach(take);
-    people.forEach(take);
+    others.forEach(take);
+    self.forEach(take);
     shown = [...picked.values()].sort(
       (a, b) => (index.get(a.key) ?? 0) - (index.get(b.key) ?? 0),
     );

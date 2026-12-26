@@ -322,3 +322,24 @@ describe("a voice room on a phone", () => {
     expect(host!.querySelector("[data-call-listener]")).toBeNull();
   });
 });
+
+describe("a face on a phone", () => {
+  const people = [entry("Bia", { muted: true }), entry("Dudu", { speaking: true })];
+  const faces = (phone: boolean) => {
+    mount(<RoomCards people={people} youLabel="(you)" phone={phone ? {} : undefined} />);
+    return {
+      muted: card("Bia").innerHTML.includes("opacity-50"),
+      glow: card("Dudu").innerHTML.includes("--shadow-speaking"),
+      ring: card("Dudu").innerHTML.includes("--call-speaking"),
+    };
+  };
+
+  it("never fades somebody who is muted, and marks speaking once", () => {
+    expect(faces(true)).toEqual({ muted: false, glow: false, ring: true });
+  });
+
+  it("is what it was on a computer", () => {
+    expect(faces(false)).toEqual({ muted: true, glow: true, ring: true });
+  });
+});
+

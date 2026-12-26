@@ -261,6 +261,7 @@ export function RoomCards({
   const stripFit = roomStripFit(box, gap, people.length);
   const plan = planRoomCards(people, {
     aloneCard: !strip && !phone?.joining,
+    selfLast: Boolean(phone) && strip,
     limit: phoneGrid
       ? Math.max(1, phoneCardCapacity(phoneBox, gap) - 1)
       : strip
@@ -350,6 +351,7 @@ export function RoomCards({
             youLabel={youLabel}
             style={cell}
             compact={strip || (Boolean(phone) && small)}
+            onPhone={Boolean(phone)}
             faceUp={phoneGrid && small}
             menuFor={menuFor}
           />
@@ -516,6 +518,7 @@ function RoomCard({
   youLabel,
   style,
   compact = false,
+  onPhone = false,
   faceUp = false,
   menuFor,
 }: {
@@ -524,6 +527,12 @@ function RoomCard({
   style?: CSSProperties;
   /** In the row under a share: a smaller badge. */
   compact?: boolean;
+  /**
+   * On a phone the face is the card: larger, never dimmed (the red mic says
+   * muted, and a faded friend read as one who had left), and speaking is the
+   * card's ring alone.
+   */
+  onPhone?: boolean;
   /** A small card on a phone: the face sits above the name, not behind it. */
   faceUp?: boolean;
   menuFor?: RoomCardMenuFor;
@@ -558,17 +567,23 @@ function RoomCard({
     <>
       <span
         className={cn(
-          "aspect-square h-[42%] max-h-28 min-h-10 rounded-full transition-shadow duration-[var(--duration-fast)] motion-reduce:transition-none",
-          person.speaking && "shadow-[var(--shadow-speaking)]",
+          "aspect-square min-h-10 rounded-full transition-shadow duration-[var(--duration-fast)] motion-reduce:transition-none",
+          onPhone ? "h-[56%] max-h-40 max-w-[72%]" : "h-[42%] max-h-28",
+          person.speaking && !onPhone && "shadow-[var(--shadow-speaking)]",
         )}
       >
         <UserAvatar
           name={person.name}
           avatarUrl={person.avatarUrl}
-          className="h-full w-full text-[clamp(0.875rem,8cqw,2.5rem)]"
+          className={cn(
+            "h-full w-full",
+            onPhone
+              ? "text-[clamp(0.875rem,12cqw,3.5rem)]"
+              : "text-[clamp(0.875rem,8cqw,2.5rem)]",
+          )}
           rounded="full"
           tint={person.userId ?? person.key}
-          dimmed={silent}
+          dimmed={silent && !onPhone}
         />
       </span>
       <RoomCardBadge person={person} youLabel={youLabel} compact={compact} />

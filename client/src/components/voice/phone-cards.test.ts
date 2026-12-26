@@ -4,6 +4,7 @@ import {
   phoneCardCapacity,
   phonePictureHeight,
   PHONE_CARD_MIN,
+  planRoomCards,
 } from "./stage-layout";
 
 const PHONES = [
@@ -43,5 +44,21 @@ describe("phonePictureHeight", () => {
     expect(phonePictureHeight(box, 16 / 9)).toBe(205);
     expect(phonePictureHeight(box, 9 / 16)).toBe(347);
     expect(phonePictureHeight(box, null)).toBe(347);
+  });
+});
+
+describe("who is beside a picture on a phone", () => {
+  it("shows friends before our own face, even when we are the one speaking", () => {
+    const people = [
+      { key: "bia", isSelf: false, speaking: false },
+      { key: "dudu", isSelf: false, speaking: false },
+      { key: "me", isSelf: true, speaking: true, camera: true },
+    ];
+    const plan = planRoomCards(people, { aloneCard: false, limit: 1, selfLast: true });
+    expect(plan.shown.map((one) => one.key)).toEqual(["bia"]);
+    expect(plan.overflow).toBe(2);
+    expect(
+      planRoomCards(people, { aloneCard: false, limit: 1 }).shown.map((one) => one.key),
+    ).toEqual(["me"]);
   });
 });
