@@ -761,10 +761,11 @@ class VoiceController(
     private fun onJoinTimedOut(channelId: String) {
         if (_state.value.channelId != channelId || !_state.value.isActive) return
         if (seats.holding) {
-            // Not a join that failed: a call we are still in, whose resume was
-            // never answered. Join it again from nothing rather than hang up.
+            // Not a join that failed: a call we are still in, on a server that
+            // has not answered yet. Asking for the same seat twice is one
+            // reattach, so ask again; the hold's own deadline ends the waiting.
             Log.w(TAG, "resume unanswered after ${VOICE_JOIN_TIMEOUT_MS}ms in $channelId")
-            giveUpSeat()
+            claimSeat(channelId)
             return
         }
         Log.w(TAG, "join timed out after ${VOICE_JOIN_TIMEOUT_MS}ms in $channelId")
@@ -1383,9 +1384,9 @@ class VoiceController(
      * roster all survive: only the media path changes.
      *
      * Deliberately NOT a rejoin, which is what makes it different from every
-     * other way this client rebuilds a call (see [followConnection]). A rejoin would mint a new peer id and tell the room we
-     * left and arrived; the seat is still ours and the server still holds it,
-     * so this is the media half of [onWelcome]'s SFU branch and nothing else,
+     * other way this client rebuilds a call (see [followConnection]). A rejoin
+     * would mint a new peer id and tell the room we left and arrived; the seat
+     * is still ours and the server still holds it, so this is the media half of [onWelcome]'s SFU branch and nothing else,
      * run against the peer id we already have.
      *
      * Which branches move and which stay put is [transportChangePlan], where a

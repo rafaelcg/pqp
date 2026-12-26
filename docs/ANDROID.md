@@ -642,11 +642,39 @@ Other things the mesh depends on, each of which is a comment at its site:
   like pitfall #1 in `CLAUDE.md` arriving through a different door. The client
   now falls back to the same three public STUN hosts the API itself serves.
 
-### The call is rebuilt on a reconnect, and that code now runs
+### A socket drop: a LiveKit call is kept, a peer-to-peer call is rebuilt
 
-The server drops the voice peer when the socket closes and a reconnect mints a
-*new* peer id, so every connection in the old mesh addresses a peer that no
-longer exists. The call is therefore **rebuilt, not resumed**.
+What happens when the `/ws` socket goes (an API restart, a switch from Wi-Fi to
+mobile data) depends on **this room's pinned transport**, from `welcome`.
+
+**LiveKit.** The media is its own connection to its own host and does not notice.
+It is left running, the seat is claimed back on the new socket with the
+`resumePeerId` / `resumeToken` pair, and nobody in the room sees a leave. Mute,
+deafen and the share flag are declared again after the resume, because a
+restarted server rebuilds the seat without them. The rules are
+`voice/VoiceResume.kt` (`VoiceSeatKeeper`), pinned by `VoiceResumeTest`.
+
+- **The promise is made second, never first.** The server only holds a seat
+  whose join said `resume: true`, and a first join cannot know what kind of room
+  it is entering. So the first join promises nothing; once the room is known to
+  be LiveKit and the media is up, the same seat is claimed again on the same
+  socket with the promise attached. `GET /api/voice/backend` is not consulted:
+  it answers what a *new* room would get (CLAUDE.md pitfall 13).
+- **Media lost as well** (the network took both): the seat is still claimed and
+  only the media is rebuilt, under the same peer id.
+- **The hold ends after 90 s**, the server's own window. Then the call is joined
+  again from nothing. A resume that is not answered in 12 s is asked for again.
+- **A declined resume** (expired proof, removed or moved while away) is an
+  ordinary join: media rebuilt, share stopped, and the person is told
+  (`voice_seat_lost`). A *refused* one (`voice-join-refused`: ban, timeout, lost
+  CONNECT) stops the media and ends the call.
+- **A hangup during the outage** goes to the HTTP beacon, and if that fails too
+  it is owed and sent first on the next socket, before any join.
+
+**Peer to peer.** The server drops the peer with the socket and a reconnect mints
+a *new* peer id, so every connection in the old mesh addresses a peer that no
+longer exists. That call is **rebuilt, not resumed**, and never declares
+`mesh-resume`: this client cannot keep that promise.
 
 An earlier version of this file claimed that worked. It did not. The rejoin was
 gated on noticing a second `Ready`, computed as `wasReady && state == Ready`
@@ -665,8 +693,8 @@ later.
 
 ### A room promoted mid-call is followed, and it is the one thing that is not a rebuild
 
-Everything above says a call is rebuilt rather than resumed. There is exactly
-one exception, and it is not a socket drop: the server may move a live mesh
+A peer-to-peer call is rebuilt on a socket drop. The one time it changes shape
+without being rebuilt is not a socket drop: the server may move a live mesh
 room onto the voice server, so that a fourth camera, a third screen, a ninth
 person, or simply a fourth seat, fits. `MESH_ROOM_PROMOTION_SIZE` is 4, so an
 ordinary five-friend call meets this.
@@ -1810,7 +1838,7 @@ reads as voice on`.
 
 `join-voice-room` has no acknowledgement, and **most refusals send no frame at
 all**: `refuseResume()` in `server/src/ws/voice.ts` sends `voice-join-refused`
-only when the join carried a `resumePeerId`, and this client never sends one. So
+only when the join carried a `resumePeerId`, which a first join never does. So
 a timed-out account, a lost CONNECT bit, a blocked DM, a channel that went away,
 a seat in a watch party that is not yours, and an ordinary dropped packet all
 produced the same thing here: silence, and a call bar reading `Entrando…` until

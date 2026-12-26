@@ -175,9 +175,9 @@ internal class VoiceSeatKeeper {
     fun isStillHolding(ticket: Int): Boolean = holding && ticket == generation
 
     /**
-     * Stop waiting for this seat: the grace ran out, or the server took the
-     * socket back and never answered. The seat is still owed a leave, because
-     * the server's clock starts when IT notices the drop, which can be later.
+     * Stop waiting for this seat: the grace ran out. It is still owed a leave,
+     * because the server's clock starts when IT notices the drop, which can be
+     * later than ours.
      */
     fun abandon() {
         val lost = promised
