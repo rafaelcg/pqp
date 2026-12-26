@@ -212,6 +212,60 @@ describe.each([
     expect(says("call.panel.left", "Bia")).toBe(1);
   });
 
+  it("says they are in another call and keeps ringing", () => {
+    const sent = rung();
+    render(sent);
+    const busy = { state: "ringing" as const, busyUserIds: [BIA.id] };
+    render({ ...sent, callRing: busy });
+    expect(sounding()).toBe(true);
+    expect(says("call.panel.busy", "Bia")).toBe(1);
+    // They left the other call.
+    render({ ...sent, callRing: { ...busy, busyUserIds: [] } });
+    expect(sounding()).toBe(true);
+    expect(says("call.panel.busy", "Bia")).toBe(0);
+    expect(says("call.panel.calling")).toBeGreaterThan(0);
+    // A list that arrives with their no is about nobody.
+    render({ ...sent, callRing: busy, callDeclinedUserIds: [BIA.id] });
+    expect(says("call.panel.busy", "Bia")).toBe(0);
+    expect(says("call.panel.declined", "Bia")).toBe(1);
+  });
+
+  it("ends when the server says so, not on our count", () => {
+    const sent = rung();
+    const ringing = { state: "ringing" as const, busyUserIds: [] };
+    render({ ...sent, callRing: ringing });
+    act(() => void vi.advanceTimersByTime(RING_MS + 1_000));
+    expect(sounding()).toBe(true);
+    render({ ...sent, callRing: { state: "ended", busyUserIds: [] } });
+    expect(sounding()).toBe(false);
+    expect(says("call.panel.noAnswer", "Bia")).toBe(1);
+  });
+
+  it("does not ring forever when the server's end never comes", () => {
+    const sent = rung();
+    render({ ...sent, callRing: { state: "ringing", busyUserIds: [BIA.id] } });
+    act(() => void vi.advanceTimersByTime(RING_MS + 6_000));
+    expect(sounding()).toBe(false);
+    expect(says("call.panel.busy", "Bia")).toBe(0);
+    expect(says("call.panel.noAnswer", "Bia")).toBe(1);
+  });
+
+  it("gives a group one line, whoever it is about", () => {
+    const sent = rung();
+    const both = [BIA, DUDU];
+    render({ ...sent, callRing: { state: "ringing", busyUserIds: [DUDU.id] } }, both);
+    expect(says("call.panel.busy", "Dudu")).toBe(1);
+    render(
+      { ...sent, callRing: { state: "ringing", busyUserIds: [BIA.id, DUDU.id] } },
+      both,
+    );
+    expect(says("call.panel.busy", "Bia")).toBe(0);
+    expect(host.textContent).toContain(
+      translateMessage("call.panel.busyMany", { count: 2 }),
+    );
+    expect(says("call.panel.calling")).toBeGreaterThan(0);
+  });
+
   it("keeps ringing a group while one phone still rings", () => {
     const sent = rung();
     const both = [BIA, DUDU];

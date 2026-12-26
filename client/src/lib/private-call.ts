@@ -20,11 +20,18 @@ export type PrivateCallPhase =
   | "talking";
 
 /**
- * How long a ring lasts, the server's `CALL_RING_TIMEOUT_MS`. A decline is
- * sent to the call (`call-declined`), but the end of a ring is only sent to the
- * people it rang (`call-ring-cancelled`), so the caller's side counts too.
+ * How long a ring lasts, the server's `CALL_RING_TIMEOUT_MS`. A server that
+ * sends `call-ring-state` says when the ring ends; an older one tells only the
+ * people it rang (`call-ring-cancelled`), so the caller's side counts.
  */
 export const CALL_RING_MS = 45_000;
+
+/**
+ * How much longer to wait for a server that said it would tell us. Only for
+ * the end that never comes: a dropped socket, or the machine that held the
+ * ring going away.
+ */
+export const CALL_RING_END_GRACE_MS = 5_000;
 
 export function privateCallPhase(input: {
   joining: boolean;
@@ -94,6 +101,8 @@ export interface PrivateCall {
   phase: PrivateCallPhase;
   /** Somebody may still pick up, whoever is already here. */
   ringOpen: boolean;
+  /** Being rung, and in another call we can see. Never read absence as free. */
+  busy: string[];
 }
 
 export function usePrivateCall(
@@ -104,11 +113,14 @@ export function usePrivateCall(
     | "callRungAt"
     | "callMetUserIds"
     | "callDeclinedUserIds"
+    | "callRing"
   >,
   /** Everybody in the conversation but us. */
   invited: readonly string[],
 ): PrivateCall {
   const at = voiceState.callRungAt ?? null;
+  const said = voiceState.callRing ?? null;
+  const lasts = CALL_RING_MS + (said ? CALL_RING_END_GRACE_MS : 0);
   const [overAt, setOverAt] = useState<number | null>(null);
   useEffect(() => {
     if (at === null) {
@@ -116,14 +128,26 @@ export function usePrivateCall(
     }
     const timer = window.setTimeout(
       () => setOverAt(at),
-      Math.max(0, at + CALL_RING_MS - Date.now()),
+      Math.max(0, at + lasts - Date.now()),
     );
     return () => window.clearTimeout(timer);
-  }, [at]);
+  }, [at, lasts]);
   const ringOpen =
-    at !== null && overAt !== at && Date.now() - at < CALL_RING_MS;
+    at !== null &&
+    said?.state !== "ended" &&
+    overAt !== at &&
+    Date.now() - at < lasts;
+  const met = voiceState.callMetUserIds ?? [];
   return {
     ringOpen,
+    busy: ringOpen
+      ? (said?.busyUserIds ?? []).filter(
+          (id) =>
+            invited.includes(id) &&
+            !met.includes(id) &&
+            !voiceState.callDeclinedUserIds.includes(id),
+        )
+      : [],
     phase: privateCallPhase({
       joining: voiceState.status === "joining",
       others: voiceState.remotePeers.length,
@@ -131,7 +155,7 @@ export function usePrivateCall(
       rang: at !== null,
       invited,
       declined: voiceState.callDeclinedUserIds,
-      met: voiceState.callMetUserIds ?? [],
+      met,
     }),
   };
 }
