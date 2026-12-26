@@ -349,6 +349,9 @@ async function switches(url: string, clerkUrl: string, db: import("pg").Client):
     CLUSTER_BUS: "postgres",
     // Ten minutes, so that only the bus can be what brought a change here.
     FEATURE_FLAGS_TTL_MS: "600000",
+    // Node is asked twice for each case here, once by way of Rust, all from one
+    // address, which ran out on a quick machine. `strict` compares the limits.
+    RATE_LIMIT_ANON_CAPACITY: "100000",
   };
   const pair = await startPair(url, clerkUrl, { ...shared, ADMIN_METRICS_TOKEN: token }, (node) => ({
     NODE_UPSTREAMS: `127.0.0.1:${node.port}`,

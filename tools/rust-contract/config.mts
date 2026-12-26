@@ -118,7 +118,13 @@ export async function configSwitch(tools: Tools): Promise<void> {
   const { url, clerkUrl, db, ids, startPair, stop, record } = tools;
   const metricsPort = await freePort();
   // Ten minutes, so that only the bus can be what brought a change.
-  const shared = { DEV_AUTH_BYPASS: "true", CLUSTER_BUS: "postgres", FEATURE_FLAGS_TTL_MS: "600000" };
+  // And no address runs out of requests, however quick the machine.
+  const shared = {
+    DEV_AUTH_BYPASS: "true",
+    CLUSTER_BUS: "postgres",
+    FEATURE_FLAGS_TTL_MS: "600000",
+    RATE_LIMIT_ANON_CAPACITY: "100000",
+  };
   const pair = await startPair(url, clerkUrl, { ...shared, ADMIN_METRICS_TOKEN: OPERATOR }, (node) => ({
     NODE_UPSTREAMS: `127.0.0.1:${node.port}`,
     METRICS_LISTEN: `127.0.0.1:${metricsPort}`,
