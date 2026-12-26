@@ -6,9 +6,13 @@
 | `run.mts` | Do both give the same answers, byte for byte? |
 | `run.mts --only changed` | Demoted, kicked, banned: does Rust know at once, as the Node that did it does? |
 | `mutants.mts` | Would `run.mts` notice if they did not? |
-| `rehearsal.mts` | Does anybody notice when things break, with production's Caddyfile? |
+| `rehearsal.mts [group]` | Does anybody notice when things break, with production's Caddyfile? |
 | `tls.mts` | Do both check the database's certificate alike? |
-| `step3.mts` | Does Node still answer step 3's cases as written? Node alone, until Rust serves them |
+| `step3.mts` | Does Node still answer step 3's next cases as written? Node alone, until Rust serves them |
+
+The groups are `settings` (roles, invites, bans) and `config` (the fun, onboarding
+and voice configs). `run.mts` and `mutants.mts` run every group unless told
+`--group <group>`; `rehearsal.mts` runs `settings`.
 
 ## The eval
 
@@ -52,8 +56,8 @@ moved to let a result through.
 
 ### Adding a group
 
-An entry in `eval-groups.mts`, its cases in `cases.mts`, its planted bugs in
-`mutants.mts`, and its Caddy rule. What later groups need that is not here yet:
+An entry in `eval-groups.mts` and in `rehearsal.mts`, its phases in `run.mts`, its
+planted bugs in `mutants.mts`, and its Caddy rule, named as its flag is. What later groups need that is not here yet:
 
 | Group | Missing |
 |---|---|

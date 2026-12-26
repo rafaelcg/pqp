@@ -20,8 +20,29 @@ Simplest and most asked first. Each batch brings one new piece of machinery.
 | 7 | Public `invites/:code`, `communities/config`, `communities/:slug` | No account | Address limits, `Cache-Control`, HEAD |
 | 8 | Public `profiles/:handle`, `apps/config`, `communities/:slug/posts/:postId` and its cover, `emoji/:emojiId` | Many queries, or signed storage addresses | S3 presigning |
 
-Contract cases exist for batches 1 to 3: `tools/rust-contract/step3-cases.mts`,
-run against Node with `step3.mts`.
+Contract cases exist for batches 1 to 3, in `tools/rust-contract/step3-cases.mts`.
+Batch 1 runs against both (`run.mts --group config`), 2 and 3 against Node alone
+(`step3.mts`).
+
+## Batch 1, as built
+
+Written, and switched off: flags `rust_config_reads` and
+`rust_config_reads_shadow`, Caddy rule `(rust_config_reads)`. It goes live the way
+step 1 does ([runbook](./RUST_STEP_1_RUNBOOK.md)) and after it, with those names,
+the file `/opt/pqp/caddy/rust/config-reads.caddy`, and no "one server first": the
+flags are for everybody or nobody.
+
+- **None of the three depends on anything only the Node process holds.** They are
+  made of flag rows, the environment and the account.
+- **Rust remembers accounts, for this group only** (`accounts.rs`). Node answers
+  these without a query, because it remembers the account for 60 s and the age gate
+  for 30. Without the same, each would cost a query, and a database outage
+  would take away answers Node still gives. An account is read again after 30 s and
+  never kept past 60. `auth.evictUser` drops it, a bus that was away drops them
+  all, and without `CLUSTER_BUS=postgres` nobody is remembered. Permissions are not:
+  step 1's reads still ask every time.
+- **Both sides need the same variables.** `compose.yaml` passes the sixteen flags'
+  to `api-rust`, from the same `.env`.
 
 ## The reads
 
@@ -52,14 +73,8 @@ first three batches is `Etagged`.
 | public Baú post and cover | 15141, `services/community-home.ts` | one predicate, several reads | anybody | | one identical 404 for every refusal |
 | `emoji/:emojiId` | 14884 | one | anybody | 1 h public | signing the same address Node signs |
 
-## What batches 1 to 3 need that Rust does not have
+## What batches 2 and 3 need that Rust does not have
 
-- **Flags.** `pqp-platform/src/flags.rs` knows `true` or off. These reads need
-  each flag's code default, its own reading of the variable (exactly `true`, or
-  on unless `false`/`0`/`off`), and whether a server may override it
-  (`lib/flags.ts`).
-- **Server ids in a query** are matched as text after `z.string().guid()`:
-  hyphenated only, and an id in capitals misses its override.
 - **Audit ids** are `bigint` sent as strings.
 - **`changes`** goes through `JSON.parse` and back: numbers become doubles
   (`1.50` is `1.5`, `9007199254740993` is `9007199254740992`, `1e400` is

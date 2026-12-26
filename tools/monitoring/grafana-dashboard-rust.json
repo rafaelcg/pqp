@@ -116,7 +116,7 @@
             "type": "prometheus",
             "uid": "grafanacloud-prom"
           },
-          "expr": "pqp_flag_on",
+          "expr": "pqp_flag_on{flag=~\"rust_.*\"}",
           "legendFormat": "{{flag}} for everybody"
         },
         {
@@ -125,7 +125,7 @@
             "type": "prometheus",
             "uid": "grafanacloud-prom"
           },
-          "expr": "pqp_flag_servers",
+          "expr": "pqp_flag_servers{flag=~\"rust_.*\"}",
           "legendFormat": "{{flag}}: servers with their own value"
         }
       ],

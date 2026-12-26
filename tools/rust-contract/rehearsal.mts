@@ -594,7 +594,7 @@ try {
     admin: ports.caddyAdmin,
   });
   route(false);
-  if (NAME !== "settings") writeFileSync(join(DIR, "rust", groups.settings!.file), `import ${groups.settings!.live}\n`);
+  if (WITH_RUST && NAME !== "settings") writeFileSync(join(DIR, "rust", groups.settings!.file), `import ${groups.settings!.live}\n`);
   // Its own HOME, so that nothing of this laptop's Caddy is touched.
   const caddy = await launch("caddy", "caddy", ["run", "--config", caddyfile], { HOME: DIR });
   await until("Caddy", 20_000, async () => {

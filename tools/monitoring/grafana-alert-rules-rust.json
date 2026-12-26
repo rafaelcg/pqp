@@ -116,7 +116,7 @@
           },
           "annotations": {
             "summary": "Rust failed on its own routes and handed them to Node.",
-            "description": "People get Node's answer meanwhile. Turn rust_server_settings off if it goes on. The log line before each one has the error.",
+            "description": "People get Node's answer meanwhile. Turn that group's flag off if it goes on (rust_server_settings, rust_config_reads). The log line before each one has the error.",
             "runbook": "docs/plans/RUST_STEP_1_RUNBOOK.md"
           },
           "notification_settings": {
@@ -281,7 +281,7 @@
           },
           "annotations": {
             "summary": "Rust has not been able to read the flags for two minutes.",
-            "description": "It goes on with the last values it saw, so switching rust_server_settings off may have no effect: use the Caddy rule instead. The cause is its way to Postgres.",
+            "description": "It goes on with the last values it saw, so switching a group's flag off may have no effect: use the Caddy rule instead. The cause is its way to Postgres.",
             "runbook": "docs/plans/RUST_STEP_1_RUNBOOK.md"
           },
           "notification_settings": {

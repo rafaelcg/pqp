@@ -41,6 +41,9 @@ on:
       - "server/src/services/permissions.ts"
       - "server/src/services/roles.ts"
       - "server/src/schema.sql"
+      # The configs, with `lib/flags.ts` above.
+      - "server/src/lib/voice-config.ts"
+      - "server/src/services/age-gate.ts"
   workflow_dispatch:
 
 concurrency:
