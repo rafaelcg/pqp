@@ -662,6 +662,10 @@ restarted server rebuilds the seat without them. The rules are
   it answers what a *new* room would get (CLAUDE.md pitfall 13).
 - **Media lost as well** (the network took both): the seat is still claimed and
   only the media is rebuilt, under the same peer id.
+- **A microphone that was muted when the network went** is published again by
+  `LiveKitEngine.restoreMicrophone`. The SDK republishes everything after a full
+  reconnect except muted tracks, so without this the person could unmute and
+  still not be heard.
 - **The hold ends after 90 s**, the server's own window. Then the call is joined
   again from nothing. A resume that is not answered in 12 s is asked for again.
 - **A declined resume** (expired proof, removed or moved while away) is an

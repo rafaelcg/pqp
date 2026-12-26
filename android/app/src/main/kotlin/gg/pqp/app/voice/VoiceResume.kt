@@ -276,3 +276,25 @@ internal fun leaveVoiceRoomFrame(claim: ResumeClaim?): JsonObject = buildJsonObj
         put("resumeToken", claim.token)
     }
 }
+
+internal const val MIC_RESTORE_CHECKS = 10
+internal const val MIC_RESTORE_INTERVAL_MS = 500L
+
+internal enum class MicAfterReconnect { Restate, Wait, Republish }
+
+/**
+ * What to do about the microphone once the SFU connection is back.
+ *
+ * The SDK republishes a track by itself unless it was muted when the
+ * connection went. Republishing one it is already handling would publish the
+ * microphone twice, so a missing track that was not muted is waited for.
+ */
+internal fun micAfterReconnect(
+    published: Boolean,
+    wasMuted: Boolean,
+    mayPublish: Boolean,
+): MicAfterReconnect = when {
+    published -> MicAfterReconnect.Restate
+    wasMuted && mayPublish -> MicAfterReconnect.Republish
+    else -> MicAfterReconnect.Wait
+}

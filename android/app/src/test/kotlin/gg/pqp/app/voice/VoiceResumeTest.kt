@@ -225,6 +225,15 @@ class VoiceResumeTest {
         assertTrue("a share is not dropped on a restarted server's word", shown[1].sharingScreen)
     }
 
+    @Test
+    fun `a microphone that was muted when the network went is published again`() {
+        assertEquals(MicAfterReconnect.Republish, micAfterReconnect(published = false, wasMuted = true, mayPublish = true))
+        assertEquals(MicAfterReconnect.Restate, micAfterReconnect(published = true, wasMuted = true, mayPublish = true))
+        // The SDK is putting this one back itself; twice would be two microphones.
+        assertEquals(MicAfterReconnect.Wait, micAfterReconnect(published = false, wasMuted = false, mayPublish = true))
+        assertEquals(MicAfterReconnect.Wait, micAfterReconnect(published = false, wasMuted = true, mayPublish = false))
+    }
+
     private fun person(id: String, sharing: Boolean = false) =
         VoiceParticipant(peerId = id, userId = "u-$id", displayName = id, sharingScreen = sharing)
 }

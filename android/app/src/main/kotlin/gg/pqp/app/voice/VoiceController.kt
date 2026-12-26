@@ -1283,7 +1283,7 @@ class VoiceController(
         val seatLost = when (plan) {
             WelcomePlan.Promised -> return
             WelcomePlan.Keep -> {
-                Log.i(TAG, "seat $peerId kept; the media never stopped")
+                Log.i(TAG, "seat $peerId kept, and the media with it")
                 onSeatKept(frame)
                 return
             }
