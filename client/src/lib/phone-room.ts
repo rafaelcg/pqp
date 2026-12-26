@@ -144,11 +144,22 @@ export function onePerPerson<T extends { userId?: string }>(
   return listed;
 }
 
-/** How alive a seat is, for `onePerPerson`: a picture, then sound, then less. */
+/**
+ * How alive a seat is, for `onePerPerson`: a picture, then sound, then less. A
+ * dead tab's last frame stays up for a quarter of a minute with its link gone
+ * bad, so a picture counts only while its link is good.
+ */
 export function seatRank(seat: {
   camera?: boolean;
   connecting: boolean;
   failed?: boolean;
+  badLink?: boolean;
 }): number {
-  return seat.failed ? 0 : seat.connecting ? 1 : seat.camera ? 3 : 2;
+  return seat.failed
+    ? 0
+    : seat.connecting
+      ? 1
+      : seat.camera && !seat.badLink
+        ? 3
+        : 2;
 }

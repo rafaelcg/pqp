@@ -2684,9 +2684,9 @@ function ActiveCall({
         ? [
             `[data-pin-id="${CSS.escape(previous)}"] button`,
             '[data-testid="stage-room-cards"] [data-testid="tile-click-target"]',
-            '[data-testid="call-stage"] [data-mic-toggle]',
+            '[data-testid="stage-room-cards"] ul',
           ]
-        : ['[data-testid="call-stage"] [data-testid="tile-pin"][aria-pressed="true"]'],
+        : ['[data-testid="room-cards-stage"]'],
   );
   const toggleCameraFullscreen = (key: string) => {
     fullscreen.toggleScreen(cameraSoloId(key));
@@ -3607,6 +3607,9 @@ function ActiveCall({
                   ? {
                       joining,
                       stageOnly: phoneChatUnder && roomPicture,
+                      pictureLabel: focusedCamera
+                        ? cameraLabel(t, focusedCamera)
+                        : undefined,
                       picture:
                         musicPanel || hiddenPreviewOnStage
                           ? "panel"
@@ -6252,6 +6255,7 @@ function roomCardEntry(person: StagePerson, camera: boolean): RoomCardEntry {
     isSelf: person.isSelf,
     failed: person.failed,
     onRetry: person.onRetry,
+    badLink: person.quality?.bars === 1,
     camera,
     audio: personAudioTracks(person),
   };

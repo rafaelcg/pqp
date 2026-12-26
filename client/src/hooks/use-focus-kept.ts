@@ -3,8 +3,11 @@ import { useEffect, useRef } from "react";
 /** About half a second: joining draws its bar a moment after the page turns. */
 const TRIES = 30;
 
+/** A browser lets go of a hidden button only at its next paint. */
 const lost = () =>
-  document.activeElement === null || document.activeElement === document.body;
+  document.activeElement === null ||
+  document.activeElement === document.body ||
+  document.activeElement.closest("[hidden]") !== null;
 
 /**
  * Keep the keyboard and the screen reader where the person is when a tap

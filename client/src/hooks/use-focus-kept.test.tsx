@@ -16,6 +16,9 @@ function Page({ view }: { view: string }) {
     <>
       <input id="always" />
       <button key={view} id={view} />
+      <div hidden={view === "away"}>
+        <button id="inside" />
+      </div>
     </>
   );
 }
@@ -33,6 +36,14 @@ describe("useFocusKept", () => {
     host.querySelector<HTMLElement>("#door")!.focus();
     show("back");
     expect(document.activeElement?.id).toBe("back");
+  });
+
+  it("counts a button that was hidden, not removed, as gone", () => {
+    root = createRoot(host);
+    show("door");
+    host.querySelector<HTMLElement>("#inside")!.focus();
+    show("away");
+    expect(document.activeElement?.id).toBe("away");
   });
 
   it("leaves the focus with whatever still has it", () => {

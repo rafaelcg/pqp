@@ -921,6 +921,14 @@ redesign:
   keep a place (`phoneCallStageTarget`), down to the newest one while a screen
   is shared, so the picture gets the phone's width; a chat under the stage keeps room for
   a message or two on a desktop (`CALL_CHAT_ROOM_PX`).
+- **On a phone's room** a face is never dimmed (the red mic says muted), speaking
+  is the card's ring alone, and beside a picture your own card is the last one
+  picked. One person is one card, from the seat that is live (`onePerPerson`).
+  With the chat open, mute and leave sit in its header (`talkOnly`) and the
+  composer has no bar; push-to-talk keeps the bar, because its button is held.
+  A share with no sound is a glyph on the picture. The line over "Entra na call"
+  says what joining does to the mic (`joinMic`) and is absent when the page
+  cannot be sure. Focus follows a page that replaces its button (`useFocusKept`).
 - The rating prompt after a call is a popover card with round scores. While
   a score sends, the chosen one stays solid and only the others dim.
 

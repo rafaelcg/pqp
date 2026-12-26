@@ -1350,8 +1350,8 @@ function ChatPaneHeader({
       data-testid="call-split-chat-header"
       className="flex shrink-0 items-center gap-2 border-b border-ink-4/60 bg-ink-2 px-3 py-1.5"
     >
-      {/* The way back leads, as on any page. Its label gives way before it
-          covers anything (text at 200% on the smallest phone). */}
+      {/* The way back leads, as on any page. With text at 200% on a small
+          phone (`data-narrow-text`) its words are all there is room for. */}
       {onBackToRoom && (
         <Button
           size="sm"
@@ -1360,14 +1360,14 @@ function ChatPaneHeader({
           className={cn("min-w-0 shrink", TOUCH_REACH_CHIP_REDESIGN)}
           onClick={onBackToRoom}
         >
-          <Icon icon={UsersThree} kind="object" size="sm" className="shrink-0" />
-          <span className="truncate">{t("call.phone.backToRoom")}</span>
+          <Icon icon={UsersThree} kind="object" size="sm" className="shrink-0 [:root[data-narrow-text]_&]:hidden" />
+          <span className="truncate leading-normal">{t("call.phone.backToRoom")}</span>
         </Button>
       )}
       <span
         className={cn(
           "flex min-w-0 flex-1 items-center gap-1 truncate text-xs",
-          onBackToRoom && "justify-end",
+          onBackToRoom && "justify-end [:root[data-narrow-text]_&]:sr-only",
           // Mute and leave need the room, and the button beside them already
           // says this is not the call.
           roomControls && "sr-only",

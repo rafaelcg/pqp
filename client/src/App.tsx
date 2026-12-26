@@ -5231,7 +5231,7 @@ function MainAppContent({
       }
       return page === "lobby"
         ? ['[data-testid="call-lobby-join"]']
-        : ['[data-testid="call-stage"] [data-mic-toggle]:enabled'];
+        : ['[data-testid="call-stage"] [data-testid="stage-room-cards"] ul'];
     },
   );
   const transcriptObscured =

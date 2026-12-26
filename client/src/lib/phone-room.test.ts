@@ -113,6 +113,10 @@ describe("onePerPerson", () => {
       onePerPerson(seats, seatRank).map((one) => one.peerId);
     expect(drawn(seat("dead", true), seat("live", false))).toEqual(["live"]);
     expect(drawn(seat("live", false), seat("dead", true))).toEqual(["live"]);
+    // Both still read as connected; the dead one has its last camera frame up.
+    const dead = { ...seat("dead", false), camera: true };
+    const back = seat("live", false);
+    expect(onePerPerson([{ ...dead, badLink: true }, back], seatRank)[0]).toBe(back);
     expect(drawn(seat("dead", false, true), seat("new", true))).toEqual(["new"]);
   });
 });

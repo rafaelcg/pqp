@@ -2275,6 +2275,13 @@ the face on short cards, picture buttons over the name on small camera cards, a
 chat with no lines left when the keyboard was up, the sideways chat off screen,
 and the call rating card covering "Entra na call".
 
+Third pass, from an independent QA and a design review: the chat opens on the
+message it announced (the hidden list had landed on its first unread at zero
+height and stopped following its end), one card per person, larger faces that
+stay lit, mute and leave beside "Voltar pra call", the mic line in the lobby,
+no "Tela" where the browser cannot share, and the rating card waits for a page
+that is not a call's.
+
 Weak: sideways with a shared screen, notices and the hand queue are not drawn;
 ten people leave one card alone on the last row; DM calls on a phone still have
 the old layout.

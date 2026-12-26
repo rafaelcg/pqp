@@ -75,6 +75,8 @@ export interface RoomCardEntry {
   isSelf: boolean;
   failed?: boolean;
   onRetry?: () => void;
+  /** The weakest reading there is for their connection. */
+  badLink?: boolean;
   /** Their camera goes in this card (`renderCamera` draws it). */
   camera?: boolean;
   audio?: {
@@ -109,6 +111,8 @@ export interface RoomCardsPhone {
    * most a picture may. The people get the rest.
    */
   picture?: "video" | "panel";
+  /** Whose picture it is, for whoever lands on it. */
+  pictureLabel?: string;
 }
 
 /** How a card's size change animates: a camera or a share arriving. */
@@ -319,8 +323,11 @@ export function RoomCards({
   const cards = (
     <ul
       aria-label={t("voice.room.label")}
+      // Where the focus goes on joining: who is here, before any control.
+      tabIndex={phone ? -1 : undefined}
       className={cn(
         "flex w-full flex-wrap justify-center",
+        phone && "outline-none",
         strip && phoneGrid
           ? showAll
             ? "max-h-full content-start overflow-y-auto"
@@ -419,8 +426,12 @@ export function RoomCards({
         <div
           ref={setStageEl}
           data-testid="room-cards-stage"
+          role={phone ? "group" : undefined}
+          aria-label={phone?.pictureLabel}
+          tabIndex={phone ? -1 : undefined}
           className={cn(
             "relative min-h-0",
+            phone && "outline-none",
             phoneUnder && !phone?.stageOnly
               ? "shrink-0 transition-[height] duration-[var(--duration-slow)] ease-out motion-reduce:transition-none"
               : "min-w-0 flex-1",
@@ -513,6 +524,16 @@ function usePictureAspect(element: HTMLElement | null): number | null {
   return aspect;
 }
 
+/** Initials that grow with their circle (`h-[56%] max-h-40 max-w-[72%]`), in px. */
+function phoneInitials(card: CSSProperties): number {
+  const face = Math.min(
+    Number(card.height) * 0.56,
+    Number(card.width) * 0.72,
+    160,
+  );
+  return Math.max(14, Math.round(face * 0.36));
+}
+
 function RoomCard({
   person,
   youLabel,
@@ -571,6 +592,9 @@ function RoomCard({
           onPhone ? "h-[56%] max-h-40 max-w-[72%]" : "h-[42%] max-h-28",
           person.speaking && !onPhone && "shadow-[var(--shadow-speaking)]",
         )}
+        style={
+          onPhone && style ? { fontSize: phoneInitials(style) } : undefined
+        }
       >
         <UserAvatar
           name={person.name}
@@ -578,7 +602,7 @@ function RoomCard({
           className={cn(
             "h-full w-full",
             onPhone
-              ? "text-[clamp(0.875rem,12cqw,3.5rem)]"
+              ? "text-[length:inherit]"
               : "text-[clamp(0.875rem,8cqw,2.5rem)]",
           )}
           rounded="full"
