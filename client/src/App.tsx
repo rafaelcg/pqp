@@ -14815,6 +14815,7 @@ function MainAppContent({
         onDismissBotNotice={chat.dismissBotNotice}
         canModerate={canManageMessages}
         blockedAuthorIds={blockedUserIds}
+        away={phoneChatAway}
         // Held while the chat is away: a list off screen cannot scroll to it.
         highlightMessageId={phoneChatAway ? null : highlightMessageId}
         onHighlightHandled={clearHighlight}

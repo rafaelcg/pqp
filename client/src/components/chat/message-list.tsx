@@ -659,6 +659,14 @@ interface MessageListProps {
    */
   onLiveEndChange?: (atLiveEnd: boolean, channelId: string | null) => void;
   /**
+   * The list is off screen and the page is telling the reader what arrives in
+   * it (a phone's call, `lib/phone-room.ts`). It has no height there, so a
+   * scroll goes nowhere: landing on the NEW rule was recorded as done, stopped
+   * following the end, and the chat opened at the top of its history. Away, the
+   * list keeps to its end, and opens on the message that was announced.
+   */
+  away?: boolean;
+  /**
    * Last-read cursor from *before* this visit marked the channel read. The NEW
    * rule sits on the first message after it and stays until the channel changes.
    */
@@ -1068,6 +1076,7 @@ export const MessageList = memo(function MessageList({
   onMarkUnread,
   onMarkRead,
   onLiveEndChange,
+  away = false,
   unreadSince = null,
   editMessageId = null,
   onEditMessageHandled,
@@ -1535,6 +1544,8 @@ export const MessageList = memo(function MessageList({
   const unreadDividerRef = useRef<HTMLDivElement>(null);
   /** `${channelId}::${unreadSince}` once this visit has been scrolled into place. */
   const unreadLandedRef = useRef<string | null>(null);
+  /** The visit whose landing happened while the list was `away`. */
+  const awayLandedRef = useRef<string | null>(null);
   const activeIndex = activeMessageId ? rowIds.indexOf(activeMessageId) : -1;
   const effectiveActiveId =
     activeIndex >= 0 ? activeMessageId : (rowIds[rowIds.length - 1] ?? null);
@@ -2343,6 +2354,11 @@ export const MessageList = memo(function MessageList({
     if (hasNewerRef.current) {
       return;
     }
+    if (away && fromOthers.length > 0) {
+      // Left scrolled up, and something was announced since: it opens there.
+      isPinnedRef.current = true;
+      setIsPinned(true);
+    }
     if (isPinnedRef.current && !forumHoldTopRef.current) {
       scrollToBottom(messages.length > 60 ? "auto" : "smooth");
     } else if (fromOthers.length > 0) {
@@ -2364,6 +2380,8 @@ export const MessageList = memo(function MessageList({
         ? translateMessage("chat.live.from", { name: newest.authorName })
         : translateMessage("chat.live.many", { count: fromOthers.length }),
     );
+    // `away` is read as rows arrive, never a reason to run.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages.length, scrollToBottom]);
 
   // Media loads after the row is already on screen, and growing it pushes the
@@ -2604,6 +2622,13 @@ export const MessageList = memo(function MessageList({
     if (unreadLandedRef.current === key) {
       return;
     }
+    if (away) {
+      awayLandedRef.current = key;
+    } else if (awayLandedRef.current === key) {
+      // Shown again. It has been following its end, and it opens there.
+      unreadLandedRef.current = key;
+      return;
+    }
     if (highlightRef.current) {
       // The permalink is this visit's landing. Recorded, not just skipped:
       // this effect runs again on every change in message count, and by the
@@ -2614,7 +2639,7 @@ export const MessageList = memo(function MessageList({
       return;
     }
     const unreadId = firstUnreadId;
-    if (unreadSince && unreadId) {
+    if (unreadSince && unreadId && !away) {
       const node =
         unreadDividerRef.current ?? rowNodes.current.get(unreadId) ?? null;
       if (!node && windowedRef.current && indexById.has(unreadId)) {
@@ -2708,6 +2733,7 @@ export const MessageList = memo(function MessageList({
     channelId,
     unreadSince,
     firstUnreadId,
+    away,
     messages.length,
     scrollToBottom,
     isLoading,
