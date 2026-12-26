@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { pgSslConfig } from "../db.js";
+import { pgSslConfig } from "./db-tls.js";
 import { INSTANCE_ID, type BusFrame, type BusTransport } from "./bus.js";
 import { countedQuery } from "./db-tx-metrics.js";
 import { logEvent } from "./log.js";

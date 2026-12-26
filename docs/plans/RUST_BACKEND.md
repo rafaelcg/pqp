@@ -87,10 +87,11 @@ exist yet, character tokens and load-test tokens, so Rust does not need to
 create accounts until step 7. Rolling back is one click, with no deploy.
 
 Caddy only notices a Rust process that is down, not one that answers with
-errors. So a **read** that fails inside Rust is forwarded to Node too, and
-counted, with an alert, unless the failure is the database being down or slow:
-both share it, and asking twice would make that worse. A **write** is never
-forwarded after it starts: it may already have happened.
+errors. So a **read** that fails inside Rust goes to Node too, and is counted, with an
+alert. When the failure is the database being down or slow, Node may be able to
+answer or may share it, and asking twice would then make it worse. So Rust cancels
+its own query first, and sends at most four such reads at a time. A **write** is
+never forwarded after it starts: it may already have happened.
 
 **Shadow first.** Before a read is switched on, a second flag has Rust send
 Node's answer and compare its own in the background. It counts differences by
@@ -158,15 +159,16 @@ byte**. Every case also states the status it expects, so two broken servers
 cannot agree on an error. A route Rust serves without both a success and a refusal case
 fails the run. It covers permissions, forged and expired tokens, CORS, rate
 limits, the database being cut off and restored, and shutdown.
-`mutants.mts` breaks the Rust code in eleven ways and requires every one to be
-caught.
+`mutants.mts` breaks the code on purpose, one way at a time, and requires every
+break to be caught.
 
 For a piece to go live:
 
 1. Its cases are in the harness, including each refusal, and CI is green.
 2. For writes: the same calls run against two copies of one database, and the
    rows and bus messages left behind are compared too.
-3. Shadow mode in production shows no unexplained difference for a week.
+3. Shadow mode in production shows no unexplained difference for a week, and an
+   explained `not-ours` share for every route.
 4. The flag goes on for the QG, then everybody.
 5. The dashboard shows the Rust counter for that route **rising**. Pitfalls 9
    and 12 were both features that were on and never ran.

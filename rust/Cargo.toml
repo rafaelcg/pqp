@@ -3,7 +3,7 @@
 # (the wire module and its fixture test) when these paths change.
 [workspace]
 resolver = "3"
-members = ["apps/desktop-proto"]
+members = ["apps/desktop-proto", "apps/pqp-server", "crates/pqp-platform", "crates/pqp-protocol"]
 
 [workspace.package]
 edition = "2024"

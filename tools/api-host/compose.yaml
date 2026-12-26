@@ -232,6 +232,76 @@ services:
     # be two processes racing the same cron-shaped work.
     command: ["node", "server/dist/worker.js"]
 
+  api-rust:
+    # The Rust half of the API (docs/plans/RUST_BACKEND.md). NOT STARTED unless
+    # .env sets RUST_IMAGE_TAG: the `rust` profile is off, and pqp-deploy.sh
+    # turns it on only then. Its own tag, not APP_IMAGE_TAG: the two are
+    # deployed apart, and either order has to be safe. The image is built by
+    # hand, by .github/workflows/rust-image.yml.
+    image: ghcr.io/rafaelcg/pqp-api:${RUST_IMAGE_TAG:-none}-rust
+    profiles:
+      - rust
+    # Named one by one instead of `env_file: .env`, so that this process never
+    # holds a secret it does not use. A name with no value is passed through
+    # from .env. A test in rust/apps/pqp-server fails if the binary reads a
+    # variable that is missing here.
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - APP_VERSION=${RUST_IMAGE_TAG:-none}
+      - NODE_UPSTREAMS=api-a:3001,api-b:3001
+      # Read by Alloy over the Docker bridge, like Caddy's :2020. Never add a
+      # `ports:` line for it.
+      - METRICS_LISTEN=0.0.0.0:9464
+      # On top of PG_POOL_MAX, which stays the Node replicas' own. Ten
+      # connections at most (pool, breaker probe, bus or flags): docs/DB_RUNBOOK.md §3.
+      - PG_POOL_MAX=${RUST_PG_POOL_MAX:-8}
+      - DATABASE_URL
+      - DATABASE_SSL
+      - PGSSLMODE
+      - DATABASE_CA_CERT
+      - PG_QUERY_TIMEOUT_MS
+      - DB_BREAKER
+      - CLUSTER_BUS
+      - CLERK_SECRET_KEY
+      - CLERK_AUTHORIZED_PARTIES
+      - CORS_ALLOWED_ORIGINS
+      - JAM_SITE_ORIGIN
+      - TRUST_PROXY
+      - RATE_LIMIT_ANON_CAPACITY
+      - RATE_LIMIT_ANON_REFILL
+      - RATE_LIMIT_API_CAPACITY
+      - RATE_LIMIT_API_REFILL
+      - FEATURE_FLAGS_TTL_MS
+      - RUST_SERVER_SETTINGS
+      - RUST_SERVER_SETTINGS_SHADOW
+    # The box has four cores and carries every voice signal and message. A
+    # mistake in here must not be able to take them.
+    mem_limit: 256m
+    cpus: 1.0
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    stop_grace_period: 60s
+    stop_signal: SIGTERM
+    healthcheck:
+      test: ["CMD", "/pqp-server", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    ports:
+      # Loopback only, for checking this container without going through Caddy.
+      - "127.0.0.1:3013:3001"
+
   caddy:
     image: caddy:2
     restart: unless-stopped

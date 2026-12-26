@@ -34,6 +34,7 @@ import {
   type DbBreakerState,
   type DbBreakerStats,
 } from "./lib/db-breaker.js";
+import { pgSslConfig } from "./lib/db-tls.js";
 import { HttpError } from "./lib/http.js";
 import { logEvent } from "./lib/log.js";
 import { noteDbQuery } from "./lib/db-tx-metrics.js";
@@ -824,21 +825,6 @@ function guardPoolQueries(target: pg.Pool): void {
     return client;
   };
   (target as unknown as { connect: unknown }).connect = guardedConnect;
-}
-
-/**
- * Opt into TLS when the host needs it (most managed Postgres over public
- * networking). Left off by default so local/dev works without certs.
- *
- * Shared rather than inlined because the cluster bus holds a connection
- * *outside* the pool (LISTEN needs a session of its own), and a bus that
- * disagreed with the pool about TLS would simply fail to connect on every
- * managed host.
- */
-export function pgSslConfig(): { ssl?: { rejectUnauthorized: boolean } } {
-  const useSsl =
-    process.env.DATABASE_SSL === "true" || process.env.PGSSLMODE === "require";
-  return useSsl ? { ssl: { rejectUnauthorized: false } } : {};
 }
 
 /**
