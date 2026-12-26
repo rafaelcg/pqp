@@ -8,7 +8,7 @@ import type { Client } from "pg";
 import { DARK_SERVER, SERVER, type Person } from "./world.mts";
 
 /** A community the operator has suspended. */
-export const SUSPENDED_SERVER = "5e000000-0000-4000-8000-000000000004";
+export const SUSPENDED_SERVER = "5e000000-0000-4000-8000-000000000006";
 /** Exactly one default page of audit entries, and more emoji than the limit. */
 export const PAGE_SERVER = "5e000000-0000-4000-8000-000000000005";
 

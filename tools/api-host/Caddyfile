@@ -209,6 +209,61 @@
 	}
 }
 
+# The second group: the three configs every app asks for when it opens
+# (docs/plans/RUST_STEP_3.md, batch 1). As inert as the first, imported by a line
+# of its own (`import rust_config_reads`), and apart from it so that one can be
+# taken back without touching the other. The proxying is the first group's, line
+# by line, reasons included: change both or neither (a check in
+# test-pqp-deploy.sh compares them).
+(rust_config_reads) {
+	@rust_config_reads {
+		method GET
+		path_regexp ^/api/(fun|onboarding|voice)/config$
+	}
+	handle @rust_config_reads {
+		reverse_proxy api-rust:3001 {
+			health_uri /health
+			health_interval 1s
+			health_timeout 2s
+			fail_duration 10s
+			max_fails 3
+			flush_interval -1
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Pqp-Proxy first
+			transport http {
+				dial_timeout 1s
+				response_header_timeout 5s
+			}
+			@node header X-Pqp-Next node
+			handle_response @node {
+				vars node_was_asked yes
+				import upstreams
+			}
+			@again header X-Pqp-Next again
+			handle_response @again {
+				reverse_proxy api-rust:3001 {
+					flush_interval -1
+					header_up X-Forwarded-For {client_ip}
+					header_up X-Pqp-Proxy again
+					transport http {
+						dial_timeout 1s
+					}
+				}
+			}
+		}
+	}
+	handle_errors {
+		@rust_config_reads_failed {
+			not vars node_was_asked yes
+			method GET
+			path_regexp ^/api/(fun|onboarding|voice)/config$
+		}
+		handle @rust_config_reads_failed {
+			import upstreams
+		}
+	}
+}
+
 # TWO TLS MODES, because Cloudflare sits in front of this box either way
 # (api.pqp.gg is proxied, orange-cloud — see docs/deploy-vultr.md "cutover"):
 # pick ONE of the two site blocks below and delete or comment the other.
@@ -257,7 +312,7 @@ api.pqp.gg {
 	# See tools/monitoring/pqp-api-metrics-exporter.py's module docstring
 	# and docs/MONITORING.md.
 
-	# Nothing, until an operator puts a file there. See (rust_server_settings).
+	# Nothing, until an operator puts files there. See (rust_server_settings).
 	import rust/*.caddy
 
 	handle {

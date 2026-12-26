@@ -1443,6 +1443,24 @@ export const FEATURE_FLAGS = {
     codeDefault: false,
     perServer: true,
   },
+  rust_config_reads: {
+    description:
+      "Backend novo (Rust) respondendo as três configurações que todo app pede ao abrir: fun/config, onboarding/config e voice/config. Desligado, o mesmo pedido é respondido pelo Node, como sempre. Só faz efeito depois que o serviço api-rust está no ar e o Caddy manda essas rotas pra ele.",
+    env: "RUST_CONFIG_READS",
+    parseEnv: exactTrue,
+    // Off: docs/plans/RUST_STEP_3.md, batch 1. Read by the Rust server only.
+    codeDefault: false,
+    // GLOBAL: fun and onboarding do not say for which server they are asked.
+    perServer: false,
+  },
+  rust_config_reads_shadow: {
+    description:
+      "Ensaio do backend novo (Rust) para fun/config, onboarding/config e voice/config: quem responde é o Node, o Rust calcula a resposta dele por trás e só conta se deu igual. Ninguém vê diferença. Não vale com o rust_config_reads ligado.",
+    env: "RUST_CONFIG_READS_SHADOW",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
 } as const satisfies Record<string, FlagDefinition>;
 
 export type FlagKey = keyof typeof FEATURE_FLAGS;

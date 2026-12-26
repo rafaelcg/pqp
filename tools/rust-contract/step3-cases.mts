@@ -1,11 +1,12 @@
 /**
  * Step 3's contract: what Node answers today for the first five reads in
- * `docs/plans/RUST_STEP_3.md`. Run against Node alone with `step3.mts`.
+ * `docs/plans/RUST_STEP_3.md`.
  *
- * Not part of `openCases()` yet, because Rust serves none of these. A route
- * moves there (or `run.mts` learns these setups) with its Rust code.
+ * The three configs have moved: `config.mts` runs `CONFIG_SETUPS` against both,
+ * as a phase of `run.mts`. Rust does not serve the emoji list and the audit log
+ * yet, so `SETUPS` runs against Node alone, with `step3.mts`.
  *
- * `status` is what `run.mts` checks. `pins` says which part of Node's body a
+ * `status` is what the answer has to be. `pins` says which part of Node's body a
  * port is most likely to get wrong, so that this file means something on its
  * own; against Rust the whole answer is compared byte for byte anyway.
  */
@@ -20,8 +21,17 @@ import {
 } from "./step3-world.mts";
 import { DARK_SERVER, EMPTY_SERVER, NO_SERVER, SERVER, type Person } from "./world.mts";
 
+type Row = Record<string, unknown>;
+/** Whatever of this the read asked for sends. */
+interface Body {
+  emoji: Row[];
+  entries: Row[];
+  hasMore: boolean;
+  uploadEnabled: boolean;
+}
+
 export type Step3Case = Case & {
-  pins?: (body: any) => unknown;
+  pins?: (body: Body) => unknown;
   is?: unknown;
   /** Instead of `is`: what this query's one column holds, on the same database. */
   asDatabase?: string;
@@ -146,7 +156,8 @@ export interface Setup {
   cases: () => Step3Case[];
 }
 
-export const SETUPS: Setup[] = [
+/** Batch 1. Every one of these flags is asked for under each. */
+export const CONFIG_SETUPS: Setup[] = [
   {
     name: "flags: overrides only",
     env: {},
@@ -217,15 +228,14 @@ export const SETUPS: Setup[] = [
   },
 ];
 
-const names = (body: any) => body.emoji.map((one: any) => one.name);
+const names = (body: Body) => body.emoji.map((one) => one.name);
 
 function emojiCases(): Step3Case[] {
   const cases: Step3Case[] = [];
   const add = adder(cases);
   const limits = { limit: 50, uploadEnabled: false, maxBytes: 262144, size: 128 };
-  const meta = ({ emoji: _, ...rest }: any) => rest;
   add(EMOJI, "the list", emoji(SERVER), 200, {
-    pins: (body) => ({ ...meta(body), count: body.emoji.length }),
+    pins: (body) => ({ ...body, emoji: undefined, count: body.emoji.length }),
     is: { ...limits, count: 8 },
   });
   // Not written down: the order is the locale's, and differs between machines.
@@ -234,7 +244,7 @@ function emojiCases(): Step3Case[] {
     asDatabase: `SELECT name FROM server_emoji WHERE server_id = '${SERVER}' ORDER BY name`,
   });
   add(EMOJI, "no uploader", emoji(SERVER), 200, {
-    pins: (body) => body.emoji.find((one: any) => one.name === "ab"),
+    pins: (body) => body.emoji.find((one) => one.name === "ab"),
     is: {
       id: emojiId(3),
       serverId: SERVER,
@@ -269,7 +279,8 @@ function emojiCases(): Step3Case[] {
   return cases;
 }
 
-SETUPS.push(
+/** Batches 2 and 3, which Rust does not serve yet. */
+export const SETUPS: Setup[] = [
   { name: "emoji", env: {}, rows: [], cases: emojiCases },
   {
     name: "emoji: storage configured",
@@ -290,12 +301,12 @@ SETUPS.push(
       return cases;
     },
   },
-);
+];
 
-const entryIds = (body: any) => body.entries.map((one: any) => one.id);
+const entryIds = (body: Body) => body.entries.map((one) => one.id);
 /** How many, the first and last id, and whether there are more. */
-const page = (body: any) => [body.entries.length, body.entries[0]?.id ?? null, body.entries.at(-1)?.id ?? null, body.hasMore];
-const entry = (id: string) => (body: any) => body.entries.find((one: any) => one.id === id);
+const page = (body: Body) => [body.entries.length, body.entries[0]?.id ?? null, body.entries.at(-1)?.id ?? null, body.hasMore];
+const entry = (id: string) => (body: Body) => body.entries.find((one) => one.id === id);
 
 function auditCases(): Step3Case[] {
   const cases: Step3Case[] = [];
@@ -419,17 +430,22 @@ function auditCases(): Step3Case[] {
 SETUPS.push({ name: "audit log", env: {}, rows: [], cases: auditCases });
 
 /** Real signed tokens, bypass off. `user` is a member of SERVER with MANAGE_SERVER. */
-export function strictStep3Cases(user: string): Step3Case[] {
+export function strictStep3Cases(user: string, which: "configs" | "lists"): Step3Case[] {
   const cases: Step3Case[] = [];
   const add = adder(cases);
   const now = Math.floor(Date.now() / 1000);
-  for (const [route, path] of [
-    [FUN, fun],
-    [ONBOARDING, onboarding],
-    [VOICE, forServer(SERVER)],
-    [EMOJI, emoji(SERVER)],
-    [AUDIT, audit(SERVER)],
-  ] as const) {
+  const paths: Record<typeof which, [route: string, path: string][]> = {
+    configs: [
+      [FUN, fun],
+      [ONBOARDING, onboarding],
+      [VOICE, forServer(SERVER)],
+    ],
+    lists: [
+      [EMOJI, emoji(SERVER)],
+      [AUDIT, audit(SERVER)],
+    ],
+  };
+  for (const [route, path] of paths[which]) {
     const token = (name: string, status: number, claims: Record<string, unknown>) =>
       add(route, `signed token, ${name}`, path, status, {
         headers: { authorization: `Bearer ${mint({ sub: user, ...claims })}` },
@@ -507,7 +523,8 @@ export function changeSteps(ids: Record<Person, string>, server: string, manager
  * Bugs a port could plausibly have, in `mutants.mts`'s shape without `from` and
  * `to`: the Rust they would edit is not written. `file` is where it is expected
  * to live, `phase` the setup (or `changed`, `strict`) that has to go red, and
- * `caughtBy` part of the name of a case that should. None is proven caught yet.
+ * `caughtBy` part of the name of a case that should. None is proven caught yet;
+ * the configs' thirteen are, in `mutants.mts`.
  */
 export interface Planned {
   route: string;
@@ -518,8 +535,6 @@ export interface Planned {
 }
 
 const SERVER_SRC = "apps/pqp-server/src";
-const FLAGS = "crates/pqp-platform/src/flags.rs";
-const CONFIG = `${SERVER_SRC}/config_reads.rs`;
 const READS = `${SERVER_SRC}/server_reads.rs`;
 const MEMBERSHIP = `${SERVER_SRC}/membership.rs`;
 
@@ -530,25 +545,9 @@ const plan = (route: string) => (what: string, phase: string, file: string, caug
   file,
   caughtBy: `${route}: ${caughtBy}`,
 });
-const [f, o, v, e, a] = [FUN, ONBOARDING, VOICE, EMOJI, AUDIT].map(plan) as ReturnType<typeof plan>[];
+const [e, a] = [EMOJI, AUDIT].map(plan) as ReturnType<typeof plan>[];
 
 export const PLANTED: Planned[] = [
-  f!("a flag with no row and no variable is off, whatever its default", "flags: overrides only", FLAGS, "the answer"),
-  f!("only the word true is read from a variable, so RETRO_LOOK=FALSE is not heard", "flags: variables", FLAGS, "the answer"),
-  f!("a server's override counts for a flag that takes none", "flags: overrides only", FLAGS, "a server it does not ask about"),
-  f!("a row that decides nothing, or a global row, loses to the variable", "flags: rows over variables", FLAGS, "the answer"),
-
-  o!("variables are trimmed and lowered for every flag, so HINT_DIET-style words widen", "flags: variables", FLAGS, "the answer"),
-  o!("two JSON keys in another order", "flags: overrides only", CONFIG, "the answer"),
-  o!("an account that has not confirmed its age is answered, there being no list to guard", "flags: overrides only", CONFIG, "as pending"),
-  o!("HEAD is answered like GET", "flags: overrides only", `${SERVER_SRC}/routes.rs`, "HEAD"),
-
-  v!("the id is parsed as a UUID, so capitals find the override", "flags: overrides only", CONFIG, "an id in capitals"),
-  v!("braces and a bare 32 digits are taken for an id", "flags: overrides only", CONFIG, "an id without hyphens"),
-  v!("the last of two ids wins", "flags: overrides only", CONFIG, "the first of two ids"),
-  v!("an id that is not one is refused", "flags: overrides only", CONFIG, "an id that is not one"),
-  v!("a server's override is ignored", "flags: overrides only", FLAGS, "this server"),
-
   e!("names are ordered by bytes", "emoji", READS, "ordered by the database's collation"),
   e!("an inner join drops emoji whose uploader is gone", "emoji", READS, "no uploader"),
   e!("the list is cut at the limit", "emoji", READS, "more than the limit"),

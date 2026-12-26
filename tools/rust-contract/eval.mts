@@ -3,7 +3,7 @@
  *
  *   pnpm --filter @pqp/shared build && pnpm --filter @pqp/server build
  *   cargo build --release --manifest-path rust/Cargo.toml -p pqp-server
- *   node tools/rust-contract/eval.mts settings
+ *   node tools/rust-contract/eval.mts settings     (or: config)
  *
  *     --only answers,bugs,speed,failure   some of the four parts; no verdict then
  *     --rounds 5   --out file.json   --wait 15  (minutes, for a quiet machine)
@@ -178,7 +178,7 @@ async function startCaddy(name: string, nodes: Api[], rust: Api | null) {
   const dir = join(DIR, name);
   mkdirSync(join(dir, "rust"), { recursive: true });
   makeCertificate(dir);
-  if (rust) writeFileSync(join(dir, "rust/on.caddy"), "import rust_server_settings\n");
+  if (rust) writeFileSync(join(dir, "rust/on.caddy"), `import ${group.flag.toLowerCase()}\n`);
   const https = await freePort();
   const file = writeCaddyfile(dir, {
     nodes: nodes.map((node) => node.port),
@@ -444,7 +444,9 @@ async function oneRound(admin: import("pg").Client): Promise<Round> {
       const spentOn = on.reduce((sum, api) => sum + spent(before, after, api.child.pid!), 0);
       const spentDb = spent(before, after, pgPid);
       // A smoke level is too short to be sure of a hundredth of a second.
-      if (!SMOKE && !(spentOn > 0 && spentDb > 0)) giveUp(`no CPU time was read for ${seat}, ${level.name}`);
+      const queries = (calledAfter - calledBefore) / count;
+      // A database that was asked nothing may have done nothing.
+      if (!SMOKE && !(spentOn > 0 && (spentDb > 0 || queries < 0.05))) giveUp(`no CPU time was read for ${seat}, ${level.name}`);
       round.levels[level.name]![seat] = {
         p50: at(0.5),
         p95: at(0.95),
@@ -452,7 +454,7 @@ async function oneRound(admin: import("pg").Client): Promise<Round> {
         rps: count / seconds,
         cpu: (spentOn / count) * 1e6,
         dbCpu: (spentDb / count) * 1e6,
-        queries: (calledAfter - calledBefore) / count,
+        queries,
       };
     }
   }
@@ -721,11 +723,11 @@ const child = (script: string, env: Record<string, string>, args: string[] = [])
 };
 if (PARTS.includes("answers") || PARTS.includes("bugs")) heading("ANSWERS");
 if (PARTS.includes("answers")) {
-  const { ok, last } = child("run.mts", { PQP_SERVER_BIN: RUST });
+  const { ok, last } = child("run.mts", { PQP_SERVER_BIN: RUST }, ["--group", group.name]);
   row("status, headers and body, every caller", last, "", "", "no difference", ok ? "pass" : "FAIL");
 }
 if (PARTS.includes("bugs")) {
-  const { ok, last } = child("mutants.mts", {}, MUTANT ? [MUTANT] : []);
+  const { ok, last } = child("mutants.mts", {}, [...(MUTANT ? [MUTANT] : []), "--group", group.name]);
   row("bugs planted in Rust", last, "", "", "all caught", ok ? "pass" : "FAIL");
 }
 

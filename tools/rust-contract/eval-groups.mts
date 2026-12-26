@@ -14,7 +14,7 @@ export interface Ask {
 }
 export interface Group {
   name: string;
-  /** Its switch, as an environment variable. */
+  /** Its switch, as an environment variable. In small letters, its Caddy snippet. */
   flag: string;
   /** Everybody who has to have an account. Node creates them. */
   people: string[];
@@ -27,6 +27,8 @@ export interface Group {
 /** Signed like Clerk's and good for a day: a run is longer than Clerk's minute. */
 export const tokenOf = (who: string) =>
   mint({ sub: who, exp: Math.floor(Date.now() / 1000) + 86_400 });
+
+const passed = (db: Client) => db.query(`UPDATE users SET age_checked_at = NOW(), age_check_passed = TRUE`);
 
 const HALL = "5e000000-0000-4000-8000-0000000000e0";
 const members = Array.from({ length: 40 }, (_, i) => `user_eval_member_${i}`);
@@ -41,7 +43,7 @@ const settings: Group = {
   /** A busy server among many: 25 cargos, 30 invites, 100 bans, 5,000 members. */
   async build(db, ids) {
     const id = (who: string) => ids.get(who)!;
-    await db.query(`UPDATE users SET age_checked_at = NOW(), age_check_passed = TRUE`);
+    await passed(db);
     await db.query(
       `INSERT INTO users (clerk_id, display_name, username, discriminator, age_checked_at, age_check_passed)
        SELECT 'user_bulk_' || n, 'Pessoa ' || n, 'pessoa' || n, lpad((n % 10000)::text, 4, '0'), NOW(), TRUE
@@ -121,4 +123,45 @@ const settings: Group = {
     "the whole backend would compare.",
 };
 
-export const GROUPS: Record<string, Group> = { settings };
+const everybody = Array.from({ length: 50 }, (_, i) => `user_eval_person_${i}`);
+const newcomer = "user_eval_newcomer";
+const servers = Array.from({ length: 300 }, (_, i) => `5e000000-0000-4000-8000-0000000e${String(i).padStart(4, "0")}`);
+
+/**
+ * Judged by `LIMITS` as they stand: nothing in them was changed for this group,
+ * and it has none of its own. Written before its first measurement.
+ */
+const config: Group = {
+  name: "config",
+  flag: "RUST_CONFIG_READS",
+  people: [...everybody, newcomer],
+  /** As many rows as an operator would ever have: 300 servers with one of their own. */
+  async build(db, ids) {
+    await passed(db);
+    await db.query(`UPDATE users SET age_checked_at = NULL, age_check_passed = NULL WHERE clerk_id = $1`, [newcomer]);
+    await db.query(`INSERT INTO servers (id, name, owner_id) SELECT id, 'com chave', $2 FROM unnest($1::uuid[]) id`, [
+      servers,
+      ids.get(everybody[0]!),
+    ]);
+    await db.query(`INSERT INTO feature_flags (key, enabled) VALUES ('nudge', TRUE), ('voice_gate', FALSE), ('redesign', NULL)`);
+    await db.query(
+      `INSERT INTO feature_flag_overrides (key, server_id, enabled)
+       SELECT key, id, TRUE FROM unnest($1::uuid[]) id, unnest(ARRAY['soundboard', 'audience_mode']) key`,
+      [servers],
+    );
+  },
+  // What an app asks when it opens, and one person who has not said their age.
+  asks: [...everybody, newcomer].flatMap((who, i) =>
+    ["fun/config", "onboarding/config", `voice/config?serverId=${servers[i]}`].map((one) => ({
+      path: `/api/${one}`,
+      who,
+      status: who === newcomer ? 403 : 200,
+    })),
+  ),
+  proves:
+    "Three reads that every app makes when it opens, and that hold nothing but switches. It shows that Rust\n" +
+    "reads the switches as Node does and remembers an account as well as Node does. Everybody here had been\n" +
+    "seen before, so it says nothing about the first moment after a deploy, when nobody has.",
+};
+
+export const GROUPS: Record<string, Group> = { settings, config };

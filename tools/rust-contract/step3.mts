@@ -1,5 +1,5 @@
 /**
- * Step 3's cases against Node alone, before there is any Rust to compare.
+ * Step 3's cases for what Rust does not serve yet, against Node alone.
  *
  *   pnpm --filter @pqp/shared build && pnpm --filter @pqp/server build
  *   HARNESS_PG_URL=postgres://... node tools/rust-contract/step3.mts [--print "part of a name"]
@@ -152,7 +152,7 @@ try {
        SELECT $2, person.id, r.id FROM person, roles r WHERE r.server_id = $2 AND r.name = 'Gerência ✨'`,
       [sub, SERVER],
     );
-    for (const one of strictStep3Cases(sub)) await ask(api, one);
+    for (const one of strictStep3Cases(sub, "lists")) await ask(api, one);
   });
   console.log(`signed tokens: ${asked - before} asked`);
 

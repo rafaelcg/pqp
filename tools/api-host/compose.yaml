@@ -275,6 +275,25 @@ services:
       - FEATURE_FLAGS_TTL_MS
       - RUST_SERVER_SETTINGS
       - RUST_SERVER_SETTINGS_SHADOW
+      - RUST_CONFIG_READS
+      - RUST_CONFIG_READS_SHADOW
+      # The flags it answers with, which it has to read as the replicas do.
+      - NUDGE
+      - RETRO_LOOK
+      - PQP_LOOK
+      - NEWCOMER_INVITE_MOMENT
+      - DISCORD_IMPORT_NOTICE
+      - HINT_DIET
+      - HINT_BUDGET
+      - REDESIGN
+      - AUDIENCE_MODE
+      - VOICE_AUDIO_SELF_HEAL
+      - VOICE_CALM_DETECTOR
+      - SOUNDBOARD
+      - CLEAN_VOICE_DEFAULT
+      - VOICE_GATE
+      - RAISED_HAND_STICKY
+      - MESSAGE_LIST_WINDOWING
     # The box has four cores and carries every voice signal and message. A
     # mistake in here must not be able to take them.
     mem_limit: 256m

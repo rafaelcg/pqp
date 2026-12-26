@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use pqp_platform::breaker::Breaker;
 use pqp_platform::config::{Database, Secret};
 use pqp_platform::db::{Db, DbError, Statement};
-use pqp_platform::flags::Flags;
+use pqp_platform::flags::{Flag, Flags};
 use tokio_postgres::types::Type;
 
 fn database(pool_max: usize, query_timeout: Option<Duration>) -> Option<Db> {
@@ -227,6 +227,7 @@ async fn a_reply_that_never_comes_costs_the_connection_and_not_the_pool() {
 #[tokio::test]
 async fn a_flag_arrives_while_every_pooled_connection_is_stuck() {
     const KEY: &str = "rust_test";
+    const FLAG: Flag = Flag::off(KEY);
     const SCHEMA: &str = "pqp_flags_test";
     let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
         return;
@@ -257,9 +258,9 @@ async fn a_flag_arrives_while_every_pooled_connection_is_stuck() {
     ))
     .await;
     // Longer than the test: only the news can be what brings the change.
-    let flags = Arc::new(Flags::new(&[KEY], Duration::from_secs(600), |_| None));
+    let flags = Arc::new(Flags::new(&[FLAG], Duration::from_secs(600), |_| None));
     flags.load(&db).await.unwrap();
-    assert!(flags.is_on(KEY, None));
+    assert!(flags.is_on(&FLAG, None));
     let watching = tokio::spawn({
         let (flags, db) = (flags.clone(), db.clone());
         async move { flags.watch(&db).await }
@@ -288,10 +289,10 @@ async fn a_flag_arrives_while_every_pooled_connection_is_stuck() {
     switch.batch_execute(off).await.unwrap();
     flags.refresh();
     let started = Instant::now();
-    while flags.is_on(KEY, None) && started.elapsed() < Duration::from_secs(4) {
+    while flags.is_on(&FLAG, None) && started.elapsed() < Duration::from_secs(4) {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    let (arrived, took) = (!flags.is_on(KEY, None), started.elapsed());
+    let (arrived, took) = (!flags.is_on(&FLAG, None), started.elapsed());
     let still_stuck = db.stats().in_use;
     watching.abort();
     change(&format!("ROLLBACK; DROP SCHEMA {SCHEMA} CASCADE")).await;

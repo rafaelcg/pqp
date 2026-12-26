@@ -6,7 +6,7 @@
  *
  *   cargo build --release --manifest-path rust/Cargo.toml -p pqp-server
  *   HARNESS_PG_URL=postgres://... node tools/rust-contract/rehearsal.mts
- *     [--only killed,hangs] [--without-rust]
+ *     [settings|config] [--only killed,hangs] [--without-rust]
  *
  * Sixteen clients ask through Caddy without a pause and check every answer
  * against the one Node gave before anything broke. Whatever a person would have
@@ -53,6 +53,7 @@ const RUST = process.env.PQP_SERVER_BIN ?? join(REPO, "rust/target/release/pqp-s
 const WITH_RUST = !process.argv.includes("--without-rust");
 const only = process.argv.indexOf("--only");
 const ONLY = only > 0 ? process.argv[only + 1]!.split(",") : null;
+const NAME = process.argv[2]?.startsWith("--") ? "settings" : (process.argv[2] ?? "settings");
 const CLIENTS = 16;
 const OPERATOR = "rehearsal-operator-token-0123456789abcdef";
 
@@ -120,12 +121,12 @@ const startRust = (nodes = `127.0.0.1:${ports.a},127.0.0.1:${ports.b}`) =>
     METRICS_LISTEN: `127.0.0.1:${ports.rustMetrics}`,
   }, ports.rust);
 
-const SWITCH = join(DIR, "rust", "server-settings.caddy");
 /** The runbook's one line, and taking it away again. */
 function route(on: boolean): void {
   mkdirSync(join(DIR, "rust"), { recursive: true });
-  if (on) writeFileSync(SWITCH, "import rust_server_settings\n");
-  else rmSync(SWITCH, { force: true });
+  const file = join(DIR, "rust", group.file);
+  if (on) writeFileSync(file, `import ${group.live}\n`);
+  else rmSync(file, { force: true });
 }
 const reload = () =>
   execFileSync("caddy", ["reload", "--config", join(DIR, "Caddyfile"), "--address", `127.0.0.1:${ports.caddyAdmin}`, "--force"], {
@@ -148,14 +149,69 @@ const list = (server: string, what: string, who: Person): Ask => ({
   who,
   moved: true,
 });
+const config = (path: string, who: Person): Ask => ({ method: "GET", path: `/api/${path}`, who, moved: true });
+
+interface Group {
+  /** Its switch, and its snippet in the Caddyfile. */
+  live: string;
+  file: string;
+  perServer: boolean;
+  asks: Ask[];
+  /** The nearest things to a read that moved, which must not go by way of Rust. */
+  others: { method: string; path: string; body?: string }[];
+  /** What Rust loses the right to read in `errors`, and whether it has to start again to miss it. */
+  table: string;
+  forgets: boolean;
+}
+const groups: Record<string, Group> = {
+  settings: {
+    live: "rust_server_settings",
+    file: "server-settings.caddy",
+    perServer: true,
+    asks: [
+      list(SERVER, "roles", "owner"),
+      list(SERVER, "roles", "member"),
+      list(SERVER, "invites", "manager"),
+      list(SERVER, "invites", "member"),
+      list(SERVER, "bans", "admin"),
+      list(SERVER, "bans", "owner"),
+      list(EMPTY_SERVER, "roles", "stranger"),
+    ],
+    others: [
+      { method: "POST", path: `/api/servers/${EMPTY_SERVER}/roles`, body: "{}" },
+      { method: "GET", path: `/api/servers/${SERVER}/roles/x` },
+      { method: "GET", path: "/api/servers" },
+    ],
+    table: "server_bans",
+    forgets: false,
+  },
+  config: {
+    live: "rust_config_reads",
+    file: "config-reads.caddy",
+    perServer: false,
+    asks: [
+      config("fun/config", "owner"),
+      config("onboarding/config", "member"),
+      config(`voice/config?serverId=${SERVER}`, "manager"),
+      config("voice/config", "stranger"),
+      config("fun/config", "pending"),
+      config("onboarding/config", "admin"),
+      // The first group, whose rule is in place and whose switch is off.
+      { ...list(SERVER, "bans", "admin"), moved: false },
+    ],
+    others: [
+      { method: "POST", path: "/api/voice/config", body: "{}" },
+      { method: "GET", path: "/api/voice/config/x" },
+      { method: "GET", path: "/api/voice/backend" },
+    ],
+    table: "users",
+    forgets: true,
+  },
+};
+const group = groups[NAME]!;
+if (!group) throw new Error(`which group? ${Object.keys(groups).join(", ")}`);
 const ASKS: Ask[] = [
-  list(SERVER, "roles", "owner"),
-  list(SERVER, "roles", "member"),
-  list(SERVER, "invites", "manager"),
-  list(SERVER, "invites", "member"),
-  list(SERVER, "bans", "admin"),
-  list(SERVER, "bans", "owner"),
-  list(EMPTY_SERVER, "roles", "stranger"),
+  ...group.asks,
   { method: "GET", path: "/api/servers", who: "member", moved: false },
   { method: "PATCH", path: "/api/me", who: "banner", body: '{"displayName":"Ensaio"}', moved: false },
 ];
@@ -254,8 +310,8 @@ const flip = async (key: string, enabled: boolean | null, serverId?: string) => 
   });
   if (answer.status !== 200) throw new Error(`flag: ${answer.status} ${answer.body}`);
 };
-const LIVE = "rust_server_settings";
-const SHADOW = "rust_server_settings_shadow";
+const LIVE = group.live;
+const SHADOW = `${group.live}_shadow`;
 const isLive = () =>
   until("Rust to be live", 15_000, async () => (await rustMetrics())("pqp_flag_on", `"${LIVE}"`) === 1);
 
@@ -334,12 +390,7 @@ async function checkTheWire(): Promise<void> {
     req.end();
   });
   if (upgraded !== 101) failures.push(`/ws answered ${upgraded}`);
-  const other = [
-    { method: "POST", path: `/api/servers/${EMPTY_SERVER}/roles`, body: "{}" },
-    { method: "GET", path: `/api/servers/${SERVER}/roles/x` },
-    { method: "GET", path: "/api/servers" },
-  ];
-  for (const one of other) {
+  for (const one of group.others) {
     const { body } = await ask({ ...one, who: "stranger", moved: false });
     if (body.includes('"headers"')) failures.push(`${one.method} ${one.path} went by way of Rust`);
   }
@@ -393,12 +444,13 @@ const scenarios: Scenario[] = [
   },
   {
     name: "errors",
-    what: "Rust's own query fails (it loses the right to read the bans)",
+    what: `Rust's own query fails (it loses the right to read ${group.table})`,
     rustOnly: true,
     run: async () => {
-      await db.query(`REVOKE SELECT ON server_bans FROM ${ROLE}`);
+      await db.query(`REVOKE SELECT ON ${group.table} FROM ${ROLE}`);
+      if (group.forgets) await deployRust();
       await sleep(6_000);
-      await db.query(`GRANT SELECT ON server_bans TO ${ROLE}`);
+      await db.query(`GRANT SELECT ON ${group.table} TO ${ROLE}`);
     },
   },
   {
@@ -441,7 +493,7 @@ const scenarios: Scenario[] = [
   },
   {
     name: "flags",
-    what: "both flags flipped sixty times, for everybody and for one server",
+    what: `both flags flipped sixty times, for everybody${group.perServer ? " and for one server" : ""}`,
     rustOnly: true,
     run: async () => {
       for (let i = 0; i < 15; i += 1) {
@@ -449,9 +501,9 @@ const scenarios: Scenario[] = [
         await sleep(100);
         await flip(SHADOW, true);
         await sleep(100);
-        await flip(LIVE, true, SERVER);
+        if (group.perServer) await flip(LIVE, true, SERVER);
         await sleep(100);
-        await flip(LIVE, null, SERVER);
+        if (group.perServer) await flip(LIVE, null, SERVER);
         await flip(LIVE, true);
         await sleep(100);
       }
@@ -542,6 +594,7 @@ try {
     admin: ports.caddyAdmin,
   });
   route(false);
+  if (NAME !== "settings") writeFileSync(join(DIR, "rust", groups.settings!.file), `import ${groups.settings!.live}\n`);
   // Its own HOME, so that nothing of this laptop's Caddy is touched.
   const caddy = await launch("caddy", "caddy", ["run", "--config", caddyfile], { HOME: DIR });
   await until("Caddy", 20_000, async () => {
