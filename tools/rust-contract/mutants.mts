@@ -7,7 +7,7 @@
  * never touched. A break marked `node` is made in Node's compiled code instead,
  * as it is loaded, for the cases that hold Node to something.
  *
- *   HARNESS_PG_URL=... node tools/rust-contract/mutants.mts ["part of a name"]
+ *   HARNESS_PG_URL=... node tools/rust-contract/mutants.mts ["part of a name"] [--group settings|config]
  */
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -26,11 +26,14 @@ interface Mutant {
   from: string;
   to: string;
   node?: true;
+  /** Part of a case that has to be among the red ones. */
+  caughtBy?: string;
 }
 const SERVER = "apps/pqp-server/src";
 const PLATFORM = "crates/pqp-platform/src";
 const PROTOCOL = "crates/pqp-protocol/src";
-const every: Mutant[] = [
+const [FUN, ONBOARDING, VOICE] = ["fun", "onboarding", "voice"].map((name) => `GET /api/${name}/config: `) as [string, string, string];
+const settings: Mutant[] = [
   {
     what: "a slow database keeps a request past the proxy's limit",
     phase: "proxy",
@@ -294,8 +297,163 @@ const every: Mutant[] = [
     to: ".checked_sub(chain.len())",
   },
 ];
+/** The three configs of step 3. */
+const config: Mutant[] = [
+  {
+    what: "a flag with no row and no variable is off, whatever its default",
+    phase: "config",
+    file: `${PLATFORM}/flags.rs`,
+    from: "(flag.key, said.unwrap_or(flag.default))",
+    to: "(flag.key, said.unwrap_or(false))",
+    caughtBy: `${FUN}the answer`,
+  },
+  {
+    what: "only the word true is read from a variable, so RETRO_LOOK=FALSE is not heard",
+    phase: "config",
+    file: `${PLATFORM}/flags.rs`,
+    from: '"false" | "0" | "off" => Some(false),',
+    to: '"false" | "0" | "off" => None,',
+    caughtBy: `${FUN}the answer`,
+  },
+  {
+    what: "a server's override counts for a flag that takes none",
+    phase: "config",
+    file: `${PLATFORM}/flags.rs`,
+    from: ".filter(|_| flag.per_server)",
+    to: "",
+    caughtBy: `${FUN}a server it does not ask about`,
+  },
+  {
+    what: "a global row loses to the variable",
+    phase: "config",
+    file: `${PLATFORM}/flags.rs`,
+    from: ".or_else(|| row(None))\n            .or_else(|| self.flags.without_rows.get(flag.key).copied())",
+    to: ".or_else(|| self.flags.without_rows.get(flag.key).copied())\n            .or_else(|| row(None))",
+    caughtBy: `${FUN}the answer`,
+  },
+  {
+    what: "variables are trimmed and lowered for every flag, and 1 is true",
+    phase: "config",
+    file: `${PLATFORM}/flags.rs`,
+    from: 'Self::ExactTrue => match raw {\n                "true" => Some(true),',
+    to: 'Self::ExactTrue => match raw.trim().to_lowercase().as_str() {\n                "true" | "1" => Some(true),',
+    caughtBy: `${ONBOARDING}the answer`,
+  },
+  {
+    what: "two JSON keys of a config in another order",
+    phase: "config",
+    file: `${PROTOCOL}/configs.rs`,
+    from: "    pub hint_diet: bool,\n    pub hint_budget: bool,\n",
+    to: "    pub hint_budget: bool,\n    pub hint_diet: bool,\n",
+    caughtBy: `${ONBOARDING}the answer`,
+  },
+  {
+    what: "an account that has not confirmed its age is answered, there being no list to guard",
+    phase: "config",
+    file: `${SERVER}/app.rs`,
+    from: "let_in(&known(app.accounts.find(&clerk_id, deadline).await)?)?;",
+    to: "known(app.accounts.find(&clerk_id, deadline).await)?;",
+    caughtBy: `${ONBOARDING}as pending`,
+  },
+  {
+    what: "HEAD is answered like GET",
+    phase: "config",
+    file: `${SERVER}/routes.rs`,
+    from: '(method == route.method || method == "OPTIONS")',
+    to: '(method == route.method || method == "OPTIONS" || method == "HEAD")',
+    caughtBy: `${ONBOARDING}HEAD`,
+  },
+  {
+    what: "the id is read as a UUID, so capitals find the override",
+    phase: "config",
+    file: `${SERVER}/config_reads.rs`,
+    from: "id.to_string() == raw)",
+    to: "id.to_string().eq_ignore_ascii_case(&raw))",
+    caughtBy: `${VOICE}an id in capitals`,
+  },
+  {
+    what: "braces and a bare 32 digits are taken for an id",
+    phase: "config",
+    file: `${SERVER}/config_reads.rs`,
+    from: ".filter(|id| id.to_string() == raw)",
+    to: ".filter(|_| raw == raw.to_lowercase())",
+    caughtBy: `${VOICE}an id without hyphens`,
+  },
+  {
+    what: "the last of two ids wins",
+    phase: "config",
+    file: `${SERVER}/config_reads.rs`,
+    from: '.find(|(name, _)| name == "serverId")',
+    to: '.filter(|(name, _)| name == "serverId")\n        .last()',
+    caughtBy: `${VOICE}the first of two ids`,
+  },
+  {
+    what: "an id that is not one is refused",
+    phase: "config",
+    file: `${SERVER}/app.rs`,
+    from: "let (flags, server) = (app.flags.read(), config_reads::server_in(&ask.query));",
+    to: `let (flags, server) = (app.flags.read(), config_reads::server_in(&ask.query));
+            if server.is_none() && !ask.query.is_empty() {
+                return Err(ApiError::not_found("Not found").into());
+            }`,
+    caughtBy: `${VOICE}an id that is not one`,
+  },
+  {
+    what: "a server's override is ignored in a config",
+    phase: "config",
+    file: `${PLATFORM}/flags.rs`,
+    from: ".and_then(|server| row(Some(server)))",
+    to: ".and_then(|_| row(None))",
+    caughtBy: `${VOICE}this server`,
+  },
+  {
+    what: "an account that is gone is still remembered",
+    phase: "config-switch",
+    file: `${SERVER}/main.rs`,
+    from: "app.accounts.forget(clerk_id);",
+    to: "let _ = clerk_id;",
+    caughtBy: "an account is deleted",
+  },
+  {
+    what: "what the bus said while nobody was listening is not made up for",
+    phase: "config-switch",
+    file: `${SERVER}/main.rs`,
+    from: "app.accounts.forget_everybody();",
+    to: "",
+    caughtBy: "while Rust does not hear the bus",
+  },
+  {
+    what: "every request looks the account up for itself",
+    phase: "config-switch",
+    file: `${SERVER}/accounts.rs`,
+    from: ".filter(|lookup| !lookup.initialized())",
+    to: ".filter(|_| false)",
+    caughtBy: "forty at once",
+  },
+  {
+    what: "requests that share a lookup that failed each try again, one after another",
+    phase: "config-proxy",
+    file: `${SERVER}/accounts.rs`,
+    from: "let account = outcome.map_err(|failed| error.unwrap_or_else(|| failed.into()))?;",
+    to: "if !own && outcome.is_err() {\n                continue;\n            }\n            let account = outcome.map_err(|failed| error.unwrap_or_else(|| failed.into()))?;",
+    caughtBy: "nobody waits for the person before them",
+  },
+  {
+    what: "nobody is remembered, so an outage takes away what Node still answers",
+    phase: "config-proxy",
+    file: `${SERVER}/accounts.rs`,
+    from: "const KEPT: Duration = Duration::from_secs(60);",
+    to: "const KEPT: Duration = Duration::ZERO;",
+    caughtBy: "the database is silent",
+  },
+];
 
-const mutants = every.filter(({ what }) => what.includes(process.argv[2] ?? ""));
+const words = process.argv.slice(2);
+const at = words.indexOf("--group");
+const [, group] = at < 0 ? [] : words.splice(at, 2);
+const every: Record<string, Mutant[]> = { settings, config };
+if (group && !every[group]) throw new Error(`which group? ${Object.keys(every).join(", ")}`);
+const mutants = (group ? every[group]! : Object.values(every).flat()).filter(({ what }) => what.includes(words[0] ?? ""));
 if (mutants.length === 0) throw new Error("no planted bug has that in its name");
 
 const copy = mkdtempSync(join(tmpdir(), "pqp-rust-mutants-"));
@@ -303,7 +461,7 @@ let survived = 0;
 try {
   cpSync(RUST, copy, { recursive: true, filter: (path) => path !== join(RUST, "target") });
   const env = { ...process.env, CARGO_TARGET_DIR: join(RUST, "target/mutants") };
-  for (const { what, phase, file, from, to, node } of mutants) {
+  for (const { what, phase, file, from, to, node, caughtBy } of mutants) {
     const path = join(node ? NODE : copy, file);
     const original = readFileSync(path, "utf8");
     if (original.split(from).length !== 2) {
@@ -341,9 +499,10 @@ try {
     });
     // Red because of a comparison, not because something fell over.
     const verdict = run.stdout.match(/NOT EQUAL: .*/)?.[0];
-    if (run.status === 1 && verdict) {
-      const [first] = run.stdout.match(/FAIL {2}.*/) ?? [];
-      console.log(`caught    ${what}\n          ${verdict}; first: ${first?.slice(6)}`);
+    const red = [...run.stdout.matchAll(/FAIL {2}(.*)/g)].map((match) => match[1]!);
+    const first = red.find((name) => name.includes(caughtBy ?? ""));
+    if (run.status === 1 && verdict && first) {
+      console.log(`caught    ${what}\n          ${verdict}; ${caughtBy ? "among them" : "first"}: ${first}`);
     } else {
       survived += 1;
       console.log(`SURVIVED  ${what}\n${run.stdout}${run.stderr}`);

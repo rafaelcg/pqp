@@ -1805,3 +1805,19 @@ A flip arrives over the bus within milliseconds, or within
 listener: `pqp_forwarded_total{route,reason}`, `pqp_shadow_total{route,result}`
 (`same`, `different`, `not-ours`, `skipped`), `pqp_flag_on{flag}`. A difference
 is logged as `shadow.different` with the place it was found and never the value.
+
+## `rust_config_reads` and `rust_config_reads_shadow` (global, default off, read by Rust)
+
+The same pair for the second group: `GET /api/fun/config`,
+`/api/onboarding/config` and `/api/voice/config`. The table above holds, with two
+differences:
+
+- Global only. Two of the three do not say for which server they are asked.
+- Its own Caddy rule, `rust_config_reads`, which nobody imports yet.
+
+Rust answers with the same flags as Node, so **a flag that one of these configs
+serves is defined twice**: in `server/src/lib/flags.ts` and in
+`rust/apps/pqp-server/src/config_reads.rs`. Its default, how its variable is read
+and whether it is per server have to agree, and its variable has to be passed to
+`api-rust` in `tools/api-host/compose.yaml`. The contract run fails when they do
+not.

@@ -71,23 +71,32 @@ export interface Judged {
   pass: boolean;
   /** Passes or fails on the median, but not in every round. */
   shaky: boolean;
+  /** False: what the clock cannot tell apart could have made it go either way. */
+  measured: boolean;
 }
 
-/** One number per round from each side, in the same order. */
-export function judge(node: number[], rust: number[], limit: Limit): Judged {
+/**
+ * One number per round from each side, in the same order. `steps` is the most
+ * that a number of each can be wrong by, because of what it was read from.
+ */
+export function judge(node: number[], rust: number[], limit: Limit, steps: [node: number, rust: number] = [0, 0]): Judged {
   const inside = (n: number, r: number) =>
     limit.atLeast ? r >= n * limit.times : r <= n * limit.times + (limit.plus ?? 0);
   const ratios = node.map((n, i) => (n === rust[i] ? 1 : rust[i]! / n));
   const [low, high] = [Math.min(...ratios), Math.max(...ratios)];
   const rounds = node.map((n, i) => inside(n, rust[i]!));
-  const pass = inside(median(node), median(rust));
+  const [n, r] = [median(node), median(rust)];
+  const pass = inside(n, r);
+  const seen = (value: number, step: number) => step === 0 || value >= step;
+  const holds = [1, -1].every((way) => inside(Math.max(0, n + way * steps[0]), Math.max(0, r - way * steps[1])) === pass);
   const verdict = low <= 1 && high >= 1 ? "same" : high < 1 !== Boolean(limit.atLeast) ? "better" : "worse";
   return {
-    node: median(node),
-    rust: median(rust),
+    node: n,
+    rust: r,
     ratio: [median(ratios), low, high],
     verdict,
     pass,
     shaky: rounds.some((one) => one !== pass),
+    measured: seen(n, steps[0]) && seen(r, steps[1]) && holds,
   };
 }

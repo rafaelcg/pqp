@@ -9,6 +9,7 @@
 //! writes keys in insertion order and several endpoints hash the serialized
 //! bytes into an `ETag`, so the contract harness compares bytes, not trees.
 
+pub mod configs;
 pub mod permissions;
 pub mod server_admin;
 pub mod time;

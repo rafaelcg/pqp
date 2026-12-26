@@ -38,7 +38,7 @@ use pqp_platform::db::{Db, DbError};
 use pqp_platform::drain::Drain;
 use pqp_platform::error::ApiError;
 use pqp_platform::event;
-use pqp_platform::flags::Flags;
+use pqp_platform::flags::{Flag, Flags};
 use pqp_platform::http::security_headers;
 use pqp_platform::limiter::{RateLimiter, client_address};
 use pqp_platform::metrics::Metrics;
@@ -47,10 +47,12 @@ use serde::Serialize;
 use serde_json::json;
 use tokio::sync::Semaphore;
 
+use crate::accounts::Accounts;
 use crate::forward::Nodes;
 use crate::gate::Gate;
+use crate::identity::Account;
 use crate::routes::{self, Handler, Route};
-use crate::{membership, server_admin, shadow};
+use crate::{config_reads, membership, server_admin, shadow};
 
 const READY_POSTGRES_TIMEOUT: Duration = Duration::from_secs(2);
 const READY_BUDGET: Bucket = Bucket {
@@ -122,10 +124,12 @@ impl Next {
     }
 }
 
-fn flag_keys() -> Vec<&'static str> {
+/// The switches of what has moved, and the flags that are themselves an answer.
+fn flags() -> Vec<Flag> {
     let groups = routes::GROUPS.iter();
     groups
         .flat_map(|group| [group.live, group.shadow])
+        .chain(config_reads::FLAGS)
         .collect()
 }
 
@@ -140,6 +144,7 @@ pub struct App {
     pub flags: Flags,
     pub bus: Bus,
     pub metrics: Metrics,
+    pub accounts: Arc<Accounts>,
     comparing: Arc<Semaphore>,
     at_node: Gate,
     verifier: Verifier,
@@ -151,12 +156,14 @@ pub struct App {
 impl App {
     pub fn new(config: Config) -> Result<Self, String> {
         let breaker = Arc::new(Breaker::new(config.breaker_enabled));
+        let db = Arc::new(Db::new(&config.database, breaker)?);
         Ok(Self {
-            db: Arc::new(Db::new(&config.database, breaker)?),
+            accounts: Arc::new(Accounts::new(db.clone(), config.bus_enabled)),
+            db,
             drain: Drain::default(),
             pool_health: PoolHealth::default(),
             nodes: (!config.nodes.is_empty()).then(|| Arc::new(Nodes::new(&config.nodes))),
-            flags: Flags::new(&flag_keys(), config.flags_every, |name| {
+            flags: Flags::new(&flags(), config.flags_every, |name| {
                 std::env::var(name).ok()
             }),
             bus: Bus::default(),
@@ -286,8 +293,8 @@ async fn api(
         return app.respond(outcome, origin.as_ref());
     };
     let is_read = request.method() == "GET";
-    // Every route so far names its server first. An id that is not one cannot
-    // have a row of its own, and follows the global answer.
+    // A route that is about a server names it first. An id that is not one
+    // cannot have a row of its own, and follows the global answer.
     let server = ask.params.first().and_then(|raw| routes::id(raw).ok());
     let to_node = async |reason, request| {
         if is_read && hop == Hop::First {
@@ -296,8 +303,8 @@ async fn api(
         }
         forward(app, nodes, route.label, reason, request).await
     };
-    if !app.flags.is_on(route.group.live, server) {
-        return match is_read && app.flags.is_on(route.group.shadow, server) {
+    if !app.flags.is_on(&route.group.live, server) {
+        return match is_read && app.flags.is_on(&route.group.shadow, server) {
             true if hop == Hop::First => Next::Again.into_response(),
             true => shadowed(app, nodes, route, ask, request).await,
             false => to_node("flag-off", request).await,
@@ -398,6 +405,7 @@ async fn compare(
 struct Ask {
     preflight: bool,
     params: Vec<String>,
+    query: String,
     headers: HeaderMap,
     socket: SocketAddr,
 }
@@ -407,6 +415,7 @@ impl Ask {
         Self {
             preflight: request.method() == "OPTIONS",
             params,
+            query: request.uri().query().unwrap_or_default().to_owned(),
             headers: request.headers().clone(),
             socket,
         }
@@ -575,10 +584,26 @@ async fn answer(
         .ok_or_else(|| Refusal::stranger("no-keys", unresolved()))?
         // Not a Clerk token we accept. It may still be a character's.
         .ok_or_else(|| Refusal::stranger("token", ApiError::Refused(401, "Unauthorized".into())))?;
+    let let_in = |account: &Account| -> Result<(), Refusal> {
+        take(&app.api, format!("user:{}", account.id))?;
+        match account.age_gate.refusal() {
+            Some(message) => Err(ApiError::forbidden(message).into()),
+            None => Ok(()),
+        }
+    };
     let list = match route.handler {
         Handler::Roles => &server_admin::ROLES,
         Handler::Invites => &server_admin::INVITES,
         Handler::Bans => &server_admin::BANS,
+        Handler::Fun | Handler::Onboarding | Handler::Voice => {
+            let_in(&known(app.accounts.find(&clerk_id, deadline).await)?)?;
+            let (flags, server) = (app.flags.read(), config_reads::server_in(&ask.query));
+            return Ok(match route.handler {
+                Handler::Fun => encode(&config_reads::fun(&flags, server)),
+                Handler::Onboarding => encode(&config_reads::onboarding(&flags, server)),
+                _ => encode(&config_reads::voice(&flags, server)),
+            });
+        }
     };
     // An id that is not one is answered below, after the refusals that come
     // first. Until then it is a server that nobody is in.
@@ -590,40 +615,42 @@ async fn answer(
         list,
         deadline,
     );
-    let (caller, rows) = match asked.await {
-        Ok(Some(found)) => found,
-        // A valid token for an account Node has not created yet. Saying 401
-        // would sign a new person out in the middle of signing up.
-        Ok(None) => {
-            event!("auth.unknownAccount");
-            return Err(Refusal::stranger("unknown-account", unresolved()));
-        }
-        Err(DbError::Unavailable) => {
-            let error = ApiError::DatabaseUnavailable;
-            return Err(Refusal::stranger(DATABASE_AWAY, error));
-        }
-        Err(error) => {
-            event!("auth.resolveFailed", reason = error);
-            let slow = matches!(ApiError::from(error), ApiError::DatabaseSlow(_));
-            return Err(Refusal {
-                stranger: Some(if slow { DATABASE_AWAY } else { "failed" }),
-                ..unresolved().into()
-            });
-        }
-    };
-
-    take(&app.api, format!("user:{}", caller.account.id))?;
-    if let Some(message) = caller.account.age_gate.refusal() {
-        return Err(ApiError::forbidden(message).into());
-    }
+    let (caller, rows) = known(asked.await)?;
+    let_in(&caller.account)?;
 
     server?;
     caller.may(list.needs)?;
     Ok(match route.handler {
         Handler::Roles => encode(&server_admin::roles(&rows)),
         Handler::Invites => encode(&server_admin::invites(&rows)),
-        Handler::Bans => encode(&server_admin::bans(&rows)),
+        _ => encode(&server_admin::bans(&rows)),
     })
+}
+
+/// Whoever the database found, or why Node has to be asked about them.
+fn known<T>(found: Result<Option<T>, DbError>) -> Result<T, Refusal> {
+    let unresolved = || ApiError::Refused(503, "Authentication temporarily unavailable".into());
+    match found {
+        Ok(Some(found)) => Ok(found),
+        // A valid token for an account Node has not created yet. Saying 401
+        // would sign a new person out in the middle of signing up.
+        Ok(None) => {
+            event!("auth.unknownAccount");
+            Err(Refusal::stranger("unknown-account", unresolved()))
+        }
+        Err(DbError::Unavailable) => {
+            let error = ApiError::DatabaseUnavailable;
+            Err(Refusal::stranger(DATABASE_AWAY, error))
+        }
+        Err(error) => {
+            event!("auth.resolveFailed", reason = error);
+            let slow = matches!(ApiError::from(error), ApiError::DatabaseSlow(_));
+            Err(Refusal {
+                stranger: Some(if slow { DATABASE_AWAY } else { "failed" }),
+                ..unresolved().into()
+            })
+        }
+    }
 }
 
 /// Is this process alive and staying? Nothing about Postgres, ever: the proxy
@@ -791,7 +818,8 @@ mod tests {
     /// and not passed there would silently be its default in production.
     #[test]
     fn compose_passes_every_variable_this_binary_reads() {
-        let asked = std::cell::RefCell::new(flag_keys().iter().map(|k| k.to_uppercase()).collect());
+        let asked =
+            std::cell::RefCell::new(flags().iter().map(|flag| flag.key.to_uppercase()).collect());
         let note = |name: &str| {
             let asked: &mut Vec<String> = &mut asked.borrow_mut();
             asked.push(name.to_owned());

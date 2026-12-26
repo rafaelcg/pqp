@@ -6,7 +6,9 @@ throughout. This replaces the "No Rust on the API server" part of
 [`RUST.md`](./RUST.md); the desktop and client-core parts of that plan stand.
 
 **Status:** step 0 (the foundation, a contract harness and three routes) is
-written and tested. Nothing is routed to Rust in production.
+written and tested. Step 1 is merged. Of step 3, the first group (three configs,
+`rust_config_reads`) is written, switched off
+([`RUST_STEP_3.md`](./RUST_STEP_3.md)). Nothing is routed to Rust in production.
 
 ## 1. In short
 

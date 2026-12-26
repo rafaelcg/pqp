@@ -6,8 +6,13 @@
 | `run.mts` | Do both give the same answers, byte for byte? |
 | `run.mts --only changed` | Demoted, kicked, banned: does Rust know at once, as the Node that did it does? |
 | `mutants.mts` | Would `run.mts` notice if they did not? |
-| `rehearsal.mts` | Does anybody notice when things break, with production's Caddyfile? |
+| `rehearsal.mts [group]` | Does anybody notice when things break, with production's Caddyfile? |
 | `tls.mts` | Do both check the database's certificate alike? |
+| `step3.mts` | Does Node still answer step 3's next cases as written? Node alone, until Rust serves them |
+
+The groups are `settings` (roles, invites, bans) and `config` (the fun, onboarding
+and voice configs). `run.mts` and `mutants.mts` run every group unless told
+`--group <group>`; `rehearsal.mts` runs `settings`.
 
 ## The eval
 
@@ -17,7 +22,7 @@ cargo build --release -j4 --manifest-path rust/Cargo.toml -p pqp-server
 node tools/rust-contract/eval.mts settings
 ```
 
-About 25 minutes on a quiet laptop. It needs `caddy`, `openssl` and Postgres 17
+About 30 minutes on a quiet laptop for `config` and 45 for `settings`. It needs `caddy`, `openssl` and Postgres 17
 (`PG_BIN`), starts everything itself on free ports, and removes it afterwards.
 
 ### On Linux, as production is
@@ -42,7 +47,11 @@ moved to let a result through.
 
 - Exit 0 is a pass, 1 a fail, 2 "not measured": the machine was busy with other
   work. It waits for quiet, and throws away a round that somebody else's work
-  got into, without looking at who it helped.
+  got into, without looking at who it helped. The same for a figure that one step
+  of the clock it was read from could have turned around (`NOT MEASURED` on its
+  line).
+- What Postgres spends and is asked is counted with one server running at a time,
+  for a minute each: everything that either does by itself comes round within one.
 - `same` means the rounds do not agree on who won. `not in every round` means
   that the middle round passes and another one does not, or the other way round.
 - `--against-itself` puts Node in both seats. Asked directly, what is left is
@@ -51,8 +60,8 @@ moved to let a result through.
 
 ### Adding a group
 
-An entry in `eval-groups.mts`, its cases in `cases.mts`, its planted bugs in
-`mutants.mts`, and its Caddy rule. What later groups need that is not here yet:
+An entry in `eval-groups.mts` and in `rehearsal.mts`, its phases in `run.mts`, its
+planted bugs in `mutants.mts`, and its Caddy rule, named as its flag is. What later groups need that is not here yet:
 
 | Group | Missing |
 |---|---|

@@ -3,7 +3,7 @@
  *
  *   pnpm --filter @pqp/shared build && pnpm --filter @pqp/server build
  *   cargo build --release --manifest-path rust/Cargo.toml -p pqp-server
- *   node tools/rust-contract/eval.mts settings
+ *   node tools/rust-contract/eval.mts settings     (or: config)
  *
  *     --only answers,bugs,speed,failure   some of the four parts; no verdict then
  *     --rounds 5   --out file.json   --wait 15  (minutes, for a quiet machine)
@@ -19,7 +19,8 @@
  * rows, the same pool size, limiters and token checks on both, every cache on.
  * Rust gets one worker thread, because compose gives it one core; Node is the
  * one process it always is. Every round starts new processes and warms them up,
- * and within a round the two take turns, level by level.
+ * and within a round the two take turns, level by level. What each costs the
+ * database is counted with that one server running and nothing else.
  *
  * It starts its own Postgres in a temporary folder, on free ports, and leaves
  * nothing behind. `PG_BIN` names other binaries. It needs `caddy` and `openssl`.
@@ -47,7 +48,7 @@ import {
   type Limit,
 } from "./eval-limits.mts";
 import { drive } from "./eval-load.mts";
-import { busySince, clock, cores, hostUnseen, usage, type Used } from "./meter.mts";
+import { busySince, clock, cores, family, familySpent, hostUnseen, STEP, usage, type Used } from "./meter.mts";
 import {
   blankedDotenv,
   freePort,
@@ -178,7 +179,7 @@ async function startCaddy(name: string, nodes: Api[], rust: Api | null) {
   const dir = join(DIR, name);
   mkdirSync(join(dir, "rust"), { recursive: true });
   makeCertificate(dir);
-  if (rust) writeFileSync(join(dir, "rust/on.caddy"), "import rust_server_settings\n");
+  if (rust) writeFileSync(join(dir, "rust/on.caddy"), `import ${group.flag.toLowerCase()}\n`);
   const https = await freePort();
   const file = writeCaddyfile(dir, {
     nodes: nodes.map((node) => node.port),
@@ -345,6 +346,11 @@ const LEVELS: { name: string; connections: number; rate?: number }[] = [
   { name: "128 at a time", connections: 128 },
 ];
 const LEVEL_MS = SMOKE ? 500 : 2_000;
+/**
+ * For `databaseCost`. Whole cycles of whatever happens by itself: Node reads an
+ * account again every 60 s, and its age gate, like Rust its accounts, every 30.
+ */
+const WINDOW_MS = SMOKE ? 2_000 : 60_000;
 const FULL = LEVELS.slice(-2).map((level) => level.name);
 
 interface Measured {
@@ -354,19 +360,71 @@ interface Measured {
   rps: number;
   /** Milliseconds of CPU for 1,000 requests: every process on the way, the database apart. */
   cpu: number;
-  dbCpu: number;
-  queries: number;
+  /** What `cpu` can be wrong by: a step of the clock for every process in it. */
+  cpuStep: number;
 }
 type Round = {
   levels: Record<string, Record<Seat, Measured>>;
   idle: Record<"node" | "rust", number>;
   loaded: Record<"node" | "rust", number>;
   connections: Record<"node" | "rust", number>;
+  /** `databaseCost`, which says more about each. */
+  database: Record<"node" | "rust", DatabaseCost>;
   others: number;
 };
+interface DatabaseCost {
+  /** For 1,000 requests: milliseconds of Postgres's CPU, and what one step of the clock would be. */
+  cpu: number;
+  step: number;
+  queries: number;
+  statements: { calls: number; query: string }[];
+  others: number;
+}
+
 const problems: string[] = [];
 
-async function oneRound(admin: import("pg").Client): Promise<Round> {
+/**
+ * What one server costs the database, over long enough to count.
+ *
+ * It is alone, so that whatever a Postgres process does that is not Postgres's
+ * own (or ours) is done for it, connections that it opens and closes included.
+ */
+async function databaseCost(admin: import("pg").Client, seat: "node" | "rust"): Promise<DatabaseCost> {
+  await quiet();
+  const user = seat === "node" ? "node_a" : "rust_live";
+  const url = pgUrl(user, "eval");
+  const api = seat === "node" ? await startNode("node", url) : await startRust("rust", url, [], true);
+  const load = { port: api.port, tls: false, connections: 64, asks: wanted };
+  await drive({ ...load, connections: 32, ms: 2_500 });
+  const { rows: own } = await admin.query("SELECT pid FROM pg_stat_activity WHERE backend_type <> 'client backend' OR pid = pg_backend_pid()");
+  const apart = new Set<number>(own.map((one: { pid: number }) => one.pid));
+  const statements = async () => {
+    const { rows } = await admin.query(
+      `SELECT query, sum(calls)::float8 AS calls FROM pg_stat_statements WHERE userid = $1::regrole GROUP BY query`,
+      [user],
+    );
+    return new Map<string, number>(rows.map((one: { query: string; calls: number }) => [one.query, one.calls]));
+  };
+  const [asked, before] = [await statements(), await family(pgPid)];
+  const others = await watchOthers();
+  const got = await drive({ ...load, rate: 1_000, ms: WINDOW_MS });
+  const count = got.took.length;
+  if (got.wrong > WRONG_UNDER_LOAD) problems.push(`${seat}, the database's part: ${got.wrong} wrong answers, first: ${got.firstWrong}`);
+  const after = await family(pgPid);
+  const made = [...(await statements())].map(([query, calls]) => ({ query, calls: calls - (asked.get(query) ?? 0) }));
+  const busy = await others();
+  await stopAll();
+  const { cpu, step } = familySpent(before, after, apart);
+  return {
+    cpu: (cpu / count) * 1e6,
+    step: (step / count) * 1e6,
+    queries: made.reduce((sum, one) => sum + one.calls, 0) / count,
+    statements: made.filter((one) => one.calls > 0).sort((a, b) => b.calls - a.calls),
+    others: busy,
+  };
+}
+
+async function oneRound(admin: import("pg").Client, first: "node" | "rust"): Promise<Round> {
   await quiet();
   const url = (user: string) => pgUrl(user, "eval");
   const [a, b] = [await startNode("node a", url("node_a")), await startNode("node b", url("node_b"))];
@@ -392,6 +450,7 @@ async function oneRound(admin: import("pg").Client): Promise<Round> {
     idle: { node: rss(resting, a), rust: rss(resting, live) },
     loaded: { node: 0, rust: 0 },
     connections: { node: 0, rust: 0 },
+    database: {} as Round["database"],
     others: 0,
   };
   // Long enough for V8 to have compiled what it will compile.
@@ -408,13 +467,7 @@ async function oneRound(admin: import("pg").Client): Promise<Round> {
     round.levels[level.name] = {} as Record<Seat, Measured>;
     for (const seat of SEATS) {
       const { port, tls, on } = seats[seat];
-      const calls = async () => {
-        const { rows } = await admin.query(
-          `SELECT coalesce(sum(calls), 0)::float8 AS n FROM pg_stat_statements WHERE userid <> 'eval'::regrole`,
-        );
-        return rows[0].n as number;
-      };
-      const [calledBefore, before] = [await calls(), await usage()];
+      const before = await usage();
       const began = performance.now();
       let watching = level.connections === 128 && (seat === "node" || seat === "rust");
       const watch = (async () => {
@@ -432,7 +485,7 @@ async function oneRound(admin: import("pg").Client): Promise<Round> {
       const seconds = (performance.now() - began) / 1000;
       watching = false;
       await watch;
-      const [after, calledAfter] = [await usage(), await calls()];
+      const after = await usage();
       readable(after, [...on.map((api) => api.child.pid!), pgPid]);
       round.loaded.node = Math.max(round.loaded.node, rss(after, a));
       round.loaded.rust = Math.max(round.loaded.rust, rss(after, live));
@@ -442,17 +495,15 @@ async function oneRound(admin: import("pg").Client): Promise<Round> {
       load.took.sort((x, y) => x - y);
       const at = (share: number) => load.took[Math.floor((count - 1) * share)]!;
       const spentOn = on.reduce((sum, api) => sum + spent(before, after, api.child.pid!), 0);
-      const spentDb = spent(before, after, pgPid);
       // A smoke level is too short to be sure of a hundredth of a second.
-      if (!SMOKE && !(spentOn > 0 && spentDb > 0)) giveUp(`no CPU time was read for ${seat}, ${level.name}`);
+      if (!SMOKE && !(spentOn > 0)) giveUp(`no CPU time was read for ${seat}, ${level.name}`);
       round.levels[level.name]![seat] = {
         p50: at(0.5),
         p95: at(0.95),
         p99: at(0.99),
         rps: count / seconds,
         cpu: (spentOn / count) * 1e6,
-        dbCpu: (spentDb / count) * 1e6,
-        queries: (calledAfter - calledBefore) / count,
+        cpuStep: ((STEP * on.length) / count) * 1e6,
       };
     }
   }
@@ -463,12 +514,17 @@ async function oneRound(admin: import("pg").Client): Promise<Round> {
   const seconds = (performance.now() - roundBegan) / 1000;
   round.others = others(roundClock, cpuSeconds / seconds / cores);
   await stopAll();
+  for (const seat of first === "node" ? (["node", "rust"] as const) : (["rust", "node"] as const)) {
+    round.database[seat] = await databaseCost(admin, seat);
+    round.others = Math.max(round.others, round.database[seat].others);
+  }
   return round;
 }
 
 // ------------------------------------------------------------- the scorecard
 
 let failed = 0;
+let unmeasured = 0;
 const table: string[][] = [];
 function row(what: string, node: string, rust: string, change: string, limit: string, verdict: string) {
   table.push([what, node, rust, change, limit, verdict]);
@@ -478,14 +534,15 @@ function line(what: string, judged: Judged, limit: Limit | null, unit = ""): voi
   const change = Number.isFinite(high)
     ? `${middle.toFixed(2)}x (${low.toFixed(2)} to ${high.toFixed(2)}) ${judged.verdict}`
     : `from nothing, ${judged.verdict}`;
-  if (limit && !judged.pass) failed += 1;
+  if (limit && !judged.measured) unmeasured += 1;
+  else if (limit && !judged.pass) failed += 1;
   row(
     what,
     show(judged.node) + unit,
     show(judged.rust) + unit,
     change,
     limit ? `${limit.atLeast ? "≥" : "≤"} ${limit.times}x${limit.plus ? ` + ${limit.plus}${unit}` : ""}` : "(shown only)",
-    limit ? `${judged.pass ? "pass" : "FAIL"}${judged.shaky ? ", not in every round" : ""}` : "",
+    !limit ? "" : !judged.measured ? "NOT MEASURED, too few steps of the clock" : `${judged.pass ? "pass" : "FAIL"}${judged.shaky ? ", not in every round" : ""}`,
   );
 }
 function heading(text: string) {
@@ -503,7 +560,7 @@ function print(): void {
 function speed(rounds: Round[]): void {
   const of = (level: string, seat: Seat, what: keyof Measured) => rounds.map((round) => round.levels[level]![seat][what]);
   const against = (level: string, one: Seat, other: Seat, what: keyof Measured, limit: Limit) =>
-    judge(of(level, one, what), of(level, other, what), limit);
+    judge(of(level, one, what), of(level, other, what), limit, what === "cpu" ? [median(of(level, one, "cpuStep")), median(of(level, other, "cpuStep"))] : undefined);
   for (const [title, one, other] of [
     ["SPEED, the way people would reach it: Caddy to Node now, Caddy to Rust next", "today", "next"],
     ["SPEED, asked directly", "node", "rust"],
@@ -533,8 +590,11 @@ function speed(rounds: Round[]): void {
   line("CPU for 1,000 requests, the server", against(PACED, "node", "rust", "cpu", LIMITS.cpu), LIMITS.cpu, " ms");
   line("CPU for 1,000, Caddy and all servers", against(PACED, "today", "next", "cpu", LIMITS.pathCpu), LIMITS.pathCpu, " ms");
   line("  the same with the flag off", against(PACED, "today", "off", "cpu", LIMITS.pathCpu), null, " ms");
-  line("Postgres CPU for 1,000", against(PACED, "node", "rust", "dbCpu", LIMITS.dbCpu), LIMITS.dbCpu, " ms");
-  line("database queries per request", against(PACED, "node", "rust", "queries", LIMITS.queries), LIMITS.queries);
+  const database = (seat: "node" | "rust", what: "cpu" | "step" | "queries") => rounds.map((round) => round.database[seat][what]);
+  const steps: [number, number] = [median(database("node", "step")), median(database("rust", "step"))];
+  line("Postgres CPU for 1,000", judge(database("node", "cpu"), database("rust", "cpu"), LIMITS.dbCpu, steps), LIMITS.dbCpu, " ms");
+  row("  of which one step of the clock is", `${steps[0].toPrecision(1)} ms`, `${steps[1].toPrecision(1)} ms`, `each alone for ${WINDOW_MS / 1000} s`, "", "");
+  line("database queries per request", judge(database("node", "queries"), database("rust", "queries"), LIMITS.queries), LIMITS.queries);
   const both = (what: "idle" | "loaded" | "connections", limit: Limit) =>
     judge(rounds.map((round) => round[what].node), rounds.map((round) => round[what].rust), limit);
   line("database connections, most open", both("connections", LIMITS.connections), LIMITS.connections);
@@ -721,11 +781,11 @@ const child = (script: string, env: Record<string, string>, args: string[] = [])
 };
 if (PARTS.includes("answers") || PARTS.includes("bugs")) heading("ANSWERS");
 if (PARTS.includes("answers")) {
-  const { ok, last } = child("run.mts", { PQP_SERVER_BIN: RUST });
+  const { ok, last } = child("run.mts", { PQP_SERVER_BIN: RUST }, ["--group", group.name]);
   row("status, headers and body, every caller", last, "", "", "no difference", ok ? "pass" : "FAIL");
 }
 if (PARTS.includes("bugs")) {
-  const { ok, last } = child("mutants.mts", {}, MUTANT ? [MUTANT] : []);
+  const { ok, last } = child("mutants.mts", {}, [...(MUTANT ? [MUTANT] : []), "--group", group.name]);
   row("bugs planted in Rust", last, "", "", "all caught", ok ? "pass" : "FAIL");
 }
 
@@ -771,7 +831,8 @@ if (PARTS.includes("speed") || PARTS.includes("failure")) {
   }
   if (PARTS.includes("speed")) {
     while (rounds.length < ROUNDS) {
-      const round = await oneRound(admin).catch((error: unknown) => {
+      // They take turns at going first where only one runs at a time.
+      const round = await oneRound(admin, rounds.length % 2 ? "rust" : "node").catch((error: unknown) => {
         // A free port that somebody else on this laptop took first. Anything
         // else that stops a server from starting is a result, not bad luck.
         if (!/address already in use|EADDRINUSE/i.test(String(error))) throw error;
@@ -801,6 +862,10 @@ console.log(`\nWhat this proves: ${group.proves}`);
 const whole = PARTS.length === 4 && !AGAINST_ITSELF && ROUNDS >= 5 && !MUTANT;
 if (SMOKE) {
   console.log(`\nNOT MEASURED: a smoke test. Every part ran; no number above is a result (${failed} outside their limits).`);
+  process.exit(2);
+}
+if (failed === 0 && unmeasured > 0) {
+  console.log(`\nNOT MEASURED: ${unmeasured} figures were too small for the clock they were read from`);
   process.exit(2);
 }
 console.log(`\n${failed > 0 ? `FAIL: ${failed} limits missed` : whole ? "PASS" : "nothing failed, but this was not the whole eval: no verdict"}`);

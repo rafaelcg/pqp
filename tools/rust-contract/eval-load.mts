@@ -42,6 +42,8 @@ class Line {
       : connect(to);
     this.socket.setNoDelay(true);
     this.socket.on("error", lost);
+    // Asking on a connection that the server closed is no error, only silence.
+    this.socket.on("close", () => lost(new Error("the server closed a connection")));
     this.socket.on("data", (chunk) => {
       this.got = this.got.length > 0 ? Buffer.concat([this.got, chunk]) : chunk;
       const end = this.got.indexOf(HEAD_END);
@@ -111,7 +113,8 @@ async function run(load: Load): Promise<Loaded> {
         const step = () => {
           const now = performance.now();
           while (next < total && free.length > 0 && began + next * every <= now) {
-            const line = free.pop()!;
+            // In turn: a server closes one that has been idle for some seconds.
+            const line = free.shift()!;
             send(line, began + next * every, () => {
               free.push(line);
               answered += 1;

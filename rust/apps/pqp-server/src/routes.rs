@@ -2,31 +2,40 @@
 
 use pqp_platform::db::Statement;
 use pqp_platform::error::ApiError;
+use pqp_platform::flags::Flag;
 use pqp_platform::{bus, flags};
 use uuid::Uuid;
 
-use crate::server_admin;
+use crate::{accounts, server_admin};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Handler {
     Roles,
     Invites,
     Bans,
+    Fun,
+    Onboarding,
+    Voice,
 }
 
 /// Routes that are switched together, by one flag, and compared by another.
 pub struct Group {
-    pub live: &'static str,
-    pub shadow: &'static str,
+    pub live: Flag,
+    pub shadow: Flag,
 }
 
 /// Also in `FEATURE_FLAGS` (`server/src/lib/flags.ts`), which is what puts them
 /// on the dashboard.
 pub static SERVER_SETTINGS: Group = Group {
-    live: "rust_server_settings",
-    shadow: "rust_server_settings_shadow",
+    live: Flag::off("rust_server_settings").per_server(),
+    shadow: Flag::off("rust_server_settings_shadow").per_server(),
 };
-pub static GROUPS: [&Group; 1] = [&SERVER_SETTINGS];
+/// For everybody or for nobody: two of the three do not say for which server.
+pub static CONFIG_READS: Group = Group {
+    live: Flag::off("rust_config_reads"),
+    shadow: Flag::off("rust_config_reads_shadow"),
+};
+pub static GROUPS: [&Group; 2] = [&SERVER_SETTINGS, &CONFIG_READS];
 
 pub struct Route {
     /// Method and template: the metrics label, and what `pqp-server routes`
@@ -50,7 +59,7 @@ macro_rules! route {
     };
 }
 
-pub static ROUTES: [Route; 3] = [
+pub static ROUTES: [Route; 6] = [
     route!(
         "GET",
         "/api/servers/:serverId/roles",
@@ -69,6 +78,14 @@ pub static ROUTES: [Route; 3] = [
         SERVER_SETTINGS,
         Handler::Bans
     ),
+    route!("GET", "/api/fun/config", CONFIG_READS, Handler::Fun),
+    route!(
+        "GET",
+        "/api/onboarding/config",
+        CONFIG_READS,
+        Handler::Onboarding
+    ),
+    route!("GET", "/api/voice/config", CONFIG_READS, Handler::Voice),
 ];
 
 /// Every statement this build can run, checked against the schema at boot.
@@ -78,6 +95,7 @@ pub fn statements() -> Vec<&'static Statement> {
             server_admin::ROLES.statement,
             server_admin::INVITES.statement,
             server_admin::BANS.statement,
+            &accounts::ACCOUNT,
         ][..],
         &bus::STATEMENTS[..],
         &flags::STATEMENTS[..],
@@ -153,6 +171,9 @@ mod tests {
         assert!(find("GET", &format!("{path}/")).is_none());
         assert!(find("GET", &format!("{path}/{ID}")).is_none());
         assert!(find("GET", "/api/servers//roles").is_none());
+        assert!(find("GET", "/api/voice/config").is_some());
+        assert!(find("HEAD", "/api/voice/config").is_none());
+        assert!(find("GET", "/api/voice/backend").is_none());
     }
 
     #[test]

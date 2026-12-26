@@ -294,7 +294,14 @@ check "another version answering: warns" grep -q 'does not report version abc' "
 check "compose.yaml keeps api-rust behind its profile" \
   bash -c "sed -n '/^  api-rust:/,/^  caddy:/p' '$HERE/compose.yaml' | grep -A1 'profiles:' | grep -q -- '- rust'"
 check "the Caddyfile does not switch the Rust routes on by itself" \
-  bash -c "! grep -qE '^[[:space:]]*import rust_server_settings' '$HERE/Caddyfile'"
+  bash -c "! grep -qE '^[[:space:]]*import rust_' '$HERE/Caddyfile'"
+rust_snippet() { # rust_snippet <name>: without comments, the group's own name and paths
+  sed -n "/^($1) {/,/^}/p" "$HERE/Caddyfile" | grep -v '^[[:space:]]*#' |
+    sed -e "s/$1/GROUP/g" -e 's/path_regexp .*/path_regexp PATHS/'
+}
+check "every group that is moving to Rust is proxied alike" \
+  test -n "$(rust_snippet rust_config_reads)" -a \
+  "$(rust_snippet rust_server_settings)" = "$(rust_snippet rust_config_reads)"
 
 echo
 if ((fails)); then

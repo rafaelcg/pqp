@@ -4,7 +4,9 @@
 //! (`NODE_UPSTREAMS`). The plan, the order and what each step has to prove:
 //! `docs/plans/RUST_BACKEND.md`.
 
+mod accounts;
 mod app;
+mod config_reads;
 mod forward;
 mod gate;
 mod identity;
@@ -28,8 +30,11 @@ use tokio::net::TcpListener;
 
 use crate::app::App;
 
-/// The one topic anything here acts on. `FLAGS_BUS_TOPIC` in Node.
+/// The topics anything here acts on: `FLAGS_BUS_TOPIC` and `AUTH_EVICT_TOPIC`
+/// in Node. `auth.invalidateUser` is about names and pictures, which are not
+/// remembered here.
 const FLAGS_CHANGED: &str = "flags.changed";
+const ACCOUNT_GONE: &str = "auth.evictUser";
 
 fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
@@ -110,12 +115,19 @@ async fn serve() -> Result<(), String> {
     if app.config.bus_enabled {
         let app = app.clone();
         tokio::spawn(async move {
-            let changed = |frame: Frame| {
-                if frame.topic == FLAGS_CHANGED {
-                    app.flags.refresh();
+            let changed = |frame: Frame| match frame.topic.as_str() {
+                FLAGS_CHANGED => app.flags.refresh(),
+                ACCOUNT_GONE => {
+                    if let Some(clerk_id) = frame.data["clerkId"].as_str() {
+                        app.accounts.forget(clerk_id);
+                    }
                 }
+                _ => {}
             };
-            let resumed = || app.flags.refresh();
+            let resumed = || {
+                app.flags.refresh();
+                app.accounts.forget_everybody();
+            };
             app.bus.listen(app.db.clone(), resumed, changed).await;
         });
     }
@@ -127,6 +139,7 @@ async fn serve() -> Result<(), String> {
                 ticks.tick().await;
                 app.pool_health.sample(Instant::now(), app.db.stats());
                 app.db.close_idle();
+                app.accounts.sweep(Instant::now());
             }
         }
     });

@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 chrono = { version = "0.4.46", default-features = false }
+form_urlencoded = "1.2"
 hyper = { version = "1.12.0", default-features = false, features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1.21", default-features = false, features = ["server-graceful", "tokio"] }
 pqp-platform = { path = "../../crates/pqp-platform" }

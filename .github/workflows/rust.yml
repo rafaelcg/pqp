@@ -106,6 +106,8 @@ jobs:
           mkdir "$box/caddy/rust"
           echo 'import rust_server_settings' > "$box/caddy/rust/server-settings.caddy"
           validate
+          echo 'import rust_config_reads' > "$box/caddy/rust/config-reads.caddy"
+          validate
           printf 'APP_IMAGE_TAG=x\nDATABASE_URL=postgres://u:p@h/d\nJAM_SITE_ORIGIN=" "\n' > "$box/.env"
           cd "$box"
           # Off: the service is not there to be started. On: it gets what

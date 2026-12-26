@@ -5,13 +5,14 @@
 //! no database can still run the suite; CI sets it and `REQUIRE_TEST_DATABASE`,
 //! which turns the skip into a failure.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use pqp_platform::breaker::Breaker;
 use pqp_platform::config::{Database, Secret};
 use pqp_platform::db::{Db, DbError, Statement};
-use pqp_platform::flags::Flags;
+use pqp_platform::flags::{Flag, Flags};
 use tokio_postgres::types::Type;
 
 fn database(pool_max: usize, query_timeout: Option<Duration>) -> Option<Db> {
@@ -227,6 +228,7 @@ async fn a_reply_that_never_comes_costs_the_connection_and_not_the_pool() {
 #[tokio::test]
 async fn a_flag_arrives_while_every_pooled_connection_is_stuck() {
     const KEY: &str = "rust_test";
+    const FLAG: Flag = Flag::off(KEY);
     const SCHEMA: &str = "pqp_flags_test";
     let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
         return;
@@ -257,9 +259,9 @@ async fn a_flag_arrives_while_every_pooled_connection_is_stuck() {
     ))
     .await;
     // Longer than the test: only the news can be what brings the change.
-    let flags = Arc::new(Flags::new(&[KEY], Duration::from_secs(600), |_| None));
+    let flags = Arc::new(Flags::new(&[FLAG], Duration::from_secs(600), |_| None));
     flags.load(&db).await.unwrap();
-    assert!(flags.is_on(KEY, None));
+    assert!(flags.is_on(&FLAG, None));
     let watching = tokio::spawn({
         let (flags, db) = (flags.clone(), db.clone());
         async move { flags.watch(&db).await }
@@ -288,10 +290,10 @@ async fn a_flag_arrives_while_every_pooled_connection_is_stuck() {
     switch.batch_execute(off).await.unwrap();
     flags.refresh();
     let started = Instant::now();
-    while flags.is_on(KEY, None) && started.elapsed() < Duration::from_secs(4) {
+    while flags.is_on(&FLAG, None) && started.elapsed() < Duration::from_secs(4) {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    let (arrived, took) = (!flags.is_on(KEY, None), started.elapsed());
+    let (arrived, took) = (!flags.is_on(&FLAG, None), started.elapsed());
     let still_stuck = db.stats().in_use;
     watching.abort();
     change(&format!("ROLLBACK; DROP SCHEMA {SCHEMA} CASCADE")).await;
@@ -376,4 +378,24 @@ async fn a_deadline_covers_the_wait_and_stops_the_statement() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(running().await, 0, "Postgres is still at it");
     assert_eq!(db.stats().in_use, 0);
+}
+
+/// Or a trickle of queries keeps everything a burst has opened in use, and
+/// `close_idle` never finds anything to close.
+#[tokio::test]
+async fn after_a_burst_one_connection_does_the_work_and_the_others_rest() {
+    static WHO: Statement = Statement {
+        name: "who",
+        sql: "SELECT pg_backend_pid() FROM pg_sleep(0.1)",
+        params: &[],
+    };
+    let Some(db) = database(4, None) else { return };
+    let ask = async || -> i32 { db.query(&WHO, &[]).await.unwrap()[0].get(0) };
+    let (a, b, c, d) = tokio::join!(ask(), ask(), ask(), ask());
+    assert_eq!(HashSet::from([a, b, c, d]).len(), 4, "a burst opens four");
+    let mut after = HashSet::new();
+    for _ in 0..8 {
+        after.insert(ask().await);
+    }
+    assert_eq!(after.len(), 1);
 }

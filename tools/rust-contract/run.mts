@@ -22,7 +22,9 @@
  * (real signed tokens, several people, Clerk's keys, CORS list, rate limits), `outage` (Postgres cut off, then
  * silent, and given back), `proxy` (behind the real Caddyfile, needs `caddy`
  * on the PATH: a slow Node, a stuck or missing database, a hanging Rust), `drain`
- * (SIGTERM). `--only open,strict` picks some.
+ * (SIGTERM). `config`, `config-switch` and `config-proxy` are the second group
+ * (`config.mts`). `--only open,strict` picks some, `--group settings` or
+ * `--group config` those of one group.
  *
  * To see it fail on purpose: `node tools/rust-contract/mutants.mts`.
  */
@@ -43,6 +45,7 @@ import {
   type Case,
 } from "./cases.mts";
 import { CLERK_SECRET, mint, startClerk } from "./clerk.mts";
+import { configProxy, configs, configSwitch } from "./config.mts";
 import {
   blankedDotenv,
   freePort,
@@ -65,8 +68,17 @@ import { build, buildChanging, CAST, EMPTY_SERVER, NO_SERVER, SERVER, type Perso
 const HERE = dirname(fileURLToPath(import.meta.url));
 const { Client } = createRequire(join(REPO, "server/package.json"))("pg") as typeof import("pg");
 
-const flag = process.argv.indexOf("--only");
-const PHASES = flag > 0 ? process.argv[flag + 1]!.split(",") : ["open", "forward", "reuse", "switch", "changed", "strict", "outage", "proxy", "drain"];
+const GROUPS: Record<string, string[]> = {
+  settings: ["open", "forward", "reuse", "switch", "changed", "strict", "outage", "proxy", "drain"],
+  config: ["config", "config-switch", "config-proxy"],
+};
+const option = (name: string) => {
+  const at = process.argv.indexOf(name);
+  return at > 0 ? process.argv[at + 1]! : null;
+};
+const GROUP = option("--group");
+if (GROUP !== null && !GROUPS[GROUP]) throw new Error(`which group? ${Object.keys(GROUPS).join(", ")}`);
+const PHASES = option("--only")?.split(",") ?? (GROUP ? GROUPS[GROUP]! : Object.values(GROUPS).flat());
 const VERBOSE = process.argv.includes("--verbose");
 
 if (!process.env.HARNESS_PG_URL) {
@@ -337,6 +349,9 @@ async function switches(url: string, clerkUrl: string, db: import("pg").Client):
     CLUSTER_BUS: "postgres",
     // Ten minutes, so that only the bus can be what brought a change here.
     FEATURE_FLAGS_TTL_MS: "600000",
+    // Node is asked twice for each case here, once by way of Rust, all from one
+    // address, which ran out on a quick machine. `strict` compares the limits.
+    RATE_LIMIT_ANON_CAPACITY: "100000",
   };
   const pair = await startPair(url, clerkUrl, { ...shared, ADMIN_METRICS_TOKEN: token }, (node) => ({
     NODE_UPSTREAMS: `127.0.0.1:${node.port}`,
@@ -796,7 +811,11 @@ try {
   await stop(first);
   await build(db, ids);
 
+  const tools = { url, clerkUrl: clerk.url, db, ids, environment, startNode, startPair, stop, record, differences, closers };
   const phases: Record<string, () => Promise<void>> = {
+    config: () => configs(tools),
+    "config-switch": () => configSwitch(tools),
+    "config-proxy": () => configProxy(tools),
     open: () => open(url, clerk.url),
     forward: () => forward(url, clerk.url),
     reuse: () => reuse(url),
@@ -823,8 +842,12 @@ try {
     console.log(`${phase}: ${compared - before} compared`);
   }
 
-  if (PHASES.includes("open")) {
-    const served = execFileSync(RUST_BIN, ["routes"], { encoding: "utf8" }).trim().split("\n");
+  const evidence = (route: string) => (route.endsWith("/config") ? "config" : "open");
+  if (PHASES.includes("open") || PHASES.includes("config")) {
+    const served = execFileSync(RUST_BIN, ["routes"], { encoding: "utf8" })
+      .trim()
+      .split("\n")
+      .filter((route) => PHASES.includes(evidence(route)));
     for (const route of served) {
       const seen = proven.get(route);
       if (!seen?.ok || !seen.refused) {
