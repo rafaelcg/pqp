@@ -22,6 +22,7 @@ import {
   mayGoOnAir,
   Permission,
   callDeclinedMessageSchema,
+  callRingStateMessageSchema,
   callIncomingMessageSchema,
   callRingCancelledMessageSchema,
   voiceClientMessageSchema,
@@ -37,6 +38,7 @@ import {
   type VoiceRoomTransport,
   type LiveHlsStream,
   type VoiceSignalingMessage,
+  type CallRingStateMessage,
   liveHlsStreamSchema,
   voiceAudienceChangeSchema,
   type SpeakReason,
@@ -66,7 +68,7 @@ import {
 } from "../voice/call-metrics.js";
 import { sharedRateLimit } from "../lib/cluster-rate-limit.js";
 import { createRateLimiter } from "../lib/rate-limit.js";
-import { listBlockersOf } from "../services/blocks.js";
+import { listBlockedAmong, listBlockersOf } from "../services/blocks.js";
 import { recordActivationStep } from "../services/activation.js";
 import {
   isDmSendBlocked,
@@ -224,6 +226,7 @@ import {
   isVoiceServerMuted as isVoiceServerMutedInRegistry,
   listVoicePeersForUser,
   listVoicePeersInRoom,
+  listVoiceSeatsOfUsers,
   listVoiceRoomOccupancy,
   listVoiceRoster,
   listVoiceRosters,
@@ -5776,6 +5779,7 @@ async function sendRoster(voiceChannelId: string): Promise<void> {
       } satisfies VoiceRoomFrame);
     }
   }
+  noteSeatsChangedForRings(events);
 }
 
 /**
@@ -10126,6 +10130,19 @@ interface ConversationRing {
   anyoneAnswered: boolean;
   timer: ReturnType<typeof setTimeout>;
   emptyRoomTimer: ReturnType<typeof setTimeout> | null;
+  /**
+   * What the caller is told about this ring (`call-ring-state`), or null when
+   * the `call_ring_state` flag was off as it started. Fixed for the ring's
+   * life: a caller who was told it started has to be told it ended.
+   */
+  told: {
+    /** Who the last frame said is in another call. */
+    busy: ReadonlySet<string>;
+    /** The seats the last review saw, so an unrelated departure costs nothing. */
+    seats: ReadonlySet<string>;
+    reviewing: boolean;
+    again: boolean;
+  } | null;
 }
 
 const conversationRings = new Map<string, ConversationRing>();
@@ -10151,6 +10168,191 @@ const ringLimiter = createRateLimiter({
   capacity: RING_BUDGET.capacity,
   refillPerSecond: RING_BUDGET.refillPerSecond,
 });
+
+/** Tell the caller, on every device and machine, where their ring stands. */
+function tellCaller(
+  ring: ConversationRing,
+  ended?: NonNullable<CallRingStateMessage["reason"]>,
+): void {
+  if (!ring.told) {
+    return;
+  }
+  fanToUserSockets(new Set([ring.caller.id]), ringStateFrame(ring, ended));
+}
+
+function ringStateFrame(
+  ring: ConversationRing,
+  ended?: NonNullable<CallRingStateMessage["reason"]>,
+): CallRingStateMessage {
+  return {
+    type: "call-ring-state",
+    conversationId: ring.conversationId,
+    state: ended ? "ended" : "ringing",
+    busyUserIds: ended ? [] : [...(ring.told?.busy ?? [])],
+    ...(ended ? { reason: ended } : {}),
+  };
+}
+
+/** Replace the list, and say it only if it changed. */
+function setRingBusy(ring: ConversationRing, busy: ReadonlySet<string>): void {
+  const told = ring.told;
+  if (
+    !told ||
+    (busy.size === told.busy.size && [...busy].every((id) => told.busy.has(id)))
+  ) {
+    return;
+  }
+  told.busy = busy;
+  tellCaller(ring);
+}
+
+/**
+ * Who, of the people this ring is ringing, the caller may be told is in
+ * another call.
+ *
+ * TWO RULES, AND THE SECOND ONE IS WHY THIS IS NOT ONE LINE.
+ *
+ * Another call is any seat in a room that is not this call and that the caller
+ * is not sitting in as well.
+ *
+ * The caller hears of it only if pqp already shows it to them: the same
+ * predicate that decides whose sidebar lists the room (`accessibleChannelIds`,
+ * so a private call only for its own participants), and never for somebody
+ * invisible, on do-not-disturb, or with a block either way. Those are left out
+ * in silence. The ring has already gone out by the time this runs and nothing
+ * waits for it, so a person left out costs the caller no frame and no delay,
+ * and any failure in here is silence too.
+ *
+ * With the registry off this machine's seats are all there is to know; a seat
+ * on another one is simply not reported.
+ */
+async function findRingBusy(ring: ConversationRing): Promise<Set<string>> {
+  const callerId = ring.caller.id;
+  const tellable = (id: string) => {
+    const status = resolveStatus(id);
+    return ring.rung.has(id) && status !== "dnd" && status !== "offline";
+  };
+  const asked = [...ring.rung].filter(tellable);
+  if (asked.length === 0) {
+    return new Set();
+  }
+  const people = new Set([callerId, ...asked]);
+  const seats = registryOn()
+    ? await listVoiceSeatsOfUsers([...people])
+    : [...peers.values()]
+        .filter((peer) => people.has(peer.userId))
+        .map((peer) => ({
+          peerId: peer.id,
+          userId: peer.userId,
+          channelId: peer.voiceChannelId,
+        }));
+  if (ring.told) {
+    ring.told.seats = new Set(seats.map((seat) => seat.peerId));
+  }
+  const callersRooms = new Set(
+    seats.filter((s) => s.userId === callerId).map((s) => s.channelId),
+  );
+  const elsewhere = seats.filter(
+    (seat) =>
+      seat.userId !== callerId &&
+      seat.channelId !== ring.conversationId &&
+      !callersRooms.has(seat.channelId),
+  );
+  if (elsewhere.length === 0) {
+    return new Set();
+  }
+  const ids = [...new Set(elsewhere.map((seat) => seat.userId))];
+  const [visible, blockers, blocked] = await Promise.all([
+    accessibleChannelIds(
+      [...new Set(elsewhere.map((seat) => seat.channelId))],
+      callerId,
+    ),
+    listBlockersOf(callerId),
+    listBlockedAmong(callerId, ids),
+  ]);
+  return new Set(
+    elsewhere
+      .filter((seat) => visible.has(seat.channelId))
+      .map((seat) => seat.userId)
+      // Asked again: the reads above took time, and somebody may have answered
+      // or gone invisible meanwhile.
+      .filter((id) => tellable(id) && !blockers.has(id) && !blocked.has(id)),
+  );
+}
+
+/** One review at a time per ring; a change that lands during one runs another. */
+async function reviewRingBusy(ring: ConversationRing): Promise<void> {
+  const told = ring.told;
+  if (!told) {
+    return;
+  }
+  if (told.reviewing) {
+    told.again = true;
+    return;
+  }
+  told.reviewing = true;
+  try {
+    do {
+      told.again = false;
+      let busy = new Set<string>();
+      if (isEnabled("call_ring_state")) {
+        try {
+          busy = await findRingBusy(ring);
+        } catch (error) {
+          logEvent("voice.ringBusyFailed", {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      if (conversationRings.get(ring.conversationId) !== ring) {
+        return;
+      }
+      if (!told.again) {
+        setRingBusy(ring, busy);
+      }
+    } while (told.again);
+  } finally {
+    told.reviewing = false;
+  }
+}
+
+/**
+ * Seats changed in some room, here or on another machine: look again at the
+ * rings it can matter to. Runs where the roster change is announced, after the
+ * rows it describes have landed, so the review reads the new state and the
+ * caller learns nothing before the roster says it. Costs a map-size check when
+ * nobody is ringing, and no query for a seat that is not one of the people in
+ * a ring.
+ */
+function noteSeatsChangedForRings(events: readonly VoiceRoomEvent[]): void {
+  if (conversationRings.size === 0) {
+    return;
+  }
+  for (const ring of conversationRings.values()) {
+    const told = ring.told;
+    if (!told) {
+      continue;
+    }
+    const concerns = events.some((event) => {
+      switch (event.kind) {
+        case "joined":
+          return (
+            ring.rung.has(event.peer.userId) ||
+            ring.caller.id === event.peer.userId
+          );
+        case "left":
+          return told.reviewing || told.seats.has(event.peerId);
+        case "roster":
+          return told.reviewing || told.seats.size > 0;
+        case "updated":
+          return false;
+      }
+    });
+    if (concerns) {
+      void reviewRingBusy(ring);
+    }
+  }
+}
 
 /** Test hook: forget every active ring and its timers. */
 export function resetConversationCalls(): void {
@@ -10259,7 +10461,13 @@ async function handleCallRing(
   }
   // One ring per call. A second `call-ring` while one is live would re-buzz
   // people who already ignored it.
-  if (conversationRings.has(conversationId)) {
+  const live = conversationRings.get(conversationId);
+  if (live) {
+    // The caller again, from a page that reloaded or came back: it has no
+    // memory of this ring, so say where it stands.
+    if (live.told && live.caller.id === user.id) {
+      send(socket, ringStateFrame(live));
+    }
     return;
   }
 
@@ -10349,6 +10557,9 @@ async function handleCallRing(
       void endConversationRing(conversationId, "timeout");
     }, CALL_RING_TIMEOUT_MS),
     emptyRoomTimer: null,
+    told: isEnabled("call_ring_state")
+      ? { busy: new Set(), seats: new Set(), reviewing: false, again: false }
+      : null,
   };
   conversationRings.set(conversationId, ring);
   noteRingStarted(ring.kind);
@@ -10385,6 +10596,10 @@ async function handleCallRing(
     rungUserIds: [...rung],
     callerName: user.display_name,
   });
+
+  // Last, and never waited for: the ring above is the same for everybody.
+  tellCaller(ring);
+  void reviewRingBusy(ring);
 }
 
 /**
@@ -10437,6 +10652,9 @@ function answerRing(conversationId: string, userId: string): boolean {
   });
   if (ring.pending.size === 0) {
     clearRing(ring);
+    tellCaller(ring, "answered");
+  } else {
+    dropRingBusy(ring, userId);
   }
   return true;
 }
@@ -10454,6 +10672,13 @@ function handleCallDecline(user: DbUser, conversationId: string) {
       conversationId,
       userId: user.id,
     } satisfies VoiceCallFrame);
+  }
+}
+
+/** They answered or declined: no longer somebody the caller is waiting for. */
+function dropRingBusy(ring: ConversationRing, userId: string): void {
+  if (ring.told?.busy.has(userId)) {
+    setRingBusy(ring, new Set([...ring.told.busy].filter((id) => id !== userId)));
   }
 }
 
@@ -10492,10 +10717,13 @@ function declineRing(conversationId: string, userId: string): boolean {
   if (ring.pending.size === 0) {
     if (ring.anyoneAnswered) {
       clearRing(ring);
+      tellCaller(ring, "answered");
     } else {
       // Everyone said no: the ring is over and the record is a missed call.
-      void endConversationRing(conversationId, "cancelled");
+      void endConversationRing(conversationId, "cancelled", "declined");
     }
+  } else {
+    dropRingBusy(ring, userId);
   }
   return true;
 }
@@ -10621,6 +10849,8 @@ function clearRing(ring: ConversationRing) {
 async function endConversationRing(
   conversationId: string,
   reason: "timeout" | "cancelled",
+  /** What the caller hears, when it is not what the callees do. */
+  toCaller: NonNullable<CallRingStateMessage["reason"]> = reason,
 ): Promise<void> {
   const ring = conversationRings.get(conversationId);
   if (!ring) {
@@ -10632,6 +10862,7 @@ async function endConversationRing(
     conversationId,
     reason,
   });
+  tellCaller(ring, toCaller);
   logEvent("voice.callEnded", {
     conversationId,
     reason,
@@ -13022,8 +13253,8 @@ type VoiceMusicFrame = z.infer<typeof voiceMusicFrameSchema>;
 
 /**
  * `voice.call` (M4, plan section 5.5). Two directions on one topic. From the
- * ring's owner outwards: `deliver` (a `call-incoming` or a
- * `call-ring-cancelled`, addressed by user id, to whichever sockets those
+ * ring's owner outwards: `deliver` (a `call-incoming`, a
+ * `call-ring-cancelled` or the caller's `call-ring-state`, addressed by user id, to whichever sockets those
  * people hold here) and `room` (a `call-declined` to the call's peers
  * here). Towards the owner: `decline` and `answered`, which this instance
  * handles only when it holds the ring, and ignores otherwise. Only the
@@ -13038,6 +13269,7 @@ type VoiceMusicFrame = z.infer<typeof voiceMusicFrameSchema>;
 const voiceCallDeliverySchema = z.union([
   callIncomingMessageSchema,
   callRingCancelledMessageSchema,
+  callRingStateMessageSchema,
 ]);
 type VoiceCallDelivery = z.infer<typeof voiceCallDeliverySchema>;
 
@@ -13491,6 +13723,7 @@ subscribeToCluster(VOICE_ROOM_TOPIC, (data) => {
       peer: frame.peer,
     });
   }
+  noteSeatsChangedForRings([frame]);
   // Rows are truth: the roster is rebuilt from `voice_peers`, not from the
   // frame, and `null` keeps this instance from publishing in turn.
   void broadcastRoster(frame.channelId, null);
