@@ -407,14 +407,9 @@ async function databaseCost(admin: import("pg").Client, seat: "node" | "rust"): 
   };
   const [asked, before] = [await statements(), await family(pgPid)];
   const others = await watchOthers();
-  let count = 0;
-  // In stretches: Node hangs up on a connection that has not asked anything in
-  // a minute, and at this rate some never get to.
-  for (let left = WINDOW_MS; left > 0; left -= 10_000) {
-    const got = await drive({ ...load, rate: 1_000, ms: Math.min(left, 10_000) });
-    count += got.took.length;
-    if (got.wrong > WRONG_UNDER_LOAD) problems.push(`${seat}, the database's part: ${got.wrong} wrong answers, first: ${got.firstWrong}`);
-  }
+  const got = await drive({ ...load, rate: 1_000, ms: WINDOW_MS });
+  const count = got.took.length;
+  if (got.wrong > WRONG_UNDER_LOAD) problems.push(`${seat}, the database's part: ${got.wrong} wrong answers, first: ${got.firstWrong}`);
   const after = await family(pgPid);
   const made = [...(await statements())].map(([query, calls]) => ({ query, calls: calls - (asked.get(query) ?? 0) }));
   const busy = await others();
