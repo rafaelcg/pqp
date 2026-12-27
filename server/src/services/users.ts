@@ -1543,22 +1543,28 @@ export async function listUnread(serverId: string, userId: string) {
          ) hit
         WHERE mm.user_id = $2
      )
-     SELECT c.id AS channel_id,
-            COUNT(m.id)::text AS count,
-            COUNT(DISTINCT CASE
-              WHEN mm.user_id IS NOT NULL OR m.mention_everyone THEN m.id
-            END)::text AS mentions
+     SELECT c.id AS channel_id, unread.count, unread.mentions
      FROM channels c
      JOIN server_members sm ON sm.server_id = c.server_id AND sm.user_id = $2
      LEFT JOIN channel_reads cr
        ON cr.channel_id = c.id AND cr.user_id = $2
-     LEFT JOIN messages m
-       ON m.channel_id = c.id
-      AND m.author_id <> $2
-      AND m.created_at > COALESCE(cr.last_read_at, TIMESTAMPTZ '-infinity')
-      AND ${notBlockedSql("$2", "m.author_id")}
-     LEFT JOIN message_mentions mm
-       ON mm.message_id = m.id AND mm.user_id = $2
+     -- Counted one channel at a time, from that channel's own cursor, so the
+     -- index on (channel_id, created_at) does the skipping. Written as a plain
+     -- join, the planner read every message in the database for a large
+     -- account. The aggregate always returns one row, zeros included.
+     CROSS JOIN LATERAL (
+       SELECT COUNT(m.id)::text AS count,
+              COUNT(DISTINCT CASE
+                WHEN mm.user_id IS NOT NULL OR m.mention_everyone THEN m.id
+              END)::text AS mentions
+         FROM messages m
+         LEFT JOIN message_mentions mm
+           ON mm.message_id = m.id AND mm.user_id = $2
+        WHERE m.channel_id = c.id
+          AND m.author_id <> $2
+          AND m.created_at > COALESCE(cr.last_read_at, TIMESTAMPTZ '-infinity')
+          AND ${notBlockedSql("$2", "m.author_id")}
+     ) unread
      WHERE c.server_id = $1
        AND c.type <> 'forum'
        -- Not a forum post. Written against the parent rather than as a probe
@@ -1575,7 +1581,6 @@ export async function listUnread(serverId: string, userId: string) {
          )
        )
        AND ${channelVisibleSql("$2")}
-     GROUP BY c.id
 
      UNION ALL
 
