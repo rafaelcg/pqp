@@ -802,11 +802,13 @@ struct ChatView: View {
 
     /// The one `MessageRowActions` of this screen, pointed at what it does now.
     private var boundRowActions: MessageRowActions {
+        // No closure here may capture `self`: the object is held in this view's
+        // state, so that would keep the screen's model alive for good.
         rowActions.toggleReaction = { [model] emoji, message in
             Task { await model.toggleReaction(emoji, on: message) }
         }
-        rowActions.openThread = { openedThread = $0 }
-        rowActions.openProfile = { profileSubject = $0 }
+        rowActions.openThread = { [thread = $openedThread] in thread.wrappedValue = $0 }
+        rowActions.openProfile = { [profile = $profileSubject] in profile.wrappedValue = $0 }
         return rowActions
     }
 
