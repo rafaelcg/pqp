@@ -267,6 +267,81 @@ describeDb("GET /api/servers/:id/members/status", () => {
     expect(left.roster).toBe(before.roster);
   });
 
+  it("answers the same bytes whether or not the full list was read first", async () => {
+    // Names out of join order, a nickname, an empty one and a character: the
+    // keys of `statuses` are written in member list order, so both reads have
+    // to sort the same way.
+    await getPool().query(
+      `UPDATE server_members SET nickname = 'aaa' WHERE server_id = $1 AND user_id = $2`,
+      [serverId, online.id],
+    );
+    await getPool().query(
+      `UPDATE server_members SET nickname = '' WHERE server_id = $1 AND user_id = $2`,
+      [serverId, away.id],
+    );
+    await getPool().query(`UPDATE users SET is_character = TRUE WHERE id = $1`, [
+      offline.id,
+    ]);
+    await invalidateServerMemberList(serverId);
+    const path = `/api/servers/${serverId}/members/status`;
+
+    const cold = await call<StatusRoster>(owner, "GET", path);
+    const full = await call<FullRoster>(owner, "GET", `/api/servers/${serverId}/members`);
+    const warm = await call<StatusRoster>(owner, "GET", path);
+
+    expect(JSON.stringify(warm.body)).toBe(JSON.stringify(cold.body));
+    expect(cold.body.roster).toBe(full.body.roster);
+    expect(cold.body.count).toBe(full.body.members.length);
+    expect(Object.keys(cold.body.statuses)).toEqual(
+      full.body.members.filter((m) => m.status !== "offline").map((m) => m.id),
+    );
+  });
+
+  it("keeps member list order on a list too big to cache", async () => {
+    await getPool().query(
+      `WITH added AS (
+         INSERT INTO users (clerk_id, display_name, username, discriminator)
+         SELECT 'clerk_bulk_' || i, 'bulk ' || i, 'bulk' || i, '0001'
+           FROM generate_series(1, 2000) i
+         RETURNING id
+       )
+       INSERT INTO server_members (server_id, user_id, role)
+       SELECT $1, id, 'member' FROM added`,
+      [serverId],
+    );
+    // Sorts first by nickname, so the key order below cannot be join order.
+    await getPool().query(
+      `UPDATE server_members SET nickname = '000' WHERE server_id = $1 AND user_id = $2`,
+      [serverId, away.id],
+    );
+    await invalidateServerMemberList(serverId);
+
+    const full = await call<FullRoster>(owner, "GET", `/api/servers/${serverId}/members`);
+    const lean = await call<StatusRoster>(
+      owner,
+      "GET",
+      `/api/servers/${serverId}/members/status`,
+    );
+    expect(lean.body.count).toBe(full.body.members.length);
+    expect(lean.body.count).toBeGreaterThan(2000);
+    expect(lean.body.roster).toBe(full.body.roster);
+    expect(Object.entries(lean.body.statuses)).toEqual(
+      full.body.members
+        .filter((m) => m.status !== "offline")
+        .map((m) => [m.id, m.status]),
+    );
+  });
+
+  it("does not answer an outsider from the read another member's poll shared", async () => {
+    const path = `/api/servers/${serverId}/members/status`;
+    const [member, refused] = [
+      await call(owner, "GET", path),
+      await call(outsider, "GET", path),
+    ];
+    expect(member.status).toBe(200);
+    expect(refused.status).toBe(404);
+  });
+
   it("is refused to somebody outside the server, like /members", async () => {
     const full = await call(outsider, "GET", `/api/servers/${serverId}/members`);
     const lean = await call(outsider, "GET", `/api/servers/${serverId}/members/status`);
