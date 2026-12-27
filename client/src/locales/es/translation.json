@@ -1411,7 +1411,7 @@
   "callInvite.body": "Tu micrófono solo se abre cuando entras.",
   "callInvite.titleEmpty": "Te invitaron a esta llamada",
   "callInvite.bodyEmpty": "Entra y espera a los demás. Tu micrófono solo se abre cuando entras.",
-  "callInvite.dialog": "Quien lo abra llega a la llamada {channel}.",
+  "callInvite.dialog": "Quien lo abra llega directo a la llamada {channel} y entra con un toque.",
   "invite.create.eyebrow": "Invitar gente",
   "invite.create.description": "Cualquiera con el enlace puede entrar hasta que caduque o lo revoques.",
   "invite.create.serverFallback": "Comunidad",

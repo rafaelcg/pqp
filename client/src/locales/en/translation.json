@@ -1410,7 +1410,7 @@
   "callInvite.body": "Your mic only opens once you join.",
   "callInvite.titleEmpty": "You were invited to this call",
   "callInvite.bodyEmpty": "Join and wait for the others. Your mic only opens once you join.",
-  "callInvite.dialog": "Whoever opens it lands on the {channel} call.",
+  "callInvite.dialog": "Whoever opens it lands at the {channel} call and joins with one tap.",
   "invite.create.eyebrow": "Invite people",
   "invite.create.description": "Anyone with the link can join until it expires or you revoke it.",
   "invite.create.serverFallback": "Community",
