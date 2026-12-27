@@ -256,6 +256,9 @@ export async function searchMessages(
     filterClauses.push(`AND m.created_at < ${localMidnight(filters.until)}`);
   }
 
+  // The match repeats `pqp_search_query($3)` instead of using `q.query`: a
+  // column of a CTE is unknown when Postgres plans, a call it can evaluate
+  // then, so it knows how common the words are.
   // `hits` is limited before the outer select runs, so ts_headline — which
   // re-parses the whole body — is only paid for the rows actually returned.
   const result = await getPool().query<SearchRow>(
@@ -280,7 +283,7 @@ export async function searchMessages(
        JOIN users u ON u.id = m.author_id
        JOIN server_members sm ON sm.server_id = c.server_id AND sm.user_id = $2
        WHERE c.server_id = $1
-         AND m.search_tsv @@ q.query
+         AND m.search_tsv @@ pqp_search_query($3)
          AND ${VISIBLE_CHANNEL}
          ${cursorClause}
          ${filterClauses.join("\n         ")}

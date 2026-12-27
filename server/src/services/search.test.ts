@@ -205,6 +205,14 @@ describeDb("message search in Portuguese", () => {
 
   // -------------------------------------------------------- known limits
 
+  it("matches with the parsed query for OR, and finds nothing for punctuation", async () => {
+    await seed("pizza hoje", "cerveja amanha", "nada disso");
+    expect((await find("pizza or cerveja")).sort()).toEqual(
+      ["cerveja amanha", "pizza hoje"],
+    );
+    expect(await find("!!!")).toEqual([]);
+  });
+
   it("does NOT fold the -l/-is plural, which is a documented gap", async () => {
     // "canal"/"canais", "papel"/"papéis". Disambiguating these needs the accent
     // the unaccented spellings do not carry — see schema.sql. Pinned so that
