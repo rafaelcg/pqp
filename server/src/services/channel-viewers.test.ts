@@ -25,7 +25,8 @@ const {
 } = await import("./servers.js");
 
 /** `channel_viewable`'s body. See the test that reads it. */
-const CHANNEL_VIEWABLE_SHA256 = "";
+const CHANNEL_VIEWABLE_SHA256 =
+  "cb3c1b83f9ba9b2529c32535755d366d34990d412a1f341e077fbe6fc7aa7b49";
 
 const ADMIN = 8;
 const VIEW = 64;
@@ -200,6 +201,21 @@ describeDb("channel audience parity with channel_viewable", () => {
         // A thread's own rows must not count: the parent's do.
         if (everyone) await addOverwrite(thread, "role", everyone, { allow: VIEW, deny: 0 });
       }
+    }
+
+    // A trigger forbids holding @everyone as a role. The function skips it
+    // there anyway, so the query has to as well.
+    await getPool().query(`ALTER TABLE member_roles DISABLE TRIGGER member_roles_reject_everyone`);
+    try {
+      await getPool().query(
+        `INSERT INTO member_roles (server_id, user_id, role_id)
+         SELECT sm.server_id, sm.user_id, r.id
+         FROM server_members sm
+         JOIN roles r ON r.server_id = sm.server_id AND r.is_everyone
+         ON CONFLICT DO NOTHING`,
+      );
+    } finally {
+      await getPool().query(`ALTER TABLE member_roles ENABLE TRIGGER member_roles_reject_everyone`);
     }
 
     // Not reachable through the app: a thread whose parent is in another server.
