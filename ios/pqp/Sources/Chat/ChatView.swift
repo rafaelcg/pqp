@@ -1571,7 +1571,7 @@ private struct MentionStrip: View {
     let candidates: [MentionCandidate]
     /// False for a forum post's reply.
     let offered: Bool
-    let loadCandidates: () async -> Void
+    let loadCandidates: @MainActor () async -> Void
     @Environment(SessionStore.self) private var session
 
     private var isTyping: Bool {
