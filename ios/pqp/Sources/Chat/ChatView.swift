@@ -2178,7 +2178,7 @@ struct AttachmentChip: View {
             .frame(maxWidth: 260, maxHeight: 260)
             .clipShape(RoundedRectangle(cornerRadius: Metrics.cornerRadiusSmall, style: .continuous))
         } else if let url = refreshedUrl ?? URL(string: attachment.url) {
-            AsyncImage(url: url) { phase in
+            CachedImage(key: attachment.id, url: url, maxEdge: 260) { phase in
                 switch phase {
                 case .success(let image):
                     image.resizable().scaledToFit()
