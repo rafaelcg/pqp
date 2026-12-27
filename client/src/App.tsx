@@ -524,8 +524,9 @@ import {
 } from "@/lib/boot-prefetch";
 import { readBootLanding, rememberBootLanding } from "@/lib/boot-landing";
 import {
-  EARLY_CATCH_UP_JITTER_MS,
-  startEarlyCatchUp,
+  GAP_READ_LIMIT,
+  LATE_READ_JITTER_MS,
+  startGapRead,
 } from "@/lib/early-history";
 import { jamHistoryState, type JamRouteMode } from "@/lib/jam-history";
 import {
@@ -4897,6 +4898,11 @@ function MainAppContent({
    * already, and a conversation is a channel. Resolving which channel exists is
    * the caller's job, and asking for one that does not simply loads nothing.
    */
+  const firstReadRef = useRef<{
+    channelId: string;
+    at: number;
+    page: ReturnType<typeof fetchMessages>;
+  } | null>(null);
   const openChannel = useCallback(
     async (channelId: string) => {
       const leaving = selectedChannelIdRef.current;
@@ -4939,9 +4945,12 @@ function MainAppContent({
       setJamRouteSong(null);
       setForumDroppedFiles(null);
 
+      const pageRead = fetchMessages(channelId);
+      // For the first `ready`: what was read before the socket existed.
+      firstReadRef.current = { channelId, at: Date.now(), page: pageRead };
       try {
         const [page, previousLastReadAt] = await Promise.all([
-          fetchMessages(channelId),
+          pageRead,
           readCursor,
         ]);
         if (selectedChannelIdRef.current !== channelId) {
@@ -5534,7 +5543,7 @@ function MainAppContent({
       );
     };
 
-    let cancelEarlyCatchUp: (() => void) | null = null;
+    let cancelGapRead: (() => void) | null = null;
 
     function getReconnectMessagesRefetchState(channelId: string) {
       let state = reconnectMessagesRefetchState.get(channelId);
@@ -6742,15 +6751,23 @@ function MainAppContent({
             // The channel on screen was read before this socket existed, and
             // its join is still in the queue.
             if (channelId && !isCommunityHomeChannelId(channelId)) {
-              cancelEarlyCatchUp = startEarlyCatchUp({
+              const first =
+                firstReadRef.current?.channelId === channelId
+                  ? firstReadRef.current
+                  : null;
+              cancelGapRead = startGapRead({
                 chat,
+                firstRead: first?.page ?? null,
+                firstReadAgeMs: first ? Date.now() - first.at : 0,
                 stillOpen: () =>
                   !cancelled && selectedChannelIdRef.current === channelId,
-                fetchPage: () => fetchMessages(channelId),
+                fetchAfter: (after) =>
+                  fetchMessages(channelId, { after, limit: GAP_READ_LIMIT }),
+                fetchPage: () =>
+                  fetchMessages(channelId, { limit: GAP_READ_LIMIT }),
                 beginLoad: () => historyLoads.quiet(channelId),
-                // A first read that failed is healed by this one.
                 onRead: () => clearHistoryFailed(channelId),
-                onCaughtUp: (arrived) => {
+                onArrived: (arrived) => {
                   // What the gap held is on screen now, so it is read like a
                   // live arrival.
                   for (const one of arrived) {
@@ -6760,7 +6777,7 @@ function MainAppContent({
                   }
                   refresh();
                 },
-                jitter: () => uniformJitterMs(0, EARLY_CATCH_UP_JITTER_MS),
+                jitter: () => uniformJitterMs(0, LATE_READ_JITTER_MS),
               });
             }
             // Messages saved before a reload or a quit go out on the first
@@ -6846,8 +6863,8 @@ function MainAppContent({
         });
 
         // Not waiting for the socket: the join this sends is queued until it is
-        // ready, and `onReady` reads the page again to close the gap. A socket
-        // that never connects still leaves the history on screen.
+        // ready, and `onReady` reads what came in since. A socket that never
+        // connects still leaves the history on screen.
         if (initialChannelId) {
           void openChannel(initialChannelId);
         }
@@ -6913,7 +6930,7 @@ function MainAppContent({
       cancelled = true;
       // Whatever the boot read ahead of the answer belongs to this session.
       clearBootPrefetch();
-      cancelEarlyCatchUp?.();
+      cancelGapRead?.();
       if (bootstrapTimer !== null) {
         clearTimeout(bootstrapTimer);
       }

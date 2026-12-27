@@ -1498,6 +1498,27 @@ export function createChatController(
     },
 
     /**
+     * Rows newer than the window, read after the join (`lib/early-history.ts`).
+     * Merged by position like any page; what is already held is left alone.
+     * Returns what was new.
+     */
+    appendNewer(page: Message[]): Message[] {
+      const held = new Set(messages.map((message) => message.id));
+      const added = page.filter((message) => !held.has(message.id));
+      if (added.length === 0) {
+        return added;
+      }
+      const settled = [
+        ...messages.filter((entry) => !isOptimistic(entry)),
+        ...added.map(toStoredMessage),
+      ].sort(byPosition);
+      messages = [...settled, ...messages.filter(isOptimistic)];
+      newestLoadedId = settled[settled.length - 1]!.id;
+      emit();
+      return added;
+    },
+
+    /**
      * A second read of the newest page, after the join (`lib/early-history.ts`).
      * `onScreen` is what the first read had put there: any of those rows the
      * page covers and no longer holds was deleted while nobody was listening.
