@@ -560,243 +560,37 @@ export const ServerRail = memo(function ServerRail({
         data-rail-list=""
         className="relative flex shrink-0 flex-col items-center gap-2"
       >
-      {servers.map((server, index) => {
-        const selected = selectedServerId === server.id;
-        const lifted = reorder.drag?.id === server.id ? reorder.drag : null;
-        const totals = serverUnread[server.id] ?? null;
-        const levels = serverNotificationControls(server.id, notifications);
-        const muted = levels.level === "none";
-        const isPublic = isServerPublic(server, communitiesEnabled);
-        const publicName = t("chrome.railPublicName", { name: server.name });
-        // The name stays the server's own (people and tests find the button by
-        // it); "Public" is its description, which a screen reader reads after.
-        const publicDescId = `${reorderHintId}-public-${server.id}`;
-        const { mentions, hasUnread, bauOnly, bauCue, bauCount } =
-          railServerIndicator({
-          totals,
-          bauUnread: serverBauUnread?.[server.id] ?? 0,
-          muted,
-        });
-
-        const items: ContextMenuItemDef[] = [
-          {
-            id: "invite",
-            label: t("chrome.invitePeople"),
-            icon: UserPlus,
-            onSelect: () => onInvite(server.id),
-          },
-          {
-            id: "members",
-            label: t("chrome.members"),
-            icon: Users,
-            onSelect: () => onOpenMembers(server.id),
-          },
-          {
-            id: "settings",
-            label: t("chrome.communitySettings"),
-            icon: Settings,
-            onSelect: () => onOpenSettings(server.id),
-          },
-        ];
-        // Only for a listed community: a private server is never chipped onto
-        // anybody's profile, so the switch would be a no-op there — and worse,
-        // it would imply that private servers ARE advertised by default.
-        if (offersProfileVisibility(server) && onToggleProfileVisibility) {
-          items.push({
-            id: "profile-visibility",
-            label: server.showOnProfile
-              ? t("communities.hideFromProfile")
-              : t("communities.showOnProfile"),
-            icon: server.showOnProfile ? EyeOff : Eye,
-            onSelect: () =>
-              onToggleProfileVisibility(server.id, !server.showOnProfile),
-          });
-        }
-        items.push(
-          ...serverNotificationMenuItems(
-            server.id,
-            notifications,
-            streamAlertInfo?.[server.id],
-            t,
-          ),
-        );
-        if (onReorderServers && servers.length > 1) {
-          // The same move as Alt+arrows, for the mouse, the phone and anybody
-          // who would not find a keyboard chord.
-          items.push(
-            { id: "sep-order", label: "", separator: true },
-            {
-              id: "move-up",
-              label: t("chrome.moveUp"),
-              icon: ArrowUp,
-              disabled: index === 0,
-              onSelect: () => reorder.moveTo(server.id, index - 1),
-            },
-            {
-              id: "move-down",
-              label: t("chrome.moveDown"),
-              icon: ArrowDown,
-              disabled: index === servers.length - 1,
-              onSelect: () => reorder.moveTo(server.id, index + 1),
-            },
-          );
-        }
-        items.push(
-          ...leaveCommunityMenuItems(
-            server.role === "owner",
-            () => onLeaveServer(server.id),
-            t,
-          ),
-        );
-
-        return (
-          // Tooltip wraps a span so the context-menu trigger can still be the
-          // button. Both primitives want `asChild` on the same node, and
-          // neither forwards through the other.
-          <Tooltip
-            key={server.id}
-            label={isPublic ? publicName : server.name}
-            side="right"
-            tone="rail"
-            mark
-          >
-            <span
-              ref={reorder.itemRef(server.id)}
-              data-rail-item={server.id}
-              data-rail-reorderable={
-                onReorderServers && servers.length > 1 ? "" : undefined
-              }
-              data-rail-lifted={lifted ? "" : undefined}
-              {...(onReorderServers ? reorder.itemProps(server.id) : {})}
-              // Its transform is set by the hook, frame by frame, outside React.
-              style={lifted ? { zIndex: 20 } : undefined}
-              className={cn(
-                "relative inline-flex select-none [-webkit-touch-callout:none]",
-                lifted && "rounded-xl shadow-xl shadow-black/30",
-              )}
-            >
-          <ContextMenu
-            items={items}
-            onOpenChange={
-              onServerMenuOpen
-                ? (open) => {
-                    if (open) {
-                      onServerMenuOpen(server.id);
-                    }
-                  }
-                : undefined
-            }
-          >
-            <button
-              type="button"
-              onClick={() => onSelectServer(server.id)}
-              aria-label={server.name}
-              aria-describedby={
-                [
-                  onReorderServers ? reorderHintId : null,
-                  isPublic ? publicDescId : null,
-                ]
-                  .filter(Boolean)
-                  .join(" ") || undefined
-              }
-              aria-keyshortcuts={
-                onReorderServers ? "Alt+ArrowUp Alt+ArrowDown" : undefined
-              }
-              className={cn(
-                "group relative flex h-12 w-12 items-center justify-center rounded-xl font-display text-sm font-bold transition-colors",
-                selected
-                  ? "bg-signal text-ink"
-                  : "bg-ink-3 text-paper hover:bg-signal hover:text-ink",
-                muted && !selected && "opacity-50",
-                RAIL_TILE_REDESIGN,
-                selected && RAIL_TILE_SELECTED_REDESIGN,
-                // The Baú's ring: only when a red mention count holds the
-                // corner. The glow is the same signal token, so it follows
-                // the theme's accent. Under the redesign it hugs the disc with
-                // no gap, the way a story ring does; a ring with a gap is
-                // keyboard focus.
-                bauCue === "ring" &&
-                  "ring-2 ring-signal ring-offset-2 ring-offset-rail shadow-[0_0_12px_1px_color-mix(in_oklab,var(--color-signal)_55%,transparent)] redesign:ring-accent redesign:ring-offset-0",
-              )}
-              data-bau-cue={bauCue === "none" ? undefined : bauCue}
-            >
-              <RailPill
-                kind={selected ? "selected" : hasUnread ? "unread" : "none"}
-              />
-              {/* The clip lives on this span rather than on the button so the
-                  selection pip, which is drawn outside the button's own box,
-                  survives. `rounded-[inherit]` keeps the photo in the same
-                  rounded square the empty monogram uses. */}
-              <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-[inherit]">
-                <ServerIcon name={server.name} iconUrl={server.iconUrl} />
-              </span>
-              {mentions > 0 && (
-                <RailCountBadge count={mentions} tone="danger" />
-              )}
-              {/* THE BAÚ'S OWN COUNT, in lime, where the mention count would
-                  be. A mention wins the corner (it is addressed to you); the
-                  Baú then falls back to the ring on the button. */}
-              {bauCue === "count" && (
-                <RailCountBadge
-                  count={bauCount}
-                  tone="signal"
-                  label={formatBauBadge(bauCount)}
-                  dataBau
-                />
-              )}
-              {/* A SHOW IS ON IN HERE. The one thing a rail bubble did not
-                  say: a member sitting in another server had no way to
-                  know a watch party had started. A red dot, bottom right,
-                  in the live vocabulary the sidebar block uses, and the
-                  pulse only under motion-safe. A mention count wins the
-                  corner: a number is more specific than a dot. */}
-              {/* A PUBLIC ROOM SAYS SO. Bottom left, where nothing else sits (the
-                  count is top right, the live dot bottom right), so the mark
-                  never competes for a corner. The word lives in the tooltip
-                  and the accessible description; this is its icon. */}
-              {isPublic && (
-                <>
-                  <span
-                    data-server-public=""
-                    aria-hidden="true"
-                    className="absolute -bottom-0.5 -left-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-rail text-signal redesign:-bottom-1 redesign:-left-1 redesign:h-[18px] redesign:w-[18px] redesign:bg-canvas redesign:text-text-secondary"
-                  >
-                    <Globe className="h-3 w-3 redesign:hidden" />
-                    <Icon icon={GlobeSimple} size="sm" className="hidden h-3.5 w-3.5 redesign:block" />
-                  </span>
-                  <span id={publicDescId} className="sr-only">
-                    {t("chrome.publicCommunity")}
-                  </span>
-                </>
-              )}
-              {liveServerIds?.has(server.id) && mentions === 0 && (
-                <span
-                  data-server-live=""
-                  className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-rail redesign:-bottom-1 redesign:-right-1 redesign:h-[18px] redesign:w-[18px] redesign:bg-canvas"
-                >
-                  {/* Solid under the redesign: a pulsing 10px dot spent half its
-                      time maroon on the dark canvas. */}
-                  <span className="h-2.5 w-2.5 rounded-full bg-danger motion-safe:animate-pulse redesign:h-3 redesign:w-3 redesign:motion-safe:animate-none" />
-                  <span className="sr-only">{t("chrome.livePartySr")}</span>
-                </span>
-              )}
-              {hasUnread && (
-                <span className="sr-only">
-                  {mentions > 0
-                    ? t("chrome.unreadMentions", { count: mentions })
-                    : bauCue === "count"
-                      ? t("chrome.unreadBauCountSr", { count: bauCount })
-                      : bauOnly
-                        ? t("chrome.unreadBauSr")
-                        : t("chrome.unreadMessagesSr")}
-                </span>
-              )}
-            </button>
-          </ContextMenu>
-            </span>
-          </Tooltip>
-        );
-      })}
+      {servers.map((server, index) => (
+        <RailServer
+          key={server.id}
+          server={server}
+          index={index}
+          total={servers.length}
+          selected={selectedServerId === server.id}
+          lifted={reorder.drag?.id === server.id}
+          // Numbers, not the totals object: that one is rebuilt for every
+          // server whenever any channel anywhere gets a message.
+          unreadCount={serverUnread[server.id]?.count ?? 0}
+          unreadMentions={serverUnread[server.id]?.mentions ?? 0}
+          bauUnread={serverBauUnread?.[server.id] ?? 0}
+          live={liveServerIds?.has(server.id) === true}
+          communitiesEnabled={communitiesEnabled}
+          notifications={notifications}
+          streamAlert={streamAlertInfo?.[server.id]}
+          reorderable={!!onReorderServers}
+          reorderHintId={reorderHintId}
+          itemRef={reorder.itemRef}
+          itemProps={reorder.itemProps}
+          moveTo={reorder.moveTo}
+          onSelectServer={onSelectServer}
+          onInvite={onInvite}
+          onOpenMembers={onOpenMembers}
+          onOpenSettings={onOpenSettings}
+          onLeaveServer={onLeaveServer}
+          onToggleProfileVisibility={onToggleProfileVisibility}
+          onServerMenuOpen={onServerMenuOpen}
+        />
+      ))}
       </div>
       {onReorderServers && (
         <>
@@ -980,6 +774,297 @@ export const ServerRail = memo(function ServerRail({
         </>
       )}
     </nav>
+  );
+});
+
+type ServerRailReorder = ReturnType<typeof useServerRailReorder>;
+
+/**
+ * One server on the rail. Its own memo boundary: a message in a server moves
+ * that server's numbers, and only that tile is drawn again.
+ */
+const RailServer = memo(function RailServer({
+  server,
+  index,
+  total,
+  selected,
+  lifted,
+  unreadCount,
+  unreadMentions,
+  bauUnread,
+  live,
+  communitiesEnabled,
+  notifications,
+  streamAlert,
+  reorderable,
+  reorderHintId,
+  itemRef,
+  itemProps,
+  moveTo,
+  onSelectServer,
+  onInvite,
+  onOpenMembers,
+  onOpenSettings,
+  onLeaveServer,
+  onToggleProfileVisibility,
+  onServerMenuOpen,
+}: {
+  server: Server;
+  index: number;
+  total: number;
+  selected: boolean;
+  lifted: boolean;
+  unreadCount: number;
+  unreadMentions: number;
+  bauUnread: number;
+  live: boolean;
+  communitiesEnabled: boolean;
+  notifications: ReturnType<typeof useNotificationState>;
+  streamAlert: { flag: boolean; default: boolean } | undefined;
+  reorderable: boolean;
+  reorderHintId: string;
+} & Pick<ServerRailReorder, "itemRef" | "itemProps" | "moveTo"> &
+  Pick<
+    ServerRailProps,
+    | "onSelectServer"
+    | "onInvite"
+    | "onOpenMembers"
+    | "onOpenSettings"
+    | "onLeaveServer"
+    | "onToggleProfileVisibility"
+    | "onServerMenuOpen"
+  >) {
+  const { t } = useTranslation();
+  const levels = serverNotificationControls(server.id, notifications);
+  const muted = levels.level === "none";
+  const isPublic = isServerPublic(server, communitiesEnabled);
+  const publicName = t("chrome.railPublicName", { name: server.name });
+  // The name stays the server's own (people and tests find the button by
+  // it); "Public" is its description, which a screen reader reads after.
+  const publicDescId = `${reorderHintId}-public-${server.id}`;
+  const { mentions, hasUnread, bauOnly, bauCue, bauCount } =
+    railServerIndicator({
+    totals: { count: unreadCount, mentions: unreadMentions },
+    bauUnread,
+    muted,
+  });
+
+  const items: ContextMenuItemDef[] = [
+    {
+      id: "invite",
+      label: t("chrome.invitePeople"),
+      icon: UserPlus,
+      onSelect: () => onInvite(server.id),
+    },
+    {
+      id: "members",
+      label: t("chrome.members"),
+      icon: Users,
+      onSelect: () => onOpenMembers(server.id),
+    },
+    {
+      id: "settings",
+      label: t("chrome.communitySettings"),
+      icon: Settings,
+      onSelect: () => onOpenSettings(server.id),
+    },
+  ];
+  // Only for a listed community: a private server is never chipped onto
+  // anybody's profile, so the switch would be a no-op there — and worse,
+  // it would imply that private servers ARE advertised by default.
+  if (offersProfileVisibility(server) && onToggleProfileVisibility) {
+    items.push({
+      id: "profile-visibility",
+      label: server.showOnProfile
+        ? t("communities.hideFromProfile")
+        : t("communities.showOnProfile"),
+      icon: server.showOnProfile ? EyeOff : Eye,
+      onSelect: () =>
+        onToggleProfileVisibility(server.id, !server.showOnProfile),
+    });
+  }
+  items.push(
+    ...serverNotificationMenuItems(
+      server.id,
+      notifications,
+      streamAlert,
+      t,
+    ),
+  );
+  if (reorderable && total > 1) {
+    // The same move as Alt+arrows, for the mouse, the phone and anybody
+    // who would not find a keyboard chord.
+    items.push(
+      { id: "sep-order", label: "", separator: true },
+      {
+        id: "move-up",
+        label: t("chrome.moveUp"),
+        icon: ArrowUp,
+        disabled: index === 0,
+        onSelect: () => moveTo(server.id, index - 1),
+      },
+      {
+        id: "move-down",
+        label: t("chrome.moveDown"),
+        icon: ArrowDown,
+        disabled: index === total - 1,
+        onSelect: () => moveTo(server.id, index + 1),
+      },
+    );
+  }
+  items.push(
+    ...leaveCommunityMenuItems(
+      server.role === "owner",
+      () => onLeaveServer(server.id),
+      t,
+    ),
+  );
+
+  return (
+    // Tooltip wraps a span so the context-menu trigger can still be the
+    // button. Both primitives want `asChild` on the same node, and
+    // neither forwards through the other.
+    <Tooltip
+      label={isPublic ? publicName : server.name}
+      side="right"
+      tone="rail"
+      mark
+    >
+      <span
+        ref={itemRef(server.id)}
+        data-rail-item={server.id}
+        data-rail-reorderable={
+          reorderable && total > 1 ? "" : undefined
+        }
+        data-rail-lifted={lifted ? "" : undefined}
+        {...(reorderable ? itemProps(server.id) : {})}
+        // Its transform is set by the hook, frame by frame, outside React.
+        style={lifted ? { zIndex: 20 } : undefined}
+        className={cn(
+          "relative inline-flex select-none [-webkit-touch-callout:none]",
+          lifted && "rounded-xl shadow-xl shadow-black/30",
+        )}
+      >
+    <ContextMenu
+      items={items}
+      onOpenChange={
+        onServerMenuOpen
+          ? (open) => {
+              if (open) {
+                onServerMenuOpen(server.id);
+              }
+            }
+          : undefined
+      }
+    >
+      <button
+        type="button"
+        onClick={() => onSelectServer(server.id)}
+        aria-label={server.name}
+        aria-describedby={
+          [
+            reorderable ? reorderHintId : null,
+            isPublic ? publicDescId : null,
+          ]
+            .filter(Boolean)
+            .join(" ") || undefined
+        }
+        aria-keyshortcuts={
+          reorderable ? "Alt+ArrowUp Alt+ArrowDown" : undefined
+        }
+        className={cn(
+          "group relative flex h-12 w-12 items-center justify-center rounded-xl font-display text-sm font-bold transition-colors",
+          selected
+            ? "bg-signal text-ink"
+            : "bg-ink-3 text-paper hover:bg-signal hover:text-ink",
+          muted && !selected && "opacity-50",
+          RAIL_TILE_REDESIGN,
+          selected && RAIL_TILE_SELECTED_REDESIGN,
+          // The Baú's ring: only when a red mention count holds the
+          // corner. The glow is the same signal token, so it follows
+          // the theme's accent. Under the redesign it hugs the disc with
+          // no gap, the way a story ring does; a ring with a gap is
+          // keyboard focus.
+          bauCue === "ring" &&
+            "ring-2 ring-signal ring-offset-2 ring-offset-rail shadow-[0_0_12px_1px_color-mix(in_oklab,var(--color-signal)_55%,transparent)] redesign:ring-accent redesign:ring-offset-0",
+        )}
+        data-bau-cue={bauCue === "none" ? undefined : bauCue}
+      >
+        <RailPill
+          kind={selected ? "selected" : hasUnread ? "unread" : "none"}
+        />
+        {/* The clip lives on this span rather than on the button so the
+            selection pip, which is drawn outside the button's own box,
+            survives. `rounded-[inherit]` keeps the photo in the same
+            rounded square the empty monogram uses. */}
+        <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-[inherit]">
+          <ServerIcon name={server.name} iconUrl={server.iconUrl} />
+        </span>
+        {mentions > 0 && (
+          <RailCountBadge count={mentions} tone="danger" />
+        )}
+        {/* THE BAÚ'S OWN COUNT, in lime, where the mention count would
+            be. A mention wins the corner (it is addressed to you); the
+            Baú then falls back to the ring on the button. */}
+        {bauCue === "count" && (
+          <RailCountBadge
+            count={bauCount}
+            tone="signal"
+            label={formatBauBadge(bauCount)}
+            dataBau
+          />
+        )}
+        {/* A SHOW IS ON IN HERE. The one thing a rail bubble did not
+            say: a member sitting in another server had no way to
+            know a watch party had started. A red dot, bottom right,
+            in the live vocabulary the sidebar block uses, and the
+            pulse only under motion-safe. A mention count wins the
+            corner: a number is more specific than a dot. */}
+        {/* A PUBLIC ROOM SAYS SO. Bottom left, where nothing else sits (the
+            count is top right, the live dot bottom right), so the mark
+            never competes for a corner. The word lives in the tooltip
+            and the accessible description; this is its icon. */}
+        {isPublic && (
+          <>
+            <span
+              data-server-public=""
+              aria-hidden="true"
+              className="absolute -bottom-0.5 -left-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-rail text-signal redesign:-bottom-1 redesign:-left-1 redesign:h-[18px] redesign:w-[18px] redesign:bg-canvas redesign:text-text-secondary"
+            >
+              <Globe className="h-3 w-3 redesign:hidden" />
+              <Icon icon={GlobeSimple} size="sm" className="hidden h-3.5 w-3.5 redesign:block" />
+            </span>
+            <span id={publicDescId} className="sr-only">
+              {t("chrome.publicCommunity")}
+            </span>
+          </>
+        )}
+        {live && mentions === 0 && (
+          <span
+            data-server-live=""
+            className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-rail redesign:-bottom-1 redesign:-right-1 redesign:h-[18px] redesign:w-[18px] redesign:bg-canvas"
+          >
+            {/* Solid under the redesign: a pulsing 10px dot spent half its
+                time maroon on the dark canvas. */}
+            <span className="h-2.5 w-2.5 rounded-full bg-danger motion-safe:animate-pulse redesign:h-3 redesign:w-3 redesign:motion-safe:animate-none" />
+            <span className="sr-only">{t("chrome.livePartySr")}</span>
+          </span>
+        )}
+        {hasUnread && (
+          <span className="sr-only">
+            {mentions > 0
+              ? t("chrome.unreadMentions", { count: mentions })
+              : bauCue === "count"
+                ? t("chrome.unreadBauCountSr", { count: bauCount })
+                : bauOnly
+                  ? t("chrome.unreadBauSr")
+                  : t("chrome.unreadMessagesSr")}
+          </span>
+        )}
+      </button>
+    </ContextMenu>
+      </span>
+    </Tooltip>
   );
 });
 

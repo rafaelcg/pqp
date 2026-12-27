@@ -18,9 +18,7 @@ import {
   ChannelSection,
   CommunityHomeNavButton,
   SidebarThreadRow,
-  channelRowIconClass,
 } from "@/components/layout/channel-list";
-import { ChannelIcon } from "@/components/layout/channel-icon";
 import { UserPanel } from "@/components/layout/user-panel";
 import { MessageList, type MessageAuthorInfo } from "@/components/chat/message-list";
 import { MessageComposer } from "@/components/chat/message-composer";
@@ -207,7 +205,6 @@ function SheetChannelRow({
       selected={selected}
       unread={{ count: 0, mentions: 0 }}
       canManage
-      icon={<ChannelIcon channel={channel} className={channelRowIconClass(channel, selected, rest.connected)} />}
       isDragging={false}
       isDragOver={false}
       onSelect={noop}
