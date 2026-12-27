@@ -150,6 +150,22 @@ describe("fcmAccessToken cache", () => {
       await fcmAccessToken({ ...CONFIG, clientEmail: "other@x.iam.gserviceaccount.com" }, t0),
     ).toBe("token-2");
   });
+
+  it("exchanges once for every send that finds the cache cold, and retries after a failure", async () => {
+    let mints = 0;
+    setFcmTokenFetcherForTests(async () => {
+      mints += 1;
+      if (mints === 1) {
+        throw new Error("google said no");
+      }
+      return `token-${mints}`;
+    });
+    const ask = () => fcmAccessToken(CONFIG, 1_000_000);
+    const failed = await Promise.allSettled([ask(), ask(), ask()]);
+    expect(failed.map((r) => r.status)).toEqual(["rejected", "rejected", "rejected"]);
+    expect(await Promise.all([ask(), ask(), ask()])).toEqual(["token-2", "token-2", "token-2"]);
+    expect(mints).toBe(2);
+  });
 });
 
 describe("buildFcmMessage", () => {
