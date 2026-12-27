@@ -1,4 +1,4 @@
-import { sendNotification } from "web-push";
+import { getVapidHeaders, sendNotification } from "web-push";
 import { z } from "zod";
 import type { ChannelKind, UserPreferences } from "@pqp/shared";
 import { getPool } from "../db.js";
@@ -17,6 +17,7 @@ import {
 import { hasAttentiveSocket, hasClusterSocket } from "../ws/status.js";
 import { isEnabled } from "../lib/flags.js";
 import { logEvent } from "../lib/log.js";
+import { createPushPacer, type PushSend } from "../lib/push-pacer.js";
 import { notePush } from "./push-metrics.js";
 import {
   notePushAttentionPassed,
@@ -535,7 +536,44 @@ const CALL_DELIVERY: PushDeliveryOptions = {
   urgency: "high",
 };
 
+/** The same bound APNs and FCM have. web-push has none by default. */
+const WEB_PUSH_TIMEOUT_MS = 10_000;
+
+/** How long one signed VAPID header is reused. The token itself lasts 12h. */
+export const VAPID_HEADER_REUSE_MS = 60 * 60 * 1000;
+
+const vapidHeaders = new Map<string, { value: string; mintedAtMs: number }>();
+
+/**
+ * The VAPID `Authorization` header for one push service. It names the origin and
+ * nothing about the subscription, so it is signed once per origin per hour
+ * instead of once per send.
+ */
+function vapidAuthorization(endpoint: string, config: VapidConfig): string {
+  const audience = new URL(endpoint).origin;
+  const key = [audience, config.subject, config.publicKey].join(" ");
+  const cached = vapidHeaders.get(key);
+  const now = Date.now();
+  if (cached && now - cached.mintedAtMs < VAPID_HEADER_REUSE_MS) {
+    return cached.value;
+  }
+  const value = getVapidHeaders(
+    audience,
+    config.subject,
+    config.publicKey,
+    config.privateKey,
+    "aes128gcm",
+  ).Authorization;
+  // Real push services are a handful of hosts. The bound is for the rest.
+  if (vapidHeaders.size >= 100) {
+    vapidHeaders.clear();
+  }
+  vapidHeaders.set(key, { value, mintedAtMs: now });
+  return value;
+}
+
 const realSender: PushSender = async (subscription, payload, config, delivery) => {
+  const paced = isEnabled("push_fanout_pacing");
   await sendNotification(
     {
       endpoint: subscription.endpoint,
@@ -547,11 +585,20 @@ const realSender: PushSender = async (subscription, payload, config, delivery) =
       urgency: delivery.urgency,
       // Per call rather than `setVapidDetails` at module scope, so nothing
       // global is mutated and a test can never see another test's keys.
-      vapidDetails: {
-        subject: config.subject,
-        publicKey: config.publicKey,
-        privateKey: config.privateKey,
-      },
+      ...(paced
+        ? {
+            headers: {
+              Authorization: vapidAuthorization(subscription.endpoint, config),
+            },
+            timeout: WEB_PUSH_TIMEOUT_MS,
+          }
+        : {
+            vapidDetails: {
+              subject: config.subject,
+              publicKey: config.publicKey,
+              privateKey: config.privateKey,
+            },
+          }),
     },
   );
 };
@@ -1229,8 +1276,9 @@ async function deliverToUsers(
   }
 
   beforeSend?.();
-  await Promise.all(
-    subscriptions.rows.map(async (subscription) => {
+  const sends: PushSend[] = subscriptions.rows.map((subscription) => ({
+    origin: pushServiceOf(subscription),
+    send: async () => {
       const payload = payloadFor(subscription.user_id);
       if (!payload) {
         return;
@@ -1244,8 +1292,28 @@ async function deliverToUsers(
         return;
       }
       await deliverWebPush(subscription, payload, transports.vapid, delivery);
-    }),
-  );
+    },
+  }));
+  if (!isEnabled("push_fanout_pacing")) {
+    await Promise.all(sends.map((entry) => entry.send()));
+    return;
+  }
+  await pacer.run(sends, { urgent: delivery.urgency === "high" });
+}
+
+/** One queue for the whole process: see `lib/push-pacer.ts`. */
+const pacer = createPushPacer();
+
+/** Which vendor a row's send waits on. */
+function pushServiceOf(subscription: StoredPushSubscription): string {
+  if (subscription.platform !== "web" || !subscription.endpoint) {
+    return subscription.platform;
+  }
+  try {
+    return new URL(subscription.endpoint).origin;
+  } catch {
+    return "web";
+  }
 }
 
 /** Whether the leg this row needs is configured, mirroring each leg's own guard. */

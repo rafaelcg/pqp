@@ -255,6 +255,14 @@ export const FEATURE_FLAGS = {
     codeDefault: true,
     perServer: false,
   },
+  push_fanout_pacing: {
+    description:
+      "Envio de notificações em fatias, pra um envio grande não travar o servidor (desligado: tudo de uma vez, como antes).",
+    env: "PUSH_FANOUT_PACING",
+    parseEnv: onUnlessOff,
+    codeDefault: true,
+    perServer: false,
+  },
   ws_shared_deflate: {
     description:
       "Compressão uma vez só por envio em massa: um roster ou mensagem grande para muitos sockets é comprimido uma vez e os mesmos bytes vão para todos (desligado: o ws comprime de novo para cada socket).",

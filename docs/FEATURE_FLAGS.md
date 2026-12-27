@@ -1821,3 +1821,12 @@ serves is defined twice**: in `server/src/lib/flags.ts` and in
 and whether it is per server have to agree, and its variable has to be passed to
 `api-rust` in `tools/api-host/compose.yaml`. The contract run fails when they do
 not.
+
+## `push_fanout_pacing` (global, default on, a kill switch)
+
+On, a push fan-out starts its sends in slices of a few milliseconds with the
+event loop free in between, keeps at most 1000 sends unanswered per push service
+(plus 100 kept for calls and small fan-outs, 3000 in total), gives web push a
+10 s timeout, and signs the VAPID header once per push service per hour. Off is
+the old behaviour: everything in one `Promise.all`, a signature per send, no web
+push timeout. `server/src/lib/push-pacer.ts`.
