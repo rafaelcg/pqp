@@ -516,7 +516,17 @@ import {
   type ServerMember,
   type ServerRole,
 } from "@/lib/api";
-import { clearBootPrefetch } from "@/lib/boot-prefetch";
+import {
+  channelsPrefetchKey,
+  clearBootPrefetch,
+  dropBootPrefetch,
+  messagesPrefetchKey,
+} from "@/lib/boot-prefetch";
+import { readBootLanding, rememberBootLanding } from "@/lib/boot-landing";
+import {
+  EARLY_CATCH_UP_JITTER_MS,
+  startEarlyCatchUp,
+} from "@/lib/early-history";
 import { jamHistoryState, type JamRouteMode } from "@/lib/jam-history";
 import {
   channelRoutePath,
@@ -5524,6 +5534,8 @@ function MainAppContent({
       );
     };
 
+    let cancelEarlyCatchUp: (() => void) | null = null;
+
     function getReconnectMessagesRefetchState(channelId: string) {
       let state = reconnectMessagesRefetchState.get(channelId);
       if (!state) {
@@ -5659,8 +5671,21 @@ function MainAppContent({
         const serversRead = fetchServers();
         serversRead.catch(() => {});
         const homeConfigRead = loadCommunityHomeConfig();
-        // The channels and newest messages the address already names.
-        prefetchBootReads(parseAppRoute(window.location.pathname));
+        // The channels and newest messages the address already names, or, on a
+        // bare `/app`, the ones it landed on last time.
+        const clerkAccountId = clerkAccount?.id ?? null;
+        const guess = readBootLanding(window.location.pathname, clerkAccountId);
+        prefetchBootReads(
+          guess
+            ? {
+                kind: "channel",
+                ...guess,
+                messageId: null,
+                postId: null,
+                songId: null,
+              }
+            : parseAppRoute(window.location.pathname),
+        );
         const me = await fetchMe();
         if (cancelled) {
           return;
@@ -5813,6 +5838,12 @@ function MainAppContent({
                   first.isCommunity === true,
                 );
             initialChannelId = land?.id ?? null;
+            rememberBootLanding(
+              clerkAccountId,
+              initialChannelId && !isCommunityHomeChannelId(initialChannelId)
+                ? { serverId: first.id, channelId: initialChannelId }
+                : null,
+            );
             void loadUnread(first.id);
           } finally {
             if (!cancelled) {
@@ -5823,6 +5854,17 @@ function MainAppContent({
 
         if (cancelled) {
           return;
+        }
+
+        // A wrong guess must not sit there for a later click to pick up: it was
+        // read before any join, so nothing would fill what it is missing.
+        if (guess) {
+          if (guess.serverId !== first?.id) {
+            dropBootPrefetch(channelsPrefetchKey(guess.serverId));
+          }
+          if (guess.channelId !== initialChannelId) {
+            dropBootPrefetch(messagesPrefetchKey(guess.channelId));
+          }
         }
 
         setBootstrapReady(true);
@@ -6697,12 +6739,35 @@ function MainAppContent({
           }
           const channelId = selectedChannelIdRef.current;
           if (!reconnected) {
-            if (initialChannelId) {
-              void openChannel(initialChannelId);
+            // The channel on screen was read before this socket existed, and
+            // its join is still in the queue.
+            if (channelId && !isCommunityHomeChannelId(channelId)) {
+              cancelEarlyCatchUp = startEarlyCatchUp({
+                chat,
+                stillOpen: () =>
+                  !cancelled && selectedChannelIdRef.current === channelId,
+                fetchPage: () => fetchMessages(channelId),
+                beginLoad: () => historyLoads.quiet(channelId),
+                // A first read that failed is healed by this one.
+                onRead: () => clearHistoryFailed(channelId),
+                onCaughtUp: (arrived) => {
+                  // What the gap held is on screen now, so it is read like a
+                  // live arrival.
+                  for (const one of arrived) {
+                    if (one.authorId !== userIdRef.current) {
+                      liveReadAck.note(channelId, one.createdAt);
+                    }
+                  }
+                  refresh();
+                },
+                jitter: () => uniformJitterMs(0, EARLY_CATCH_UP_JITTER_MS),
+              });
             }
             // Messages saved before a reload or a quit go out on the first
             // ready socket; the reconnect path does the same via resubscribe.
-            chat.flushOutbox();
+            // After this turn, so the queued join is on the wire first and the
+            // sender hears its own message back.
+            setTimeout(() => chat.flushOutbox(), 0);
             return;
           }
           // Re-subscribe and re-sync: messages sent while we were offline were
@@ -6780,6 +6845,13 @@ function MainAppContent({
           return rejoin;
         });
 
+        // Not waiting for the socket: the join this sends is queued until it is
+        // ready, and `onReady` reads the page again to close the gap. A socket
+        // that never connects still leaves the history on screen.
+        if (initialChannelId) {
+          void openChannel(initialChannelId);
+        }
+
         transport.connect(() => resolveTokenRef.current());
       } catch (error) {
         if (cancelled) {
@@ -6841,6 +6913,7 @@ function MainAppContent({
       cancelled = true;
       // Whatever the boot read ahead of the answer belongs to this session.
       clearBootPrefetch();
+      cancelEarlyCatchUp?.();
       if (bootstrapTimer !== null) {
         clearTimeout(bootstrapTimer);
       }

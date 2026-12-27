@@ -206,6 +206,21 @@ describe("createRealtimeTransport", () => {
     expect(payloads).toContain("leave-channel");
   });
 
+  it("sends a join made before connect, even when the first socket dies", async () => {
+    // Boot opens the first channel before the socket exists.
+    const transport = createRealtimeTransport();
+    const join = { type: "join-channel", channelId: "c1" } as const;
+    transport.sendChat(join);
+    transport.connect(async () => "t");
+    await flush();
+    sockets[0]!.close(1006);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await flush();
+    sockets[1]!.accept();
+    const payloads = sockets[1]!.sent.map((raw) => JSON.parse(raw));
+    expect(payloads.filter((one) => one.type === "join-channel")).toEqual([join]);
+  });
+
   it("drains a deep offline queue in paced chunks, never one burst", async () => {
     // The server closes any connection that exceeds its 60-message burst
     // budget (server/src/ws/index.ts, close code 4429). A full-queue flush on

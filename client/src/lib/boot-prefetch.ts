@@ -93,6 +93,11 @@ export function takeOrFetch<T>(
   return prefetched ? prefetched.catch(() => network()) : network();
 }
 
+/** Give up on one read nobody is going to ask for. */
+export function dropBootPrefetch(key: string): void {
+  entries.delete(key);
+}
+
 /** Forget everything: the session that started these reads is over. */
 export function clearBootPrefetch(): void {
   entries.clear();
