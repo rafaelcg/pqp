@@ -144,9 +144,8 @@ export function MusicStagePanel({
   const overQueue = music.open && hasPlayer && !wide && laidOut;
   const fila = music.open && (music.listening || current === null);
   const phoneQueue = phone !== undefined && fila;
-  // A VIDEO THAT IS PLAYING STAYS IN SIGHT, at YouTube's 200 by 200 or more
-  // and with nothing over it: its terms do not let us keep the sound and put
-  // the picture away. So on a phone the queue opens under the video (beside
+  // A VIDEO THAT IS PLAYING STAYS IN SIGHT, at 200 by 200 or more and with
+  // nothing over it. So on a phone the queue opens under the video (beside
   // it, held sideways) and scrolls there. Only the cover gives way to it.
   const videoStays = phone !== undefined && video && music.listening;
   const queueAlone =

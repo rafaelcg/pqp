@@ -566,7 +566,7 @@ describe("the music panel on a phone's page", () => {
     }
   });
 
-  // YouTube's terms: a video that plays is on screen, 200 by 200 or more, with
+  // The layout rule: a video that plays is on screen, 200 by 200 or more, with
   // nothing over it. The sound never goes on behind a cover.
   it("keeps a playing video on screen while the queue is open", () => {
     setMusicPlacement("stage");
