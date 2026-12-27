@@ -18,7 +18,9 @@ const { upsertUser } = await import("../services/users.js");
 const flags = await import("../lib/flags.js");
 const { recordSessionStarted } = await import("./hls-egress.js");
 const { recordLlSessionStarted } = await import("./hls-remux.js");
-const { setWatchPartyKeepReplay } = await import("./hls-history.js");
+const { checkWatchPartyReplayAccess, setWatchPartyKeepReplay } = await import(
+  "./hls-history.js"
+);
 const { countDueSessions } = await import("./hls-cleanup.js");
 
 const KEY = "watch_party_keep_recording" as const;
@@ -158,5 +160,87 @@ describeDb("watch_party_keep_recording", () => {
     expect(await setWatchPartyKeepReplay(servers[1]!.channelId, START, true)).toBe(
       "unavailable",
     );
+  });
+
+  describe("the window is the broadcast's", () => {
+    const channel = () => servers[0]!.channelId;
+
+    /** Back-dates one row: its end, `null` for a row that never ended. */
+    const endRow = (name: string, minutesAgo: number | null) =>
+      getPool().query(
+        `UPDATE hls_sessions
+            SET ended_at = NOW() - ($2::int || ' minutes')::interval
+          WHERE channel_id = $1 AND rung = $3`,
+        [channel(), minutesAgo, name],
+      );
+
+    /** A party that started `hoursAgo`, camera off early and a rung dropped. */
+    async function longParty(hoursAgo: number): Promise<number> {
+      process.env.LIVE_HLS_RETENTION_MINUTES = "180";
+      const startedAt = Date.now() - hoursAgo * 3_600_000;
+      for (const name of ["720p30", "360p30", "cam360p30", "mic"]) {
+        await rung(channel(), name, startedAt);
+      }
+      return startedAt;
+    }
+
+    const available = async (startedAt: number) =>
+      checkWatchPartyReplayAccess(channel(), startedAt);
+
+    it("an early camera and a dropped rung survive a live party", async () => {
+      await longParty(8);
+      await endRow("cam360p30", 420);
+      await endRow("360p30", 300);
+      expect(await countDueSessions()).toBe(0);
+    });
+
+    it("counts from the last end, so the switch still keeps everything", async () => {
+      const startedAt = await longParty(8);
+      await endRow("cam360p30", 420);
+      await endRow("360p30", 300);
+      await endRow("720p30", 170);
+      await endRow("mic", 170);
+      expect(await countDueSessions()).toBe(0);
+      expect(await available(startedAt)).toBe("ok");
+      expect(await setWatchPartyKeepReplay(channel(), startedAt, true)).toBe("ok");
+      expect(await kept(channel())).toEqual([true, true, true, true]);
+    });
+
+    it("takes the whole broadcast once the last end is past the window", async () => {
+      const startedAt = await longParty(8);
+      await endRow("cam360p30", 420);
+      for (const name of ["360p30", "720p30", "mic"]) {
+        await endRow(name, 190);
+      }
+      expect(await countDueSessions()).toBe(4);
+      expect(await available(startedAt)).toBe("unavailable");
+      expect(await setWatchPartyKeepReplay(channel(), startedAt, true)).toBe(
+        "unavailable",
+      );
+    });
+
+    it("a row that never ended holds its siblings for a day, not for ever", async () => {
+      await longParty(23);
+      for (const name of ["360p30", "cam360p30", "mic"]) {
+        await endRow(name, 600);
+      }
+      expect(await countDueSessions()).toBe(0);
+      await getPool().query(
+        `UPDATE hls_sessions SET started_at = started_at - INTERVAL '2 hours'`,
+      );
+      // The open rung itself is still never taken: it has no end.
+      expect(await countDueSessions()).toBe(3);
+    });
+
+    it("applies to a low-latency broadcast and its companions", async () => {
+      process.env.LIVE_HLS_RETENTION_MINUTES = "180";
+      const startedAt = Date.now() - 8 * 3_600_000;
+      await ll(channel(), startedAt);
+      await rung(channel(), "cam360p30", startedAt);
+      await endRow("cam360p30", 420);
+      expect(await countDueSessions()).toBe(0);
+      await end(190);
+      expect(await countDueSessions()).toBe(2);
+    });
   });
 });

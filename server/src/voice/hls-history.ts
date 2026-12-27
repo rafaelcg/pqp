@@ -36,8 +36,9 @@
  * SWEEP EXACTLY. `sessionReplayAvailable` requires every ladder-rung row of
  * the group (mic/camera excluded -- see above) to satisfy the negation of
  * `dueSessions`' WHERE clause in `hls-cleanup.ts`: not cleaned, and either not
- * `keep_replay` and younger than `LIVE_HLS_RETENTION_MINUTES`, or `keep_replay`
- * and younger than `LIVE_HLS_REPLAY_HOURS`. ANY-of-them would mark a broadcast
+ * `keep_replay` and inside `LIVE_HLS_RETENTION_MINUTES`, or `keep_replay` and
+ * inside `LIVE_HLS_REPLAY_HOURS`, both counted for the whole broadcast
+ * (`hls-broadcast-window.ts`). ANY-of-them would mark a broadcast
  * replayable after one of its renditions was swept and the rest were not,
  * which hands the master playlist an incomplete ladder while the client still
  * offers Watch and Keep recording as if the whole thing were intact. And
@@ -68,6 +69,7 @@ import { getPool } from "../db.js";
 import { logEvent } from "../lib/log.js";
 import { listObjects, signRequest } from "../lib/s3.js";
 import { logAudit } from "../services/audit.js";
+import { broadcastHeld, OPEN_ROW_HOLDS_HOURS } from "./hls-broadcast-window.js";
 import {
   hlsObjectPrefix,
   hlsReplayHours,
@@ -112,8 +114,8 @@ const AVAILABLE_PREDICATE = `
   AND deleted_at IS NULL
   AND ended_at IS NOT NULL
   AND (
-    (keep_replay = FALSE AND ended_at >= NOW() - ($retentionParam || ' minutes')::interval)
-    OR (keep_replay = TRUE AND ended_at >= NOW() - ($replayParam || ' hours')::interval)
+    (keep_replay = FALSE AND ${broadcastHeld("($retentionParam || ' minutes')::interval")})
+    OR (keep_replay = TRUE AND ${broadcastHeld("($replayParam || ' hours')::interval")})
   )
 `;
 
@@ -365,12 +367,18 @@ export async function setWatchPartyKeepReplay(
       ) {
         return false;
       }
-      // `<=`, not `<`, to match every SQL form of this predicate elsewhere
-      // in this file (`ended_at >= NOW() - interval`).
-      const ageMs = Date.now() - row.ended_at.getTime();
-      return row.keep_replay
-        ? ageMs <= hlsReplayHours() * 60 * 60 * 1000
-        : ageMs <= hlsRetentionMinutes() * 60 * 1000;
+      const windowMs = row.keep_replay
+        ? hlsReplayHours() * 60 * 60 * 1000
+        : hlsRetentionMinutes() * 60 * 1000;
+      // The JS form of `broadcastHeld`, over the rows just locked. `<=`, not
+      // `<`, to match it.
+      return rows.rows.some((held) =>
+        held.cleaned_at !== null
+          ? false
+          : held.ended_at === null
+            ? Date.now() - startedAtMs < OPEN_ROW_HOLDS_HOURS * 60 * 60 * 1000
+            : Date.now() - held.ended_at.getTime() <= windowMs,
+      );
     };
     const ladderRows = rows.rows.filter(
       (row) => row.rung === null || ladderRungs.has(row.rung),

@@ -3,12 +3,13 @@
  * its grace window has passed, and marks the row `cleaned_at` so it is never
  * picked up again.
  *
- * A session is due when `cleaned_at IS NULL` and `ended_at` is set, and
- * either:
- *   - `keep_replay = false` and `ended_at` is more than
+ * A row is due when `cleaned_at IS NULL` and `ended_at` is set, and its whole
+ * broadcast is past its window, counted from the latest `ended_at` of its rows
+ * (`hls-broadcast-window.ts`):
+ *   - `keep_replay = false`, more than
  *     `LIVE_HLS_RETENTION_MINUTES` ago (the default for a new row: nobody
  *     asked to keep the recording), or
- *   - `keep_replay = true` and `ended_at` is more than `LIVE_HLS_REPLAY_HOURS`
+ *   - `keep_replay = true`, more than `LIVE_HLS_REPLAY_HOURS`
  *     ago (thirty days: the host switched "Manter gravação" on, or the
  *     `watch_party_keep_recording` flag did).
  *
@@ -34,6 +35,7 @@ import { getPool } from "../db.js";
 import { deleteObject, listObjectKeys, type StorageConfig } from "../lib/s3.js";
 import { logEvent } from "../lib/log.js";
 import { processRole } from "../lib/process-role.js";
+import { broadcastHeld } from "./hls-broadcast-window.js";
 import {
   hlsReplayHours,
   hlsRetentionMinutes,
@@ -99,9 +101,9 @@ export async function countDueSessions(
        AND (
          deleted_at IS NOT NULL
          OR
-         (keep_replay = FALSE AND ended_at < NOW() - ($1 || ' minutes')::interval)
+         (keep_replay = FALSE AND NOT ${broadcastHeld("($1 || ' minutes')::interval")})
          OR
-         (keep_replay = TRUE AND ended_at < NOW() - ($2 || ' hours')::interval)
+         (keep_replay = TRUE AND NOT ${broadcastHeld("($2 || ' hours')::interval")})
        )`,
     [retentionMinutes, replayHours],
   );
@@ -168,9 +170,9 @@ async function dueSessions(
        AND (
          deleted_at IS NOT NULL
          OR
-         (keep_replay = FALSE AND ended_at < NOW() - ($1 || ' minutes')::interval)
+         (keep_replay = FALSE AND NOT ${broadcastHeld("($1 || ' minutes')::interval")})
          OR
-         (keep_replay = TRUE AND ended_at < NOW() - ($2 || ' hours')::interval)
+         (keep_replay = TRUE AND NOT ${broadcastHeld("($2 || ' hours')::interval")})
        )
      ORDER BY ended_at ASC
      LIMIT ${SWEEP_BATCH}`,

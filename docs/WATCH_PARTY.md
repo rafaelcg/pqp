@@ -3289,12 +3289,14 @@ recordings already kept stay for their window.
 With the flag off, `keep_replay` is `FALSE` and the broadcast goes
 `LIVE_HLS_RETENTION_MINUTES` after it ends (default 10; a deployment may set
 more). Inside that window "Manter gravação" in "Transmissões anteriores" keeps
-it for `LIVE_HLS_REPLAY_HOURS` (default 720). The switch is **not** offered
+it for `LIVE_HLS_REPLAY_HOURS` (default 720). **The window is the
+broadcast's:** it counts from the latest `ended_at` among its rows, so a camera
+or voice file, or a dropped rung, that stopped hours earlier stays until the
+rest does (`server/src/voice/hls-broadcast-window.ts`). A row that never ended
+holds its siblings for 24 hours from the start and no longer. The switch is **not** offered
 while the party is live (nor on a broadcast under a minute), and the `PATCH`
 answers 409 then. After the window the row moves to "Gravações antigas" as
-"Gravação não está mais disponível" with no switch. A camera or voice file
-that stopped more than the retention window before the party ended counts its
-window from when it stopped, so the sweep may remove it mid-party.
+"Gravação não está mais disponível" with no switch.
 
 **Low-latency broadcasts replay too.** A `mode = 'll'` row is one pqp-remux
 session: its `object_prefix` is a directory of CMAF objects
@@ -3336,10 +3338,10 @@ write over the same `.ogg`.
 
 **Availability mirrors the retention sweep exactly**, not `cleaned_at IS
 NULL` alone. A broadcast is `replayAvailable` when none of its rows are
-cleaned AND either `keep_replay` is off and `ended_at` is within
-`LIVE_HLS_RETENTION_MINUTES`, or it is on and `ended_at` is within
-`LIVE_HLS_REPLAY_HOURS` -- the exact negation of `dueSessions`' WHERE clause
-in `hls-cleanup.ts`. Approximating with `cleaned_at IS NULL` alone would
+cleaned AND the broadcast's latest `ended_at` is within
+`LIVE_HLS_RETENTION_MINUTES` (`keep_replay` off) or `LIVE_HLS_REPLAY_HOURS`
+(on) -- the exact negation of `dueSessions`' WHERE clause in
+`hls-cleanup.ts`. Approximating with `cleaned_at IS NULL` alone would
 repeat "A finished session went on answering as if it were live" above:
 `cleaned_at` lags the real window by up to one sweep tick.
 
