@@ -194,6 +194,7 @@ export function Clip({
   controlsClassName,
   focus,
   small = false,
+  closeUp = false,
   group,
 }: {
   /** The clip's name in /media/home/. */
@@ -229,6 +230,11 @@ export function Clip({
   /** Use the 960-wide video and poster at every width (small tiles). */
   small?: boolean;
   /**
+   * The box draws the footage far wider than itself and shows a part of it, so
+   * the 960-wide files would be soft: never use them, not even on a phone.
+   */
+  closeUp?: boolean;
+  /**
    * Clips sharing a group name play in view one at a time: the one the
    * visitor started, else the one hovered or focused, else the one nearest
    * the viewport centre. Supersedes `playOnHover`.
@@ -238,7 +244,7 @@ export function Clip({
   const reduced = useReducedMotion();
   const finePointer = useFinePointer();
   const phone = useIsSmall();
-  const smallFiles = phone || small;
+  const smallFiles = !closeUp && (phone || small);
   const rootRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -326,7 +332,7 @@ export function Clip({
   const posterFile = (f: ClipSources) =>
     smallFiles ? (f.posterSmall ?? f.poster) : (f.poster ?? f.posterSmall);
   const base = fallbackStill
-    ? resolveStill(fallbackStill, phone)
+    ? resolveStill(fallbackStill, phone && !closeUp)
     : name && !src
       ? resolveStill(`${MEDIA_BASE}${name}${smallFiles ? "-960" : ""}.webp`, smallFiles)
       : resolveStill(src ? posterFile(src) : undefined, smallFiles);

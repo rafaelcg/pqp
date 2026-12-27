@@ -4718,7 +4718,7 @@ replaces the create control and never covers a live party) and by
   (`LivePartyBlock.teaser`). Only in the branch with no live party and no
   create control.
 - **The dialog** (`components/watch-party/waitlist/`): an illustration of a
-  party (`WatchPartyStageArt`: the landing's own hero painting as the film,
+  party (`WatchPartyStageArt`: the landing's own hero photo as the film,
   the real `LivePill`, the presenter's camera in the corner layout, the chat
   column, reactions on the real `live-reaction-float` keyframe, which stop
   under reduced motion), the five things a party is, why it is gated, and then

@@ -14,6 +14,7 @@ import { Link } from "react-router-dom";
 import { HeroDownload } from "@/components/marketing/hero-download";
 import { LanguagePicker } from "@/components/marketing/language-picker";
 import { MarketingFooter } from "@/components/marketing/marketing-footer";
+import { PictureCredits } from "@/components/marketing/picture-credits";
 import { BetaTag } from "@/components/ui/beta-tag";
 import { useCommunitiesEnabled } from "@/hooks/use-communities-enabled";
 import { useScrollToHash } from "@/hooks/use-scroll-to-hash";
@@ -117,6 +118,11 @@ export default function Home() {
         </Slot>
       </main>
       <StickyCta />
+      <PictureCredits
+        of={["market", "film"]}
+        photo
+        className="mx-auto max-w-3xl px-6 pb-8 text-center text-paper-muted"
+      />
       <MarketingFooter />
     </div>
   );
@@ -570,8 +576,8 @@ function Hero() {
 }
 
 /**
- * The painted rooftop at dusk, as a sky behind the first screen: the same
- * painting Fim closes on, lit, with a dark band behind the copy only (as Fim
+ * Friends on a hill at sunset, as a sky behind the first screen: the same
+ * photo Fim closes on, lit, with a dark band behind the copy only (as Fim
  * keeps one behind its words). At lg the copy is a left column, so the band
  * runs from the left edge and the sky opens on the right; below lg the copy
  * spans the screen, so the band does too.
@@ -602,7 +608,7 @@ function HeroSky({ pinned }: { pinned: boolean }) {
           height={HERO_SKY.height}
           decoding="async"
           fetchPriority="low"
-          className="h-full w-full object-cover object-[50%_35%] [mask-image:linear-gradient(to_bottom,black_0%,black_40%,transparent_100%)]"
+          className="h-full w-full object-cover object-[12%_35%] lg:object-[50%_35%] [mask-image:linear-gradient(to_bottom,black_0%,black_40%,transparent_100%)]"
         />
       </picture>
       {/* The band behind the copy. Measured October 17, 2026 with the text
