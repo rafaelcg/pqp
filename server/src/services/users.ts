@@ -944,15 +944,20 @@ function channelMemberSql(viewer: string): string {
 export function channelVisibleSql(viewer: string): string {
   // --- threads ---
   //
-  // A thread's privacy FOLLOWS ITS PARENT. The privacy disjunction below is
-  // evaluated against `eff` — the row itself for an ordinary channel, the
-  // parent row for a thread — because a thread row is never private and never
+  // A thread's privacy FOLLOWS ITS PARENT. The privacy question below is
+  // asked about the effective channel — the row itself for an ordinary
+  // channel, the parent for a thread — because a thread row is never private and never
   // has members of its own, so asking the thread row directly would answer
   // "public" for every thread under a private channel: the exact leak this
   // predicate exists to make impossible. Threads cannot nest (enforced at
   // creation in services/threads.ts), so one level of parent is the whole
-  // story, and a thread whose parent is gone (`parent_id` nulled) matches no
-  // `eff` row and FAILS CLOSED.
+  // story, and a thread whose parent is gone (`parent_id` nulled) asks about
+  // NULL, which `channel_viewable` answers FALSE: it FAILS CLOSED.
+  //
+  // Call the function on that id directly. Do not wrap it in
+  // `EXISTS (SELECT 1 FROM channels ...)`: with a bound viewer the planner may
+  // hash that subquery and run `channel_viewable` on every channel in the
+  // database, once per statement.
   //
   // Server membership (`sm.user_id IS NOT NULL`) is unchanged. The inner
   // privacy question is `channel_viewable`: owner, Administrator, then the
@@ -961,10 +966,9 @@ export function channelVisibleSql(viewer: string): string {
   return `(
          CASE WHEN c.kind = 'server' THEN
            sm.user_id IS NOT NULL
-           AND EXISTS (
-             SELECT 1 FROM channels eff
-             WHERE eff.id = CASE WHEN c.type = 'thread' THEN c.parent_id ELSE c.id END
-               AND channel_viewable(eff.id, ${viewer})
+           AND channel_viewable(
+             CASE WHEN c.type = 'thread' THEN c.parent_id ELSE c.id END,
+             ${viewer}
            )
          ELSE ${channelMemberSql(viewer)}
          END
