@@ -1866,9 +1866,8 @@ playlist and the keep-warm loop both filter the rows to rungs the build knows,
 so the archive is invisible to viewers for free, while retention, `keep_replay`
 and the cleanup sweep work on the `object_prefix` and know nothing about
 ladders. **So the recording is kept or deleted with the party it belongs to,
-under exactly the rules that were already there**: thirty days by default,
-since every new row is written with `keep_replay` on (see "Past broadcasts"
-below), and ten minutes once a moderator switches it off.
+under exactly the rules that were already there**: the archive's row takes the
+broadcast's own `keep_replay` (see "Past broadcasts" below).
 
 **The track shows up late, and that is the normal case.** The browser publishes
 it only once the mix is running, which is after the share is published, which
@@ -3276,15 +3275,26 @@ the roster at request time and never written anywhere, so there is nothing
 durable to read back. The field is left off the response rather than
 invented.
 
-**Recordings are kept by default (2026-09-22).** Every row a watch party
-inserts (each ladder rung, the camera, the mic archive and the LL session) is
-written with `keep_replay = TRUE`, and `LIVE_HLS_REPLAY_HOURS` defaults to 720,
-so a broadcast stays watchable and downloadable for thirty days without anybody
-having remembered to press "Manter gravação" in the ten minutes after it ended.
-The toggle and its `PATCH` are unchanged; what changed is the starting position,
-so switching it off is now the way to say "delete this one after the short
-window" (`LIVE_HLS_RETENTION_MINUTES`, still 10). The column default in
-`schema.sql` stays `FALSE`, so rows written before this keep the window they had.
+**Recording is the host's choice.** A new row is kept only when the runtime
+flag `watch_party_keep_recording` (env `WATCH_PARTY_KEEP_RECORDING`, **default
+off**, per server, dashboard under controles → interruptores) is on for the
+channel's server, or the broadcast already is. Every insert goes through
+`keepRecordingValue` (`server/src/voice/hls-keep-recording.ts`): a later row of
+the same broadcast (the camera, the voice archive, a row written by another
+process) takes the value the broadcast already has, so a flag flip mid-party
+applies from the next broadcast on. An in-place restart reopens its rows and
+never touches the column. Rows written before this change keep their value, so
+recordings already kept stay for their window.
+
+With the flag off, `keep_replay` is `FALSE` and the broadcast goes
+`LIVE_HLS_RETENTION_MINUTES` after it ends (default 10; a deployment may set
+more). Inside that window "Manter gravação" in "Transmissões anteriores" keeps
+it for `LIVE_HLS_REPLAY_HOURS` (default 720). The switch is **not** offered
+while the party is live (nor on a broadcast under a minute), and the `PATCH`
+answers 409 then. After the window the row moves to "Gravações antigas" as
+"Gravação não está mais disponível" with no switch. A camera or voice file
+that stopped more than the retention window before the party ended counts its
+window from when it stopped, so the sweep may remove it mid-party.
 
 **Low-latency broadcasts replay too.** A `mode = 'll'` row is one pqp-remux
 session: its `object_prefix` is a directory of CMAF objects

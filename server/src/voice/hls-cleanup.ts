@@ -6,11 +6,11 @@
  * A session is due when `cleaned_at IS NULL` and `ended_at` is set, and
  * either:
  *   - `keep_replay = false` and `ended_at` is more than
- *     `LIVE_HLS_RETENTION_MINUTES` ago (~10 minutes: a moderator switched
- *     the recording off), or
+ *     `LIVE_HLS_RETENTION_MINUTES` ago (the default for a new row: nobody
+ *     asked to keep the recording), or
  *   - `keep_replay = true` and `ended_at` is more than `LIVE_HLS_REPLAY_HOURS`
- *     ago (thirty days, and since 2026-09-22 what every new watch-party row
- *     is written with).
+ *     ago (thirty days: the host switched "Manter gravação" on, or the
+ *     `watch_party_keep_recording` flag did).
  *
  * A third way to be due: `deleted_at IS NOT NULL` (a moderator deleted the
  * recording, `deleteWatchPartyBroadcast` in `hls-history.ts`), whatever
