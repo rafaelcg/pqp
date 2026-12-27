@@ -228,6 +228,8 @@ describe("a private call's page on a phone", () => {
     expect(host.querySelectorAll('[data-call-tile="Bia"]')).toHaveLength(1);
     expect(host.querySelectorAll('[data-call-tile="Eu"]')).toHaveLength(1);
     const pip = corner() as HTMLElement;
+    // Our name, then "(you)", as on every other tile of ours.
+    expect(pip.textContent).toContain(`Eu ${translateMessage("voice.tile.you")}`);
     expect(pip.style.right).toBe("24px");
     expect(pip.style.bottom).toContain("66px");
     expect(pip.className).not.toContain("right-3");
