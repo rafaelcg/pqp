@@ -310,6 +310,17 @@ describe("a group call's page on a phone", () => {
   });
 });
 
+describe("a small card's line", () => {
+  it("sits beside the name, never over it", () => {
+    render({ ...ring(DUDU.id), remotePeers: [seat(DUDU)] }, [BIA, DUDU, { ...BIA, id: "third" }, { ...BIA, id: "fourth" }]);
+    const line = [...cards()[0]!.querySelectorAll("*")].filter(
+      (one) => one.children.length === 0 && one.textContent?.includes(translateMessage("call.panel.calling")),
+    );
+    expect(line).toHaveLength(1);
+    expect(line[0]!.textContent).toContain("Bia");
+  });
+});
+
 describe("everywhere else", () => {
   it("keeps the ring it had", () => {
     render({ ...ring() }, [BIA], false);

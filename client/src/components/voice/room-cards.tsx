@@ -555,6 +555,9 @@ function usePictureAspect(element: HTMLElement | null): number | null {
   return aspect;
 }
 
+/** A card this wide has room for the name's corner and a centred line. */
+const PHONE_NOTE_UNDER_FACE_PX = 260;
+
 function RoomCard({
   person,
   youLabel,
@@ -612,6 +615,11 @@ function RoomCard({
     height: Number(style?.height) || 0,
   });
   const smallNote = person.noteMore ?? person.note;
+  // Beside the name when the card is too narrow for a line of its own under
+  // the face: there it was drawn over the name in the corner.
+  const noteInBadge =
+    faceUp ||
+    (onPhone && !nameless && (Number(style?.width) || 0) < PHONE_NOTE_UNDER_FACE_PX);
   const inside = (
     <>
       <span
@@ -642,7 +650,7 @@ function RoomCard({
           />
         )}
         {/* Out of the flow: coming and going, it leaves the face where it is. */}
-        {person.note && !faceUp && (
+        {person.note && !noteInBadge && (
           <span
             role="status"
             className={cn(
@@ -662,7 +670,7 @@ function RoomCard({
         youLabel={youLabel}
         compact={compact}
         nameless={nameless}
-        note={faceUp ? smallNote : undefined}
+        note={noteInBadge ? smallNote : undefined}
       />
     </>
   );
