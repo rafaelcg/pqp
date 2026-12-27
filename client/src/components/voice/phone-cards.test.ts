@@ -3,6 +3,7 @@ import {
   fitPhoneCards,
   phoneCardCapacity,
   phonePictureHeight,
+  phoneFace,
   phoneQueueHeight,
   PHONE_CARD_MIN,
   planRoomCards,
@@ -45,6 +46,15 @@ describe("phonePictureHeight", () => {
     expect(phonePictureHeight(box, 16 / 9)).toBe(205);
     expect(phonePictureHeight(box, 9 / 16)).toBe(347);
     expect(phonePictureHeight(box, null)).toBe(347);
+  });
+});
+
+describe("phoneFace", () => {
+  it("is one number, so a tall narrow card has a circle and not an oval", () => {
+    expect(phoneFace({ width: 124, height: 266 })).toBe(89);
+    expect(phoneFace({ width: 366, height: 200 })).toBe(112);
+    expect(phoneFace({ width: 366, height: 620 })).toBe(160);
+    expect(phoneFace({ width: 100, height: 50 })).toBe(40);
   });
 });
 

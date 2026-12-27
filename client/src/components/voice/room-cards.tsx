@@ -35,6 +35,7 @@ import {
   fitRoomCards,
   phoneCardCapacity,
   phonePictureHeight,
+  phoneFace,
   phoneQueueHeight,
   planRoomCards,
   roomStripFit,
@@ -540,16 +541,6 @@ function usePictureAspect(element: HTMLElement | null): number | null {
   return aspect;
 }
 
-/** Initials that grow with their circle (`h-[56%] max-h-40 max-w-[72%]`), in px. */
-function phoneInitials(card: CSSProperties): number {
-  const face = Math.min(
-    Number(card.height) * 0.56,
-    Number(card.width) * 0.72,
-    160,
-  );
-  return Math.max(14, Math.round(face * 0.36));
-}
-
 function RoomCard({
   person,
   youLabel,
@@ -600,17 +591,19 @@ function RoomCard({
         ]
       : personItems;
   const silent = person.muted || person.deafened || person.serverMuted;
-  const face = (
+  const face = phoneFace({
+    width: Number(style?.width) || 0,
+    height: Number(style?.height) || 0,
+  });
+  const inside = (
     <>
       <span
         className={cn(
           "aspect-square min-h-10 rounded-full transition-shadow duration-[var(--duration-fast)] motion-reduce:transition-none",
-          onPhone ? "h-[56%] max-h-40 max-w-[72%]" : "h-[42%] max-h-28",
+          !onPhone && "h-[42%] max-h-28",
           person.speaking && !onPhone && "shadow-[var(--shadow-speaking)]",
         )}
-        style={
-          onPhone && style ? { fontSize: phoneInitials(style) } : undefined
-        }
+        style={onPhone ? { width: face, height: face, fontSize: Math.max(14, face * 0.36) } : undefined}
       >
         <UserAvatar
           name={person.name}
@@ -657,10 +650,10 @@ function RoomCard({
               "hover:bg-[color:var(--call-control-hover)] focus-visible:outline-none focus-visible:ring-[color:var(--color-focus-ring)]",
             )}
           >
-            {face}
+            {inside}
           </button>
         ) : (
-          <div className={cardClass}>{face}</div>
+          <div className={cardClass}>{inside}</div>
         )}
       </ContextMenu>
       {person.failed && person.onRetry && (

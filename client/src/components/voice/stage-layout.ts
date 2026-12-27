@@ -594,6 +594,16 @@ export function phonePictureHeight(
   return Math.floor(aspect ? Math.min(most, box.width / aspect) : most);
 }
 
+/**
+ * A phone card's circle, in px. Measured and not a share of the card's height
+ * with a cap on its width: a tall narrow card made the circle an oval.
+ */
+export function phoneFace(card: { width: number; height: number }): number {
+  return Math.round(
+    Math.max(40, Math.min(card.height * 0.56, card.width * 0.72, 160)),
+  );
+}
+
 /** One row of faces under the open queue, and the page it needs to be worth it. */
 const PHONE_QUEUE_FACES_PX = 88;
 const PHONE_QUEUE_FACES_FROM_PX = 480;
