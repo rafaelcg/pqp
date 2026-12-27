@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
 import { EMPTY_RECAP, FULL_RECAP } from "./recap-fixture";
@@ -36,7 +37,11 @@ afterEach(() => {
 
 async function open(invite: (() => void) | null = onInvite) {
   await act(async () =>
-    root.render(<YearRecapStory me={me} onClose={onClose} onInvite={invite} />),
+    root.render(
+      <MemoryRouter>
+        <YearRecapStory me={me} onClose={onClose} onInvite={invite} />
+      </MemoryRouter>,
+    ),
   );
 }
 const layer = () => document.querySelector<HTMLElement>("[data-year-recap]")!;
@@ -172,12 +177,15 @@ describe("the story", () => {
 
 describe("the card to share", () => {
   const share = vi.fn();
+  const before = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+  let touch = true;
   beforeEach(() => {
+    touch = true;
     fetchYearRecap.mockResolvedValue(FULL_RECAP);
     drawShareCard.mockResolvedValue(new Blob(["png"], { type: "image/png" }));
     share.mockResolvedValue(undefined);
     vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query === "(pointer: coarse)",
+      matches: touch && query === "(pointer: coarse)",
       addEventListener: () => {},
       removeEventListener: () => {},
     }));
@@ -185,8 +193,10 @@ describe("the card to share", () => {
     Object.assign(navigator, { share, canShare: () => true });
   });
   afterEach(() => {
-    Reflect.deleteProperty(navigator, "share");
-    Reflect.deleteProperty(navigator, "canShare");
+    for (const key of ["share", "canShare", "clipboard", "userAgent"]) {
+      Reflect.deleteProperty(navigator, key);
+    }
+    Object.assign(URL, { createObjectURL: before.create, revokeObjectURL: before.revoke });
   });
   async function openCard() {
     await open();
@@ -200,7 +210,7 @@ describe("the card to share", () => {
     const card = JSON.stringify(drawShareCard.mock.calls[0]![0]);
     expect(card).toContain("Duda's year on pqp");
     expect(card).toContain("pqp.gg/@duda");
-    expect(card).toContain("since October");
+    expect(drawShareCard.mock.calls[0]![0].note).toBe("all since October");
     for (const { user } of FULL_RECAP.people) {
       expect(card).not.toContain(user.displayName);
     }
@@ -232,6 +242,54 @@ describe("the card to share", () => {
     press("Escape");
     expect(onClose).not.toHaveBeenCalled();
     expect(slide().dataset.slide).toBe("genre");
+    expect(document.activeElement).toBe(button("Share"));
+  });
+
+  it("asks for the share sheet once, however often the button is pressed", async () => {
+    await openCard();
+    share.mockReturnValue(new Promise(() => {}));
+    await act(async () => button("Share")!.click());
+    await act(async () => button("Share")!.click());
+    expect(share).toHaveBeenCalledTimes(1);
+  });
+
+  it("dates each number on its own when they were not all counted from the same month", async () => {
+    fetchYearRecap.mockResolvedValue({ ...FULL_RECAP, music: null, share: null });
+    await openCard();
+    const card = drawShareCard.mock.calls[0]![0];
+    expect(card.note).toBeNull();
+    expect(card.stats.map((stat: { note: string | null }) => stat.note)).toEqual([
+      "since October",
+      "since October",
+      null,
+    ]);
+  });
+
+  it("copies or saves on a computer", async () => {
+    touch = false;
+    const write = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("ClipboardItem", class { constructor(readonly items: object) {} });
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write } });
+    await openCard();
+    expect(button("Share")).toBeUndefined();
+    expect(button("Save image")).toBeDefined();
+    await act(async () => button("Copy image")!.click());
+    expect(Object.keys(write.mock.calls[0]![0][0].items)).toEqual(["image/png"]);
+    expect(button("Copied")).toBeDefined();
+  });
+
+  it("leaves saving to the share sheet on an iPhone, and says how without one", async () => {
+    Object.defineProperty(navigator, "userAgent", {
+      configurable: true,
+      value: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)",
+    });
+    await openCard();
+    expect(button("Save image")).toBeUndefined();
+    press("Escape");
+    Object.assign(navigator, { canShare: () => false });
+    await act(async () => button("Share")!.click());
+    expect(button("Save image")).toBeDefined();
+    expect(layer().textContent).toContain("press and hold");
   });
 
   it("offers another try when the card could not be drawn", async () => {

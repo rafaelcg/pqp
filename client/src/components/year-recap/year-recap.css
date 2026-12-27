@@ -202,7 +202,7 @@
   outline-color: var(--yr-paper);
 }
 
-/* Side by side while both fit, one over the other when they do not. */
+/* Side by side while they fit, one over the other when they do not. */
 .yr-actions {
   display: flex;
   flex-wrap: wrap;
@@ -214,6 +214,23 @@
   margin-top: 0;
   padding: 0 16px;
   white-space: nowrap;
+}
+/* Words while they fit beside Compartilhar, the rewind sign when they do not:
+   a second row would push it off a small screen. */
+.yr-replay svg {
+  display: none;
+}
+@container (max-width: 379px) {
+  .yr-actions .yr-replay {
+    flex: 0 0 max(52px, var(--u) * 56);
+    padding: 0;
+  }
+  .yr-replay svg {
+    display: block;
+  }
+  .yr-replay span {
+    display: none;
+  }
 }
 .yr-button[aria-disabled="true"] {
   opacity: 0.5;
@@ -243,6 +260,14 @@
   border-radius: 14px;
   outline: 2px solid var(--yr-edge);
   animation: yr-fade 0.3s ease-out;
+}
+.yr-share-blank {
+  height: 100%;
+  max-width: 100%;
+  aspect-ratio: 9 / 16;
+  border-radius: 14px;
+  outline: 2px solid var(--yr-edge);
+  animation: yr-fade 0.3s 0.2s ease-out backwards;
 }
 .yr-share-said {
   margin-top: 12px !important;

@@ -207,6 +207,10 @@ function ClapperCover() {
   );
 }
 
+/*
+ * On a 270 by 224 ground. What runs off an edge goes 60 past it: the card
+ * people share shows a little more of both sides.
+ */
 const COVER_ART: Record<YearRecapGenre, () => ReactNode> = {
   // An owl: two wide-open eyes and a beak.
   "night-owl": () => (
@@ -227,7 +231,7 @@ const COVER_ART: Record<YearRecapGenre, () => ReactNode> = {
           fill={hue}
         />
       ))}
-      <path d="M0 194 H270 M0 212 H270" stroke={PAPER} strokeWidth="6" />
+      <path d="M-60 194 H330 M-60 212 H330" stroke={PAPER} strokeWidth="6" />
     </>
   ),
   // A running track.
@@ -284,7 +288,7 @@ const COVER_ART: Record<YearRecapGenre, () => ReactNode> = {
   // One reel, a little tape left on it.
   "short-film": () => (
     <>
-      <path d="M135 60 H270" stroke="var(--color-bot-coral)" strokeWidth="14" />
+      <path d="M135 60 H330" stroke="var(--color-bot-coral)" strokeWidth="14" />
       <Rings cx={110} cy={124} r={71} />
     </>
   ),

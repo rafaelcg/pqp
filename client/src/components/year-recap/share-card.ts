@@ -31,13 +31,67 @@ const TEXT = '"Onest", system-ui, sans-serif';
 const HANDLE = '"Bricolage Grotesque", "Parkinsans", sans-serif';
 
 /*
- * Instagram lays its own bar over the top of a story, so nothing that has to
- * be read starts above HEAD.
+ * Instagram lays its own bars over a story: about 250 pixels at the top, and
+ * at the bottom an amount that depends on the phone. Nothing that has to be
+ * read starts above HEAD, and what the bottom bar can cover is stripes.
  */
-const HEAD = 176;
-const ART_TOP = 240;
-const ART_HEIGHT = (CARD_WIDTH * 224) / 270;
+const HEAD = 250;
+const ART_TOP = 322;
+const ART_HEIGHT = 700;
+/** The drawing is 270 wide. The rest of the card's width is its own ground, half on each side. */
+const ART_VIEW = (224 * CARD_WIDTH) / ART_HEIGHT;
 const STRIPE = 14;
+const LAST_STRIPE = 32;
+/** A font that has not arrived by then is drawn with its fallback. */
+const FONT_MS = 2500;
+
+/** The biggest whole size, from `size` down to `min`, at which the text is no wider than `width`. */
+export function fitSize(
+  widthAt: (px: number) => number,
+  size: number,
+  min: number,
+  width: number,
+): number {
+  // A guess, then a look: a face drawn wider at small sizes does not shrink evenly.
+  let px = Math.min(size, Math.floor((size * width) / Math.max(1, widthAt(size))));
+  while (px > min && widthAt(px) > width) {
+    px -= 1;
+  }
+  return Math.max(min, px);
+}
+
+const GAP_MIN = 44;
+const GAP_MAX = 140;
+
+/**
+ * Where each number starts. Every column is as wide as what is in it and the
+ * gaps are equal, so nothing is cut and nothing runs into its neighbour. When
+ * they do not fit, the whole row gets smaller together.
+ */
+export function placeColumns(
+  widthsAt: (scale: number) => number[],
+  total: number,
+): { scale: number; at: number[] } {
+  let scale = 1;
+  let widths = widthsAt(scale);
+  const gaps = Math.max(1, widths.length - 1);
+  const sum = () => widths.reduce((a, b) => a + b, 0);
+  while (scale > 0.5 && sum() + GAP_MIN * (widths.length - 1) > total) {
+    scale = Math.round((scale - 0.05) * 100) / 100;
+    widths = widthsAt(scale);
+  }
+  const gap = Math.max(GAP_MIN, Math.min(GAP_MAX, (total - sum()) / gaps));
+  let x = 0;
+  const at = widths.map((width) => {
+    const start = x;
+    x += width + gap;
+    return start;
+  });
+  return { scale, at };
+}
+
+const within = <T,>(work: Promise<T>, ms: number) =>
+  Promise.race([work, new Promise<null>((resolve) => window.setTimeout(() => resolve(null), ms))]);
 
 interface Line {
   weight: number;
@@ -55,6 +109,7 @@ interface Line {
 async function pictureOf(art: SVGSVGElement): Promise<HTMLImageElement> {
   const style = getComputedStyle(art);
   const copy = art.cloneNode(true) as SVGSVGElement;
+  copy.setAttribute("viewBox", `${(270 - ART_VIEW) / 2} 0 ${ART_VIEW} 224`);
   // Firefox draws nothing from a picture with no size of its own.
   copy.setAttribute("width", String(CARD_WIDTH));
   copy.setAttribute("height", String(ART_HEIGHT));
@@ -102,7 +157,7 @@ export async function drawShareCard(
   const [picture] = await Promise.all([
     pictureOf(art),
     ...[`800 100px ${DISPLAY}`, `500 40px ${TEXT}`, `700 50px ${HANDLE}`].map((font) =>
-      document.fonts.load(font, everything).catch(() => []),
+      within(document.fonts.load(font, everything), FONT_MS).catch(() => null),
     ),
   ]);
 
@@ -114,23 +169,13 @@ export async function drawShareCard(
       context.wordSpacing = family === DISPLAY ? `${0.08 * px}px` : "0px";
     }
   };
-  /** The size at which `text` fits. */
-  const fitted = (text: string, style: Line): number => {
-    const { size, min = size, width = INNER } = style;
-    const wide = (px: number) => {
-      set(style, px);
-      return context.measureText(text).width;
-    };
-    // A guess, then a look: a face drawn wider at small sizes does not shrink evenly.
-    let px = Math.min(size, Math.floor((size * width) / Math.max(1, wide(size))));
-    while (px > min && wide(px) > width) {
-      px -= 1;
-    }
-    return Math.max(min, px);
+  const widthOf = (text: string, line: Line, px = line.size) => {
+    set(line, px);
+    return context.measureText(text).width;
   };
   const write = (text: string, x: number, baseline: number, style: Line) => {
-    const { width = INNER, align = "left" } = style;
-    set(style, fitted(text, style));
+    const { size, min = size, width = INNER, align = "left" } = style;
+    set(style, fitSize((px) => widthOf(text, style, px), size, min, width));
     let line = text;
     const letters = Array.from(text);
     while (letters.length > 1 && context.measureText(line).width > width) {
@@ -146,13 +191,13 @@ export async function drawShareCard(
   context.drawImage(picture, 0, ART_TOP, CARD_WIDTH, ART_HEIGHT);
 
   context.fillStyle = paper;
-  const mark = 72 / PQP_WORDMARK_SIZE.height;
+  const mark = 64 / PQP_WORDMARK_SIZE.height;
   context.save();
   context.translate(EDGE, HEAD);
   context.scale(mark, mark);
   context.fill(new Path2D(PQP_WORDMARK_PATH), "evenodd");
   context.restore();
-  write(card.title, CARD_WIDTH - EDGE, HEAD + 40, {
+  write(card.title, CARD_WIDTH - EDGE, HEAD + 37, {
     weight: 700,
     family: DISPLAY,
     size: 44,
@@ -161,62 +206,65 @@ export async function drawShareCard(
     min: 30,
   });
 
-  let y = ART_TOP + ART_HEIGHT;
-  hues.forEach((hue) => {
-    context.fillStyle = colour(hue);
-    context.fillRect(0, y, CARD_WIDTH, STRIPE);
-    y += STRIPE;
-  });
+  const stripes = (top: number, height: number) => {
+    hues.forEach((hue, at) => {
+      context.fillStyle = colour(hue);
+      context.fillRect(0, top + at * height, CARD_WIDTH, height);
+    });
+    return top + hues.length * height;
+  };
+  const y = stripes(ART_TOP + ART_HEIGHT, STRIPE);
   context.fillStyle = paper;
   context.fillRect(0, y, CARD_WIDTH, CARD_HEIGHT - y);
+  stripes(CARD_HEIGHT - hues.length * LAST_STRIPE, LAST_STRIPE);
 
   context.fillStyle = ink;
-  write(card.eyebrow, EDGE, y + 88, { weight: 500, family: TEXT, size: 44, min: 34 });
-  write(card.genre, EDGE - 6, y + 270, {
+  write(card.eyebrow, EDGE, y + 78, { weight: 500, family: TEXT, size: 44, min: 34 });
+  write(card.genre, EDGE - 6, y + 246, {
     weight: 800,
     family: DISPLAY,
-    size: 176,
+    size: 168,
     min: 90,
     tracking: -0.03,
   });
 
   if (card.stats.length > 0) {
-    context.fillRect(EDGE, y + 336, INNER, 6);
-    const gap = 36;
-    const column = (INNER - gap * 2) / 3;
-    const row = (lines: string[], baseline: number, style: Line) => {
-      // One size for the row: the size the longest of them needs.
-      const each = { ...style, width: column };
-      const size = Math.min(...lines.map((text) => fitted(text, each)));
-      lines.forEach((text, at) =>
-        write(text, EDGE + at * (column + gap), baseline, { ...each, size, min: size }),
-      );
+    context.fillRect(EDGE, y + 304, INNER, 6);
+    const lines = (scale: number) => {
+      const text = (size: number, min: number): Line => ({
+        weight: 500,
+        family: TEXT,
+        size: Math.max(min, Math.round(size * scale)),
+      });
+      const value: Line = {
+        weight: 800,
+        family: DISPLAY,
+        size: Math.round(92 * scale),
+        tracking: -0.02,
+      };
+      return { value, label: text(36, 30), note: text(30, 26) };
     };
-    const { stats } = card;
-    row(stats.map((stat) => stat.value), y + 442, {
-      weight: 800,
-      family: DISPLAY,
-      size: 96,
-      min: 50,
-      tracking: -0.02,
+    const { scale, at } = placeColumns((tried) => {
+      const { value, label, note } = lines(tried);
+      return card.stats.map((stat) =>
+        Math.max(widthOf(stat.value, value), widthOf(stat.label, label), widthOf(stat.note ?? "", note)),
+      );
+    }, INNER);
+    const { value, label, note } = lines(scale);
+    card.stats.forEach((stat, index) => {
+      const x = EDGE + at[index]!;
+      write(stat.value, x - 2, y + 404, value);
+      write(stat.label, x, y + 452, label);
+      write(stat.note ?? "", x, y + 494, note);
     });
-    row(stats.map((stat) => stat.label), y + 494, { weight: 500, family: TEXT, size: 36, min: 28 });
-    row(stats.map((stat) => stat.note ?? ""), y + 534, { weight: 500, family: TEXT, size: 28, min: 22 });
+    // Under the numbers it is about, not beside the name.
+    write(card.note ?? "", EDGE, y + 508, { weight: 500, family: TEXT, size: 32 });
   }
-  const foot = CARD_HEIGHT - 82;
-  let taken = 0;
-  if (card.note) {
-    const note: Line = { weight: 500, family: TEXT, size: 32, align: "right" };
-    write(card.note, CARD_WIDTH - EDGE, foot, note);
-    taken = context.measureText(card.note).width + 32;
-  }
-  // Small rather than cut: half an address goes nowhere.
-  write(card.address, EDGE, foot, {
+  write(card.address, EDGE, y + 592, {
     weight: 700,
     family: HANDLE,
     size: 52,
-    min: 20,
-    width: INNER - taken,
+    min: 34,
   });
 
   return new Promise((resolve, reject) => {

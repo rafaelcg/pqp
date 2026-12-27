@@ -1,6 +1,6 @@
 import type { YearRecap } from "@pqp/shared";
 import { Check, Copy, Download, Share } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMediaQuery } from "@/components/ui/use-media-query";
 import { isIOSDevice } from "@/lib/downloads";
 import { useTranslation } from "@/lib/i18n";
@@ -17,9 +17,10 @@ function useCard(recap: YearRecap, me: RecapViewer): ShareCard {
   return useMemo(() => {
     const stats = cardStats(recap);
     const since = (day: string | null) =>
-      day && t("yearRecap.card.since", { month: dayParts(day, locale).month });
+      day && dayParts(day, locale).month;
     const notes = stats.map((stat) => since(stat.since));
     const agree = notes.every((note) => note === notes[0]);
+    const counted = agree ? notes[0] : null;
     return {
       title: t("yearRecap.title", { year: recap.year }),
       eyebrow: t("yearRecap.card.eyebrow", { name: me.displayName }),
@@ -30,9 +31,9 @@ function useCard(recap: YearRecap, me: RecapViewer): ShareCard {
           stat.kind === "calls" || stat.kind === "screen"
             ? t(`yearRecap.card.${stat.kind}`)
             : t(`yearRecap.card.${stat.kind}`, { count: stat.value }),
-        note: agree ? null : (notes[at] ?? null),
+        note: !agree && notes[at] ? t("yearRecap.card.since", { month: notes[at] }) : null,
       })),
-      note: agree ? (notes[0] ?? null) : null,
+      note: counted ? t("yearRecap.card.counted", { month: counted }) : null,
       address: me.handle ? `pqp.gg/@${me.handle}` : "pqp.gg",
     };
     // `n` and `span` follow `locale`.
@@ -66,6 +67,13 @@ export function ShareView({ recap, me }: { recap: YearRecap; me: RecapViewer }) 
   const [drawing, setDrawing] = useState<Drawing>({ status: "drawing" });
   const [said, setSaid] = useState<"copied" | "failed" | null>(null);
   const touch = useMediaQuery("(pointer: coarse)", false);
+  const actions = useRef<HTMLDivElement>(null);
+  const asking = useRef(false);
+
+  // The button that opened this went away with its slide.
+  useLayoutEffect(() => {
+    actions.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, []);
 
   // Drawn before anybody presses anything: a browser only opens the share
   // sheet, or the clipboard, while the tap that asked for it is still fresh.
@@ -107,6 +115,12 @@ export function ShareView({ recap, me }: { recap: YearRecap; me: RecapViewer }) 
 
   const ready = drawing.status === "ready" ? drawing : null;
   const share = async (file: File) => {
+    // The sheet takes a moment to come up, and a second request while it does
+    // is refused as an error.
+    if (asking.current) {
+      return;
+    }
+    asking.current = true;
     try {
       // The picture and nothing else: beside a text or a link, some apps
       // take those and drop the picture.
@@ -118,6 +132,8 @@ export function ShareView({ recap, me }: { recap: YearRecap; me: RecapViewer }) 
         track("year_recap_share", { via: "native", ok: false });
         setSaid("failed");
       }
+    } finally {
+      asking.current = false;
     }
   };
   const copy = async (file: File) => {
@@ -131,7 +147,7 @@ export function ShareView({ recap, me }: { recap: YearRecap; me: RecapViewer }) 
     }
   };
   const save = (url: string) => {
-    track("year_recap_share", { via: "save", ok: true });
+    track("year_recap_share", { via: "save" });
     void downloadImage(url, `pqp-${recap.year}.png`);
   };
 
@@ -163,6 +179,7 @@ export function ShareView({ recap, me }: { recap: YearRecap; me: RecapViewer }) 
       ) : (
         <>
           <div className="yr-share-picture">
+            {!ready && <div className="yr-share-blank" />}
             {ready && (
               <img
                 src={ready.url}
@@ -176,7 +193,7 @@ export function ShareView({ recap, me }: { recap: YearRecap; me: RecapViewer }) 
               />
             )}
           </div>
-          <div className="yr-actions">
+          <div ref={actions} className="yr-actions">
             {native && (
               <button
                 type="button"
@@ -212,6 +229,10 @@ export function ShareView({ recap, me }: { recap: YearRecap; me: RecapViewer }) 
             )}
           </div>
         </>
+      )}
+      {/* An app's own browser: it may have no share sheet and drop the download. */}
+      {touch && ready && !native && (
+        <p className="yr-share-said">{t("yearRecap.share.hold")}</p>
       )}
       <p className={said === "failed" ? "yr-share-said" : "sr-only"} role="status">
         {said && t(`yearRecap.share.${said}`)}

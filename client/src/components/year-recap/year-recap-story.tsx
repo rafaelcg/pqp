@@ -15,6 +15,7 @@ import {
   type TouchEvent as ReactTouchEvent,
 } from "react";
 import { createPortal } from "react-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { PqpWordmark } from "@/components/ui/pqp-mark";
 import { usePrefersReducedMotion } from "@/hooks/use-reduced-motion";
 import { useTranslation } from "@/lib/i18n";
@@ -105,7 +106,12 @@ function useStory(
   const last = slides.length - 1;
   const [layers, setLayers] = useState(FIRST);
   const [rewinding, setRewinding] = useState(false);
-  const [sharing, setSharing] = useState(false);
+  // The card is a step in the browser's history, so a phone's own Back returns
+  // to the last slide instead of leaving the story.
+  const { state, pathname } = useLocation();
+  const navigate = useNavigate();
+  const sharing = (state as { yearRecapCard?: boolean } | null)?.yearRecapCard === true;
+  const shared = useRef(false);
   const page = useRef<HTMLElement>(null);
   const at = activeLayer(layers).index;
 
@@ -172,6 +178,19 @@ function useStory(
     return () => window.removeEventListener("keydown", onKey, true);
   }, [go, last, sharing, step]);
 
+  useLayoutEffect(() => {
+    if (last < 0) {
+      return;
+    }
+    if (sharing) {
+      shared.current = true;
+      setLayers([{ index: last, x: 0, from: still ? null : -1 }]);
+    } else if (shared.current) {
+      shared.current = false;
+      page.current?.querySelector<HTMLElement>(".yr-button-main")?.focus({ preventScroll: true });
+    }
+  }, [last, sharing, still]);
+
   if (!recap) {
     return null;
   }
@@ -180,10 +199,7 @@ function useStory(
       label: t("yearRecap.share.title"),
       hue: "ink",
       // Closing the card is one step back, not the way out of the story.
-      onBack: () => {
-        setSharing(false);
-        setLayers([{ index: last, x: 0, from: still ? null : -1 }]);
-      },
+      onBack: () => navigate(-1),
       children: (
         <section className="yr-slide" data-hue="ink" aria-label={t("yearRecap.share.title")}>
           <div className="yr-page yr-share">
@@ -224,7 +240,7 @@ function useStory(
                 rewinding={rewinding && index === 0}
                 onStart={() => (still ? step(1) : setRewinding(true))}
                 onReplay={() => go(() => 0)}
-                onShare={() => setSharing(true)}
+                onShare={() => navigate(pathname, { state: { yearRecapCard: true } })}
               />
             </SlideLayer>
           );

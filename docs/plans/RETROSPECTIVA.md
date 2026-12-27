@@ -177,14 +177,20 @@ slide opens it.
 2. It has the genre, the person's own name and handle, and up to three
    numbers. It never has a friend's name, a server's name or a message.
    `cardStats` in `model.ts` picks the numbers.
-3. A number counted from mid-year keeps its date, "desde outubro".
+3. Numbers counted from mid-year keep their date: one line under the row when
+   it is true for all of them, else one under each.
 4. A phone opens its own share sheet with the picture only. A text or a link
    beside it makes some apps drop the picture. Android also gets Salvar
    imagem. An iPhone saves from its share sheet.
 5. A computer gets Copiar imagem and Salvar imagem.
-6. The top 170 pixels are empty on purpose. Instagram puts its own bar there.
+6. Instagram puts its own bars over a story. The top 250 pixels are empty and
+   the bottom 160 are stripes, so neither bar covers a word on most phones.
+   This is from published guidance, not from a phone.
 7. Umami counts `year_recap_share` with how it was shared, and nothing about
    the person or the genre.
+8. The card is a step in the browser's history. A phone's Back goes to the last
+   slide, not out of the story.
+9. A font that takes more than 2.5 seconds is drawn with its fallback.
 
 ## Privacy
 

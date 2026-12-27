@@ -631,8 +631,14 @@ function GenreSlide({ recap, me, onReplay, onShare }: SlideProps) {
           <Share aria-hidden="true" />
           {t("yearRecap.share.action")}
         </button>
-        <button type="button" className="yr-button" onClick={onReplay}>
-          {t("yearRecap.genre.replay")}
+        <button
+          type="button"
+          className="yr-button yr-replay"
+          aria-label={t("yearRecap.genre.replay")}
+          onClick={onReplay}
+        >
+          <Rewind aria-hidden="true" fill="currentColor" />
+          <span>{t("yearRecap.genre.replay")}</span>
         </button>
       </div>
     </>
