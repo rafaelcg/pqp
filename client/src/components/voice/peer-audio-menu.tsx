@@ -647,7 +647,7 @@ export function PictureVolume({
         // Hidden on a narrow picture (its row under 20rem), where it squeezed
         // the name to three letters. The mute button stays, and the sidebar
         // still has the full panel.
-        className="hidden h-1 w-20 cursor-pointer accent-signal @min-[20rem]/picture:block"
+        className="hidden h-1 w-20 cursor-pointer accent-signal @min-[20rem]/picture:block redesign:pointer-coarse:h-11"
       />
     </div>
   );

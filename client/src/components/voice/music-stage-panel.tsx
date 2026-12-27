@@ -58,6 +58,9 @@ const SIDE_BY_SIDE_PX = 820;
 /** A stage this wide gives the queue under the sideways card two columns. */
 const TWO_COLUMNS_PX = 600;
 
+/** Held sideways, a player beside the queue needs this much for both. */
+const PHONE_BESIDE_QUEUE_PX = 520;
+
 /** A panel on the stage: the call tile's radius, an inset edge, its own surface. */
 const PANEL =
   "min-w-0 overflow-hidden rounded-[var(--call-tile-radius)] bg-surface-1 shadow-[inset_0_0_0_1px_var(--card-border)]";
@@ -84,6 +87,7 @@ export function MusicStagePanel({
   voiceState,
   onToggleFullscreen,
   onShrink,
+  phone,
 }: {
   channelId: string;
   voiceState: VoiceState;
@@ -91,6 +95,11 @@ export function MusicStagePanel({
   onToggleFullscreen?: () => void;
   /** Give the stage back: the player becomes `MusicRoomCard` in the row. */
   onShrink?: () => void;
+  /**
+   * The room has a phone's page. Upright, the panel is as tall as what is in
+   * it and the people take the rest; sideways it has the height of the page.
+   */
+  phone?: "upright" | "sideways";
 }) {
   const { t } = useTranslation();
   const music = useMusic();
@@ -129,6 +138,13 @@ export function MusicStagePanel({
   // player has to stay at least 200 by 200), so it stays full width with the
   // lines tight under it (`StagePlayer`).
   const overQueue = music.open && hasPlayer && !wide && laidOut;
+  const fila = music.open && (music.listening || current === null);
+  // On a phone the queue and the video do not both fit: while the queue is
+  // open the player is its cover, and the sound goes on as it does whenever
+  // the video is put away. Sideways and narrow, the queue has the panel.
+  const phoneQueue = phone !== undefined && fila;
+  const queueAlone =
+    phoneQueue && phone === "sideways" && slotWidth > 0 && slotWidth < PHONE_BESIDE_QUEUE_PX;
   const playing = music.state?.status === "playing";
   const canManage = effectiveCanManageMusic(voiceState, music.state);
   const canSetSwitches = canSetMusicSwitches(voiceState);
@@ -167,12 +183,13 @@ export function MusicStagePanel({
   // room's music is somebody else's until this person joins it.
   const invite = current !== null && !music.listening;
   const player = invite ? (
-    <MusicRadioInvite track={current} voiceState={voiceState} />
+    <MusicRadioInvite track={current} voiceState={voiceState} phone={phone !== undefined} />
   ) : current ? (
     <MusicNowPlaying
       tone="stage"
       stageCompact={overQueue}
-      stageVideo={video}
+      stagePhone={phone}
+      stageVideo={video && !phoneQueue}
       onToggleFullscreen={onToggleFullscreen}
       stageFooter={upNext}
       onStageShrink={onShrink}
@@ -199,7 +216,7 @@ export function MusicStagePanel({
   ) : parked ? (
     <StageEnded
       track={parked}
-      compact={overQueue}
+      compact={overQueue || phone !== undefined}
       canAdd={voiceState.canSpeak}
       onPlayAgain={() => {
         readdFromHistory(parked.id);
@@ -207,6 +224,51 @@ export function MusicStagePanel({
       onDismiss={clearParkedMusic}
     />
   ) : null;
+
+  if (phone) {
+    const sideways = phone === "sideways";
+    return (
+      <div ref={slotRef} className={cn("w-full", (sideways || phoneQueue) && "h-full")}>
+        <section
+          data-music-composer=""
+          data-music-stage-panel=""
+          data-music-stage-layout={sideways ? "side" : "stacked"}
+          aria-label={t("music.title")}
+          className={cn(
+            "flex w-full min-w-0 gap-2",
+            sideways ? "h-full flex-row" : "flex-col",
+            !sideways && phoneQueue && "h-full",
+          )}
+        >
+          {player && !queueAlone && (
+            <div
+              data-music-stage-player=""
+              className={cn(
+                PANEL,
+                "@container",
+                // Too short for its lines (large text on a sideways phone), it
+                // scrolls: nothing in it may land on anything else.
+                sideways ? "h-full flex-1 overflow-y-auto" : "shrink-0",
+              )}
+            >
+              {player}
+            </div>
+          )}
+          {fila && (
+            <div className={cn(PANEL, "@container flex min-h-0 flex-1 flex-col")}>
+              <MusicFila
+                variant="stage"
+                voiceState={voiceState}
+                closeOnOutsidePress={false}
+                columns={1}
+                centered={!hasPlayer}
+              />
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
 
   return (
     /*
@@ -275,9 +337,12 @@ export function MusicStagePanel({
 function MusicRadioInvite({
   track,
   voiceState,
+  phone = false,
 }: {
   track: MusicTrack;
   voiceState: VoiceState;
+  /** The cover beside the lines at any width, and the button under them. */
+  phone?: boolean;
 }) {
   const { t } = useTranslation();
   const selfPeerId = voiceState.self?.peerId ?? null;
@@ -288,24 +353,49 @@ function MusicRadioInvite({
   return (
     <div
       data-music-radio-invite=""
-      className="flex h-full w-full min-w-0 items-center justify-center p-4"
+      className={cn(
+        "flex w-full min-w-0 items-center justify-center",
+        phone ? "min-h-full p-3" : "h-full p-4",
+      )}
     >
-      <div className="flex w-full max-w-[40rem] min-w-0 flex-col items-center gap-4 @min-[32rem]:flex-row @min-[32rem]:items-center">
-        <span className="relative block aspect-video w-[clamp(9rem,42%,16rem)] shrink-0 overflow-hidden rounded-lg bg-surface-3">
+      <div
+        className={cn(
+          "flex w-full max-w-[40rem] min-w-0",
+          phone
+            ? "flex-row items-start gap-3"
+            : "flex-col items-center gap-4 @min-[32rem]:flex-row @min-[32rem]:items-center",
+        )}
+      >
+        <span
+          className={cn(
+            "relative block aspect-video shrink-0 overflow-hidden rounded-lg bg-surface-3",
+            phone ? "w-24" : "w-[clamp(9rem,42%,16rem)]",
+          )}
+        >
           {track.thumbnailUrl ? (
             <img src={track.thumbnailUrl} alt="" className="h-full w-full object-cover" />
           ) : (
             <Icon icon={MusicNotes} size="lg" className="absolute inset-0 m-auto h-8 w-8 text-text-tertiary" />
           )}
         </span>
-        <div className="flex min-w-0 flex-1 flex-col items-center gap-2 text-center @min-[32rem]:items-start @min-[32rem]:text-left">
+        <div
+          className={cn(
+            "flex min-w-0 flex-1 flex-col",
+            phone
+              ? "items-start gap-1 text-left"
+              : "items-center gap-2 text-center @min-[32rem]:items-start @min-[32rem]:text-left",
+          )}
+        >
           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-text-secondary">
             <span className="h-1.5 w-1.5 rounded-full bg-signal" aria-hidden="true" />
             {t("music.stage.tag")}
           </span>
           <p
             data-music-radio-invite-title=""
-            className="line-clamp-2 font-display text-lg font-semibold leading-snug text-text"
+            className={cn(
+              "line-clamp-2 break-words font-display font-semibold leading-snug text-text",
+              phone ? "text-base" : "text-lg",
+            )}
             title={track.title}
           >
             {track.title}
@@ -336,7 +426,7 @@ function MusicRadioInvite({
           </div>
           <Button
             data-music-join=""
-            className="mt-1 rounded-full px-4"
+            className={cn("mt-1 rounded-full px-4", phone && "h-11")}
             onClick={() => setListening(true)}
           >
             <Icon icon={Headphones} size="sm" className="mr-1.5" />

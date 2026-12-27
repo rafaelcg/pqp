@@ -209,7 +209,7 @@ function ComposerProbe({ voiceState }: { voiceState: VoiceState }) {
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 
-function mount(voiceState: VoiceState, { stageHidden = false } = {}) {
+function mount(voiceState: VoiceState, { stageHidden = false, phoneRoom = false } = {}) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -230,6 +230,7 @@ function mount(voiceState: VoiceState, { stageHidden = false } = {}) {
           onVideoQualityChange={() => {}}
           onStopScreenShare={() => {}}
           stageHidden={stageHidden}
+          phoneRoom={phoneRoom}
           // A server room, not an outgoing ring (voice-channel-stage.tsx).
           ringWhenAlone={false}
         />
@@ -543,5 +544,46 @@ describe("the stage music panel store", () => {
     expect(composerDrawsMusic(true, false)).toBe(true);
     expect(composerDrawsMusic(true, true)).toBe(false);
     expect(composerDrawsMusic(false, false)).toBe(false);
+  });
+});
+
+describe("the music panel on a phone's page", () => {
+  const phone = { phoneRoom: true };
+  const count = (el: HTMLElement, selector: string) => el.querySelectorAll(selector).length;
+
+  it("is one block in the flow, nothing pinned to a height it does not have", () => {
+    receiveMusic(CHANNEL, musicState());
+    const el = mount(voiceWith(), phone);
+    const player = el.querySelector<HTMLElement>("[data-music-stage-phone]")!;
+    expect(player.dataset.musicStagePhone).toBe("upright");
+    // The desktop player's parts that need a tall box.
+    expect(el.querySelector("[data-music-stage-controls]")).toBeNull();
+    expect(el.querySelector("[data-music-up-next]")).toBeNull();
+    expect(player.querySelector(".absolute.inset-0")).toBeNull();
+    for (const control of ["title", "previous", "play", "next", "queue-toggle", "overflow"]) {
+      expect(count(player, `[data-music-${control}]`)).toBe(1);
+    }
+  });
+
+  it("keeps the video in the page, and puts the cover in its place over the queue", () => {
+    setMusicPlacement("stage");
+    receiveMusic(CHANNEL, musicState());
+    const el = mount(voiceWith(), phone);
+    expect(count(el, "[data-music-stage-video]")).toBe(1);
+    expect(count(el, "[data-music-art]")).toBe(0);
+    act(() => setMusicOpen(true));
+    expect(count(el, "[data-music-stage-video]")).toBe(0);
+    expect(count(el, "[data-music-stage-player]")).toBe(1);
+    expect(count(el, "[data-music-art]")).toBe(1);
+    act(() => setMusicOpen(false));
+    expect(count(el, "[data-music-stage-video]")).toBe(1);
+  });
+
+  it("draws one card for us while our last tab's seat is still held", () => {
+    const voice = voiceWith();
+    const ghost = { ...voice.remotePeers[0]!, peerId: "peer-old", userId: "user-me", displayName: "Eu" };
+    const el = mount({ ...voice, remotePeers: [...voice.remotePeers, ghost] }, phone);
+    const cards = [...el.querySelectorAll<HTMLElement>("[data-call-listener]")];
+    expect(cards.map((card) => card.dataset.callListener)).toEqual(["Amigo", "Eu"]);
   });
 });

@@ -457,6 +457,7 @@ export function MusicOverflowMenu({
   modes = "all",
   side,
   triggerClassName,
+  extraItems,
 }: {
   canManage: boolean;
   canSetSwitches: boolean;
@@ -470,6 +471,8 @@ export function MusicOverflowMenu({
   modes?: "all" | "menu";
   side: "top" | "bottom";
   triggerClassName: string;
+  /** What the caller had no room to draw as buttons, first in the menu. */
+  extraItems?: ContextMenuItemDef[];
 }) {
   const { t } = useTranslation();
   const [confirmStop, setConfirmStop] = useState(false);
@@ -505,13 +508,22 @@ export function MusicOverflowMenu({
     ],
   );
 
-  if (items.length === 0) {
+  const extra = extraItems ?? [];
+  if (items.length === 0 && extra.length === 0) {
     return null;
   }
 
   return (
     <>
-      <Menu items={items} align="end" side={side}>
+      <Menu
+        items={
+          extra.length > 0 && items.length > 0
+            ? [...extra, { id: "sep-extra", label: "", separator: true }, ...items]
+            : [...extra, ...items]
+        }
+        align="end"
+        side={side}
+      >
         <button
           type="button"
           data-music-overflow=""
@@ -538,12 +550,14 @@ export function MusicVoteSkipButton({
   userId,
   roomSize,
   seatedUserIds,
+  className,
 }: {
   skipVotes: string[];
   userId: string | null;
   roomSize: number;
   /** The people the server will count the votes of. */
   seatedUserIds: string[];
+  className?: string;
 }) {
   const { t } = useTranslation();
   const needed = musicSkipVotesNeeded(roomSize);
@@ -562,7 +576,7 @@ export function MusicVoteSkipButton({
           variant="ghost"
           size="icon"
           data-music-vote-skip=""
-          className={cn("h-8 w-8 shrink-0", voted && "text-accent")}
+          className={cn("h-8 w-8 shrink-0", voted && "text-accent", className)}
           disabled={voted || !userId}
           aria-label={label}
           aria-pressed={voted}

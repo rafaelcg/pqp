@@ -66,6 +66,14 @@ describe("phoneRoomCollapsed", () => {
     ).toBe("stage");
   });
 
+  it("folds the picture while somebody types on a 360x640 phone", () => {
+    // The window under the keyboard is about 400 px: the page's header, the
+    // chat's own and the message box leave this.
+    expect(
+      phoneRoomCollapsed({ ...closed, chatOpen: true, shareLeads: true, shareRoom: 224 }),
+    ).toBe("stage");
+  });
+
   it("goes side by side held sideways, when both fit", () => {
     const sideways = { ...closed, chatOpen: true, sideways: true };
     expect(phoneRoomCollapsed({ ...sideways, besideFits: true })).toBe("none");

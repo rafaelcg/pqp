@@ -594,6 +594,17 @@ export function phonePictureHeight(
   return Math.floor(aspect ? Math.min(most, box.width / aspect) : most);
 }
 
+/** One row of faces under the open queue, and the page it needs to be worth it. */
+const PHONE_QUEUE_FACES_PX = 88;
+const PHONE_QUEUE_FACES_FROM_PX = 480;
+
+/** The Rádio's open queue: a page of its own on a small phone. */
+export function phoneQueueHeight(box: { height: number }, gap: number): number {
+  return box.height >= PHONE_QUEUE_FACES_FROM_PX
+    ? box.height - PHONE_QUEUE_FACES_PX - gap
+    : box.height;
+}
+
 export function planRoomCards<T extends RoomCardPerson>(
   people: readonly T[],
   options: {

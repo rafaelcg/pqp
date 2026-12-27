@@ -5216,9 +5216,9 @@ function MainAppContent({
   useFocusKept(
     phoneRoom === null
       ? null
-      : `${phoneChatOpen ? "chat" : phoneRoom} ${selectedChannelId}`,
+      : `${phoneChatOpen ? "chat" : "people"} ${selectedChannelId} ${phoneRoom}`,
     (view, previous) => {
-      const [page, channel] = view.split(" ");
+      const [page, channel, room] = view.split(" ");
       const [from, before] = previous.split(" ");
       if (channel !== before) {
         return [];
@@ -5229,7 +5229,7 @@ function MainAppContent({
       if (from === "chat") {
         return ['[data-testid="phone-chat-door"]'];
       }
-      return page === "lobby"
+      return room === "lobby"
         ? ['[data-testid="call-lobby-join"]']
         : ['[data-testid="call-stage"] [data-testid="stage-room-cards"] ul'];
     },

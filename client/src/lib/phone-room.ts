@@ -62,8 +62,8 @@ export function phoneRoomCollapsed(input: {
 }
 
 /** Under this (the keyboard is up) the picture or the messages are a stripe, and
- * the messages are what was asked for. */
-export const PHONE_ROOM_MIN_SHARE_PX = 200;
+ * the messages are what was asked for: 16:9 on a small phone and four lines. */
+export const PHONE_ROOM_MIN_SHARE_PX = 300;
 
 /**
  * Held sideways. The width is asked too: an upright phone whose keyboard

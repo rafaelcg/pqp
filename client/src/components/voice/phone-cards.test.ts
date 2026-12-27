@@ -3,6 +3,7 @@ import {
   fitPhoneCards,
   phoneCardCapacity,
   phonePictureHeight,
+  phoneQueueHeight,
   PHONE_CARD_MIN,
   planRoomCards,
 } from "./stage-layout";
@@ -44,6 +45,13 @@ describe("phonePictureHeight", () => {
     expect(phonePictureHeight(box, 16 / 9)).toBe(205);
     expect(phonePictureHeight(box, 9 / 16)).toBe(347);
     expect(phonePictureHeight(box, null)).toBe(347);
+  });
+});
+
+describe("phoneQueueHeight", () => {
+  it("leaves one row of faces under the queue, and none on a small phone", () => {
+    expect(phoneQueueHeight({ height: 560 }, 8)).toBe(464);
+    expect(phoneQueueHeight({ height: 380 }, 8)).toBe(380);
   });
 });
 

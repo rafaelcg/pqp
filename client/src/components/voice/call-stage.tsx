@@ -2116,7 +2116,13 @@ function ActiveCall({
     return [
       // The large picture is one of them: not a second time under it.
       ...onePerPerson(
-        [...listed, ...rest.filter((entry) => !entry.isSelf)],
+        [
+          ...listed,
+          // Nor the seat our own last tab left behind.
+          ...rest.filter(
+            (entry) => !entry.isSelf && entry.userId !== currentUser?.id,
+          ),
+        ],
         seatRank,
       ).filter(
         (entry) =>
@@ -3611,8 +3617,12 @@ function ActiveCall({
                         ? cameraLabel(t, focusedCamera)
                         : undefined,
                       picture:
-                        musicPanel || hiddenPreviewOnStage
+                        hiddenPreviewOnStage
                           ? "panel"
+                          : musicPanel
+                          ? queueOpen && (stageMusic.listening || !stageMusic.on)
+                            ? "queue"
+                            : "fit"
                           : roomPicture
                             ? "video"
                             : undefined,
@@ -3640,6 +3650,9 @@ function ActiveCall({
                     voiceState={voiceState}
                     onToggleFullscreen={() => fullscreen.toggleScreen(MUSIC_STAGE_TILE_ID)}
                     onShrink={() => setPin(MUSIC_SHRUNK_PIN)}
+                    phone={
+                      phonePage ? (phoneSideways ? "sideways" : "upright") : undefined
+                    }
                   />
                 ) : focusedCamera ? (
                   <ul className="h-full w-full">
@@ -7255,7 +7268,7 @@ export function ScreenTileFrame({
             data-share-controls=""
             // The fit control is in "⋯"; the state it reports stays here.
             data-tile-fit={fit.fit}
-            className={cn("pointer-events-auto flex shrink-0 items-center gap-1.5", revealed)}
+            className={cn("pointer-events-auto flex shrink-0 items-center gap-1.5 redesign:pointer-coarse:gap-3", revealed)}
           >
             {pinButton}
             {moreButton}

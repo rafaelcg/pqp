@@ -35,6 +35,7 @@ import {
   fitRoomCards,
   phoneCardCapacity,
   phonePictureHeight,
+  phoneQueueHeight,
   planRoomCards,
   roomStripFit,
 } from "@/components/voice/stage-layout";
@@ -107,10 +108,11 @@ export interface RoomCardsPhone {
   /** The chat is open under the picture, which is all there is room for. */
   stageOnly?: boolean;
   /**
-   * What `stage` is: video takes its picture's shape, a panel (the Rádio) the
-   * most a picture may. The people get the rest.
+   * What `stage` is: video takes its picture's shape, a panel the most a
+   * picture may, the Rádio's player ("fit") the height of what is in it, and
+   * its open queue all but one row of faces. The people get the rest.
    */
-  picture?: "video" | "panel";
+  picture?: "video" | "panel" | "fit" | "queue";
   /** Whose picture it is, for whoever lands on it. */
   pictureLabel?: string;
 }
@@ -438,12 +440,18 @@ export function RoomCards({
           )}
           style={
             phoneUnder && !phone?.stageOnly && box.height > 0
-              ? {
-                  height: phonePictureHeight(
-                    box,
-                    phone?.picture === "panel" ? null : pictureAspect,
-                  ),
-                }
+              ? phone?.picture === "fit"
+                ? // Whatever is in it is never clipped: past the page it scrolls.
+                  { maxHeight: box.height, overflowY: "auto" }
+                : {
+                    height:
+                      phone?.picture === "queue"
+                        ? phoneQueueHeight(box, gap)
+                        : phonePictureHeight(
+                            box,
+                            phone?.picture === "panel" ? null : pictureAspect,
+                          ),
+                  }
               : undefined
           }
         >
