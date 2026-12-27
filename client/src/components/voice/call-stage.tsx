@@ -240,6 +240,7 @@ import {
   listenersOf,
   listenerStripSlots,
   phoneCornerInset,
+  phoneCornerOffStage,
   planRoomStage,
   planRoomFocus,
   MUSIC_SHRUNK_PIN,
@@ -2404,9 +2405,16 @@ function ActiveCall({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queueOpen, roomStage, musicPanel, pinnedTileId]);
-  /** Our own camera, over the other person's page. */
+  /**
+   * Our own camera, over the other person's page. Not over an open chat or
+   * the Rádio's open queue: both are lists with buttons down to the bar.
+   */
   const selfCorner =
-    privatePair && roomStage && !phoneChatUnder && self?.stream != null;
+    privatePair &&
+    roomStage &&
+    !phoneChatUnder &&
+    !(musicPanel && stageMusic.open) &&
+    self?.stream != null;
   const stripDrawn =
     !roomStage &&
     showStrip &&
@@ -2767,6 +2775,11 @@ function ActiveCall({
     }
     setPipDrag(null);
   };
+  // Dropped over a share or the Rádio, it lands beside it instead.
+  const selfPipCorner =
+    roomFocus.kind === "share" || roomFocus.kind === "music"
+      ? phoneCornerOffStage(pipCorner, phoneSideways)
+      : pipCorner;
   const cornerInset = phoneCornerInset(remotes.some((person) => person.stream != null));
   const pipStyle: CSSProperties | undefined = pipDrag
     ? {
@@ -2776,12 +2789,12 @@ function ActiveCall({
       }
     : selfCorner
       ? {
-          ...(pipCorner.endsWith("l")
+          ...(selfPipCorner.endsWith("l")
             ? { left: cornerInset.side }
             : { right: cornerInset.side }),
-          ...(pipCorner === "tl"
+          ...(selfPipCorner === "tl"
             ? { top: cornerInset.top.left }
-            : pipCorner === "tr"
+            : selfPipCorner === "tr"
               ? { top: cornerInset.top.right }
               : { bottom: `calc(var(--call-bar-h, 4.5rem) + ${cornerInset.bottom + (ownShareStripDrawn ? 48 : 0)}px)` }),
         }
@@ -4087,6 +4100,11 @@ function ActiveCall({
             selfCorner
               ? "w-24 rounded-[var(--call-tile-radius)] shadow-[var(--shadow-2)]"
               : barBand ? "w-24" : compactPeers ? "w-24 sm:w-32" : "w-28 sm:w-40",
+            // Under the Rádio's video a short upright phone has a strip of the
+            // person left, less than the preview: it would lie on the controls.
+            selfCorner &&
+              phoneVideoLeads &&
+              "[@media(orientation:portrait)_and_(max-height:779px)]:hidden",
             pipDrag ? "cursor-grabbing" : "cursor-grab",
             !pipDrag &&
               !selfCorner &&

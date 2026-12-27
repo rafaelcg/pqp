@@ -1,4 +1,4 @@
-import { cameraSoloId } from "@/components/dm/call-stage-state";
+import { cameraSoloId, type PipCorner } from "@/components/dm/call-stage-state";
 
 /**
  * Who owns the call stage, and who collapses into the strip under it.
@@ -628,6 +628,19 @@ export function phoneCornerInset(theirPicture: boolean): {
     top: { left: PHONE_CORNER_INSET_PX, right: PHONE_SIGNAL_PX + 12 },
     bottom: (theirPicture ? PHONE_PICTURE_ROW_PX : PHONE_CARD_NAME_PX) + 8,
   };
+}
+
+/**
+ * The corner our camera takes when a share or the Rádio leads a phone's
+ * private call: one over the people, never over what everybody is watching or
+ * its row of buttons. The people are under it upright and to its right
+ * sideways, so the corner keeps its other half.
+ */
+export function phoneCornerOffStage(corner: PipCorner, sideways: boolean): PipCorner {
+  if (sideways) {
+    return corner.startsWith("t") ? "tr" : "br";
+  }
+  return corner.endsWith("l") ? "bl" : "br";
 }
 
 /** One row of faces under the open queue, and the page it needs to be worth it. */
