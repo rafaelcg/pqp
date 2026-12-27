@@ -28,8 +28,12 @@ final class MessageRowEqualityTests: XCTestCase {
     /// would be left stale. New input from the screen goes in
     /// `MessageRowContent`; then update this list.
     func testEveryStoredPropertyIsAccountedFor() throws {
-        let labels = Mirror(reflecting: row(try Self.message())).children.compactMap(\.label).sorted()
-        XCTAssertEqual(labels, ["_bauState", "_look", "_session", "actions", "content"])
+        // A property wrapper's storage is named with leading underscores, how
+        // many depending on the toolchain.
+        let labels = Mirror(reflecting: row(try Self.message())).children
+            .compactMap { $0.label.map { String($0.drop { $0 == "_" }) } }
+            .sorted()
+        XCTAssertEqual(labels, ["actions", "bauState", "content", "look", "session"])
     }
 
     func testTheSameInputsAreEqual() throws {
