@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, isApiUnreachableMessage, setAuthTokenProvider, setMemberVoiceMuted } from "./api";
+import { ApiError, apiFetch, isApiUnreachableMessage, setAuthTokenProvider, setMemberVoiceMuted } from "./api";
 
 /**
  * Regression coverage for the moderator "cannot un-mute" report: a server
@@ -145,6 +145,22 @@ describe("apiFetch crowd note", () => {
     fetchSpy.mockResolvedValue(answer(status, body));
     await expect(setMemberVoiceMuted("s", "u", false)).rejects.toThrow();
     expect(stored.has("pqp:crowd-seen-at")).toBe(noted);
+  });
+
+  it("does not note a read the caller cancelled", async () => {
+    fetchSpy.mockRejectedValue(new DOMException("aborted", "AbortError"));
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      apiFetch("/api/stories/friends", { signal: controller.signal }),
+    ).rejects.toThrow();
+    expect(stored.has("pqp:crowd-seen-at")).toBe(false);
+  });
+
+  it("notes a request that timed out", async () => {
+    fetchSpy.mockRejectedValue(new DOMException("aborted", "AbortError"));
+    await expect(apiFetch("/api/me")).rejects.toThrow();
+    expect(stored.has("pqp:crowd-seen-at")).toBe(true);
   });
 
   it("notes a server that cannot be reached", async () => {

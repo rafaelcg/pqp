@@ -6795,10 +6795,15 @@ function MainAppContent({
         // carrying `Retry-After` backs off harder than a bare network drop:
         // `bootstrapRetryDelayMs` honors it as a floor. The loading shell stays
         // up meanwhile (bootstrapReady false, bootstrapError null).
-        const isOverload = error instanceof ApiError && error.status === 503;
+        // A 429 is the per-account limiter, which a run of quick reloads can
+        // empty: wait as long as it says and carry on.
+        const isOverload =
+          error instanceof ApiError &&
+          (error.status === 503 || error.status === 429);
         const isNetworkError = error instanceof ApiError && error.status === 0;
         const transient = isOverload || isNetworkError;
-        if (transient) {
+        // A 429 is this account's own limit, not a crowd.
+        if (transient && !(error instanceof ApiError && error.status === 429)) {
           noteCrowdEvent();
         }
         const retryBudget = isOverload
@@ -11408,8 +11413,6 @@ function MainAppContent({
     setInCall(voiceState.status !== "idle");
     return () => setInCall(false);
   }, [voiceState.status]);
-  // The same for a viewer looking at a live party: no seat, but not somebody an
-  // automatic update may reload (`lib/update-policy.ts`).
   // In a live watch party, with or without a picture yet: if it stalls, this
   // is who presses F5 together.
   const inLiveParty =
@@ -11420,6 +11423,8 @@ function MainAppContent({
     [inLiveParty],
   );
 
+  // The same for a viewer looking at a live party: no seat, but not somebody an
+  // automatic update may reload (`lib/update-policy.ts`).
   useEffect(() => {
     setWatchingParty(watchingAParty);
     return () => setWatchingParty(false);

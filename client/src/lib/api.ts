@@ -427,7 +427,11 @@ async function apiFetchOnce<T>(
       throw error;
     }
     if (error instanceof DOMException && error.name === "AbortError") {
-      noteCrowdEvent();
+      // Our own timeout. A caller cancelling its read says nothing about the
+      // server, and screens do that on every ordinary load.
+      if (!options.signal?.aborted) {
+        noteCrowdEvent();
+      }
       throw new ApiError(0, apiUnreachableMessage("API request timed out."));
     }
     if (error instanceof TypeError) {

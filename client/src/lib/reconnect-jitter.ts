@@ -61,23 +61,24 @@ export const CROWD_NOTE_TTL_MS = 2 * 60_000;
 /** How often a surface that stays in a crowd (a live stream) renews the note. */
 export const CROWD_NOTE_RENEW_MS = 30_000;
 
-// Some browsers close the socket and abort requests on the way out of a page.
-// That is the reload itself, not a sign of a crowd.
-let leaving = false;
+// Some browsers abort requests and close the socket on the way out of a page.
+// That is the reload itself, not a sign of a crowd. Only for a few seconds: a
+// `beforeunload` is not always followed by leaving.
+const LEAVING_MS = 5_000;
+let leavingAt = 0;
 if (typeof window !== "undefined") {
-  window.addEventListener?.("beforeunload", () => {
-    leaving = true;
-  });
-  window.addEventListener?.("pagehide", () => {
-    leaving = true;
-  });
+  const leaving = () => {
+    leavingAt = Date.now();
+  };
+  window.addEventListener?.("beforeunload", leaving);
+  window.addEventListener?.("pagehide", leaving);
   window.addEventListener?.("pageshow", () => {
-    leaving = false;
+    leavingAt = 0;
   });
 }
 
 export function noteCrowdEvent(now = Date.now()): void {
-  if (leaving) {
+  if (now - leavingAt < LEAVING_MS && leavingAt > 0) {
     return;
   }
   try {
@@ -97,8 +98,46 @@ export function noteCrowdWhile(): () => void {
   };
 }
 
+/**
+ * One load sends about fifty requests and the server allows an account 120 at
+ * once, refilled at 10 a second (`apiLimiter`). So the third load of a tab
+ * within a few seconds, somebody pressing F5 again and again, waits the whole
+ * spread: a further press then cancels a load that has asked for almost
+ * nothing.
+ */
+export const RAPID_RELOAD_WINDOW_MS = 10_000;
+const RECENT_LOADS_KEY = "pqp:recent-loads";
+
+/** Remember this page's load, and say whether two others came just before it. */
+function isRapidReload(now: number, pageStartedAt: number): boolean {
+  try {
+    const stored: unknown = JSON.parse(
+      sessionStorage.getItem(RECENT_LOADS_KEY) ?? "[]",
+    );
+    const earlier = (Array.isArray(stored) ? stored : []).filter(
+      (at): at is number =>
+        typeof at === "number" &&
+        at !== pageStartedAt &&
+        Math.abs(now - at) < RAPID_RELOAD_WINDOW_MS,
+    );
+    sessionStorage.setItem(
+      RECENT_LOADS_KEY,
+      JSON.stringify([...earlier.slice(-1), pageStartedAt]),
+    );
+    return earlier.length >= 2;
+  } catch {
+    return false;
+  }
+}
+
 /** How long the automatic first load waits: 0 on an ordinary visit. */
-export function bootstrapDelayMs(now = Date.now()): number {
+export function bootstrapDelayMs(
+  now = Date.now(),
+  pageStartedAt = Math.round(performance.timeOrigin),
+): number {
+  if (isRapidReload(now, pageStartedAt)) {
+    return BOOTSTRAP_JITTER_MAX_MS;
+  }
   let at: number;
   try {
     at = Number(localStorage.getItem(CROWD_NOTE_KEY) ?? Number.NaN);

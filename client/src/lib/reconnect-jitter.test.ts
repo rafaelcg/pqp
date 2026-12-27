@@ -82,8 +82,14 @@ describe("isFreshEnough", () => {
 
 describe("bootstrapDelayMs", () => {
   const stored = new Map<string, string>();
+  const session = new Map<string, string>();
   beforeEach(() => {
     stored.clear();
+    session.clear();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => session.get(key) ?? null,
+      setItem: (key: string, value: string) => void session.set(key, value),
+    });
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => stored.get(key) ?? null,
       setItem: (key: string, value: string) => void stored.set(key, value),
@@ -111,6 +117,23 @@ describe("bootstrapDelayMs", () => {
   it("still spreads after the clock steps back a little", () => {
     noteCrowdEvent(1_000_000);
     expect(bootstrapDelayMs(990_000)).toBe(BOOTSTRAP_JITTER_MAX_MS);
+  });
+
+  it("lets one quick reload through and holds the next one", () => {
+    const load = (at: number) => bootstrapDelayMs(at, at);
+    expect(load(1_000_000)).toBe(0);
+    expect(load(1_001_000)).toBe(0);
+    expect(load(1_002_000)).toBe(BOOTSTRAP_JITTER_MAX_MS);
+    expect(load(1_003_000)).toBe(BOOTSTRAP_JITTER_MAX_MS);
+    // Unhurried again.
+    expect(load(1_020_000)).toBe(0);
+    expect(load(1_021_000)).toBe(0);
+  });
+
+  it("counts a page once however often it asks", () => {
+    for (let i = 0; i < 5; i++) {
+      expect(bootstrapDelayMs(1_000_000 + i, 1_000_000)).toBe(0);
+    }
   });
 
   it("ignores a note it cannot read", () => {
