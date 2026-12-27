@@ -227,6 +227,10 @@ describe("a private call's page on a phone", () => {
     render({ remotePeers: [seat(BIA, fakeStream())], ...camera });
     expect(host.querySelectorAll('[data-call-tile="Bia"]')).toHaveLength(1);
     expect(host.querySelectorAll('[data-call-tile="Eu"]')).toHaveLength(1);
+    const pip = corner() as HTMLElement;
+    expect(pip.style.right).toBe("24px");
+    expect(pip.style.bottom).toContain("66px");
+    expect(pip.className).not.toContain("right-3");
     // And while it rings.
     render({ ...ring(), ...camera });
     expect(names()).toEqual(["Bia"]);

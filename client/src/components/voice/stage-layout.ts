@@ -604,6 +604,32 @@ export function phoneFace(card: { width: number; height: number }): number {
   );
 }
 
+/** The page and the card it floats on each leave 12. */
+const PHONE_CORNER_INSET_PX = 24;
+/** Gutter, inset and a finger's reach of the picture's row of buttons. */
+export const PHONE_PICTURE_ROW_PX = 58;
+/** Gutter, inset and height of a card's name. */
+export const PHONE_CARD_NAME_PX = 38;
+/** Gutter, inset and height of a picture's signal bars. */
+export const PHONE_SIGNAL_PX = 40;
+
+/**
+ * Where our own camera floats on a phone's private call, in px from the page's
+ * sides and from the bar's top. It stays off the other person's buttons, their
+ * name and their signal bars, in whichever corner it is dropped.
+ */
+export function phoneCornerInset(theirPicture: boolean): {
+  side: number;
+  top: { left: number; right: number };
+  bottom: number;
+} {
+  return {
+    side: PHONE_CORNER_INSET_PX,
+    top: { left: PHONE_CORNER_INSET_PX, right: PHONE_SIGNAL_PX + 12 },
+    bottom: (theirPicture ? PHONE_PICTURE_ROW_PX : PHONE_CARD_NAME_PX) + 8,
+  };
+}
+
 /** One row of faces under the open queue, and the page it needs to be worth it. */
 const PHONE_QUEUE_FACES_PX = 88;
 const PHONE_QUEUE_FACES_FROM_PX = 480;

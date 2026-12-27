@@ -3,6 +3,10 @@ import {
   fitPhoneCards,
   phoneCardCapacity,
   phonePictureHeight,
+  PHONE_CARD_NAME_PX,
+  PHONE_PICTURE_ROW_PX,
+  PHONE_SIGNAL_PX,
+  phoneCornerInset,
   phoneFace,
   phoneQueueHeight,
   PHONE_CARD_MIN,
@@ -46,6 +50,17 @@ describe("phonePictureHeight", () => {
     expect(phonePictureHeight(box, 16 / 9)).toBe(205);
     expect(phonePictureHeight(box, 9 / 16)).toBe(347);
     expect(phonePictureHeight(box, null)).toBe(347);
+  });
+});
+
+describe("our own camera in the corner", () => {
+  it("stays off their buttons, their name and their signal bars", () => {
+    const picture = phoneCornerInset(true);
+    expect(picture.bottom).toBeGreaterThan(PHONE_PICTURE_ROW_PX);
+    expect(picture.top.right).toBeGreaterThan(PHONE_SIGNAL_PX);
+    expect(phoneCornerInset(false).bottom).toBeGreaterThan(PHONE_CARD_NAME_PX);
+    // Inside the card, not on its edge: the page's own gutter is 12.
+    expect(picture.side).toBe(24);
   });
 });
 

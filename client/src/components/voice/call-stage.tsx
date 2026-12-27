@@ -239,6 +239,7 @@ import { socketIsDown } from "@/lib/call-reconnect";
 import {
   listenersOf,
   listenerStripSlots,
+  phoneCornerInset,
   planRoomStage,
   planRoomFocus,
   MUSIC_SHRUNK_PIN,
@@ -2766,13 +2767,25 @@ function ActiveCall({
     }
     setPipDrag(null);
   };
+  const cornerInset = phoneCornerInset(remotes.some((person) => person.stream != null));
   const pipStyle: CSSProperties | undefined = pipDrag
     ? {
         left: pipDrag.x,
         top: pipDrag.y,
         transform: "translate(-50%, -50%)",
       }
-    : undefined;
+    : selfCorner
+      ? {
+          ...(pipCorner.endsWith("l")
+            ? { left: cornerInset.side }
+            : { right: cornerInset.side }),
+          ...(pipCorner === "tl"
+            ? { top: cornerInset.top.left }
+            : pipCorner === "tr"
+              ? { top: cornerInset.top.right }
+              : { bottom: `calc(var(--call-bar-h, 4.5rem) + ${cornerInset.bottom + (ownShareStripDrawn ? 48 : 0)}px)` }),
+        }
+      : undefined;
 
   // Still ringing, and in another call: one line, whoever it is about.
   const busyLine = soundsRing ? busyWords(t, call.busy, ringFaces) : null;
@@ -4076,6 +4089,7 @@ function ActiveCall({
               : barBand ? "w-24" : compactPeers ? "w-24 sm:w-32" : "w-28 sm:w-40",
             pipDrag ? "cursor-grabbing" : "cursor-grab",
             !pipDrag &&
+              !selfCorner &&
               (showStrip || ownShareStripDrawn
                 ? PIP_CORNER_CLASS_WITH_STRIP
                 : controlRowExtraPx > 0
