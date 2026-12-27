@@ -219,7 +219,9 @@ import { isDesktopApp } from "@/lib/desktop";
 import { createHistoryLoadTracker } from "@/lib/history-load-tracker";
 import {
   uniformJitterMs,
-  bootstrapJitterMs,
+  bootstrapDelayMs,
+  noteCrowdEvent,
+  noteCrowdWhile,
   bootstrapRetryDelayMs,
 } from "@/lib/reconnect-jitter";
 import { useShareCursor } from "@/lib/screen-capture-cursor";
@@ -6685,6 +6687,7 @@ function MainAppContent({
           // not need that socket once they are up. Resume reattaches the peer.
           voice.notifyDisconnected();
           unreadSocketClosedAt = Date.now();
+          noteCrowdEvent();
         });
 
         transport.onAuthUnavailable(() => {
@@ -6795,6 +6798,9 @@ function MainAppContent({
         const isOverload = error instanceof ApiError && error.status === 503;
         const isNetworkError = error instanceof ApiError && error.status === 0;
         const transient = isOverload || isNetworkError;
+        if (transient) {
+          noteCrowdEvent();
+        }
         const retryBudget = isOverload
           ? MAX_BOOTSTRAP_AUTO_RETRIES_OVERLOAD
           : MAX_BOOTSTRAP_AUTO_RETRIES_NETWORK;
@@ -6822,17 +6828,17 @@ function MainAppContent({
       }
     }
 
-    // The automatic first load (bootstrapAttempt === 0) is spread across a few
-    // seconds so a synchronized F5 wave does not land its bootstrap requests in
-    // one instant. A deliberate user retry (bootstrapAttempt > 0, the error
-    // screen's button) is never delayed — it must feel instant.
+    // The automatic first load (bootstrapAttempt === 0) starts at once, unless
+    // this browser just saw something a whole crowd would reload over: then it
+    // is spread over a few seconds (`bootstrapDelayMs`). A deliberate user
+    // retry (bootstrapAttempt > 0, the error screen's button) is never delayed.
     if (bootstrapAttempt === 0) {
       bootstrapTimer = setTimeout(() => {
         bootstrapTimer = null;
         if (!cancelled) {
           void init();
         }
-      }, bootstrapJitterMs());
+      }, bootstrapDelayMs());
     } else {
       void init();
     }
@@ -11404,6 +11410,16 @@ function MainAppContent({
   }, [voiceState.status]);
   // The same for a viewer looking at a live party: no seat, but not somebody an
   // automatic update may reload (`lib/update-policy.ts`).
+  // In a live watch party, with or without a picture yet: if it stalls, this
+  // is who presses F5 together.
+  const inLiveParty =
+    selectedChannelId !== null &&
+    watchParties.byChannel[selectedChannelId]?.state === "live";
+  useEffect(
+    () => (inLiveParty ? noteCrowdWhile() : undefined),
+    [inLiveParty],
+  );
+
   useEffect(() => {
     setWatchingParty(watchingAParty);
     return () => setWatchingParty(false);

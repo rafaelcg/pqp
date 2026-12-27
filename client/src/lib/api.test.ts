@@ -114,3 +114,42 @@ describe("apiFetch token-provider resilience", () => {
     expect(isApiUnreachableMessage((caught as ApiError).message)).toBe(true);
   });
 });
+
+/** Which answers leave the "a crowd may reload" note (`reconnect-jitter.ts`). */
+describe("apiFetch crowd note", () => {
+  const stored = new Map<string, string>();
+  beforeEach(() => {
+    stored.clear();
+    setAuthTokenProvider(async () => "token");
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+    });
+  });
+
+  const answer = (status: number, body: unknown) => ({
+    ok: false,
+    status,
+    headers: new Headers({ "content-type": "application/json" }),
+    json: async () => body,
+  });
+
+  it.each([
+    [503, { error: "database_unavailable" }, true],
+    [502, {}, true],
+    [504, {}, true],
+    [503, { error: "GIF search is not configured on this server" }, false],
+    [403, { error: "no" }, false],
+    [429, { error: "slow down" }, false],
+  ])("status %i %o notes: %s", async (status, body, noted) => {
+    fetchSpy.mockResolvedValue(answer(status, body));
+    await expect(setMemberVoiceMuted("s", "u", false)).rejects.toThrow();
+    expect(stored.has("pqp:crowd-seen-at")).toBe(noted);
+  });
+
+  it("notes a server that cannot be reached", async () => {
+    fetchSpy.mockRejectedValue(new TypeError("Failed to fetch"));
+    await expect(setMemberVoiceMuted("s", "u", false)).rejects.toThrow();
+    expect(stored.has("pqp:crowd-seen-at")).toBe(true);
+  });
+});

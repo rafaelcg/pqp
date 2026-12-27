@@ -43,21 +43,72 @@ export function isFreshEnough(
 }
 
 /**
- * The window the FIRST cold bootstrap of a fresh page load is spread across.
+ * The first bootstrap of a page load starts at once, unless this browser just
+ * saw something that sends a whole crowd to F5 together (2026-09-12: a stalled
+ * watch party, then a few hundred reloads in the same second against one
+ * Postgres pool). Then the load is spread over a few seconds. A deliberate
+ * "try again" click is never delayed.
  *
- * A deploy or an SFU bounce closes `/ws` and the reconnect jitter above already
- * damps that. But a watch-party spike is a different herd: hundreds of people
- * F5 within the same second, and each fresh tab fires the ~11-request cold
- * bootstrap (`fetchMe`, `fetchServers`, `fetchChannels`, ICE, …) the instant it
- * mounts. Landing them all at once is what pinned the Postgres pool on
- * 2026-09-12. A small random delay on the automatic first load spreads that
- * front over a few seconds; a deliberate user retry is never delayed.
+ * The note is one timestamp in `localStorage`, so it also covers somebody who
+ * closes the tab and opens the app again. Written by `noteCrowdEvent` at:
+ * an established socket dropping (a deploy drain, a server gone), the server
+ * saying it is overloaded or not answering (`lib/api.ts`), a live stream or a
+ * live watch party on screen, and an update reload.
  */
 export const BOOTSTRAP_JITTER_MAX_MS = 3_000;
+export const CROWD_NOTE_KEY = "pqp:crowd-seen-at";
+export const CROWD_NOTE_TTL_MS = 2 * 60_000;
+/** How often a surface that stays in a crowd (a live stream) renews the note. */
+export const CROWD_NOTE_RENEW_MS = 30_000;
 
-/** Uniform delay in [0, BOOTSTRAP_JITTER_MAX_MS], for the cold bootstrap. */
-export function bootstrapJitterMs(): number {
-  return uniformJitterMs(0, BOOTSTRAP_JITTER_MAX_MS);
+// Some browsers close the socket and abort requests on the way out of a page.
+// That is the reload itself, not a sign of a crowd.
+let leaving = false;
+if (typeof window !== "undefined") {
+  window.addEventListener?.("beforeunload", () => {
+    leaving = true;
+  });
+  window.addEventListener?.("pagehide", () => {
+    leaving = true;
+  });
+  window.addEventListener?.("pageshow", () => {
+    leaving = false;
+  });
+}
+
+export function noteCrowdEvent(now = Date.now()): void {
+  if (leaving) {
+    return;
+  }
+  try {
+    localStorage.setItem(CROWD_NOTE_KEY, String(now));
+  } catch {
+    // No storage (private mode, full): this load just starts at once.
+  }
+}
+
+/** Note now and keep noting until the returned cleanup runs, which notes once more. */
+export function noteCrowdWhile(): () => void {
+  noteCrowdEvent();
+  const timer = setInterval(() => noteCrowdEvent(), CROWD_NOTE_RENEW_MS);
+  return () => {
+    clearInterval(timer);
+    noteCrowdEvent();
+  };
+}
+
+/** How long the automatic first load waits: 0 on an ordinary visit. */
+export function bootstrapDelayMs(now = Date.now()): number {
+  let at: number;
+  try {
+    at = Number(localStorage.getItem(CROWD_NOTE_KEY) ?? Number.NaN);
+  } catch {
+    return 0;
+  }
+  // `abs`: a clock stepped back a little must not hide a fresh note.
+  return Math.abs(now - at) < CROWD_NOTE_TTL_MS
+    ? uniformJitterMs(0, BOOTSTRAP_JITTER_MAX_MS)
+    : 0;
 }
 
 export const BOOTSTRAP_RETRY_BASE_MS = 1_000;
