@@ -254,6 +254,20 @@ describe("a private call's page on a phone", () => {
     expect(again()).not.toBeNull();
   });
 
+  it("says they are in another call while it rings, and then stops", () => {
+    const sent = ring();
+    const busy = translateMessage("call.phone.busy");
+    const says = () => cards()[0]!.textContent!.split(busy).length - 1;
+    render({ ...sent, callRing: { state: "ringing", busyUserIds: [BIA.id] } });
+    expect(says()).toBe(1);
+    render({ ...sent, callRing: { state: "ringing", busyUserIds: [] } });
+    expect(says()).toBe(0);
+    expect(cards()[0]!.textContent).toContain(translateMessage("call.panel.calling"));
+    render({ ...sent, callRing: { state: "ended", busyUserIds: [] } });
+    expect(says()).toBe(0);
+    expect(host.textContent).toContain(translateMessage("call.phone.unanswered"));
+  });
+
   it("does not call them again by itself when they hang up", () => {
     render({ ...ring(BIA.id), remotePeers: [seat(BIA)] });
     render({ ...ring(BIA.id) });

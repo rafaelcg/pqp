@@ -2369,6 +2369,7 @@
   "call.phone.backToRoom": "Volver a la llamada",
   "call.phone.emptyTitle": "Todavía no hay nadie en la llamada",
   "call.phone.declined": "Rechazó la llamada",
+  "call.phone.busy": "En otra llamada",
   "call.phone.unanswered": "No contestó",
   "call.phone.left": "Salió de la llamada",
   "call.phone.away": "Fuera de la llamada",

@@ -2356,6 +2356,7 @@
   "call.phone.backToRoom": "Back to the call",
   "call.phone.emptyTitle": "Nobody in the call yet",
   "call.phone.declined": "Declined",
+  "call.phone.busy": "On another call",
   "call.phone.unanswered": "No answer",
   "call.phone.left": "Left the call",
   "call.phone.away": "Not in the call",
