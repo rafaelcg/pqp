@@ -118,11 +118,15 @@ export function PrivateCallLine({
     ? callStartedAt(callStartKey(channelId, voiceState.peerId))
     : null;
   if (call.phase !== "talking" || (startedAt === null && !group)) {
-    const note = absentNote({
-      phase: call.phase,
-      declined: call.phase === "declined",
-      met: call.phase === "left",
-    });
+    // One line: where they are says more than that we are calling.
+    const note =
+      call.phase === "calling" && call.busy.length > 0
+        ? "call.phone.busy"
+        : absentNote({
+            phase: call.phase,
+            declined: call.phase === "declined",
+            met: call.phase === "left",
+          });
     return <>{chatOpen && !group ? t(note) : subtitle}</>;
   }
   return (

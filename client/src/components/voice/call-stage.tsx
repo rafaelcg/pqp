@@ -2205,6 +2205,10 @@ function ActiveCall({
           connecting: false,
           isSelf: false,
           note: note ? t(note) : undefined,
+          noteMore:
+            note === "call.panel.calling" && call.busy.includes(person.id)
+              ? t("call.phone.busy")
+              : undefined,
           calling: note === "call.panel.calling",
         },
       ];

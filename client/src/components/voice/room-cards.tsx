@@ -83,6 +83,8 @@ export interface RoomCardEntry {
   camera?: boolean;
   /** They are not here: why, under their face. */
   note?: string;
+  /** What else is known about it: a second line, or the only one on a small card. */
+  noteMore?: string;
   /** Their phone is ringing: a ring breathes around the face. */
   calling?: boolean;
   audio?: {
@@ -609,6 +611,7 @@ function RoomCard({
     width: Number(style?.width) || 0,
     height: Number(style?.height) || 0,
   });
+  const smallNote = person.noteMore ?? person.note;
   const inside = (
     <>
       <span
@@ -643,11 +646,14 @@ function RoomCard({
           <span
             role="status"
             className={cn(
-              "absolute left-1/2 top-full -translate-x-1/2 whitespace-nowrap text-text-secondary",
+              "absolute left-1/2 top-full -translate-x-1/2 whitespace-nowrap text-center text-text-secondary",
               compact ? "mt-1 text-xs" : "mt-4 text-base",
             )}
           >
-            {person.note}
+            {compact ? smallNote : person.note}
+            {!compact && person.noteMore && (
+              <span className="block text-sm text-text">{person.noteMore}</span>
+            )}
           </span>
         )}
       </span>
@@ -656,7 +662,7 @@ function RoomCard({
         youLabel={youLabel}
         compact={compact}
         nameless={nameless}
-        note={faceUp ? person.note : undefined}
+        note={faceUp ? smallNote : undefined}
       />
     </>
   );
