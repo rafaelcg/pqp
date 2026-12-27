@@ -3882,6 +3882,10 @@ END $$;
 -- Who may VIEW this channel (the effective row: parent for a thread).
 -- Conversations never call this; channelVisibleSql keeps that branch as
 -- channel_members only.
+--
+-- A SECOND COPY OF THIS RULE answers it for a whole server at once:
+-- `serverChannelViewersSql` in services/channel-viewers.ts. Change both
+-- together; services/channel-viewers.test.ts fails when they differ.
 CREATE OR REPLACE FUNCTION channel_viewable(p_channel_id UUID, p_user_id UUID)
 RETURNS BOOLEAN
 LANGUAGE plpgsql

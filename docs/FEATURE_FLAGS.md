@@ -1821,3 +1821,16 @@ serves is defined twice**: in `server/src/lib/flags.ts` and in
 and whether it is per server have to agree, and its variable has to be passed to
 `api-rust` in `tools/api-host/compose.yaml`. The contract run fails when they do
 not.
+
+## `audience_set_query` (global, default on)
+
+`AUDIENCE_SET_QUERY`. Who is told about a message is computed for the whole
+server in one query (`server/src/services/channel-viewers.ts`) instead of one
+`channel_viewable` call per member. Off is the rollback: the old queries, which
+are slow on large servers. It covers both callers, the channel audience and the
+audience of a channel list change. It takes effect on the next read; a cached
+audience lasts at most 3 seconds.
+
+This is access control written twice. A change to `channel_viewable`
+(`schema.sql`) has to change that query too, and
+`channel-viewers.test.ts` fails until it does.
