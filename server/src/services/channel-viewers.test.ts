@@ -285,10 +285,11 @@ describeDb("channel audience parity with channel_viewable", () => {
       `SELECT prosrc FROM pg_proc WHERE oid = 'channel_viewable(uuid, uuid)'::regprocedure`,
     );
     const hash = createHash("sha256").update(result.rows[0]!.prosrc).digest("hex");
-    // If this fails you changed channel_viewable. Make the same change in
-    // services/channel-viewers.ts, add a case for it to the matrix above, then
-    // update the hash.
-    expect(hash).toBe(CHANNEL_VIEWABLE_SHA256);
+    expect(
+      hash,
+      "channel_viewable (schema.sql) changed. Make the same change in serverChannelViewersSql " +
+        "(services/channel-viewers.ts), add a case for it to the matrix above, then update the hash.",
+    ).toBe(CHANNEL_VIEWABLE_SHA256);
   });
 
   it("gives every channel the audience channel_viewable gives", async () => {
