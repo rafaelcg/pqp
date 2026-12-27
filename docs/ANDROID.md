@@ -266,6 +266,7 @@ rules; the shell is the phone's rather than a dialog's.
 | Sala | cold start only | Three doors, one open at a time: create (name, then `POST /api/servers` + a 7-day invite), the Discord template import (how-to, paste, a preview drawn as the sidebar it becomes, then `/api/import/discord/apply`), and paste an invite. |
 | Pronto | after a room is made | The invite link (copy, with a check and a haptic), "Traz a galera" short and long texts with the system share sheet (`ACTION_SEND`), and three lines of what the room can do. Confetti once. |
 | Arrival | after the wizard | A banner in the room: invitees get "Você entrou em {server}", the first text and voice channels as one-tap chips, and confetti; organizers get "Sua sala tá pronta" with "Copiar convite". |
+| Invited to a call | an invite made in a voice channel | `CallInviteStrip` over that channel's transcript, in place of the banner: who is inside and "Entrar na call". It never joins by itself. The channel comes from `channelId` in the answer to `POST /api/invites/:code/join`; without it (an ordinary invite, an older server, a channel this person may not enter) the landing is the ordinary one (`InviteCall`). Same for a link opened by somebody already signed in. |
 
 **Who sees it.** `GET /api/me` carries `preferences`; the wizard runs when
 `preferences.onboardedAt` is absent, and never when `preferences` itself is

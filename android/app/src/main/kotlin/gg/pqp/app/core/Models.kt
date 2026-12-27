@@ -180,9 +180,17 @@ data class CreateServerResponse(
  * Already being a member is a *success* and needs no special case: the server
  * inserts `ON CONFLICT DO NOTHING`, does not burn a use, and returns the same
  * server. Following a link twice therefore just takes you there.
+ *
+ * [channelId] is the voice channel the invite was made in, sent only when this
+ * person may see and enter it (`JoinInviteResponse` in `packages/shared/src/api.ts`).
+ * Absent on every ordinary invite and on a server that predates it.
  */
 @Serializable
-data class JoinInviteResponse(val serverId: String, val serverName: String = "")
+data class JoinInviteResponse(
+    val serverId: String,
+    val serverName: String = "",
+    val channelId: String? = null,
+)
 
 /**
  * One invite, as `mapInvite` in `server/src/services/invites.ts` shapes it.
