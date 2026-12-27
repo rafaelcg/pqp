@@ -45,6 +45,7 @@ const SERVER_NOT_HANDLED: &[&str] = &[
     "call-incoming",
     "call-ring-cancelled",
     "call-declined",
+    "call-ring-state",
     "voice-speak-changed",
     "voice-audience",
     "voice-idle-warning",
