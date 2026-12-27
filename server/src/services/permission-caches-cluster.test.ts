@@ -129,6 +129,58 @@ describeDb("channel-access cache across two instances", () => {
     expect(await b.users.canAccessChannel(channelId, bobId)).toBe(true);
   });
 
+  it("tells the sibling only when a restore really put somebody back", async () => {
+    const a = await bootInstance();
+    const b = await bootInstance();
+    await a.db.getPool().query(`TRUNCATE users RESTART IDENTITY CASCADE`);
+    const { bobId, channelId } = await makeReachablePair(a);
+    const published = vi.spyOn(a.bus, "publishToCluster");
+    const frames: unknown[] = [];
+    b.bus.subscribeToCluster("cache.channel-access.invalidate", (data) =>
+      frames.push(data),
+    );
+
+    // Nobody closed it: every message in an open conversation takes this path.
+    await a.dms.restoreDmParticipants(channelId);
+    await a.dms.restoreDmParticipants(channelId);
+    expect(frames).toEqual([]);
+
+    await a.dms.hideConversation(channelId, bobId);
+    expect(await b.users.canAccessChannel(channelId, bobId)).toBe(false);
+    expect(await a.users.canAccessChannel(channelId, bobId)).toBe(false);
+    frames.length = 0;
+
+    // Two sends racing into a closed conversation: one of them inserts.
+    await Promise.all([
+      a.dms.restoreDmParticipants(channelId),
+      a.dms.restoreDmParticipants(channelId),
+    ]);
+    expect(frames).toEqual([{ scope: "channel", channelId }]);
+    expect(await a.users.canAccessChannel(channelId, bobId)).toBe(true);
+    expect(await b.users.canAccessChannel(channelId, bobId)).toBe(true);
+    published.mockRestore();
+  });
+
+  it("still clears both caches when the restore's reply is lost after it committed", async () => {
+    const a = await bootInstance();
+    const b = await bootInstance();
+    await a.db.getPool().query(`TRUNCATE users RESTART IDENTITY CASCADE`);
+    const { bobId, channelId } = await makeReachablePair(a);
+    await a.dms.hideConversation(channelId, bobId);
+    expect(await b.users.canAccessChannel(channelId, bobId)).toBe(false);
+
+    const lossy = {
+      query: async (text: string, values: unknown[]) => {
+        await a.db.getPool().query(text, values);
+        throw new Error("connection lost");
+      },
+    } as unknown as Parameters<typeof a.dms.restoreDmParticipants>[1];
+    await expect(
+      a.dms.restoreDmParticipants(channelId, lossy),
+    ).rejects.toThrow("connection lost");
+    expect(await b.users.canAccessChannel(channelId, bobId)).toBe(true);
+  });
+
   it("leaves a sibling instance's cache untouched with no bus transport installed", async () => {
     const a = await bootInstance();
     // B never installs a transport — the default, single-process shape.

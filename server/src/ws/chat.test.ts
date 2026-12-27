@@ -1128,6 +1128,24 @@ describe("message-rejected", () => {
     expect(restoreDmParticipants).toHaveBeenCalledWith(channelId);
   });
 
+  it("does not try to restore anybody for a server channel", async () => {
+    vi.mocked(getChannel).mockResolvedValue({
+      kind: "server",
+      type: "text",
+      server_id: "33333333-3333-4333-8333-333333333333",
+    } as Awaited<ReturnType<typeof getChannel>>);
+    vi.mocked(computeMemberPermissions).mockResolvedValue(
+      Permission.SEND_MESSAGES,
+    );
+    const posted = await postChannelMessage({
+      author: asUser("user-a"),
+      channelId: nextChannelId(),
+      body: "hello",
+    });
+    expect(posted.ok).toBe(true);
+    expect(restoreDmParticipants).not.toHaveBeenCalled();
+  });
+
   it("drops a foreign reply silently and does not spend slow mode", async () => {
     const serverId = "33333333-3333-4333-8333-333333333333";
     const channelId = nextChannelId();

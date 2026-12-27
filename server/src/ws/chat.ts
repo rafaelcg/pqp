@@ -2709,7 +2709,10 @@ async function postChannelMessageAttempt(
   // through `channel_members`. It runs after the block guard so a blocked
   // sender cannot use it to put the conversation back in the blocker's
   // list. Shared with HTTP so a future human send cannot swallow a hide.
-  await restoreDmParticipants(input.channelId);
+  // A server channel has nothing to restore, so it does not ask.
+  if (channel?.kind !== "server") {
+    await restoreDmParticipants(input.channelId);
+  }
 
   let parent = null;
   if (input.replyToId) {

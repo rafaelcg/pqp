@@ -174,22 +174,32 @@ export async function restoreDmParticipants(
   /** Pass the client when the caller holds one: never a second checkout. */
   db: Pick<PoolClient, "query"> = getPool(),
 ): Promise<void> {
-  await db.query(
-    `INSERT INTO channel_members (channel_id, user_id)
-     SELECT p.channel_id, participant
-     FROM dm_pairs p
-     CROSS JOIN LATERAL (VALUES (p.low_user_id), (p.high_user_id))
-       AS pair(participant)
-     WHERE p.channel_id = $1
-     ON CONFLICT DO NOTHING`,
-    [channelId],
-  );
-  // A conversation has no server, so none of `servers.ts`'s audience
-  // invalidation runs for it — `canAccessChannel`'s cache (services/users.ts)
-  // needs its own call here, or a hidden-then-restored DM answers "no
-  // access" for up to 30s after the very message that was supposed to bring
-  // it back.
-  invalidateChannelAccessForChannel(channelId);
+  // Assume a row went in until the database says none did: a statement whose
+  // reply was lost may still have committed.
+  let restored = true;
+  try {
+    const result = await db.query(
+      `INSERT INTO channel_members (channel_id, user_id)
+       SELECT p.channel_id, participant
+       FROM dm_pairs p
+       CROSS JOIN LATERAL (VALUES (p.low_user_id), (p.high_user_id))
+         AS pair(participant)
+       WHERE p.channel_id = $1
+       ON CONFLICT DO NOTHING`,
+      [channelId],
+    );
+    restored = result.rowCount !== 0;
+  } finally {
+    // A conversation has no server, so none of `servers.ts`'s audience
+    // invalidation runs for it — `canAccessChannel`'s cache (services/users.ts)
+    // needs its own call here, or a hidden-then-restored DM answers "no
+    // access" for up to 30s after the very message that was supposed to bring
+    // it back. Only when something was restored: this runs on every message in
+    // a conversation, and the call reaches every API process.
+    if (restored) {
+      invalidateChannelAccessForChannel(channelId);
+    }
+  }
 }
 
 /**
