@@ -26,7 +26,7 @@ import {
 } from "@phosphor-icons/react";
 import type { LucideIcon } from "lucide-react";
 import type { DmSummary, PublicUser, Server } from "@pqp/shared";
-import { useId, useMemo } from "react";
+import { memo, useId, useMemo } from "react";
 import type { UnreadState } from "@/components/layout/channel-list";
 import { ServerIcon } from "@/components/layout/server-identity";
 import {
@@ -246,7 +246,12 @@ function RailGlyph({
   );
 }
 
-export function ServerRail({
+/**
+ * Memoized: it draws every server you are in, and `App` renders on every
+ * message, typing tick and presence frame. It holds only while `App` hands it
+ * props that keep their identity (`sidebar-renders.test.tsx`).
+ */
+export const ServerRail = memo(function ServerRail({
   communitiesEnabled = false,
   liveServerIds,
   servers,
@@ -976,7 +981,7 @@ export function ServerRail({
       )}
     </nav>
   );
-}
+});
 
 const MAX_PINNED_AVATARS = 3;
 
