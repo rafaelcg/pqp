@@ -11,11 +11,21 @@ import { publicUserSchema } from "./api.js";
  * and Android never disagree about which slides a person gets, and no client
  * ever draws "0 horas em call".
  *
- * A COUNT THAT STARTED MID-YEAR SAYS SO. Calls, shares, music and watch
- * parties were not recorded before October 2026, days before late September.
+ * A COUNT THAT STARTED MID-YEAR SAYS SO. pqp.gg has counted active days since
+ * September 2026, and calls, shares, music and watch parties since October.
  * Those sections carry `since`, the first day this instance has any such
  * record, or null when the whole year is covered. A client that shows the
  * number must show the date beside it.
+ *
+ * EVERY DAY AND HOUR IS SÃO PAULO TIME, for everybody, so that a year means
+ * the same thing on every device. A client whose own clock is elsewhere says
+ * so ("horário de Brasília") beside `habits.hour` and the two reasons that are
+ * about hours, and formats `firstMessage.sentAt` in `YEAR_RECAP_TIMEZONE` too.
+ *
+ * IT CAN GROW WITHOUT BREAKING AN OLD CLIENT. A genre, a reason or a length
+ * this build has never heard of parses as the plainest one it knows (Curta,
+ * no reason, a full tape) instead of failing the whole recap. Native clients
+ * do the same. A new section is a new key, which older clients ignore.
  *
  * NOTHING HERE IS FOR ANYBODY ELSE. The payload names friends and a server,
  * and goes only to the person it is about. The share card is drawn from
@@ -75,8 +85,8 @@ export type YearRecapReason = (typeof YEAR_RECAP_REASONS)[number];
 
 export const yearRecapGenreResultSchema = z.object({
   genre: yearRecapGenreSchema,
-  reason: z.enum(YEAR_RECAP_REASONS),
-  value: countSchema,
+  /** Null when no number about this year is worth putting on a cover. */
+  because: z.object({ reason: z.enum(YEAR_RECAP_REASONS), value: countSchema }).nullable(),
 });
 export type YearRecapGenreResult = z.infer<typeof yearRecapGenreResultSchema>;
 
@@ -127,7 +137,12 @@ function sumHours(byHour: readonly number[], hours: readonly number[]): number {
  */
 export function yearRecapGenre(input: YearRecapGenreInput): YearRecapGenreResult {
   const rules = YEAR_RECAP_GENRE_RULES;
-  const matches: Array<YearRecapGenreResult & { strength: number }> = [];
+  const matches: Array<{
+    genre: YearRecapGenre;
+    reason: YearRecapReason;
+    value: number;
+    strength: number;
+  }> = [];
 
   const byShare = (
     genre: YearRecapGenre,
@@ -211,15 +226,20 @@ export function yearRecapGenre(input: YearRecapGenreInput): YearRecapGenreResult
     }
   }
   if (best) {
-    return { genre: best.genre, reason: best.reason, value: best.value };
+    return { genre: best.genre, because: { reason: best.reason, value: best.value } };
   }
   const subtitled =
     input.messages >= rules.subtitledMinMessages &&
     input.callSeconds < rules.subtitledMaxCallSeconds;
+  const { full } = YEAR_RECAP_FLOORS;
   return {
     genre: subtitled ? "subtitled" : "short-film",
-    reason: "messages",
-    value: input.messages,
+    because:
+      input.messages >= full.messages
+        ? { reason: "messages", value: input.messages }
+        : input.callSeconds >= full.callSeconds
+          ? { reason: "call-hours", value: Math.floor(input.callSeconds / 3600) }
+          : null,
   };
 }
 
@@ -232,7 +252,9 @@ export const YEAR_RECAP_FLOORS = {
   callSeconds: 30 * 60,
   shareSeconds: 30 * 60,
   tracksQueued: 3,
+  messages: 10,
   messagesForHour: 20,
+  serverMessages: 20,
   reactions: 5,
   activeDays: 3,
   /** Both sides counted, and the person must have written some of them. */
@@ -255,11 +277,12 @@ export const yearRecapSchema = z.object({
    */
   final: z.boolean(),
   /** `short` when there is not enough of a year to tell. */
-  length: z.enum(["full", "short"]),
+  length: z.enum(["full", "short"]).catch("full"),
   opening: z.object({
     /** The day they arrived, or null when that was before this year. */
     joinedOn: daySchema.nullable(),
-    messages: countSchema,
+    /** Everything they wrote, direct messages included. */
+    messages: countSchema.nullable(),
     /**
      * The first thing they wrote on a server this year that still exists and
      * they can still open. Never a direct message.
@@ -314,13 +337,16 @@ export const yearRecapSchema = z.object({
     days: z.object({ count: countSchema, since: daySchema.nullable() }).nullable(),
     reaction: z.object({ emoji: z.string().min(1), count: countSchema }).nullable(),
   }),
-  genre: yearRecapGenreResultSchema,
+  genre: z.object({
+    genre: yearRecapGenreSchema.catch("short-film"),
+    because: yearRecapGenreResultSchema.shape.because.catch(null),
+  }),
 });
 export type YearRecap = z.infer<typeof yearRecapSchema>;
 
 /** `GET /api/me/year-recap/config`: whether to offer the tape, and until when. */
 export const yearRecapConfigSchema = z.object({
-  /** Flag on for this person, inside the season, and not opted out. */
+  /** Flag on for this person, inside the season, here that year, and not opted out. */
   available: z.boolean(),
   /** The year on the label. */
   year: z.number().int(),

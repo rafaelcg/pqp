@@ -29,7 +29,21 @@ delete process.env.YEAR_RECAP;
 
 const stubs = vi.hoisted(() => ({
   actor: null as { id: string; clerk_id: string; is_character?: boolean } | null,
+  /** The admission queue never gets to us. */
+  busy: false,
 }));
+vi.mock("../lib/admission.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../lib/admission.js")>();
+  return {
+    ...real,
+    createAdmissionGate: (options: Parameters<typeof real.createAdmissionGate>[0]) => {
+      const gate = real.createAdmissionGate(options);
+      const run = (...args: Parameters<typeof gate.run>) =>
+        stubs.busy ? Promise.resolve(undefined) : gate.run(...args);
+      return { ...gate, run };
+    },
+  };
+});
 vi.mock("../auth/clerk.js", () => ({
   DEV_AUTH_TOKEN: "dev-local-token",
   isDevAuthBypassEnabled: () => false,
@@ -55,7 +69,9 @@ const { createUserStatsRecorder } = await import("./user-stats.js");
 const { resetReadCacheForTests } = await import("../lib/read-cache.js");
 const { resetFeatureFlagsForTests, setGlobalFlag, setServerFlagOverride, startFeatureFlags } =
   await import("../lib/flags.js");
-const { getYearRecap, getYearRecapConfig, setYearRecapOptedOut } = await import("./year-recap.js");
+const { getYearRecap, getYearRecapConfig, setYearRecapOptedOut, yearRecapMetrics } = await import(
+  "./year-recap.js"
+);
 
 type Person = { id: string; clerk_id: string; is_character: boolean };
 
@@ -202,6 +218,8 @@ describeDb("the Retrospectiva", () => {
   });
   afterEach(() => {
     stubs.actor = null;
+    stubs.busy = false;
+    vi.unstubAllEnvs();
     vi.useRealTimers();
   });
 
@@ -258,39 +276,41 @@ describeDb("the Retrospectiva", () => {
           days: { count: 3, since: "2026-09-27" },
           reaction: { emoji: "😂", count: 5 },
         },
-        genre: { genre: "night-owl", reason: "night-messages-percent", value: 98 },
+        genre: { genre: "night-owl", because: { reason: "night-messages-percent", value: 98 } },
       });
     });
 
     it("cuts the year at midnight in São Paulo, not in London", async () => {
-      await say(geral, duda, "2026-01-01T02:59:59Z"); // still 2025
-      await say(geral, duda, "2026-01-01T03:00:00Z");
-      await say(geral, duda, "2027-01-01T02:59:59Z");
-      await say(geral, duda, "2027-01-01T03:00:00Z"); // already 2027
-      expect((await open(duda)).opening.messages).toBe(2);
+      // Ten messages, a second apart, on each side of each midnight.
+      await say(geral, duda, "2026-01-01T02:59:50Z", 10); // still 2025
+      await say(geral, duda, "2026-01-01T03:00:00Z", 10);
+      await say(geral, duda, "2027-01-01T02:59:50Z", 10);
+      await say(geral, duda, "2027-01-01T03:00:00Z", 10); // already 2027
+      expect((await open(duda)).opening.messages).toBe(20);
     });
 
     it("folds a thread into its channel and leaves out what the server wrote", async () => {
       const thread = await channel(mesa, "um fio", "thread", geral);
       const avisos = await channel(mesa, "avisos");
-      await say(geral, duda, "2026-09-01T12:00:00Z", 2);
-      await say(thread, duda, "2026-09-02T12:00:00Z", 2);
-      await say(avisos, duda, "2026-09-03T12:00:00Z", 3);
+      await say(geral, duda, "2026-09-01T12:00:00Z", 20);
+      await say(thread, duda, "2026-09-02T12:00:00Z", 20);
+      await say(avisos, duda, "2026-09-03T12:00:00Z", 30);
       await say(geral, duda, "2026-09-04T12:00:00Z", 9, "nudge", "nudge");
       const recap = await open(duda);
-      expect(recap.opening.messages).toBe(7);
-      expect(recap.habits.server).toMatchObject({ messages: 7, channelName: "geral" });
+      expect(recap.opening.messages).toBe(70);
+      expect(recap.habits.server).toMatchObject({ messages: 70, channelName: "geral" });
     });
 
     it("skips a first message that says nothing", async () => {
       await say(geral, duda, "2026-08-20T12:00:00Z", 1, "https://example.com/gif.gif");
       await say(geral, duda, "2026-08-20T12:01:00Z", 1, "   ");
+      await say(geral, duda, "2026-08-20T12:01:30Z", 1, "ela ||morre no fim||");
       await say(geral, duda, "2026-08-20T12:02:00Z", 1, "agora vai <:pog:0b9c1b3e-0000-4000-8000-000000000000>");
       expect((await open(duda)).opening.firstMessage?.text).toBe("agora vai :pog:");
     });
 
     it("never opens with a direct message", async () => {
-      await say(await conversation(duda, bia), duda, "2026-08-15T00:00:00Z", 1, "segredo");
+      await say(await conversation(duda, bia), duda, "2026-08-15T00:00:00Z", 250, "segredo");
       await say(geral, duda, "2026-08-16T00:00:00Z", 1, "oi gente");
       expect((await open(duda)).opening.firstMessage?.text).toBe("oi gente");
     });
@@ -336,7 +356,10 @@ describeDb("the Retrospectiva", () => {
         await party(cinema, "Teste", `2026-11-${date}T18:00:00Z`, `2026-11-${date}T18:02:00Z`, zeca);
         await party(cinema, "Sessão", `2026-11-${date}T20:00:00Z`, `2026-11-${date}T22:00:00Z`, duda);
       }
-      expect((await open(duda)).genre).toEqual({ genre: "director", reason: "parties-hosted", value: 3 });
+      expect((await open(duda)).genre).toEqual({
+        genre: "director",
+        because: { reason: "parties-hosted", value: 3 },
+      });
       expect((await open(zeca)).genre.genre).toBe("short-film");
     });
 
@@ -345,12 +368,14 @@ describeDb("the Retrospectiva", () => {
       await day(duda, "2026-12-12", 120, 60, 1);
       expect(await open(duda)).toMatchObject({
         length: "short",
+        opening: { messages: null },
         calls: null,
         music: null,
         share: null,
         watchParties: null,
         people: [],
-        habits: { hour: null, days: null, reaction: null },
+        habits: { server: null, hour: null, days: null, reaction: null },
+        genre: { genre: "short-film", because: null },
       });
     });
 
@@ -415,7 +440,7 @@ describeDb("the Retrospectiva", () => {
       const outra = await server("Outra", [bia, duda]);
       const papo = await channel(outra, "papo");
       await say(geral, duda, "2026-08-20T12:00:00Z", 30, "primeira");
-      await say(papo, duda, "2026-08-21T12:00:00Z", 10, "segunda");
+      await say(papo, duda, "2026-08-21T12:00:00Z", 25, "segunda");
       const before = await open(duda);
       expect(before.opening.firstMessage?.text).toBe("primeira");
       expect(before.habits.server?.name).toBe("Mesa");
@@ -472,8 +497,12 @@ describeDb("the Retrospectiva", () => {
     });
 
     it("answers one tape to two machines opening it at once", async () => {
+      // No shared cache, as between two processes: every call counts and saves.
+      vi.stubEnv("READ_CACHE", "off");
       await say(geral, duda, "2026-11-02T02:00:00Z", 80);
+      const before = yearRecapMetrics().counted;
       const recaps = await Promise.all([1, 2, 3].map(() => open(duda)));
+      expect(yearRecapMetrics().counted - before).toBeGreaterThan(1);
       expect(new Set(recaps.map((recap) => JSON.stringify(recap))).size).toBe(1);
       expect(await sql(`SELECT 1 FROM year_recaps`)).toHaveLength(1);
     });
@@ -485,6 +514,19 @@ describeDb("the Retrospectiva", () => {
       expect((await open(duda)).opening.messages).toBe(80);
       await sql(`UPDATE year_recaps SET data = '{}'`);
       expect((await open(duda)).opening.messages).toBe(80);
+      // And the broken row was repaired, not stepped around.
+      expect(await sql(`SELECT data->>'messages' AS messages FROM year_recaps`)).toEqual([
+        { messages: "80" },
+      ]);
+    });
+
+    it("judges everybody by the same top tenth, whenever they open it", async () => {
+      await day(duda, "2026-11-01", 30 * 3600);
+      await day(bia, "2026-11-01", 25 * 3600);
+      expect((await open(duda)).genre.genre).toBe("marathon");
+      // The bar would move with this. It must not: Bia was under it, and stays there.
+      await sql(`UPDATE user_daily_stats SET voice_seconds = 60 WHERE user_id = $1`, [duda.id]);
+      expect((await open(bia)).genre.genre).toBe("short-film");
     });
 
     it("saves nothing while the year is still running", async () => {
@@ -507,6 +549,33 @@ describeDb("the Retrospectiva", () => {
       await setYearRecapOptedOut(duda.id, true);
       await setYearRecapOptedOut(duda.id, false);
       expect((await open(duda)).opening.messages).toBe(80);
+    });
+
+    it("leaves nothing saved when the no lands while the year is being saved", async () => {
+      await say(geral, duda, "2026-11-02T02:00:00Z", 80);
+      // A save that has passed its check and not committed yet.
+      const other = await getPool().connect();
+      try {
+        await other.query("BEGIN");
+        await other.query(`SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, [duda.id]);
+        const opening = open(duda); // its insert waits on the row lock above
+        await vi.waitFor(async () => {
+          expect(
+            await sql(
+              `SELECT 1 FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock'
+                  AND query LIKE 'INSERT INTO year_recaps%'`,
+            ),
+          ).toHaveLength(1);
+        });
+        await other.query(`INSERT INTO year_recap_opt_outs (user_id) VALUES ($1)`, [duda.id]);
+        await other.query(`DELETE FROM year_recaps WHERE user_id = $1`, [duda.id]);
+        await other.query("COMMIT");
+        await opening;
+      } finally {
+        other.release();
+      }
+      expect(await sql(`SELECT 1 FROM year_recaps`)).toHaveLength(0);
     });
 
     it("stops every count, and leaves the other person in the call their minute", async () => {
@@ -563,6 +632,13 @@ describeDb("the Retrospectiva", () => {
       expect(await getYearRecap(duda, JANUARY)).toBeNull();
     });
 
+    it("is not somebody who arrived after that year ended", async () => {
+      await sql(`UPDATE users SET created_at = '2027-01-01T03:00:00Z' WHERE id = $1`, [duda.id]);
+      expect((await getYearRecapConfig(duda, JANUARY)).available).toBe(false);
+      await sql(`UPDATE users SET created_at = '2027-01-01T02:59:59Z' WHERE id = $1`, [duda.id]);
+      expect((await getYearRecapConfig(duda, JANUARY)).available).toBe(true);
+    });
+
     it("is a server's members when only that server is on", async () => {
       await setGlobalFlag("year_recap", null, { kind: "dashboard" });
       const outra = await server("Outra", [bia]);
@@ -601,6 +677,17 @@ describeDb("the Retrospectiva", () => {
       vi.setSystemTime(new Date("2027-06-01T12:00:00Z"));
       const off = await call(duda, "PUT", "/api/me/year-recap/settings", { optedOut: true });
       expect(off).toMatchObject({ status: 200, body: { available: false, optedOut: true } });
+    });
+
+    it("says when to come back if too many people are opening theirs", async () => {
+      stubs.busy = true;
+      stubs.actor = duda;
+      const response = await fetch(`${baseUrl}/api/me/year-recap`, {
+        headers: { Authorization: "Bearer session" },
+      });
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("5");
+      expect(await sql(`SELECT 1 FROM year_recaps`)).toHaveLength(0);
     });
 
     it("slows down somebody hammering it", async () => {

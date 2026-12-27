@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   YEAR_RECAP_GENRE_RULES,
   yearRecapGenre,
+  yearRecapSchema,
   yearRecapSeason,
   type YearRecapGenreInput,
 } from "./year-recap.js";
@@ -36,7 +37,7 @@ describe("yearRecapGenre", () => {
     ["subtitled", "messages", 900, year({ messages: 900, messagesByHour: hours({ 9: 900 }), callSeconds: H })],
     ["short-film", "messages", 80, year({ messages: 80, messagesByHour: hours({ 9: 80 }) })],
   ] as const)("calls it %s, and says why", (genre, reason, value, input) => {
-    expect(yearRecapGenre(input)).toEqual({ genre, reason, value });
+    expect(yearRecapGenre(input)).toEqual({ genre, because: { reason, value } });
   });
 
   it("picks the strongest match, not the first rule", () => {
@@ -69,6 +70,34 @@ describe("yearRecapGenre", () => {
     expect(
       yearRecapGenre(year({ messages: 5000, messagesByHour: hours({ 1: 2050, 9: 2950 }) })).genre,
     ).toBe("night-owl");
+  });
+
+  it("gives a reason only when there is a number worth printing", () => {
+    expect(yearRecapGenre(year({ callSeconds: 10 * H }))).toEqual({
+      genre: "short-film",
+      because: { reason: "call-hours", value: 10 },
+    });
+    expect(yearRecapGenre(year({ messages: 3 }))).toEqual({ genre: "short-film", because: null });
+  });
+});
+
+describe("a recap from a newer server", () => {
+  it("still opens, as the plainest thing this build knows", () => {
+    const parsed = yearRecapSchema.parse({
+      year: 2027,
+      final: true,
+      length: "epic",
+      opening: { joinedOn: null, messages: 100, firstMessage: null },
+      calls: null,
+      people: [],
+      watchParties: null,
+      music: null,
+      share: null,
+      habits: { server: null, hour: null, days: null, reaction: null },
+      genre: { genre: "western", because: { reason: "duels", value: 3 } },
+      soundtrack: { songs: 3 },
+    });
+    expect(parsed).toMatchObject({ length: "full", genre: { genre: "short-film", because: null } });
   });
 });
 

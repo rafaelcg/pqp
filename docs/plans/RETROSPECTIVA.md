@@ -110,7 +110,10 @@ Contract and genre rules: `packages/shared/src/year-recap.ts`. Server:
    The limits are `YEAR_RECAP_FLOORS`. A year under all of them is `short`.
 6. A count that started during the year carries `since`. The client shows the
    date beside the number.
-7. A watch party is a session, not a broadcast. A presenter who stops and
+7. Hours and days are São Paulo time for everybody. The client says so when
+   the person's own clock is somewhere else.
+8. An account created after the year ended is not offered that year.
+9. A watch party is a session, not a broadcast. A presenter who stops and
    shares again does not make a second party.
 
 ### Genres
@@ -143,6 +146,9 @@ people who open theirs a week apart are judged by the same numbers.
 3. The privacy policy names the tracking in both languages. Before release it
    must also name the days active, the direct message counts, the reactions
    and the microphone minutes, and say that the export includes them.
+4. A saved year keeps the account ids of the people written with most. After
+   one of them deletes their account the id points at nothing and is not shown.
+5. The opt-out copy must say that the counts already kept stay.
 
 ## Open decisions
 

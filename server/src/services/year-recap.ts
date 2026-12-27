@@ -60,7 +60,8 @@ const KEPT_PEOPLE = 10;
 const KEPT_SERVERS = 5;
 const KEPT_CHANNELS_PER_SERVER = 5;
 const KEPT_PARTIES = 100;
-/** How far into the year the search for a first message looks. */
+/** How far into the year the search for a first message reads, and how many it access-checks. */
+const FIRST_MESSAGE_SCAN = 5_000;
 const FIRST_MESSAGE_CANDIDATES = 200;
 /** A party that lasted less than this was a test, not a party. */
 const HOSTED_MIN_MINUTES = 10;
@@ -140,6 +141,18 @@ async function isYearRecapOnFor(userId: string): Promise<boolean> {
   return result.rows.length > 0;
 }
 
+/**
+ * Whether the account existed before that year ended. Somebody who joined on
+ * January 5 has no last year here to be shown.
+ */
+async function wasHereIn(userId: string, year: number): Promise<boolean> {
+  const result = await getPool().query(
+    `SELECT 1 FROM users WHERE id = $1 AND created_at < ${yearStart("($2::int + 1)")}`,
+    [userId, year],
+  );
+  return result.rows.length > 0;
+}
+
 async function hasOptedOut(userId: string): Promise<boolean> {
   const result = await getPool().query(
     `SELECT 1 FROM year_recap_opt_outs WHERE user_id = $1`,
@@ -156,7 +169,11 @@ export async function getYearRecapConfig(
   const optedOut = await hasOptedOut(user.id);
   return {
     available:
-      season.open && !optedOut && !user.is_character && (await isYearRecapOnFor(user.id)),
+      season.open &&
+      !optedOut &&
+      !user.is_character &&
+      (await isYearRecapOnFor(user.id)) &&
+      (await wasHereIn(user.id, season.year)),
     year: season.year,
     lastDay: season.lastDay,
     optedOut,
@@ -168,9 +185,9 @@ export async function getYearRecapConfig(
  * any saved year and stops the daily counts. The counts already kept stay, so
  * turning it back on loses only the days in between.
  *
- * The opt-out is committed before the delete, and saving a year checks for it
- * in the same statement as the insert, so a year being counted at that moment
- * is not written after the person said no.
+ * The opt-out is committed before the delete, and `saveYear` looks for it both
+ * before and after it writes, so a year being saved at that very moment is
+ * deleted by one side or the other.
  */
 export async function setYearRecapOptedOut(userId: string, optedOut: boolean): Promise<void> {
   if (optedOut) {
@@ -251,28 +268,30 @@ const dayInYear = (column: string, year: string) =>
  * counting in March, not on the day pqp.gg did.
  */
 async function measureBaseline(year: number): Promise<Baseline> {
-  const result = await getPool().query<{
-    call_p90: number | null;
-    music_p90: number | null;
-    stats_since: string | null;
-    parties_since: string | null;
-    activity_since: string | null;
-  }>(
-    `WITH totals AS (
-       SELECT sum(voice_seconds)::int AS calls, sum(music_queued)::int AS music
-         FROM user_daily_stats
-        WHERE ${dayInYear("day", "$1")}
-        GROUP BY user_id
-     )
-     SELECT (SELECT percentile_disc(0.9) WITHIN GROUP (ORDER BY calls)
-               FROM totals WHERE calls > 0) AS call_p90,
-            (SELECT percentile_disc(0.9) WITHIN GROUP (ORDER BY music)
-               FROM totals WHERE music > 0) AS music_p90,
-            (SELECT to_char(min(day), 'YYYY-MM-DD') FROM user_daily_stats) AS stats_since,
-            (SELECT to_char(min(first_seen_at) AT TIME ZONE '${YEAR_RECAP_TIMEZONE}', 'YYYY-MM-DD')
-               FROM user_watch_parties) AS parties_since,
-            (SELECT to_char(min(day), 'YYYY-MM-DD') FROM user_activity_days) AS activity_since`,
-    [year],
+  const result = await inTurn(() =>
+    getPool().query<{
+      call_p90: number | null;
+      music_p90: number | null;
+      stats_since: string | null;
+      parties_since: string | null;
+      activity_since: string | null;
+    }>(
+      `WITH totals AS (
+         SELECT sum(voice_seconds)::int AS calls, sum(music_queued)::int AS music
+           FROM user_daily_stats
+          WHERE ${dayInYear("day", "$1")}
+          GROUP BY user_id
+       )
+       SELECT (SELECT percentile_disc(0.9) WITHIN GROUP (ORDER BY calls)
+                 FROM totals WHERE calls > 0) AS call_p90,
+              (SELECT percentile_disc(0.9) WITHIN GROUP (ORDER BY music)
+                 FROM totals WHERE music > 0) AS music_p90,
+              (SELECT to_char(min(day), 'YYYY-MM-DD') FROM user_daily_stats) AS stats_since,
+              (SELECT to_char(min(first_seen_at) AT TIME ZONE '${YEAR_RECAP_TIMEZONE}', 'YYYY-MM-DD')
+                 FROM user_watch_parties) AS parties_since,
+              (SELECT to_char(min(day), 'YYYY-MM-DD') FROM user_activity_days) AS activity_since`,
+      [year],
+    ),
   );
   const row = result.rows[0]!;
   return {
@@ -579,25 +598,70 @@ async function countYear(userId: string, year: number, baseline: Baseline): Prom
   };
 }
 
-function countYearInTurn(userId: string, year: number, baseline: Baseline): Promise<CountedYear> {
-  return gate
-    .run<CountedYear | undefined>(() => countYear(userId, year, baseline), { onTimeout: "drop" })
-    .then((year_) => {
-      if (!year_) {
-        refused += 1;
-        throw new YearRecapBusyError();
-      }
-      return year_;
-    });
+/** The heavy reads, a few at a time in this process. See `gate`. */
+async function inTurn<T extends object>(work: () => Promise<T>): Promise<T> {
+  const result = await gate.run<T | undefined>(work, { onTimeout: "drop" });
+  if (!result) {
+    refused += 1;
+    throw new YearRecapBusyError();
+  }
+  return result;
 }
 
-async function readSavedYear(userId: string, year: number): Promise<CountedYear | null> {
+interface SavedYear {
+  /** Null when this code cannot read the row. */
+  counts: CountedYear | null;
+  raw: unknown;
+}
+
+async function readSavedYear(userId: string, year: number): Promise<SavedYear | null> {
   const result = await getPool().query<{ data: unknown }>(
     `SELECT data FROM year_recaps WHERE user_id = $1 AND year = $2 AND version >= $3`,
     [userId, year, YEAR_RECAP_VERSION],
   );
-  const parsed = countedYearSchema.safeParse(result.rows[0]?.data);
-  return parsed.success ? parsed.data : null;
+  const row = result.rows[0];
+  return row
+    ? { counts: countedYearSchema.safeParse(row.data).data ?? null, raw: row.data }
+    : null;
+}
+
+/**
+ * The first save wins. It replaces only an older version, or the exact row
+ * `readSavedYear` just failed to read.
+ */
+async function saveYear(
+  userId: string,
+  year: number,
+  counts: CountedYear,
+  unreadable: unknown,
+): Promise<void> {
+  const saved = await getPool().query(
+    `INSERT INTO year_recaps (user_id, year, version, data)
+     SELECT $1, $2, $3, $4::jsonb
+      WHERE NOT EXISTS (SELECT 1 FROM year_recap_opt_outs WHERE user_id = $1)
+     ON CONFLICT (user_id, year) DO UPDATE
+       SET version = EXCLUDED.version, data = EXCLUDED.data, computed_at = now()
+     WHERE year_recaps.version < EXCLUDED.version
+        OR (year_recaps.version = EXCLUDED.version AND year_recaps.data = $5::jsonb)`,
+    [
+      userId,
+      year,
+      YEAR_RECAP_VERSION,
+      JSON.stringify(counts),
+      unreadable === undefined ? null : JSON.stringify(unreadable),
+    ],
+  );
+  if (!saved.rowCount) {
+    return;
+  }
+  // An opt-out that landed while the insert ran deleted nothing: the row was
+  // not visible to it yet. It is now, to this statement or to theirs.
+  await getPool().query(
+    `DELETE FROM year_recaps r WHERE r.user_id = $1
+        AND EXISTS (SELECT 1 FROM year_recap_opt_outs o WHERE o.user_id = r.user_id)`,
+    [userId],
+  );
+  logEvent("yearRecap.saved", { year, genre: counts.genre.genre });
 }
 
 /** `final` is in the key: numbers read while the year still ran are never served as its last word. */
@@ -606,9 +670,14 @@ function cacheKey(userId: string, year: number, final: boolean): string {
 }
 
 /**
- * The person's numbers. Saved ones once the year is final: the first save
- * wins, and every caller answers from the stored row, so two tabs on two
- * machines opening it for the first time together show the same tape.
+ * The person's numbers. Once the year is final, every caller answers from the
+ * stored row, so two tabs on two machines opening it for the first time
+ * together show the same tape.
+ *
+ * Keyed by person, which `read-cache.ts` warns against for shared reads. This
+ * is a memo of one person's own count, for a double tap and a second device,
+ * and holds nothing that decides access: opt-out, flag, blocks and channels
+ * are all asked outside it, on every open.
  */
 async function loadCountedYear(
   userId: string,
@@ -617,25 +686,16 @@ async function loadCountedYear(
   baseline: Baseline,
 ): Promise<CountedYear> {
   return coalesce(cacheKey(userId, year, final), RUNNING_YEAR_TTL_MS, async () => {
+    const saved = final ? await readSavedYear(userId, year) : null;
+    if (saved?.counts) {
+      return saved.counts;
+    }
+    const fresh = await inTurn(() => countYear(userId, year, baseline));
     if (!final) {
-      return countYearInTurn(userId, year, baseline);
+      return fresh;
     }
-    const saved = await readSavedYear(userId, year);
-    if (saved) {
-      return saved;
-    }
-    const fresh = await countYearInTurn(userId, year, baseline);
-    await getPool().query(
-      `INSERT INTO year_recaps (user_id, year, version, data)
-       SELECT $1, $2, $3, $4::jsonb
-        WHERE NOT EXISTS (SELECT 1 FROM year_recap_opt_outs WHERE user_id = $1)
-       ON CONFLICT (user_id, year) DO UPDATE
-         SET version = EXCLUDED.version, data = EXCLUDED.data, computed_at = now()
-       WHERE year_recaps.version < EXCLUDED.version`,
-      [userId, year, YEAR_RECAP_VERSION, JSON.stringify(fresh)],
-    );
-    logEvent("yearRecap.saved", { year, genre: fresh.genre.genre });
-    return (await readSavedYear(userId, year)) ?? fresh;
+    await saveYear(userId, year, fresh, saved?.raw);
+    return (await readSavedYear(userId, year))?.counts ?? fresh;
   });
 }
 
@@ -666,10 +726,9 @@ function monthsFrom(
 
 /**
  * The first thing they wrote on a server that says something: not a picture on
- * its own, a bare link, a roll of the dice or somebody else's words forwarded.
- * Only the year's first messages are looked at, because the access check runs
- * per message and an account whose every server is gone would run it on all of
- * them.
+ * its own, a bare link, a spoiler, a roll of the dice or somebody else's words
+ * forwarded. Both limits are for the account this runs worst on: one that
+ * wrote only direct messages, and one that lost every server it wrote in.
  */
 async function firstMessage(
   userId: string,
@@ -681,18 +740,24 @@ async function firstMessage(
     channel_name: string;
     server_name: string;
   }>(
-    `WITH early AS (
+    `WITH scanned AS (
        SELECT m.body, m.created_at, m.id, m.channel_id
          FROM messages m
         WHERE m.author_id = $1 AND ${inYear("m.created_at", "$2")}
           AND m.system_kind IS NULL AND m.forward IS NULL AND m.chance IS NULL
-          AND btrim(m.body) <> ''
+          AND btrim(m.body) <> '' AND position('||' IN m.body) = 0
         ORDER BY m.created_at, m.id
+        LIMIT ${FIRST_MESSAGE_SCAN}
+     ), early AS (
+       SELECT scanned.*
+         FROM scanned
+         JOIN channels sc ON sc.id = scanned.channel_id AND sc.kind = 'server'
+        ORDER BY scanned.created_at, scanned.id
         LIMIT ${FIRST_MESSAGE_CANDIDATES}
      )
      SELECT early.body, early.created_at, root.name AS channel_name, s.name AS server_name
        FROM early
-       JOIN channels c ON c.id = early.channel_id AND c.kind = 'server'
+       JOIN channels c ON c.id = early.channel_id
        JOIN channels root
          ON root.id = CASE WHEN c.type = 'thread' THEN c.parent_id ELSE c.id END
        JOIN servers s ON s.id = c.server_id
@@ -813,7 +878,10 @@ async function tellYear(
   const names = await readableNames(user.id, counts);
 
   const statsSince = sinceIn(year, baseline.statsSince);
-  const server = counts.servers.find((candidate) => names.servers.has(candidate.id));
+  const server = counts.servers.find(
+    (candidate) =>
+      candidate.messages >= floors.serverMessages && names.servers.has(candidate.id),
+  );
   const channel = server?.channels.find((candidate) => names.channels.has(candidate.id));
   const titleOf = (party: CountedYear["parties"][number]) =>
     (party.sessionId && names.titles.get(party.sessionId)) || null;
@@ -835,7 +903,7 @@ async function tellYear(
         : "short",
     opening: {
       joinedOn: joinedOn?.startsWith(`${year}-`) ? joinedOn : null,
-      messages: counts.messages,
+      messages: counts.messages >= floors.messages ? counts.messages : null,
       firstMessage: first,
     },
     calls:
