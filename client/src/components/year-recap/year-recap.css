@@ -107,6 +107,9 @@
 .yr-gap {
   flex: 1 0 calc(var(--u) * 18);
 }
+.yr-gap-small {
+  flex-grow: 0.35;
+}
 
 .yr-eyebrow {
   font: 700 max(16px, var(--u) * 18) / 1.3 var(--yr-display);
@@ -312,6 +315,19 @@
   line-height: 1;
   letter-spacing: -0.02em;
 }
+.yr-date[data-month-first] .yr-date-month {
+  margin: 0 0 calc(var(--u) * 18);
+}
+.yr-tally {
+  font: 700 max(16px, var(--u) * 20) / 1.2 var(--yr-display);
+}
+.yr-tally strong {
+  display: block;
+  font-size: calc(var(--u) * 60);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
 .yr-lead {
   margin-top: calc(var(--u) * 26) !important;
 }
@@ -389,6 +405,9 @@
   font-variant-numeric: tabular-nums;
   animation: yr-roll 0.6s 0.15s var(--yr-ease) backwards;
 }
+.yr-wheel[data-padding] b {
+  opacity: 0.3;
+}
 .yr-wheel::after {
   content: "";
   position: absolute;
@@ -408,9 +427,13 @@
   justify-content: space-around;
 }
 .yr-reels[data-many] {
-  grid-auto-flow: row;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: calc(var(--u) * 18) 4px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: calc(var(--u) * 18);
+}
+.yr-reels[data-many] li {
+  width: calc(100% / var(--yr-columns));
 }
 .yr-reels li {
   display: flex;
@@ -479,6 +502,15 @@
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
+.yr-cast[data-alone] li {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.yr-cast[data-alone] .yr-cast-avatar {
+  width: calc(var(--u) * 148);
+  height: calc(var(--u) * 148);
+  font-size: calc(var(--u) * 62);
+}
 .yr-private {
   display: flex;
   align-items: center;
@@ -524,6 +556,26 @@
   flex: 0 0 calc(var(--u) * 40);
   animation: yr-pull 0.8s 0.35s var(--yr-ease) backwards;
 }
+.yr-shelf[data-flat] {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.yr-shelf[data-flat] li {
+  flex: none;
+  max-width: 100%;
+  height: calc(var(--u) * 50);
+  padding: 0 16px;
+  justify-content: flex-start;
+  border-radius: 4px;
+}
+.yr-shelf[data-flat] li:last-child {
+  border-radius: 4px 4px 0 0;
+}
+.yr-shelf[data-flat] span {
+  writing-mode: horizontal-tb;
+  transform: none;
+  font-size: max(16px, var(--u) * 20);
+}
 .yr-shelf span {
   max-height: 100%;
   overflow: hidden;
@@ -552,7 +604,6 @@
 /* ---- the soundtrack ---- */
 .yr-cassettes {
   display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: calc(var(--u) * 10) 6px;
   margin-top: calc(var(--u) * 28);
 }
@@ -637,7 +688,7 @@
 }
 .yr-slate dt,
 .yr-slate dd span {
-  font-size: 14px;
+  font-size: max(14px, var(--u) * 15);
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -713,27 +764,21 @@
   text-overflow: ellipsis;
 }
 .yr-reason {
-  font-size: 15px;
-  line-height: 1.4;
-  text-align: center;
-  color: var(--yr-paper-2);
   text-wrap: balance;
+  margin-top: calc(var(--u) * 26) !important;
 }
 
 /* ---- moving between slides ---- */
-/* The new slide is always the one on top, whichever way the story goes. */
-.yr-slide[data-move^="in"] {
-  z-index: 2;
+/* Where a slide is comes from stack.ts, as an inline transform. A transition,
+   not a keyframe animation: a tap in the middle of a change bends it from
+   where the slide is instead of starting it over. */
+.yr-slide {
+  transition: transform 0.5s var(--yr-ease);
 }
-.yr-slide[data-move="in-next"] { animation: yr-in-next 0.5s var(--yr-ease) both; }
-.yr-slide[data-move="in-back"] { animation: yr-in-back 0.5s var(--yr-ease) both; }
-.yr-slide[data-move="out-next"] { animation: yr-out-next 0.5s var(--yr-ease) both; }
-.yr-slide[data-move="out-back"] { animation: yr-out-back 0.5s var(--yr-ease) both; }
+.yr-slide[data-calm] *:not(.yr-spin) {
+  animation: none !important;
+}
 
-@keyframes yr-in-next { from { transform: translateX(100%); } }
-@keyframes yr-in-back { from { transform: translateX(-100%); } }
-@keyframes yr-out-next { to { transform: translateX(-24%); } }
-@keyframes yr-out-back { to { transform: translateX(24%); } }
 @keyframes yr-fade { from { opacity: 0; } }
 @keyframes yr-spin { to { transform: rotate(-360deg); } }
 @keyframes yr-roll { from { transform: translateY(-110%); } }
@@ -799,6 +844,10 @@
     aspect-ratio: 390 / 844;
     flex-shrink: 0;
     border-radius: 18px;
+  }
+  /* An ink slide in an ink room still has an edge. */
+  .yr-stage[data-hue="ink"] {
+    box-shadow: 0 0 0 1px var(--yr-edge);
   }
   .yr-arrow {
     position: static;

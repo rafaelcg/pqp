@@ -1,7 +1,13 @@
-import { customEmojiTokensAsText, yearRecapSeason, type YearRecap } from "@pqp/shared";
+import {
+  CUSTOM_EMOJI_TOKEN_PATTERN,
+  customEmojiTokensAsText,
+  yearRecapSeason,
+  type YearRecap,
+} from "@pqp/shared";
 import { Lock, Rewind } from "lucide-react";
 import { type CSSProperties, type ReactNode } from "react";
 import { Breu } from "@/components/breu/breu";
+import { CustomEmojiImage } from "@/components/chat/custom-emoji";
 import { UserAvatar } from "@/components/user/user-avatar";
 import { useTranslation, type MessageKey, type Translator } from "@/lib/i18n";
 import {
@@ -16,16 +22,19 @@ import {
   Tape,
 } from "./art";
 import {
+  cassetteColumns,
   clockIsElsewhere,
   compareHours,
   counterDigits,
   dayAndMonth,
   dayParts,
+  fitName,
   fitText,
   hourLabel,
   monthName,
   recapClock,
   recapDayOf,
+  reelColumns,
   songTapes,
   spanOf,
   type SlideId,
@@ -64,8 +73,8 @@ export function slideName(id: SlideId, recap: YearRecap, t: Translator["t"]): st
   if (id === "soundtrack" && recap.music === null) {
     return t("yearRecap.name.makingOf");
   }
-  // No day to open on, so there is no debut to tell: only how much they wrote.
-  if (id === "debut" && !recap.opening.joinedOn && !recap.opening.firstMessage) {
+  // They were here before this year, so there is no debut to tell: only what they wrote.
+  if (id === "debut" && !recap.opening.joinedOn) {
     return t("yearRecap.name.script");
   }
   return t(`yearRecap.name.${id}`);
@@ -88,21 +97,6 @@ function useNumbers() {
     return t(`yearRecap.${unit}`, { n: n(value) });
   };
   return { t, locale, n, span };
-}
-
-/** The sentence with its number in bold. `value` is the number exactly as it was put in. */
-function Counted({ text, value }: { text: string; value: string }) {
-  const at = text.indexOf(value);
-  if (at === -1) {
-    return text;
-  }
-  return (
-    <>
-      {text.slice(0, at)}
-      <strong>{value}</strong>
-      {text.slice(at + value.length)}
-    </>
-  );
 }
 
 function Eyebrow({ children }: { children: ReactNode }) {
@@ -138,8 +132,12 @@ function OpeningSlide({ recap, me, onStart, rewinding }: SlideProps) {
 function DebutSlide({ recap, me }: SlideProps) {
   const { t, locale, n } = useNumbers();
   const { joinedOn, firstMessage, messages } = recap.opening;
-  const day = joinedOn ?? (firstMessage ? recapDayOf(firstMessage.sentAt) : null);
+  const wroteOn = firstMessage ? recapDayOf(firstMessage.sentAt) : null;
+  // The big thing is the day they arrived, or for somebody from before this
+  // year how much they wrote. The day of a message is big only with neither.
+  const day = joinedOn ?? (messages === null ? wroteOn : null);
   const date = day ? dayParts(day, locale) : null;
+  const month = date && t("yearRecap.debut.month", { month: date.month });
   const lead = joinedOn
     ? firstMessage
       ? t("yearRecap.debut.joinedFirst")
@@ -148,16 +146,19 @@ function DebutSlide({ recap, me }: SlideProps) {
       ? t("yearRecap.debut.first", { year: recap.year })
       : null;
   const total = messages === null ? null : n(messages);
-  // Written on a later day than the one in big letters: say which.
-  const wroteLater =
-    firstMessage !== null && joinedOn !== null && recapDayOf(firstMessage.sentAt) !== joinedOn;
+  const written = t("yearRecap.debut.count", { count: messages ?? 0, year: recap.year });
+  // Written on another day than the one in big letters: say which.
+  const otherDay = wroteOn !== null && wroteOn !== day ? wroteOn : null;
   return (
     <>
       <Eyebrow>{slideName("debut", recap, t)}</Eyebrow>
       {date ? (
-        <h2 className="yr-date">
-          <span className="yr-date-day yr-rise">{date.day}</span>
-          <span className="yr-date-month">{t("yearRecap.debut.month", { month: date.month })}</span>
+        <h2 className="yr-date" data-month-first={locale === "en" || undefined}>
+          {locale !== "en" && <span className="yr-date-day yr-rise">{date.day}</span>}
+          <span className="yr-date-month" style={size(fitText(month ?? "", 64, LINE, 44))}>
+            {month}
+          </span>
+          {locale === "en" && <span className="yr-date-day yr-rise">{date.day}</span>}
         </h2>
       ) : (
         total !== null &&
@@ -166,8 +167,8 @@ function DebutSlide({ recap, me }: SlideProps) {
             <span className="yr-date-day yr-rise" style={size(fitText(total, 190, LINE, 80))}>
               {total}
             </span>
-            <span className="yr-date-month" style={size(44)}>
-              {t("yearRecap.debut.count", { count: messages, year: recap.year })}
+            <span className="yr-date-month" style={size(fitText(written, 44, LINE, 32))}>
+              {written}
             </span>
           </h2>
         )
@@ -187,7 +188,7 @@ function DebutSlide({ recap, me }: SlideProps) {
             <figcaption>
               <strong>{me.displayName}</strong>
               <span>
-                {wroteLater && `${dayAndMonth(recapDayOf(firstMessage.sentAt), locale)}, `}
+                {otherDay && `${dayAndMonth(otherDay, locale)}, `}
                 {recapClock(firstMessage.sentAt, locale)}, #{firstMessage.channelName}
               </span>
             </figcaption>
@@ -197,14 +198,8 @@ function DebutSlide({ recap, me }: SlideProps) {
       )}
       <div className="yr-gap" />
       {date && total !== null && messages !== null && (
-        <p className="yr-body">
-          <Counted
-            text={t(joinedOn ? "yearRecap.debut.sinceThen" : "yearRecap.debut.wholeYear", {
-              count: messages,
-              n: total,
-            })}
-            value={total}
-          />
+        <p className="yr-tally">
+          <strong>{total}</strong> {t("yearRecap.debut.sinceThen", { count: messages })}
         </p>
       )}
     </>
@@ -217,6 +212,8 @@ function RuntimeSlide({ recap }: SlideProps) {
   const total = spanOf(calls.seconds);
   const comparison = compareHours(calls.seconds);
   const longest = Math.max(...calls.months.map((month) => month.seconds), 1);
+  const digits = counterDigits(total.value);
+  const padding = digits.length - String(total.value).length;
   // Three months of tape get the whole width; twelve share two rows.
   const many = calls.months.length > 4;
   const full = many ? 25 : calls.months.length === 4 ? 42 : 58;
@@ -225,8 +222,8 @@ function RuntimeSlide({ recap }: SlideProps) {
     <>
       <Eyebrow>{t("yearRecap.name.runtime")}</Eyebrow>
       <div className="yr-counter" role="img" aria-label={span(calls.seconds)}>
-        {counterDigits(total.value).map((digit, at) => (
-          <span key={at} className="yr-wheel" aria-hidden="true">
+        {digits.map((digit, at) => (
+          <span key={at} className="yr-wheel" data-padding={at < padding || undefined} aria-hidden="true">
             <b style={{ animationDuration: `${0.6 + at * 0.25}s` }}>{digit}</b>
           </span>
         ))}
@@ -253,8 +250,12 @@ function RuntimeSlide({ recap }: SlideProps) {
               )}
         </p>
       )}
-      <div className="yr-gap" />
-      <ul className="yr-reels" data-many={many || undefined}>
+      <div className="yr-gap yr-gap-small" />
+      <ul
+        className="yr-reels"
+        data-many={many || undefined}
+        style={{ "--yr-columns": reelColumns(calls.months.length) } as CSSProperties}
+      >
         {calls.months.map(({ month, seconds }) => {
           const r = Math.max(hub + 2, full * Math.sqrt(seconds / longest));
           return (
@@ -262,7 +263,11 @@ function RuntimeSlide({ recap }: SlideProps) {
               <svg aria-hidden="true" viewBox={`0 0 ${2 * r} ${2 * r}`} style={{ width: `calc(var(--u) * ${2 * r})` }}>
                 <Reel cx={r} cy={r} r={r} hub={hub} fill="var(--yr-ink)" spin={seconds > 0 ? 14 : 0} />
               </svg>
-              <strong>{span(seconds)}</strong>
+              {/* An empty reel says it. The line stays, so the names keep level. */}
+              <strong>
+                {seconds >= 60 ? span(seconds) : <span className="sr-only">{span(0)}</span>}
+                {"\u200b"}
+              </strong>
               <span>{monthName(month, locale, many ? "short" : "long")}</span>
             </li>
           );
@@ -283,14 +288,15 @@ const CAST_HUES = ["yr-hue-coral", "yr-hue-mint", "yr-hue-sky"] as const;
 
 function CastSlide({ recap }: SlideProps) {
   const { t, n } = useNumbers();
+  const alone = recap.people.length === 1;
   return (
     <>
       <Eyebrow>{t("yearRecap.name.cast")}</Eyebrow>
-      <h2 className="yr-title" style={size(44)}>
+      <h2 className="yr-title" style={size(36)}>
         {t("yearRecap.cast.title")}
       </h2>
       <div className="yr-gap" />
-      <ol className="yr-cast">
+      <ol className="yr-cast" data-alone={recap.people.length === 1 || undefined}>
         {recap.people.map(({ user, messages }, at) => {
           const lead = at === 0;
           return (
@@ -310,7 +316,7 @@ function CastSlide({ recap }: SlideProps) {
               />
               <div>
                 <span>{t(ROLES[at] ?? ROLES[2])}</span>
-                <strong style={size(fitText(user.displayName, lead ? 60 : 36, lead ? 240 : 268, 24))}>
+                <strong style={size(fitName(user.displayName, lead ? 60 : 36, alone ? LINE : lead ? 240 : 268))}>
                   {user.displayName}
                 </strong>
                 <span>{t("yearRecap.cast.messages", { count: messages, n: n(messages) })}</span>
@@ -331,14 +337,18 @@ function CastSlide({ recap }: SlideProps) {
 /** Tapes are never the same height on a real shelf. */
 const SPINE_HEIGHTS = [206, 190, 214, 184, 222, 196, 208, 212, 188, 218, 200, 192];
 const SPINE_HUES = ["coral", "paper", "mint", "grape", "sky"] as const;
+/** So few would look like a shelf that fell over: they lie flat, one on the other. */
+const FLAT_MAX = 4;
+const FLAT_WIDTHS = [300, 276, 312, 288];
 
 function ShelfSlide({ recap }: SlideProps) {
   const { t, locale, n } = useNumbers();
   const parties = recap.watchParties!;
   const total = n(parties.total);
   const date = parties.since ? dayAndMonth(parties.since, locale) : null;
-  // The fullest one stands out only if it is among the tapes on the shelf.
-  const star = parties.fullest
+  const flat = parties.tapes.length <= FLAT_MAX;
+  // The fullest one stands out only among others, and only if it is there.
+  const star = parties.fullest && !flat
     ? parties.tapes.findIndex((tape) => tape.title === parties.fullest?.title)
     : -1;
   return (
@@ -362,15 +372,19 @@ function ShelfSlide({ recap }: SlideProps) {
       </p>
       <div className="yr-gap" />
       {parties.tapes.length > 0 && (
-        <ul className="yr-shelf">
+        <ul className="yr-shelf" data-flat={flat || undefined}>
           {parties.tapes.map((tape, at) => (
             <li
               key={at}
               data-star={at === star || undefined}
               className={at === star ? "yr-hue-ink" : `yr-hue-${SPINE_HUES[at % SPINE_HUES.length]}`}
-              style={{
-                height: `calc(var(--u) * ${at === star ? 238 : SPINE_HEIGHTS[at % SPINE_HEIGHTS.length]})`,
-              }}
+              style={
+                flat
+                  ? { width: `calc(var(--u) * ${FLAT_WIDTHS[at % FLAT_WIDTHS.length]})` }
+                  : {
+                      height: `calc(var(--u) * ${at === star ? 238 : SPINE_HEIGHTS[at % SPINE_HEIGHTS.length]})`,
+                    }
+              }
             >
               <span>{tape.title ?? dayAndMonth(tape.watchedOn, locale)}</span>
             </li>
@@ -424,6 +438,7 @@ function SoundtrackSlide({ recap }: SlideProps) {
   }
 
   const tapes = songTapes(music.tracks);
+  const columns = cassetteColumns(tapes.count);
   return (
     <>
       <Eyebrow>{t("yearRecap.name.soundtrack")}</Eyebrow>
@@ -431,10 +446,14 @@ function SoundtrackSlide({ recap }: SlideProps) {
         {t("yearRecap.soundtrack.title", { count: music.tracks, n: n(music.tracks) })}
       </h2>
       <p className="yr-body">{t("yearRecap.soundtrack.each", { count: tapes.each })}</p>
-      <div className="yr-cassettes" aria-hidden="true">
+      <div
+        className="yr-cassettes"
+        style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+        aria-hidden="true"
+      >
         {Array.from({ length: tapes.count }, (_, at) => (
           <span key={at} style={{ animationDelay: `${0.2 + at * 0.012}s` }}>
-            <Cassette hue={HUES[(Math.floor(at / 9) + at) % HUES.length]!} />
+            <Cassette hue={HUES[(Math.floor(at / columns) + at) % HUES.length]!} />
           </span>
         ))}
       </div>
@@ -453,13 +472,26 @@ function SoundtrackSlide({ recap }: SlideProps) {
   );
 }
 
+/** A reaction as it looks in a chat: the emoji itself, or a server's own picture. */
+function reactionMark(emoji: string): { mark: ReactNode; text: string } {
+  const [token] = emoji.matchAll(CUSTOM_EMOJI_TOKEN_PATTERN);
+  const [, name, id] = token ?? [];
+  if (!name || !id) {
+    return { mark: emoji, text: emoji };
+  }
+  return { mark: <CustomEmojiImage emoji={{ name, url: `/api/emoji/${id}` }} />, text: "00" };
+}
+
 function Field({
   label,
+  mark,
   value,
   body,
   wide,
 }: {
   label: string;
+  /** Drawn before the value. `text` is what it measures like. */
+  mark?: { mark: ReactNode; text: string };
   value: string;
   body: string;
   wide?: boolean;
@@ -468,7 +500,10 @@ function Field({
     <div data-wide={wide || undefined}>
       <dt>{label}</dt>
       <dd>
-        <strong style={size(fitText(value, 40, wide ? 310 : 140, 22))}>{value}</strong>
+        <strong style={size(fitText(mark ? `${mark.text} ${value}` : value, 40, wide ? 310 : 140, 22))}>
+          {mark && <>{mark.mark} </>}
+          {value}
+        </strong>
         <span>{body}</span>
       </dd>
     </div>
@@ -542,7 +577,8 @@ function BackstageSlide({ recap }: SlideProps) {
               <Field
                 wide
                 label={t("yearRecap.backstage.reaction")}
-                value={`${customEmojiTokensAsText(reaction.emoji)} ${n(reaction.count)}`}
+                mark={reactionMark(reaction.emoji)}
+                value={n(reaction.count)}
                 body={t("yearRecap.backstage.reactionBody")}
               />
             )}
@@ -587,8 +623,8 @@ function GenreSlide({ recap, me, onReplay }: SlideProps) {
           </div>
         </div>
       </div>
+      {reason && <p className="yr-body yr-reason">{reason}</p>}
       <div className="yr-gap" />
-      {reason && <p className="yr-reason">{reason}</p>}
       <button type="button" className="yr-button" onClick={onReplay}>
         <Rewind aria-hidden="true" fill="currentColor" />
         {t("yearRecap.genre.replay")}

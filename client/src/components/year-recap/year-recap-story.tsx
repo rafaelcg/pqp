@@ -3,12 +3,15 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  type Ref,
   type TouchEvent as ReactTouchEvent,
 } from "react";
 import { createPortal } from "react-dom";
@@ -18,6 +21,7 @@ import { useTranslation } from "@/lib/i18n";
 import { useInertBackground } from "@/lib/use-inert-background";
 import { recapSlides, type SlideId } from "./model";
 import { BlankTape, ShortTape, SLIDE_HUE, SLIDES, slideName, type RecapViewer } from "./slides";
+import { activeLayer, moveTo, type Direction, type Layer } from "./stack";
 import { useYearRecap } from "./use-year-recap";
 import "./year-recap.css";
 
@@ -31,8 +35,8 @@ import "./year-recap.css";
  * IT IS A LAYER OVER THE APP, so a call somebody is in keeps going under it.
  */
 
-/** Matches the longest slide change in year-recap.css. */
-const CHANGE_MS = 520;
+/** A little longer than the slide's transition in year-recap.css. */
+const CHANGE_MS = 600;
 const REWIND_MS = 750;
 /** A finger that travelled this far sideways meant to swipe. */
 const SWIPE_PX = 48;
@@ -47,9 +51,13 @@ export interface YearRecapStoryProps {
 export function YearRecapStory({ me, onClose, onInvite }: YearRecapStoryProps) {
   const { t } = useTranslation();
   const { load, retry } = useYearRecap();
+  const full = load.status === "ready" && load.recap.length === "full" ? load.recap : null;
+  const story = useStory(full, me);
 
-  if (load.status === "ready" && load.recap.length === "full") {
-    return <Player recap={load.recap} me={me} onClose={onClose} />;
+  // ONE SHELL FOR EVERY STATE. A second one would unmount the first, and the
+  // app underneath would show through while the new one faded in.
+  if (story) {
+    return <Shell {...story} onClose={onClose} />;
   }
   let content: ReactNode;
   if (load.status === "ready") {
@@ -82,59 +90,42 @@ export function YearRecapStory({ me, onClose, onInvite }: YearRecapStoryProps) {
   );
 }
 
-interface Place {
-  at: number;
-  /** The slide on its way out, drawn under the new one until the change is over. */
-  from: number | null;
-}
+const FIRST: Layer[] = [{ index: 0, x: 0, from: null }];
 
-function Player({
-  recap,
-  me,
-  onClose,
-}: {
-  recap: YearRecap;
-  me: RecapViewer;
-  onClose: () => void;
-}) {
+/** The eight slides as what `Shell` draws. Null until there is a year to tell. */
+function useStory(recap: YearRecap | null, me: RecapViewer): Omit<ShellProps, "onClose"> | null {
   const { t } = useTranslation();
   const still = usePrefersReducedMotion();
-  const slides = recapSlides(recap);
+  const slides = useMemo(() => (recap ? recapSlides(recap) : []), [recap]);
   const last = slides.length - 1;
-  const [{ at, from }, setPlace] = useState<Place>({ at: 0, from: null });
+  const [layers, setLayers] = useState(FIRST);
   const [rewinding, setRewinding] = useState(false);
+  const page = useRef<HTMLElement>(null);
+  const at = activeLayer(layers).index;
 
-  const goTo = useCallback(
-    (next: number) => {
+  const go = useCallback(
+    (where: (at: number) => number) => {
       setRewinding(false);
-      setPlace((place) => {
-        const to = Math.max(0, Math.min(last, next));
-        return to === place.at ? place : { at: to, from: still ? null : place.at };
+      setLayers((before) => {
+        const now = activeLayer(before).index;
+        const to = Math.max(0, Math.min(last, where(now)));
+        if (to === now) {
+          return before;
+        }
+        return still ? [{ index: to, x: 0, from: null }] : moveTo(before, to);
       });
     },
     [last, still],
   );
-  const step = useCallback(
-    (by: 1 | -1) => {
-      setRewinding(false);
-      setPlace((place) => {
-        const to = Math.max(0, Math.min(last, place.at + by));
-        return to === place.at ? place : { at: to, from: still ? null : place.at };
-      });
-    },
-    [last, still],
-  );
+  const step = useCallback((by: Direction) => go((now) => now + by), [go]);
 
   useEffect(() => {
-    if (from === null) {
+    if (layers.length === 1) {
       return;
     }
-    const timer = window.setTimeout(
-      () => setPlace((place) => ({ ...place, from: null })),
-      CHANGE_MS,
-    );
+    const timer = window.setTimeout(() => setLayers((now) => [activeLayer(now)]), CHANGE_MS);
     return () => window.clearTimeout(timer);
-  }, [at, from]);
+  }, [layers]);
 
   // The opening button: the reels race for a moment, then the story starts.
   useEffect(() => {
@@ -146,15 +137,24 @@ function Player({
   }, [rewinding, step]);
 
   useEffect(() => {
+    if (last < 0) {
+      return;
+    }
+    const scroll = (by: number) => () => page.current?.scrollBy({ top: by });
     const onKey = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey) {
         return;
       }
+      // Space on a button presses the button.
+      const onButton = event.target instanceof Element && event.target.closest("button") !== null;
       const act = {
         ArrowRight: () => step(1),
         ArrowLeft: () => step(-1),
-        Home: () => goTo(0),
-        End: () => goTo(last),
+        " ": onButton ? undefined : () => step(event.shiftKey ? -1 : 1),
+        Home: () => go(() => 0),
+        End: () => go(() => last),
+        ArrowDown: scroll(80),
+        ArrowUp: scroll(-80),
       }[event.key];
       if (act) {
         event.preventDefault();
@@ -164,63 +164,127 @@ function Player({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [goTo, last, step]);
+  }, [go, last, step]);
 
-  const name = (index: number) => {
+  if (!recap) {
+    return null;
+  }
+  const neighbour = (index: number): Neighbour | null => {
     const id = slides[index];
-    return id ? slideName(id, recap, t) : null;
+    return id ? { id, name: slideName(id, recap, t) } : null;
   };
-  const current = slides[at]!;
-  const drawn = (from === null ? [at] : [from, at]).map((index) => ({ index, id: slides[index]! }));
-  const forward = from !== null && at > from;
-
-  return (
-    <Shell
-      label={t("yearRecap.title", { year: recap.year })}
-      hue={SLIDE_HUE[current]}
-      onClose={onClose}
-      onStep={step}
-      progress={{ at, total: slides.length }}
-      before={at > 0 ? { id: slides[at - 1]!, name: name(at - 1)! } : null}
-      after={at < last ? { id: slides[at + 1]!, name: name(at + 1)! } : null}
-    >
-      {drawn.map(({ index, id }) => {
-        const Slide = SLIDES[id];
-        const leaving = index === from;
-        return (
-          <section
-            key={id}
-            className="yr-slide"
-            data-slide={id}
-            data-hue={SLIDE_HUE[id]}
-            data-move={
-              from === null ? undefined : `${leaving ? "out" : "in"}-${forward ? "next" : "back"}`
-            }
-            aria-label={name(index) ?? undefined}
-            inert={leaving}
-          >
-            <div className="yr-page">
+  return {
+    label: t("yearRecap.title", { year: recap.year }),
+    hue: SLIDE_HUE[slides[at]!],
+    onStep: step,
+    progress: { at, total: slides.length },
+    before: neighbour(at - 1),
+    after: neighbour(at + 1),
+    children: (
+      <>
+        {layers.map(({ index, x, from }) => {
+          const id = slides[index]!;
+          const Slide = SLIDES[id];
+          return (
+            <SlideLayer
+              key={id}
+              id={id}
+              name={slideName(id, recap, t)}
+              x={x}
+              from={from}
+              page={index === at ? page : null}
+            >
               <Slide
                 recap={recap}
                 me={me}
                 rewinding={rewinding && index === 0}
                 onStart={() => (still ? step(1) : setRewinding(true))}
-                onReplay={() => goTo(0)}
+                onReplay={() => go(() => 0)}
               />
-            </div>
-          </section>
-        );
-      })}
-      <p className="sr-only" aria-live="polite">
-        {t("yearRecap.position", { n: at + 1, total: slides.length, name: name(at) ?? "" })}
-      </p>
-    </Shell>
+            </SlideLayer>
+          );
+        })}
+        <p className="sr-only" aria-live="polite">
+          {t("yearRecap.position", {
+            n: at + 1,
+            total: slides.length,
+            name: neighbour(at)?.name ?? "",
+          })}
+        </p>
+      </>
+    ),
+  };
+}
+
+const placed = (x: number) => (x === 0 ? "none" : `translateX(${x * 100}%)`);
+
+function SlideLayer({
+  id,
+  name,
+  x,
+  from,
+  page,
+  children,
+}: {
+  id: SlideId;
+  name: string;
+  x: number;
+  from: Direction | null;
+  /** Points at the slide on screen, for the keys that scroll it. */
+  page: Ref<HTMLElement>;
+  children: ReactNode;
+}) {
+  const self = useRef<HTMLElement>(null);
+  useImperativeHandle(page, () => self.current!, []);
+
+  // A new slide starts off screen and is then let go, so that from here on its
+  // place is one CSS transition the next tap can bend from where it is.
+  useLayoutEffect(() => {
+    const element = self.current;
+    if (!element || from === null) {
+      return;
+    }
+    const place = element.style.transform;
+    element.style.transition = "none";
+    element.style.transform = placed(from);
+    void element.offsetWidth;
+    element.style.transition = "";
+    element.style.transform = place;
+    // Only as it arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <section
+      ref={self}
+      className="yr-slide"
+      data-slide={id}
+      data-hue={SLIDE_HUE[id]}
+      // Going back is a second look: the entrances have been seen.
+      data-calm={from === -1 || undefined}
+      style={{ transform: placed(x) }}
+      aria-label={name}
+      inert={x !== 0}
+    >
+      <div className="yr-page">{children}</div>
+    </section>
   );
 }
 
 interface Neighbour {
   id: SlideId;
   name: string;
+}
+
+interface ShellProps {
+  label: string;
+  hue: (typeof SLIDE_HUE)[SlideId];
+  onClose: () => void;
+  onStep?: (by: Direction) => void;
+  progress?: { at: number; total: number };
+  before?: Neighbour | null;
+  after?: Neighbour | null;
+  children: ReactNode;
 }
 
 /** The dark room, the screen in the middle of it, and everything that is not a slide. */
@@ -233,16 +297,7 @@ function Shell({
   before = null,
   after = null,
   children,
-}: {
-  label: string;
-  hue: (typeof SLIDE_HUE)[SlideId];
-  onClose: () => void;
-  onStep?: (by: 1 | -1) => void;
-  progress?: { at: number; total: number };
-  before?: Neighbour | null;
-  after?: Neighbour | null;
-  children: ReactNode;
-}) {
+}: ShellProps) {
   const { t } = useTranslation();
   const root = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -262,14 +317,14 @@ function Shell({
     };
   }, [release]);
 
-  // A button that left with its slide takes the focus with it: keep it here.
-  const at = progress?.at;
+  // A button that left with its slide, or with the error it was on, takes the
+  // focus with it: keep it here. After every render, because either can go.
   useEffect(() => {
     const active = document.activeElement;
     if (!root.current?.contains(active) || active?.closest("[inert]")) {
       root.current?.focus({ preventScroll: true });
     }
-  }, [at]);
+  });
 
   const onCloseRef = useRef(onClose);
   useEffect(() => {
@@ -343,7 +398,7 @@ function Shell({
     }
   }
 
-  const arrow = (by: 1 | -1, to: Neighbour | null) => (
+  const arrow = (by: Direction, to: Neighbour | null) => (
     <button
       type="button"
       className="yr-arrow"
@@ -357,7 +412,7 @@ function Shell({
     </button>
   );
   // What is on either side, for the mouse only: the arrows say it to everybody else.
-  const side = (by: 1 | -1, to: Neighbour | null) => (
+  const side = (by: Direction, to: Neighbour | null) => (
     <div
       aria-hidden="true"
       className="yr-side"

@@ -146,7 +146,8 @@ which opens `/app/retrospectiva`.
 1. It is a layer over the app, not a page. Opening it in a call does not hang
    up the call.
 2. It never moves on by itself. A tap on the left 30% goes back, a tap
-   anywhere else goes on. Swipes, arrow keys, Home, End and Escape work too.
+   anywhere else goes on. Swipes, arrow keys, Space, Home, End and Escape work
+   too. A tap during a change bends it from where the slides are (`stack.ts`).
 3. A slide with nothing on it is skipped. `recapSlides` in `model.ts` decides.
    A `short` year gets one screen instead of the story.
 4. The people slide says that only the viewer sees it. The genre cover carries
@@ -156,6 +157,11 @@ which opens `/app/retrospectiva`.
 6. A slide taller than the screen scrolls. This happens on very small phones
    and on a phone held sideways.
 7. With reduced motion on, nothing moves.
+8. Somebody who joined before this year has no debut. Their second slide leads
+   with how much they wrote.
+9. Closing goes back in history when there is an entry of ours to go back to.
+   The entry card must mark its link in `location.state`, so that a link from
+   the landing page does not close back onto the landing page.
 
 ## Privacy
 

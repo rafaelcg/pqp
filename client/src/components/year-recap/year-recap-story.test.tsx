@@ -90,6 +90,41 @@ describe("the story", () => {
     expect(layer().querySelectorAll(".yr-slide")).toHaveLength(1);
   });
 
+  it("goes on with the space bar, except on a button", async () => {
+    await open();
+    press(" ");
+    expect(slide().dataset.slide).toBe("debut");
+    const close = button("Close")!;
+    act(() => void close.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true })));
+    expect(slide().dataset.slide).toBe("debut");
+  });
+
+  it("leads with how much somebody wrote when they were here before this year", async () => {
+    fetchYearRecap.mockResolvedValue({
+      ...FULL_RECAP,
+      opening: { ...FULL_RECAP.opening, joinedOn: null },
+    });
+    await open();
+    press("ArrowRight");
+    expect(slide().getAttribute("aria-label")).toBe("The script");
+    expect(slide().querySelector("h2")!.textContent).toBe("6,912messages in 2026");
+    expect(slide().querySelector("figcaption")!.textContent).toContain("August 14");
+  });
+
+  it("draws a server's own emoji as its picture", async () => {
+    const id = "00000000-0000-4000-8000-000000000042";
+    fetchYearRecap.mockResolvedValue({
+      ...FULL_RECAP,
+      habits: { ...FULL_RECAP.habits, reaction: { emoji: `<:pepe:${id}>`, count: 412 } },
+    });
+    await open();
+    for (let at = 0; at < 6; at += 1) {
+      press("ArrowRight");
+    }
+    expect(slide().querySelector("img")!.getAttribute("src")).toContain(`/api/emoji/${id}`);
+    expect(slide().textContent).toContain("412");
+  });
+
   it("goes back on a tap on the left and on everywhere else", async () => {
     await open();
     const stage = layer().querySelector<HTMLElement>(".yr-stage")!;
@@ -145,6 +180,16 @@ describe("before there is a story", () => {
     expect(onInvite).toHaveBeenCalledTimes(1);
     await open(null);
     expect(button("Invite your friends")).toBeUndefined();
+  });
+
+  it("never takes the layer away between loading and the story", async () => {
+    let answer: (recap: typeof FULL_RECAP) => void = () => {};
+    fetchYearRecap.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await open();
+    const before = layer();
+    await act(async () => answer(FULL_RECAP));
+    expect(slide().dataset.slide).toBe("opening");
+    expect(layer()).toBe(before);
   });
 
   it("waits its turn quietly when the server is busy", async () => {

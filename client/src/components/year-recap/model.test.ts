@@ -1,17 +1,20 @@
 import { yearRecapSchema, type YearRecap } from "@pqp/shared";
 import { describe, expect, it } from "vitest";
 import {
+  cassetteColumns,
   clockIsElsewhere,
   compareHours,
   counterDigits,
   dayAndMonth,
   dayParts,
+  fitName,
   fitText,
   hourLabel,
   monthName,
   recapClock,
   recapDayOf,
   recapSlides,
+  reelColumns,
   shorten,
   songTapes,
   spanOf,
@@ -62,6 +65,10 @@ describe("saying a number", () => {
     expect(compareHours(186 * HOUR)).toEqual({ kind: "days", count: 8, edge: "almost" });
     expect(compareHours(48 * HOUR)).toEqual({ kind: "days", count: 2, edge: "exactly" });
     expect(compareHours(55 * HOUR)).toEqual({ kind: "days", count: 2, edge: "over" });
+    // Two and a half days is not "almost three".
+    expect(compareHours(60 * HOUR)).toEqual({ kind: "days", count: 2, edge: "over" });
+    expect(compareHours(36 * HOUR)).toEqual({ kind: "days", count: 1, edge: "over" });
+    expect(compareHours(4310 * HOUR)).toEqual({ kind: "days", count: 180, edge: "almost" });
   });
 
   it("compares a short total with films, and a very short one with nothing", () => {
@@ -81,10 +88,26 @@ describe("saying a number", () => {
   });
 });
 
+describe("filling a slide", () => {
+  it("never leaves one reel on a row of its own", () => {
+    expect([1, 5, 6, 7, 9, 12].map(reelColumns)).toEqual([1, 5, 6, 4, 5, 6]);
+  });
+
+  it("draws a few songs big and many small", () => {
+    expect([3, 12, 63].map(cassetteColumns)).toEqual([3, 5, 9]);
+  });
+});
+
 describe("names", () => {
   it("shrinks a long one to fit and leaves a short one alone", () => {
     expect(fitText("Bia", 60, 240, 24)).toBe(60);
     expect(fitText("xXx_DestruidorDeMundos_xXx", 60, 240, 24)).toBe(24);
+  });
+
+  it("lets a long name wrap between words, and shrinks a word no line can hold", () => {
+    expect(fitName("Bia", 60, 240)).toBe(60);
+    expect(fitName("Maria Fernanda dos Santos Oliveira", 60, 240)).toBe(24);
+    expect(fitName("Wolfeschlegelsteinhausen", 36, 268)).toBeLessThan(24);
   });
 
   it("never cuts an emoji in half", () => {

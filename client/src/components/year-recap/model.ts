@@ -52,9 +52,15 @@ export function compareHours(seconds: number): Comparison | null {
   const hours = seconds / 3600;
   if (hours >= 24) {
     const days = hours / 24;
-    const count = Math.round(days);
-    const off = count - days;
-    return { kind: "days", count, edge: off > 0.05 ? "almost" : off < -0.05 ? "over" : "exactly" };
+    const near = Math.round(days);
+    if (Math.abs(near - days) <= 0.05) {
+      return { kind: "days", count: near, edge: "exactly" };
+    }
+    // "Almost" only for the last stretch of a day: two and a half is not almost three.
+    const next = Math.ceil(days);
+    return next - days <= Math.max(0.3, days * 0.02)
+      ? { kind: "days", count: next, edge: "almost" }
+      : { kind: "days", count: next - 1, edge: "over" };
   }
   return hours >= 4 ? { kind: "films", count: Math.floor(hours / 2) } : null;
 }
@@ -80,6 +86,22 @@ export function songTapes(tracks: number): { count: number; each: number } {
 export function fitText(text: string, base: number, width: number, min: number): number {
   const letters = Array.from(text).length || 1;
   return Math.round(Math.max(min, Math.min(base, width / (letters * 0.56))));
+}
+
+/** `fitText` for a name: it may wrap between words, but a word too long for a line shrinks instead. */
+export function fitName(name: string, base: number, width: number): number {
+  const longest = name.split(/\s+/).reduce((a, b) => (Array.from(b).length > Array.from(a).length ? b : a), "");
+  return Math.min(fitText(name, base, width, 24), fitText(longest, base, width, 18));
+}
+
+/** How many reels share a row: never one left over on a row of its own. */
+export function reelColumns(months: number): number {
+  return months <= 6 ? months : Math.ceil(months / 2);
+}
+
+/** A few songs get big cassettes, a lot get small ones. */
+export function cassetteColumns(tapes: number): number {
+  return tapes <= 6 ? 3 : tapes <= 20 ? 5 : 9;
 }
 
 /** Cut by what a reader sees as letters, so an emoji is never halved. */
