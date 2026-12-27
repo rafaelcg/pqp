@@ -7,11 +7,11 @@ A personal recap of the year, told as a rental tape, with a card to share.
 1. **Tracking: live** since October 2026.
 2. **Server: built, off.** Everything in "How a year is told" below, behind the
    runtime flag `year_recap`.
-3. **Story: built, reachable only by address.** The eight slides, the eight
+3. **Story: built.** The eight slides, the eight
    genre covers and the short version. See "The story" below.
 4. **Share card: built.** See "The card" below.
-5. **Entry and privacy: not started.** The privacy policy text and the switch
-   in Privacidade ship with the entry.
+5. **Entry and privacy: built.** The card in Conversas, the switch in
+   Privacidade and the policy text. See "The way in" and "Privacy" below.
 
 Plan for the 2026 edition (São Paulo time):
 
@@ -161,8 +161,9 @@ which opens `/app/retrospectiva`.
 8. Somebody who joined before this year has no debut. Their second slide leads
    with how much they wrote.
 9. Closing goes back in history when there is an entry of ours to go back to.
-   The entry card must mark its link in `location.state`, so that a link from
-   the landing page does not close back onto the landing page.
+   A way in from inside the app marks its history entry
+   (`YearRecapLocationState`). Without the mark, closing goes to the app, so a
+   link from the landing page does not close back onto the landing page.
 10. It wears the new pqp look (Parkinsans, Onest, the rail green, the lime) for
     everybody, whatever look they use in the app. The colours are the `--yr-*`
     tokens in `client/src/index.css`.
@@ -192,6 +193,22 @@ slide opens it.
    slide, not out of the story.
 9. A font that takes more than 2.5 seconds is drawn with its fallback.
 
+## The way in
+
+`year-recap-entry.tsx` decides, `year-recap-card.tsx` draws.
+
+1. A card on top of the Conversas list, while `GET /api/me/year-recap/config`
+   says there is a year to open. It scrolls with the list. It is not drawn
+   while the list is searched or filtered.
+2. Outside December and January the card asks the server nothing. In season it
+   asks at most every 15 minutes, so people with pqp open get the card without
+   a reload on the day it is switched on.
+3. The X hides it in that browser until the next one. December's card (the
+   year is still recording) and January's (the year is final) are two cards.
+4. Hidden or not, Privacidade has "Ver minha Retrospectiva" while it is open.
+5. Umami counts `year_recap_open` when the card is pressed.
+6. The phone apps have no card. People there open `pqp.gg/retrospectiva`.
+
 ## Privacy
 
 1. Opting out hides the recap, deletes any saved year and stops the daily
@@ -199,12 +216,13 @@ slide opens it.
    so opting back in loses only the days between. `user_activity_days` keeps
    recording: the operator's retention numbers are built from it.
 2. `GET /api/me/export` has all of it under `yearRecap`.
-3. The privacy policy names the tracking in both languages. Before release it
-   must also name the days active, the direct message counts, the reactions
-   and the microphone minutes, and say that the export includes them.
+3. The privacy policy names all of it in both languages: what is counted
+   (microphone minutes too), what the recap reads, what a saved year holds,
+   the switch and the export.
 4. A saved year keeps the account ids of the people written with most. After
    one of them deletes their account the id points at nothing and is not shown.
-5. The opt-out copy must say that the counts already kept stay.
+5. The switch is in Privacidade all year, because the counting runs all year.
+   Its text says that the counts already kept stay.
 
 ## Open decisions
 

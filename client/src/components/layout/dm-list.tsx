@@ -65,6 +65,8 @@ interface DmListProps {
    * the friends audience is off or nobody has a story up.
    */
   storiesSlot?: ReactNode;
+  /** A card on top of the list (the Retrospectiva's). */
+  leadCard?: ReactNode;
   selectedChannelId: string | null;
   unread: Record<string, UnreadState>;
   isLoading?: boolean;
@@ -164,6 +166,7 @@ function ClassicDmList({
   mobileOpen = false,
   onMobileClose,
   storiesSlot = null,
+  leadCard = null,
 }: Omit<DmListProps, "home" | "pinnedIds" | "phoneShell" | "phoneLead">) {
   const { t } = useTranslation();
   const {
@@ -231,6 +234,7 @@ function ClassicDmList({
 
       <div className="flex-1 overflow-y-auto p-2 redesign:px-3 redesign:pt-1">
         {storiesSlot}
+        {leadCard}
         {/* The home view's one nav entry, above the conversations — the
             Friends view is where "home with nothing selected" lands, and this
             is the way back to it once a conversation is open. */}

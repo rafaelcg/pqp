@@ -590,7 +590,8 @@ import { JamHoldingScreen } from "@/components/onboarding/jam-holding-screen";
 import { JamModeApp } from "@/components/jam/jam-mode-app";
 import { JamPublicHost } from "@/components/jam/jam-public-host";
 import { YearRecapHost } from "@/components/year-recap/year-recap-host";
-import { isYearRecapPath } from "@/lib/year-recap-path";
+import { YearRecapEntry } from "@/components/year-recap/year-recap-entry";
+import { isYearRecapPath, YEAR_RECAP_PATH, type YearRecapLocationState } from "@/lib/year-recap-path";
 import {
   addIntentFromSearch,
   CREATE_INTENT_PARAMS,
@@ -6917,7 +6918,13 @@ function MainAppContent({
     [navigate],
   );
 
+  const openYearRecap = useCallback(() => {
+    const state: YearRecapLocationState = { yearRecapInside: true };
+    navigate(YEAR_RECAP_PATH, { state });
+  }, [navigate]);
+
   /** A layer with an address (a public jam, the Retrospectiva) was left with nothing of ours to go back to: the selection's own address comes back. */
+  
   const closeAddressedLayer = useCallback(() => {
     routeRef.current = "";
     const path = selectionRoutePath(selection, selectedChannelId);
@@ -15441,6 +15448,11 @@ function MainAppContent({
               />
             ) : null
           }
+          leadCard={
+            user ? (
+              <YearRecapEntry viewerId={user.id} name={user.displayName} onOpen={openYearRecap} />
+            ) : null
+          }
         />
       ) : (
         <ChannelList
@@ -16228,6 +16240,7 @@ function MainAppContent({
 
       <SettingsModal
         open={settingsOpen}
+        onOpenYearRecap={openYearRecap}
         requestedSection={settingsSection}
         user={user}
         localSettings={localSettings}

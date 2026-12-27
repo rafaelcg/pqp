@@ -20,6 +20,7 @@ import { PqpWordmark } from "@/components/ui/pqp-mark";
 import { usePrefersReducedMotion } from "@/hooks/use-reduced-motion";
 import { useTranslation } from "@/lib/i18n";
 import { useInertBackground } from "@/lib/use-inert-background";
+import type { YearRecapLocationState } from "@/lib/year-recap-path";
 import { recapSlides, type SlideId } from "./model";
 import { BlankTape, ShortTape, SLIDE_HUE, SLIDES, slideName, type RecapViewer } from "./slides";
 import { ShareView } from "./share-view";
@@ -110,7 +111,7 @@ function useStory(
   // to the last slide instead of leaving the story.
   const { state, pathname } = useLocation();
   const navigate = useNavigate();
-  const sharing = (state as { yearRecapCard?: boolean } | null)?.yearRecapCard === true;
+  const sharing = (state as YearRecapLocationState)?.yearRecapCard === true;
   const shared = useRef(false);
   const page = useRef<HTMLElement>(null);
   const at = activeLayer(layers).index;
@@ -240,7 +241,7 @@ function useStory(
                 rewinding={rewinding && index === 0}
                 onStart={() => (still ? step(1) : setRewinding(true))}
                 onReplay={() => go(() => 0)}
-                onShare={() => navigate(pathname, { state: { yearRecapCard: true } })}
+                onShare={() => navigate(pathname, { state: { ...state, yearRecapCard: true } })}
               />
             </SlideLayer>
           );

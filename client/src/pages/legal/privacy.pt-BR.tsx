@@ -27,7 +27,7 @@ export const privacyPtBr: LegalDocument = {
   description:
     "Como o pqp.gg trata dados pessoais: o que a gente coleta, as bases legais, onde os dados são tratados, por quanto tempo ficam e os seus direitos sob a LGPD e a lei de proteção de dados do Reino Unido.",
   heading: "Política de Privacidade",
-  updated: "24 de dezembro de 2026",
+  updated: "27 de dezembro de 2026",
   sections: [
     {
       id: "intro",
@@ -138,7 +138,7 @@ export const privacyPtBr: LegalDocument = {
     },
     {
       id: "what-we-collect",
-      sourceRev: "6691f353",
+      sourceRev: "13ccc9eb",
       heading: "O que a gente coleta",
       body: (
         <>
@@ -369,19 +369,42 @@ export const privacyPtBr: LegalDocument = {
             sala de voz ou apresentou uma watch party. O operador usa isso para
             contar as contas ativas por dia, semana e mês, se quem se cadastra
             volta, e até onde as contas novas chegam. Os relatórios que o
-            operador lê têm contagens, não nomes. Os dois registros são
-            apagados junto com a sua conta. A exportação de dados ainda não
-            inclui nenhum deles.
+            operador lê têm contagens, não nomes. Os dois registros são apagados junto com a sua conta. A exportação de dados
+            inclui os dias, mas ainda não os primeiros passos.
           </p>
           <p>
             <strong>Retrospectiva.</strong> Por conta e por dia, no horário de
-            São Paulo, a gente também conta quanto tempo você passou em
-            chamadas com pelo menos mais uma pessoa, quanto tempo compartilhou
-            a tela e quantas músicas pôs na fila de uma chamada. A gente também
-            guarda a lista das watch parties que você assistiu. A gente não
-            registra quem estava na chamada com você. Essas contagens servem só
-            para montar a sua retrospectiva do ano. Elas são apagadas junto com
-            a sua conta. A exportação de dados ainda não inclui nenhuma delas.
+            São Paulo, a gente também conta quanto tempo você passou em chamadas com pelo menos mais
+            uma pessoa, quanto desse tempo o seu microfone ficou aberto, quanto
+            tempo você compartilhou a tela, quanto disso foi sem nenhum
+            microfone aberto, e quantas músicas você pôs na fila de uma chamada.
+            A gente também guarda a lista das watch parties que você assistiu. A
+            gente não registra quem estava na chamada com você, nem nada do que
+            foi dito.
+          </p>
+          <p>
+            A sua retrospectiva é montada quando você abre. Ela usa essas contagens, os dias
+            em que a sua conta esteve ativa e o que a sua conta já tem: as
+            mensagens que você escreveu, quantas mensagens você e cada pessoa
+            com quem conversa a dois mandaram um para o outro, as suas reações,
+            os seus servidores e as watch parties que você apresentou. Para
+            escolher o gênero, ela compara o seu tempo em chamadas e as músicas
+            que você pôs na fila com um total de todas as contas, que não
+            identifica ninguém. Depois
+            que o ano acaba, a gente guarda o resultado: números, a reação que
+            você mais usou e os identificadores internos das pessoas, dos
+            servidores, dos canais e das watch parties que aparecem nele, nunca
+            um nome nem o texto de uma mensagem. Só você pode abrir. As
+            contagens do microfone não aparecem nela. A gente usa essas para
+            entender como as chamadas são usadas.
+          </p>
+          <p>
+            Dá para desligar isso em Configurações, na seção Privacidade. Desligar apaga o
+            resultado guardado e para essas contagens e a lista de watch
+            parties. Os dias em que a sua conta esteve ativa continuam sendo
+            registrados, para as contagens descritas acima. O que já foi contado
+            fica guardado até você excluir a conta, caso você queira ligar de
+            novo. A exportação de dados inclui tudo isso.
           </p>
           <p>
             <strong>Técnicos.</strong> Logs de aplicação com erros e eventos de
@@ -1180,7 +1203,7 @@ export const privacyPtBr: LegalDocument = {
     },
     {
       id: "retention",
-      sourceRev: "f406d371",
+      sourceRev: "1cbbd0dd",
       heading: "Por quanto tempo a gente guarda cada coisa",
       body: (
         <>
@@ -1245,7 +1268,8 @@ export const privacyPtBr: LegalDocument = {
             </li>
             <li>
               <strong>Contagens da retrospectiva e watch parties assistidas</strong>:
-              até a sua conta ser excluída.
+              até a sua conta ser excluída. A retrospectiva pronta: até lá, ou até
+              você desligar.
             </li>
             <li>
               <strong>Cards de alerta do AutoMod</strong>: o mesmo tempo que
@@ -1369,7 +1393,7 @@ export const privacyPtBr: LegalDocument = {
     },
     {
       id: "rights",
-      sourceRev: "4812834e",
+      sourceRev: "30750a40",
       heading: "Os seus direitos, e como usar",
       body: (
         <>
@@ -1422,13 +1446,11 @@ export const privacyPtBr: LegalDocument = {
               está e o seu cargo em cada um, todas as mensagens que você
               escreveu com o canal e o servidor em que estavam e os arquivos
               anexados a elas, contas de jogo ligadas, as conversas de que você
-              participou, quem você bloqueou, as denúncias que você fez e as
-              ações de moderação que você tomou. Ainda não inclui o seu{" "}
+              participou, quem você bloqueou, as denúncias que você fez, as ações de moderação que você tomou, os seus dias de
+              atividade, e as contagens da retrospectiva, os anos guardados e as
+              watch parties que você assistiu. Ainda não inclui o seu{" "}
               <code>@handle</code> público, o banner, os depoimentos, os
-              parâmetros de campanha do seu cadastro, o país guardado, os seus dias de
-              atividade e os momentos dos primeiros passos, as contagens da
-              retrospectiva e as watch parties que você assistiu, os seus
-              registros de push, as suas respostas à lista de espera da watch
+              parâmetros de campanha do seu cadastro, o país guardado, os momentos dos primeiros passos, os seus registros de push, as suas respostas à lista de espera da watch
               party, as gravações de watch party, as suas reações, a sua lista de
               amigos, o feedback que você mandou, as avaliações de chamada, as suas músicas e gravações da Jam nem os lembretes que você pediu a um bot. Para esses, escreva para a
               gente. Contas muito grandes têm um limite, e

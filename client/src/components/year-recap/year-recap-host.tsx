@@ -2,7 +2,7 @@ import type { User } from "@pqp/shared";
 import { useCallback, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { deferredPanel } from "@/components/deferred";
-import { isYearRecapPath } from "@/lib/year-recap-path";
+import { isYearRecapPath, type YearRecapLocationState } from "@/lib/year-recap-path";
 
 const YearRecapStory = deferredPanel(() =>
   import("./year-recap-story").then((m) => ({ default: m.YearRecapStory })),
@@ -28,16 +28,14 @@ export function YearRecapHost({ user, ready, onClosed, onInvite }: YearRecapHost
   const open = ready && isYearRecapPath(location.pathname);
 
   const close = useCallback(() => {
-    // Opened from inside the app there is an entry of ours to go back to.
-    // Opened by a link (or by `/retrospectiva`, which replaces itself) there
-    // is not, and Back would leave pqp.
-    const index = (window.history.state as { idx?: number } | null)?.idx ?? 0;
-    if (index > 0) {
+    // Opened from inside the app, the entry before this one is the app. Opened
+    // by a link it is the landing page, another site or nothing.
+    if ((location.state as YearRecapLocationState)?.yearRecapInside) {
       navigate(-1);
     } else {
       onClosed();
     }
-  }, [navigate, onClosed]);
+  }, [location.state, navigate, onClosed]);
 
   const me = useMemo(
     () =>

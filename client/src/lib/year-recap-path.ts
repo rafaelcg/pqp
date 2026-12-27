@@ -6,6 +6,14 @@
  */
 export const YEAR_RECAP_PATH = "/app/retrospectiva";
 
+/** What the history entries of the Retrospectiva carry. */
+export type YearRecapLocationState = {
+  /** Opened from inside the app: closing goes back instead of to a default place. */
+  yearRecapInside?: boolean;
+  /** The card to share is open over the last slide. */
+  yearRecapCard?: boolean;
+} | null;
+
 export function isYearRecapPath(pathname: string): boolean {
   return pathname.replace(/\/+$/, "") === YEAR_RECAP_PATH;
 }
