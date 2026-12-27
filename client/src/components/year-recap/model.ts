@@ -85,7 +85,7 @@ export function songTapes(tracks: number): { count: number; each: number } {
  */
 export function fitText(text: string, base: number, width: number, min: number): number {
   const letters = Array.from(text).length || 1;
-  return Math.round(Math.max(min, Math.min(base, width / (letters * 0.56))));
+  return Math.round(Math.max(min, Math.min(base, width / (letters * 0.64))));
 }
 
 /** `fitText` for a name: it may wrap between words, but a word too long for a line shrinks instead. */

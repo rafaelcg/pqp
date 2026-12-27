@@ -9,8 +9,11 @@
  */
 
 .yr-root {
-  --yr-display: "Gabarito", "Instrument Sans", sans-serif;
+  /* The `pqp` look's two faces, by name: this is drawn in every look. */
+  --yr-display: "Parkinsans", "Parkinsans Fallback", "Onest", "Onest Fallback", sans-serif;
   --yr-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Breu is hollow here: it is lit by the same room. */
+  --color-bot-body: var(--yr-ink);
   position: fixed;
   inset: 0;
   z-index: 55;
@@ -22,7 +25,7 @@
   outline: none;
   background: var(--yr-ink);
   color: var(--yr-paper);
-  font-family: "Instrument Sans", system-ui, sans-serif;
+  font-family: "Onest", "Onest Fallback", ui-sans-serif, system-ui, sans-serif;
   letter-spacing: normal;
   animation: yr-fade 0.25s ease-out;
 }
@@ -111,13 +114,31 @@
   flex-grow: 0.35;
 }
 
+/* Parkinsans has a narrow space, too narrow once the letters are tightened. */
+:is(
+  .yr-title,
+  .yr-date,
+  .yr-big,
+  .yr-tally strong,
+  .yr-reels strong,
+  .yr-cast strong,
+  .yr-fullest strong,
+  .yr-making strong,
+  .yr-slate dd strong,
+  .yr-cover-label h2,
+  .yr-tape-label,
+  .yr-side
+) {
+  word-spacing: 0.08em;
+}
+
 .yr-eyebrow {
   font: 700 max(16px, var(--u) * 18) / 1.3 var(--yr-display);
 }
 .yr-title {
   margin-top: calc(var(--u) * 10) !important;
   font-family: var(--yr-display);
-  font-weight: 900;
+  font-weight: 800;
   line-height: 0.98;
   letter-spacing: -0.02em;
   text-wrap: balance;
@@ -160,7 +181,7 @@
   transition: transform 0.2s var(--yr-ease), filter 0.2s ease-out;
 }
 .yr-button-main {
-  background: var(--color-bot-lime);
+  background: var(--yr-lime);
   color: var(--yr-ink);
 }
 .yr-button svg {
@@ -297,7 +318,7 @@
 .yr-big {
   margin-top: calc(var(--u) * 12) !important;
   font-family: var(--yr-display);
-  font-weight: 900;
+  font-weight: 800;
 }
 .yr-date span,
 .yr-big span {
@@ -307,7 +328,7 @@
   margin-left: -0.04em;
   font-size: calc(var(--u) * 214);
   line-height: 0.82;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.01em;
 }
 .yr-date-month {
   margin-top: calc(var(--u) * 14);
@@ -324,7 +345,7 @@
 .yr-tally strong {
   display: block;
   font-size: calc(var(--u) * 60);
-  font-weight: 900;
+  font-weight: 800;
   line-height: 1;
   letter-spacing: -0.02em;
 }
@@ -418,7 +439,7 @@
 }
 .yr-counter-unit {
   margin-left: 4px;
-  font: 900 calc(var(--u) * 44) / 1 var(--yr-display);
+  font: 800 calc(var(--u) * 44) / 1 var(--yr-display);
 }
 .yr-reels {
   display: grid;
@@ -497,7 +518,7 @@
 .yr-cast li > div > strong {
   padding: 2px 0 4px;
   font-family: var(--yr-display);
-  font-weight: 900;
+  font-weight: 800;
   line-height: 1;
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
@@ -532,7 +553,7 @@
 .yr-big-number {
   margin: calc(var(--u) * 4) 0 calc(var(--u) * 12) -0.03em;
   line-height: 0.8;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.01em;
 }
 .yr-shelf {
   display: flex;
@@ -701,7 +722,7 @@
 }
 .yr-slate dd strong {
   font-family: var(--yr-display);
-  font-weight: 900;
+  font-weight: 800;
   line-height: 1.08;
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
@@ -735,14 +756,15 @@
 }
 .yr-cover-label h2 {
   font-family: var(--yr-display);
-  font-weight: 900;
+  font-weight: 800;
   line-height: 0.95;
   letter-spacing: -0.03em;
 }
 .yr-cover-label p {
   margin-top: 8px;
-  font-size: max(14px, var(--u) * 18);
+  font-size: max(14px, var(--u) * 17);
   line-height: 1.35;
+  text-wrap: balance;
   font-weight: 500;
 }
 .yr-cover-label > div {
@@ -876,7 +898,7 @@
     border-radius: 16px;
     background: color-mix(in oklab, var(--yr-ground) 35%, var(--yr-ink));
     color: var(--yr-paper);
-    font: 900 30px / 1 var(--yr-display);
+    font: 800 27px / 1.05 var(--yr-display);
     cursor: pointer;
     transition: background-color 0.4s ease-out;
   }

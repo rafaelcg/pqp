@@ -6049,16 +6049,18 @@ html[data-immersive-stage]
 
 /*
  * THE RETROSPECTIVA (components/year-recap/). Its own small poster palette,
- * the same in every look and in light mode: a dark ground, paper, and the
- * bots' five hues (`--color-bot-*`) for everything else. Ink on any of the
- * hues, and paper on ink, is at least 7:1.
+ * the same in every look and in light mode, because it ends in a card people
+ * share: the `pqp` look's rail green, its paper and its lime, and the bots'
+ * five hues (`--color-bot-*`) for everything else. Ink on any of the hues, and
+ * paper on ink, is at least 7:1.
  */
 :root {
-  --yr-ink: oklch(0.165 0.013 262);
-  --yr-card: oklch(0.255 0.016 262);
-  --yr-edge: oklch(0.31 0.018 262);
-  --yr-paper: oklch(0.95 0.006 95);
-  --yr-paper-2: oklch(0.82 0.01 95);
+  --yr-ink: oklch(0.2062 0.031 172.91);
+  --yr-card: oklch(0.3173 0.0478 171.34);
+  --yr-edge: oklch(0.3603 0.0518 170.05);
+  --yr-paper: oklch(0.9686 0.0158 130.42);
+  --yr-paper-2: oklch(0.8007 0.0377 162.98);
+  --yr-lime: oklch(0.9005 0.1913 123.3);
   --yr-reel: oklch(0.36 0.03 50);
 }
 

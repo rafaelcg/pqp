@@ -162,6 +162,9 @@ which opens `/app/retrospectiva`.
 9. Closing goes back in history when there is an entry of ours to go back to.
    The entry card must mark its link in `location.state`, so that a link from
    the landing page does not close back onto the landing page.
+10. It wears the new pqp look (Parkinsans, Onest, the rail green, the lime) for
+    everybody, whatever look they use in the app. The colours are the `--yr-*`
+    tokens in `client/src/index.css`.
 
 ## Privacy
 

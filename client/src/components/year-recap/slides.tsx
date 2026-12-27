@@ -115,7 +115,7 @@ function OpeningSlide({ recap, me, onStart, rewinding }: SlideProps) {
         </div>
       </div>
       <div className="yr-gap" />
-      <h2 className="yr-title" style={size(52)}>
+      <h2 className="yr-title" style={size(46)}>
         {t("yearRecap.opening.title", { year: recap.year })}
       </h2>
       <p className="yr-body yr-soft">
@@ -231,7 +231,7 @@ function RuntimeSlide({ recap }: SlideProps) {
           {t(`yearRecap.unit.${total.unit}`)}
         </span>
       </div>
-      <h2 className="yr-title" style={size(44)}>
+      <h2 className="yr-title" style={size(39)}>
         {t("yearRecap.runtime.title")}
       </h2>
       {comparison && (
@@ -292,7 +292,7 @@ function CastSlide({ recap }: SlideProps) {
   return (
     <>
       <Eyebrow>{t("yearRecap.name.cast")}</Eyebrow>
-      <h2 className="yr-title" style={size(36)}>
+      <h2 className="yr-title" style={size(33)}>
         {t("yearRecap.cast.title")}
       </h2>
       <div className="yr-gap" />
@@ -358,7 +358,7 @@ function ShelfSlide({ recap }: SlideProps) {
         <span className="yr-big-number yr-rise" style={size(fitText(total, 190, LINE, 80))}>
           {total}
         </span>
-        <span className="yr-title" style={size(44)}>
+        <span className="yr-title" style={size(39)}>
           {t("yearRecap.shelf.unit", { count: parties.total })}
         </span>
       </h2>
@@ -423,7 +423,7 @@ function SoundtrackSlide({ recap }: SlideProps) {
           <span className="yr-big-number yr-rise" style={size(fitText(time, 150, LINE, 72))}>
             {time}
           </span>
-          <span className="yr-title" style={size(44)}>
+          <span className="yr-title" style={size(39)}>
             {t("yearRecap.soundtrack.screen")}
           </span>
         </h2>
@@ -442,7 +442,7 @@ function SoundtrackSlide({ recap }: SlideProps) {
   return (
     <>
       <Eyebrow>{t("yearRecap.name.soundtrack")}</Eyebrow>
-      <h2 className="yr-title" style={size(48)}>
+      <h2 className="yr-title" style={size(42)}>
         {t("yearRecap.soundtrack.title", { count: music.tracks, n: n(music.tracks) })}
       </h2>
       <p className="yr-body">{t("yearRecap.soundtrack.each", { count: tapes.each })}</p>
@@ -518,7 +518,7 @@ function BackstageSlide({ recap }: SlideProps) {
   return (
     <>
       <Eyebrow>{t("yearRecap.name.backstage")}</Eyebrow>
-      <h2 className="yr-title" style={size(44)}>
+      <h2 className="yr-title" style={size(39)}>
         {t("yearRecap.backstage.title")}
       </h2>
       <div className="yr-gap" />
@@ -611,7 +611,7 @@ function GenreSlide({ recap, me, onReplay }: SlideProps) {
         <GenreArt genre={genre} />
         <Stripes className="yr-cover-stripes" />
         <div className="yr-cover-label">
-          <h2 style={size(fitText(name, 66, 290, 40))}>{name}</h2>
+          <h2 style={size(fitText(name, 64, 270, 38))}>{name}</h2>
           <p>{t(`yearRecap.tagline.${genre}`)}</p>
           <div>
             <span data-handle="">{me.handle ? `@${me.handle}` : me.displayName}</span>
@@ -665,7 +665,7 @@ export function ShortTape({
         </div>
       </div>
       <div className="yr-gap" />
-      <h2 className="yr-title" style={size(52)}>
+      <h2 className="yr-title" style={size(46)}>
         {t("yearRecap.short.title")}
       </h2>
       <p className="yr-body yr-soft">
@@ -707,7 +707,7 @@ export function BlankTape({
         </div>
       </div>
       <div className="yr-gap" />
-      <h2 className="yr-title" style={size(loading ? 36 : 44)} role={loading ? "status" : undefined}>
+      <h2 className="yr-title" style={size(loading ? 33 : 39)} role={loading ? "status" : undefined}>
         {title}
       </h2>
       {body && <p className="yr-body yr-soft">{body}</p>}
