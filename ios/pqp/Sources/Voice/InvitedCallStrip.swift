@@ -13,8 +13,11 @@ struct InvitedCallSlot: View {
     @Environment(VoiceModel.self) private var voice
     @Environment(CallRatingModel.self) private var ratings
 
-    private var isInRoom: Bool { voice.isLive && voice.channelId == channel.id }
-    private var isOffered: Bool { session.invitedCallId == channel.id && !isInRoom }
+    private var isInRoom: Bool { voice.status == .connected && voice.channelId == channel.id }
+    /// Back again after a refused microphone or a join that failed.
+    private var isOffered: Bool {
+        session.invitedCallId == channel.id && !(voice.holdsSeat && voice.channelId == channel.id)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
