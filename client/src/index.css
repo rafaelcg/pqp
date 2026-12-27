@@ -6048,6 +6048,21 @@ html[data-immersive-stage]
 }
 
 /*
+ * THE RETROSPECTIVA (components/year-recap/). Its own small poster palette,
+ * the same in every look and in light mode: a dark ground, paper, and the
+ * bots' five hues (`--color-bot-*`) for everything else. Ink on any of the
+ * hues, and paper on ink, is at least 7:1.
+ */
+:root {
+  --yr-ink: oklch(0.165 0.013 262);
+  --yr-card: oklch(0.255 0.016 262);
+  --yr-edge: oklch(0.31 0.018 262);
+  --yr-paper: oklch(0.95 0.006 95);
+  --yr-paper-2: oklch(0.82 0.01 95);
+  --yr-reel: oklch(0.36 0.03 50);
+}
+
+/*
  * STORIES. Rings, the viewer and the composer preview (components/stories/).
  *
  * Story content is a photograph's world, not the app's: a text card, the

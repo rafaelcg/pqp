@@ -1,0 +1,178 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api";
+import { EMPTY_RECAP, FULL_RECAP } from "./recap-fixture";
+
+const fetchYearRecap = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/year-recap", () => ({ fetchYearRecap }));
+
+import { YearRecapStory } from "./year-recap-story";
+
+const me = { displayName: "Duda", avatarUrl: null, handle: "duda" };
+let root: Root;
+let app: HTMLDivElement;
+const onClose = vi.fn();
+const onInvite = vi.fn();
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  app = document.createElement("div");
+  document.body.append(app);
+  root = createRoot(app);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  app.remove();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+async function open(invite: (() => void) | null = onInvite) {
+  await act(async () =>
+    root.render(<YearRecapStory me={me} onClose={onClose} onInvite={invite} />),
+  );
+}
+const layer = () => document.querySelector<HTMLElement>("[data-year-recap]")!;
+const slide = () => layer().querySelector<HTMLElement>(".yr-slide:not([inert])")!;
+const button = (name: string) =>
+  [...layer().querySelectorAll("button")].find(
+    (one) => (one.getAttribute("aria-label") ?? one.textContent) === name,
+  );
+const press = (key: string) =>
+  act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
+const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+describe("the story", () => {
+  beforeEach(() => fetchYearRecap.mockResolvedValue(FULL_RECAP));
+
+  it("rewinds from the opening button, then starts", async () => {
+    await open();
+    expect(slide().dataset.slide).toBe("opening");
+    act(() => button("Rewind")!.click());
+    expect(slide().dataset.slide).toBe("opening");
+    await wait(800);
+    expect(slide().dataset.slide).toBe("debut");
+  });
+
+  it("goes both ways with the keys, stops at both ends and starts again", async () => {
+    await open();
+    press("ArrowLeft");
+    expect(slide().dataset.slide).toBe("opening");
+    press("ArrowRight");
+    press("ArrowRight");
+    expect(slide().dataset.slide).toBe("runtime");
+    press("ArrowLeft");
+    expect(slide().dataset.slide).toBe("debut");
+    press("End");
+    press("ArrowRight");
+    expect(slide().dataset.slide).toBe("genre");
+    act(() => button("Watch again")!.click());
+    expect(slide().dataset.slide).toBe("opening");
+  });
+
+  it("does not skip a slide when the opening button is pressed and the person moves on at once", async () => {
+    await open();
+    act(() => button("Rewind")!.click());
+    press("ArrowRight");
+    await wait(2000);
+    expect(slide().dataset.slide).toBe("debut");
+  });
+
+  it("draws the slide on its way out only until the change is over", async () => {
+    await open();
+    press("ArrowRight");
+    expect(layer().querySelectorAll(".yr-slide")).toHaveLength(2);
+    await wait(600);
+    expect(layer().querySelectorAll(".yr-slide")).toHaveLength(1);
+  });
+
+  it("goes back on a tap on the left and on everywhere else", async () => {
+    await open();
+    const stage = layer().querySelector<HTMLElement>(".yr-stage")!;
+    stage.getBoundingClientRect = () => ({ left: 0, width: 390 }) as DOMRect;
+    const tap = (clientX: number) =>
+      act(() => void stage.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX })));
+    tap(300);
+    tap(200);
+    expect(slide().dataset.slide).toBe("runtime");
+    tap(20);
+    expect(slide().dataset.slide).toBe("debut");
+  });
+
+  it("says where the person is, and shows the date beside a number counted from mid-year", async () => {
+    await open();
+    expect(layer().textContent).toContain("1 of 8: Opening");
+    press("ArrowRight");
+    press("ArrowRight");
+    expect(layer().textContent).toContain("3 of 8: Running time");
+    expect(slide().textContent).toContain("October 13");
+  });
+
+  it("never puts a friend's name on the cover", async () => {
+    await open();
+    press("End");
+    await wait(600);
+    expect(slide().textContent).toContain("@duda");
+    for (const { user } of FULL_RECAP.people) {
+      expect(slide().textContent).not.toContain(user.displayName);
+    }
+  });
+
+  it("closes on Escape, keeps the page behind out of reach and gives it back", async () => {
+    await open();
+    expect(app.hasAttribute("inert")).toBe(true);
+    press("Escape");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    act(() => root.render(null));
+    expect(app.hasAttribute("inert")).toBe(false);
+  });
+});
+
+describe("before there is a story", () => {
+  it("shows the short tape, with an invite only where they can invite", async () => {
+    fetchYearRecap.mockResolvedValue({
+      ...EMPTY_RECAP,
+      opening: { ...EMPTY_RECAP.opening, joinedOn: "2026-12-12" },
+    });
+    await open();
+    expect(layer().textContent).toContain("December 12");
+    expect(layer().querySelector(".yr-progress")).toBeNull();
+    act(() => button("Invite your friends")!.click());
+    expect(onInvite).toHaveBeenCalledTimes(1);
+    await open(null);
+    expect(button("Invite your friends")).toBeUndefined();
+  });
+
+  it("waits its turn quietly when the server is busy", async () => {
+    fetchYearRecap
+      .mockRejectedValueOnce(new ApiError(503, "busy", 5000))
+      .mockResolvedValueOnce(FULL_RECAP);
+    await open();
+    expect(layer().textContent).toContain("Rewinding");
+    await wait(4900);
+    expect(fetchYearRecap).toHaveBeenCalledTimes(1);
+    await wait(200);
+    expect(slide().dataset.slide).toBe("opening");
+  });
+
+  it("stops asking after a while, and asks again on the button", async () => {
+    fetchYearRecap.mockRejectedValue(new ApiError(503, "busy", 1000));
+    await open();
+    await wait(10_000);
+    expect(fetchYearRecap).toHaveBeenCalledTimes(4);
+    fetchYearRecap.mockResolvedValue(FULL_RECAP);
+    await act(async () => button("Try again")!.click());
+    expect(slide().dataset.slide).toBe("opening");
+  });
+
+  it("says a closed season plainly, with a way out", async () => {
+    fetchYearRecap.mockRejectedValue(new ApiError(404, "not found"));
+    await open();
+    expect(layer().textContent).toContain("isn't open for your account");
+    expect(fetchYearRecap).toHaveBeenCalledTimes(1);
+  });
+});

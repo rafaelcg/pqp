@@ -7,8 +7,10 @@ A personal recap of the year, told as a rental tape, with a card to share.
 1. **Tracking: live** since October 2026.
 2. **Server: built, off.** Everything in "How a year is told" below, behind the
    runtime flag `year_recap`.
-3. **Story, genres and share card, entry and privacy: not started.** The
-   privacy policy text and the switch in Privacidade ship with the entry.
+3. **Story: built, reachable only by address.** The eight slides, the eight
+   genre covers and the short version. See "The story" below.
+4. **Share card, entry and privacy: not started.** The privacy policy text and
+   the switch in Privacidade ship with the entry.
 
 Plan for the 2026 edition (São Paulo time):
 
@@ -135,6 +137,25 @@ saved year is counted again on its next open.
 
 "Top 10%" is measured once per finished year (`year_recap_baselines`), so two
 people who open theirs a week apart are judged by the same numbers.
+
+## The story
+
+Client: `client/src/components/year-recap/`. Address: `pqp.gg/retrospectiva`,
+which opens `/app/retrospectiva`.
+
+1. It is a layer over the app, not a page. Opening it in a call does not hang
+   up the call.
+2. It never moves on by itself. A tap on the left 30% goes back, a tap
+   anywhere else goes on. Swipes, arrow keys, Home, End and Escape work too.
+3. A slide with nothing on it is skipped. `recapSlides` in `model.ts` decides.
+   A `short` year gets one screen instead of the story.
+4. The people slide says that only the viewer sees it. The genre cover carries
+   the viewer's own name and no other.
+5. On a 503 it waits and asks again, up to four times. On a 404 it says that
+   the Retrospectiva is not open for that account.
+6. A slide taller than the screen scrolls. This happens on very small phones
+   and on a phone held sideways.
+7. With reduced motion on, nothing moves.
 
 ## Privacy
 
