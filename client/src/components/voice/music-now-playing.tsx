@@ -220,6 +220,7 @@ export function MusicNowPlaying({
   stageFooter,
   onStageShrink,
   stagePhone,
+  stageQueue,
 }: {
   current: MusicTrack;
   music: MusicSnapshot;
@@ -259,6 +260,8 @@ export function MusicNowPlaying({
   onStageShrink?: () => void;
   /** The stage tone on a phone: `PhoneStagePlayer`'s two shapes. */
   stagePhone?: "upright" | "sideways";
+  /** The queue, open on a phone under (or beside) the video that stays. */
+  stageQueue?: ReactNode;
 }) {
   const { t } = useTranslation();
   const onStage = useMusicPlacement() === "stage";
@@ -638,6 +641,7 @@ export function MusicNowPlaying({
         addedBy={addedBy}
         compact={stageCompact}
         phone={stagePhone}
+        phoneQueue={stageQueue}
         video={stageVideo}
         onToggleFullscreen={onToggleFullscreen}
         onShrink={onStageShrink}
@@ -927,6 +931,7 @@ function StagePlayer({
   addedBy,
   compact,
   phone,
+  phoneQueue,
   video,
   onToggleFullscreen,
   onShrink,
@@ -953,6 +958,7 @@ function StagePlayer({
   addedBy: { name: string; avatarUrl: string | null };
   compact: boolean;
   phone?: "upright" | "sideways";
+  phoneQueue?: ReactNode;
   video: boolean;
   onToggleFullscreen?: () => void;
   onShrink?: () => void;
@@ -1507,6 +1513,46 @@ function StagePlayer({
       </>
     );
     const seek = <div className="w-full min-w-0">{seekBar}</div>;
+    if (video && phoneQueue) {
+      // The queue is open: the video keeps its place and its size, one row
+      // plays, skips and closes the queue, and the queue has what is left.
+      return (
+        <div
+          data-music-now-playing="stage"
+          data-music-stage-phone={phone}
+          data-music-listening={stopped ? "off" : undefined}
+          className={cn("flex h-full w-full min-w-0 gap-1.5 p-1.5", !sideways && "flex-col")}
+        >
+          <div
+            data-music-stage-video=""
+            className={cn(
+              "relative aspect-video min-h-[200px] min-w-[200px] shrink-0 overflow-hidden rounded-[calc(var(--call-tile-radius)-6px)] bg-black",
+              sideways ? "w-[45%] self-center" : "w-full",
+            )}
+          >
+            <MusicEmbedOutlet />
+          </div>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1">
+            <div className="flex w-full min-w-0 shrink-0 items-center gap-1 pl-1.5">
+              <p
+                data-music-title=""
+                title={current.title}
+                className="line-clamp-2 min-w-0 flex-1 break-words text-xs font-semibold leading-snug text-text"
+              >
+                {current.title}
+              </p>
+              {play}
+              {next}
+              {queueButton}
+            </div>
+            {stateBar}
+            <div data-music-stage-queue="" className="min-h-0 flex-1">
+              {phoneQueue}
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div
         data-music-now-playing="stage"

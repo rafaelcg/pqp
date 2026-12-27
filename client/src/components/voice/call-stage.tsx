@@ -2205,6 +2205,13 @@ function ActiveCall({
     musicId: MUSIC_STAGE_TILE_ID,
   });
   const musicPanel = roomStage && roomFocus.kind === "music";
+  const phoneVideoLeads =
+    phonePage &&
+    roomStage &&
+    musicOnStage &&
+    stageMusic.listening &&
+    roomShares.length === 0 &&
+    pinnedTileId !== MUSIC_SHRUNK_PIN;
   // The music in the row, as a card, while something else is the main one.
   const musicCard = musicShown && !musicPanel;
   const focusedCamera =
@@ -3400,7 +3407,11 @@ function ActiveCall({
       data-bar-floats={barFloats ? "" : undefined}
       data-music-picture={musicPictureOnly ? "" : undefined}
       // Read by the split: a share gets the height to be read on a phone.
-      data-share-leads={statusOn && !wide && stageShares.length > 0 ? "" : undefined}
+      // So does the music's video on a phone's page: it stays in sight with the
+      // chat open. Asked without `stageHidden`, which this mark decides.
+      data-share-leads={
+        statusOn && ((!wide && stageShares.length > 0) || phoneVideoLeads) ? "" : undefined
+      }
       data-chrome-hidden={chrome.hidden ? "true" : "false"}
       className={cn(
         "relative shrink-0 overflow-hidden border-b border-ink-4/60 bg-ink redesign:border-[color:var(--card-border)] redesign:bg-[color:var(--call-stage-bg)]",
@@ -3650,6 +3661,7 @@ function ActiveCall({
                     voiceState={voiceState}
                     onToggleFullscreen={() => fullscreen.toggleScreen(MUSIC_STAGE_TILE_ID)}
                     onShrink={() => setPin(MUSIC_SHRUNK_PIN)}
+                    videoOnly={phoneChatUnder}
                     phone={
                       phonePage ? (phoneSideways ? "sideways" : "upright") : undefined
                     }

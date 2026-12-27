@@ -33,6 +33,7 @@ import {
   canSetMusicSwitches,
   effectiveCanManageMusic,
 } from "@/components/voice/music-extras";
+import { MusicEmbedOutlet } from "@/components/voice/music-embed-host";
 import { MusicFila } from "@/components/voice/music-fila";
 import {
   setMusicLocalVolume,
@@ -88,6 +89,7 @@ export function MusicStagePanel({
   onToggleFullscreen,
   onShrink,
   phone,
+  videoOnly = false,
 }: {
   channelId: string;
   voiceState: VoiceState;
@@ -100,6 +102,8 @@ export function MusicStagePanel({
    * it and the people take the rest; sideways it has the height of the page.
    */
   phone?: "upright" | "sideways";
+  /** The phone's chat is open under or beside it: the video and nothing else. */
+  videoOnly?: boolean;
 }) {
   const { t } = useTranslation();
   const music = useMusic();
@@ -139,12 +143,14 @@ export function MusicStagePanel({
   // lines tight under it (`StagePlayer`).
   const overQueue = music.open && hasPlayer && !wide && laidOut;
   const fila = music.open && (music.listening || current === null);
-  // On a phone the queue and the video do not both fit: while the queue is
-  // open the player is its cover, and the sound goes on as it does whenever
-  // the video is put away. Sideways and narrow, the queue has the panel.
   const phoneQueue = phone !== undefined && fila;
+  // A VIDEO THAT IS PLAYING STAYS IN SIGHT, at YouTube's 200 by 200 or more
+  // and with nothing over it: its terms do not let us keep the sound and put
+  // the picture away. So on a phone the queue opens under the video (beside
+  // it, held sideways) and scrolls there. Only the cover gives way to it.
+  const videoStays = phone !== undefined && video && music.listening;
   const queueAlone =
-    phoneQueue && phone === "sideways" && slotWidth > 0 && slotWidth < PHONE_BESIDE_QUEUE_PX;
+    phoneQueue && !videoStays && phone === "sideways" && slotWidth > 0 && slotWidth < PHONE_BESIDE_QUEUE_PX;
   const playing = music.state?.status === "playing";
   const canManage = effectiveCanManageMusic(voiceState, music.state);
   const canSetSwitches = canSetMusicSwitches(voiceState);
@@ -189,7 +195,18 @@ export function MusicStagePanel({
       tone="stage"
       stageCompact={overQueue}
       stagePhone={phone}
-      stageVideo={video && !phoneQueue}
+      stageVideo={video}
+      stageQueue={
+        videoStays && fila ? (
+          <MusicFila
+            variant="stage"
+            voiceState={voiceState}
+            closeOnOutsidePress={false}
+            columns={1}
+            underVideo
+          />
+        ) : undefined
+      }
       onToggleFullscreen={onToggleFullscreen}
       stageFooter={upNext}
       onStageShrink={onShrink}
@@ -225,6 +242,21 @@ export function MusicStagePanel({
     />
   ) : null;
 
+  if (videoStays && videoOnly) {
+    return (
+      <div
+        data-music-composer=""
+        data-music-stage-panel=""
+        data-music-stage-video=""
+        role="group"
+        aria-label={current?.title ?? t("music.title")}
+        className="relative h-full min-h-[200px] w-full min-w-[200px] overflow-hidden rounded-[var(--call-tile-radius)] bg-black"
+      >
+        <MusicEmbedOutlet />
+      </div>
+    );
+  }
+
   if (phone) {
     const sideways = phone === "sideways";
     return (
@@ -248,13 +280,17 @@ export function MusicStagePanel({
                 "@container",
                 // Too short for its lines (large text on a sideways phone), it
                 // scrolls: nothing in it may land on anything else.
-                sideways ? "h-full flex-1 overflow-y-auto" : "shrink-0",
+                videoStays && fila
+                  ? "min-h-0 flex-1"
+                  : sideways
+                    ? "h-full flex-1 overflow-y-auto"
+                    : "shrink-0",
               )}
             >
               {player}
             </div>
           )}
-          {fila && (
+          {fila && !videoStays && (
             <div className={cn(PANEL, "@container flex min-h-0 flex-1 flex-col")}>
               <MusicFila
                 variant="stage"

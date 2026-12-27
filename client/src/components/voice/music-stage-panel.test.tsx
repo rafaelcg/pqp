@@ -209,7 +209,7 @@ function ComposerProbe({ voiceState }: { voiceState: VoiceState }) {
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 
-function mount(voiceState: VoiceState, { stageHidden = false, phoneRoom = false } = {}) {
+function mount(voiceState: VoiceState, { stageHidden = false, phoneRoom = false, composerHidden = false } = {}) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -231,6 +231,7 @@ function mount(voiceState: VoiceState, { stageHidden = false, phoneRoom = false 
           onStopScreenShare={() => {}}
           stageHidden={stageHidden}
           phoneRoom={phoneRoom}
+          composerHidden={composerHidden}
           // A server room, not an outgoing ring (voice-channel-stage.tsx).
           ringWhenAlone={false}
         />
@@ -548,7 +549,7 @@ describe("the stage music panel store", () => {
 });
 
 describe("the music panel on a phone's page", () => {
-  const phone = { phoneRoom: true };
+  const phone = { phoneRoom: true, composerHidden: true };
   const count = (el: HTMLElement, selector: string) => el.querySelectorAll(selector).length;
 
   it("is one block in the flow, nothing pinned to a height it does not have", () => {
@@ -565,18 +566,44 @@ describe("the music panel on a phone's page", () => {
     }
   });
 
-  it("keeps the video in the page, and puts the cover in its place over the queue", () => {
+  // YouTube's terms: a video that plays is on screen, 200 by 200 or more, with
+  // nothing over it. The sound never goes on behind a cover.
+  it("keeps a playing video on screen while the queue is open", () => {
     setMusicPlacement("stage");
     receiveMusic(CHANNEL, musicState());
     const el = mount(voiceWith(), phone);
-    expect(count(el, "[data-music-stage-video]")).toBe(1);
-    expect(count(el, "[data-music-art]")).toBe(0);
+    for (const open of [false, true, false]) {
+      act(() => setMusicOpen(open));
+      const video = el.querySelector<HTMLElement>("[data-music-stage-video]")!;
+      expect(count(el, "[data-music-stage-video]")).toBe(1);
+      expect(video.querySelector("[data-testid='music-embed-outlet']")).not.toBeNull();
+      expect(video.children).toHaveLength(1);
+      expect(video.className).toContain("min-h-[200px]");
+      expect(video.className).toContain("min-w-[200px]");
+      expect(video.className).toContain("shrink-0");
+      expect(count(el, "[data-music-art]")).toBe(0);
+      expect(count(el, "[data-music-fila]")).toBe(open ? 1 : 0);
+      // The queue scrolls by itself, so it never carries the video away.
+      expect(video.closest(".overflow-y-auto")?.contains(el.querySelector("[data-music-fila]")) ?? false).toBe(false);
+    }
+  });
+
+  it("marks the video for the split, so the chat opens under it", () => {
+    receiveMusic(CHANNEL, musicState());
+    const el = mount(voiceWith(), { ...phone, stageHidden: true });
+    expect(count(el, "[data-share-leads]")).toBe(0);
+    act(() => setMusicPlacement("stage"));
+    expect(count(el, "[data-share-leads]")).toBe(1);
+  });
+
+  it("is the video alone over the open chat, queue open or not", () => {
+    setMusicPlacement("stage");
+    receiveMusic(CHANNEL, musicState());
+    const el = mount(voiceWith(), { phoneRoom: true });
     act(() => setMusicOpen(true));
-    expect(count(el, "[data-music-stage-video]")).toBe(0);
-    expect(count(el, "[data-music-stage-player]")).toBe(1);
-    expect(count(el, "[data-music-art]")).toBe(1);
-    act(() => setMusicOpen(false));
     expect(count(el, "[data-music-stage-video]")).toBe(1);
+    expect(count(el, "[data-music-stage-player]")).toBe(0);
+    expect(count(el, "[data-call-listener]")).toBe(0);
   });
 
   it("draws one card for us while our last tab's seat is still held", () => {
