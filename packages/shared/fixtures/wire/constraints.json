@@ -10,8 +10,8 @@
     "builtin:trombone"
   ],
   "counts": {
-    "rules": 295,
-    "violations": 345,
+    "rules": 299,
+    "violations": 349,
     "skipped": 0
   },
   "rules": {
@@ -1113,6 +1113,50 @@
           "rules": [
             {
               "k": "guid"
+            }
+          ]
+        }
+      ],
+      "call-ring-state": [
+        {
+          "path": "conversationId",
+          "rules": [
+            {
+              "k": "guid"
+            }
+          ]
+        },
+        {
+          "path": "state",
+          "rules": [
+            {
+              "k": "enum",
+              "v": [
+                "ringing",
+                "ended"
+              ]
+            }
+          ]
+        },
+        {
+          "path": "busyUserIds[]",
+          "rules": [
+            {
+              "k": "guid"
+            }
+          ]
+        },
+        {
+          "path": "reason",
+          "rules": [
+            {
+              "k": "enum",
+              "v": [
+                "answered",
+                "declined",
+                "timeout",
+                "cancelled"
+              ]
             }
           ]
         }
@@ -10709,6 +10753,73 @@
       },
       "zodPaths": [
         "userId"
+      ]
+    },
+    {
+      "union": "server",
+      "type": "call-ring-state",
+      "path": "conversationId",
+      "rule": "guid",
+      "frame": {
+        "type": "call-ring-state",
+        "conversationId": "not-a-uuid",
+        "state": "ringing",
+        "busyUserIds": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      },
+      "zodPaths": [
+        "conversationId"
+      ]
+    },
+    {
+      "union": "server",
+      "type": "call-ring-state",
+      "path": "state",
+      "rule": "enum(ringing|ended)",
+      "frame": {
+        "type": "call-ring-state",
+        "conversationId": "44444444-4444-4444-8444-444444444444",
+        "state": "__not_an_option__",
+        "busyUserIds": [
+          "11111111-1111-4111-8111-111111111111"
+        ]
+      },
+      "zodPaths": [
+        "state"
+      ]
+    },
+    {
+      "union": "server",
+      "type": "call-ring-state",
+      "path": "busyUserIds[]",
+      "rule": "guid",
+      "frame": {
+        "type": "call-ring-state",
+        "conversationId": "44444444-4444-4444-8444-444444444444",
+        "state": "ringing",
+        "busyUserIds": [
+          "not-a-uuid"
+        ]
+      },
+      "zodPaths": [
+        "busyUserIds[0]"
+      ]
+    },
+    {
+      "union": "server",
+      "type": "call-ring-state",
+      "path": "reason",
+      "rule": "enum(answered|declined|timeout|cancelled)",
+      "frame": {
+        "type": "call-ring-state",
+        "conversationId": "44444444-4444-4444-8444-444444444444",
+        "state": "ended",
+        "busyUserIds": [],
+        "reason": "__not_an_option__"
+      },
+      "zodPaths": [
+        "reason"
       ]
     },
     {
