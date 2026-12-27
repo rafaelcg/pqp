@@ -115,6 +115,12 @@ both in `docs/CAPACITY.md` §"The video budget is per box"),
 `USER_STATS` (`user_stats`, default **on**: the per-person counts the
 Retrospectiva is built from; off stops every new write, nothing is deleted;
 see `server/src/services/user-stats.ts`),
+`YEAR_RECAP` (`year_recap`, default **off**, only `true` turns the variable
+on: the Retrospectiva itself, `GET /api/me/year-recap`, December 1 to January
+31 São Paulo time; an override turned ON for a server means "the members of
+this server may open theirs", an override turned OFF means nothing; off, the
+opt-out switch still works, because `USER_STATS` counts all year; see
+`server/src/services/year-recap.ts` and `docs/plans/RETROSPECTIVA.md`),
 `DEFAULT_TEXT_FILTER` (`default_text_filter`, **per server**, default **off**,
 only `true` turns the variable on: the built-in text filter, a short list of
 slurs and threats (kill-yourself, rape threats, child sexual content) in

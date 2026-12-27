@@ -5574,6 +5574,48 @@ CREATE TABLE IF NOT EXISTS user_watch_parties (
   PRIMARY KEY (user_id, channel_id, started_at_ms)
 );
 
+-- The Retrospectiva (`services/year-recap.ts`, docs/plans/RETROSPECTIVA.md).
+--
+-- A row here means this person turned it off: no recap is made or shown, and
+-- `services/user-stats.ts` adds nothing more to the two tables above. Its own
+-- table, not a column on `users`: an ALTER there takes ACCESS EXCLUSIVE on the
+-- busiest table in the product (pitfall 22), and almost nobody has a row.
+CREATE TABLE IF NOT EXISTS year_recap_opt_outs (
+  user_id      UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  opted_out_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- What a person is compared with, once per finished year: the call time and
+-- the tracks queued that only one person in ten passes, and the first day this
+-- instance kept each kind of record. Written once and never moved, so two
+-- people who open their tapes a week apart are judged by the same numbers.
+-- Aggregates only, no person in it.
+CREATE TABLE IF NOT EXISTS year_recap_baselines (
+  year              INTEGER PRIMARY KEY,
+  call_seconds_p90  INTEGER,
+  tracks_queued_p90 INTEGER,
+  stats_since       DATE,
+  parties_since     DATE,
+  activity_since    DATE,
+  computed_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- One person's finished year. Saved the first time they open it after the year
+-- has ended, because a genre that changes after it was shared is a broken
+-- souvenir: retention keeps deleting messages in January too. `data` holds
+-- numbers and ids only, never a name, a title or a word anybody wrote; those
+-- are read again on every open, so what was deleted, renamed, blocked or left
+-- since does not come back. `version` is `YEAR_RECAP_VERSION`: a row from an
+-- older one is counted again.
+CREATE TABLE IF NOT EXISTS year_recaps (
+  user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  year        INTEGER NOT NULL,
+  version     INTEGER NOT NULL,
+  data        JSONB NOT NULL,
+  computed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (user_id, year)
+);
+
 -- Who watched a party, by coarse class only. `device_class` is one of
 -- phone / tablet / desktop as the viewer's own browser judged it from screen
 -- size and pointer type (no user agent is read or stored); NULL for a client

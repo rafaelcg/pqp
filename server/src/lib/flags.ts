@@ -247,6 +247,19 @@ export const FEATURE_FLAGS = {
     codeDefault: true,
     perServer: false,
   },
+  year_recap: {
+    description:
+      "Retrospectiva: a fita do ano de cada pessoa, de 1º de dezembro a 31 de janeiro (desligado: ninguém vê, a contagem continua). Ligada num servidor, vale pra quem está nele.",
+    env: "YEAR_RECAP",
+    parseEnv: exactTrue,
+    // Off: a small server first (its override), then everybody.
+    codeDefault: false,
+    // A recap belongs to a person, not a server, so an override here reads as
+    // "the people in this server may see theirs". Only ON means anything: see
+    // `isYearRecapOnFor` in services/year-recap.ts, the one reader.
+    perServer: true,
+    clientVia: "GET /api/me/year-recap/config (available)",
+  },
   ws_auth_admission: {
     description:
       "Fila na chegada dos sockets: uma rajada de reconexão (deploy) espera na porta do WebSocket, não no pool do Postgres (desligado: todos de uma vez).",

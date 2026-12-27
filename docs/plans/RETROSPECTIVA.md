@@ -1,13 +1,23 @@
 # Retrospectiva (year in review)
 
-A personal recap of the year, shown as stories in December, with a card to
-share. Design mockups: the "Retrospectiva pqp 2026" canvas in Claude Design.
+A personal recap of the year, told as a rental tape, with a card to share.
 
 ## Status
 
-1. **Tracking: this branch.** The counts below start the day it ships.
-2. **Recap job and screens: not started.** Target release about 4 December,
-   open until about 15 January.
+1. **Tracking: live** since October 2026.
+2. **Server: built, off.** Everything in "How a year is told" below, behind the
+   runtime flag `year_recap`.
+3. **Story, genres and share card, entry and privacy: not started.** The
+   privacy policy text and the switch in Privacidade ship with the entry.
+
+Plan for the 2026 edition (São Paulo time):
+
+| Date | What |
+|---|---|
+| January 1, 1:00 | The year is final. Numbers are saved from here on. |
+| January 4 | On for the QG only (an override for that server). |
+| January 7 | On for everybody. |
+| January 31 | Last day to open it. |
 
 ## Why tracking comes first
 
@@ -35,7 +45,7 @@ missing from the recap.
 | Baú posts and likes | `community_home_*` | |
 | Badges | `user_badges` | |
 
-## What this branch records
+## What the tracking records
 
 `server/src/services/user-stats.ts`. All of it is counts per person per São
 Paulo day, or which parties a person watched. Nothing records who was in a
@@ -74,21 +84,70 @@ co-host, speaker) has no viewer row. Hosting is counted from
 The party copy looks back over the viewer table's whole 24-hour retention, so
 a worker that was down for hours still copies every row not yet pruned.
 
+## How a year is told
+
+Contract and genre rules: `packages/shared/src/year-recap.ts`. Server:
+`server/src/services/year-recap.ts`.
+
+| Route | What |
+|---|---|
+| `GET /api/me/year-recap/config` | Whether to offer it, the year, the last day, the opt-out. |
+| `GET /api/me/year-recap` | The recap. 404 when there is nothing to open. 503 with `Retry-After` when too many people are being counted at once. |
+| `PUT /api/me/year-recap/settings` | `{ optedOut }`. Works all year, with the flag off too. |
+
+1. The season is December 1 to January 31. December tells the running year,
+   January the finished one.
+2. A finished year is counted the first time its owner opens it, and saved.
+   It does not change after that, even when a server's message retention
+   deletes the messages it was counted from.
+3. The saved row holds numbers and ids only. Names, titles and the first
+   message are read again on every open. What was deleted, renamed, blocked,
+   left or made private since is not shown.
+4. People come from one-to-one conversations the viewer still has open, with
+   no block in either direction. The viewer must have written at least 3 of
+   the messages.
+5. A section with too little in it is null, and the client skips the slide.
+   The limits are `YEAR_RECAP_FLOORS`. A year under all of them is `short`.
+6. A count that started during the year carries `since`. The client shows the
+   date beside the number.
+7. A watch party is a session, not a broadcast. A presenter who stops and
+   shares again does not make a second party.
+
+### Genres
+
+The strongest match wins, not the first. Tune `YEAR_RECAP_GENRE_RULES` on the
+QG's numbers before everybody sees them, then raise `YEAR_RECAP_VERSION`: every
+saved year is counted again on its next open.
+
+| Slug | Name | Rule |
+|---|---|---|
+| `night-owl` | Corujão | 40% or more of messages from 22h to 5h |
+| `matinee` | Matinê | 40% or more of messages from 12h to 18h |
+| `marathon` | Maratona | Top 10% of call time, at least 20 hours |
+| `musical` | Musical | Top 10% of tracks queued, at least 20 |
+| `making-of` | Making of | A quarter or more of call time sharing a screen |
+| `director` | Direção | Hosted three or more parties of 10 minutes or longer |
+| `subtitled` | Legendado | Nothing above, 500 or more messages, under 5 hours in calls |
+| `short-film` | Curta | Everybody else |
+
+"Top 10%" is measured once per finished year (`year_recap_baselines`), so two
+people who open theirs a week apart are judged by the same numbers.
+
 ## Privacy
 
-The privacy policy names this data in both languages ("Retrospectiva" /
-"Year in review"). Before release, add:
-
-1. An opt-out in Privacidade that hides the recap.
-2. The new tables to the data export.
+1. Opting out hides the recap, deletes any saved year and stops the daily
+   counts and the watch party copy for that person. Counts already kept stay,
+   so opting back in loses only the days between. `user_activity_days` keeps
+   recording: the operator's retention numbers are built from it.
+2. `GET /api/me/export` has all of it under `yearRecap`.
+3. The privacy policy names the tracking in both languages. Before release it
+   must also name the days active, the direct message counts, the reactions
+   and the microphone minutes, and say that the export includes them.
 
 ## Open decisions
 
 1. Store the track id of queued songs, so the recap can show a top song?
    Today only the count is kept.
-2. Export the last 14 days of `voice.join` and `voice.leave` logs from
-   Grafana to backfill call time from about 26 September? The window
-   shrinks by one day each day.
-3. Should a parked seat count? Today it does (rule 3). Not counting it would
+2. Should a parked seat count? Today it does (rule 3). Not counting it would
    mean, for example, leaving out seats that are deafened, or rooms where
    nobody has changed state for hours.

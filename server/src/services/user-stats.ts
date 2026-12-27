@@ -73,6 +73,10 @@ import { activityDay } from "./user-activity.js";
  * A retried flush can count a batch twice; for a recap that is acceptable,
  * and it is why this is a count and not a ledger.
  *
+ * OPTING OUT
+ * A row in `year_recap_opt_outs` (`services/year-recap.ts`) stops every write
+ * here for that person.
+ *
  * Runtime flag `user_stats` (env `USER_STATS`, on by default) stops every
  * write here. Counters on `GET /api/admin/metrics` under `userStats`.
  */
@@ -106,6 +110,14 @@ const MAX_PENDING_MUSIC = 50_000;
 const CREDITED_TRACK_WINDOW_MS = 6 * 60 * 60_000;
 const MAX_CREDITED_TRACKS = 50_000;
 const BLIND_WARNING_INTERVAL_MS = 60 * 60_000;
+
+/**
+ * Somebody who turned the Retrospectiva off is not counted. Applied to the
+ * write and never to who is in the room: their call partner is still in a call
+ * with a real person, and that minute is the partner's.
+ */
+const NOT_OPTED_OUT = (user: string): string =>
+  `NOT EXISTS (SELECT 1 FROM year_recap_opt_outs o WHERE o.user_id = ${user})`;
 
 export type UserStatsSource = "registry" | "local" | "unavailable" | "off";
 
@@ -411,6 +423,7 @@ export function createUserStatsRecorder(
                 CASE WHEN sharing AND NOT mic_open THEN 60 ELSE 0 END,
                 $5::timestamptz
            FROM people
+          WHERE ${NOT_OPTED_OUT("people.user_id")}
          ON CONFLICT (user_id, day) DO UPDATE SET
            voice_seconds    = user_daily_stats.voice_seconds + EXCLUDED.voice_seconds,
            share_seconds    = user_daily_stats.share_seconds + EXCLUDED.share_seconds,
@@ -568,6 +581,7 @@ export function createUserStatsRecorder(
            FROM unnest($1::uuid[], $2::date[], $3::int[]) AS v(user_id, day, count)
            JOIN users u ON u.id = v.user_id
           WHERE NOT u.is_webhook AND NOT u.is_character AND NOT u.is_bot
+            AND ${NOT_OPTED_OUT("u.id")}
          ON CONFLICT (user_id, day) DO UPDATE SET
            music_queued = user_daily_stats.music_queued + EXCLUDED.music_queued`,
         [
@@ -622,6 +636,7 @@ export function createUserStatsRecorder(
            JOIN users u ON u.id = v.user_id
           WHERE v.last_seen_at > now() - interval '${WATCH_PARTY_COPY_LOOKBACK_HOURS} hours'
             AND NOT u.is_webhook AND NOT u.is_character AND NOT u.is_bot
+            AND ${NOT_OPTED_OUT("u.id")}
          ON CONFLICT DO NOTHING`,
       );
       const copied = result.rowCount ?? 0;

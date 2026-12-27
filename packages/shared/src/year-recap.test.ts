@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import {
+  YEAR_RECAP_GENRE_RULES,
+  yearRecapGenre,
+  yearRecapSeason,
+  type YearRecapGenreInput,
+} from "./year-recap.js";
+
+const hours = (spread: Record<number, number>): number[] =>
+  Array.from({ length: 24 }, (_, hour) => spread[hour] ?? 0);
+
+function year(overrides: Partial<YearRecapGenreInput> = {}): YearRecapGenreInput {
+  return {
+    messages: 0,
+    messagesByHour: hours({}),
+    callSeconds: 0,
+    shareSeconds: 0,
+    tracksQueued: 0,
+    partiesHosted: 0,
+    callSecondsP90: null,
+    tracksQueuedP90: null,
+    ...overrides,
+  };
+}
+
+const H = 3600;
+
+describe("yearRecapGenre", () => {
+  it.each([
+    ["night-owl", "night-messages-percent", 46, year({ messages: 100, messagesByHour: hours({ 23: 40, 4: 6, 5: 54 }) })],
+    ["matinee", "afternoon-messages-percent", 50, year({ messages: 100, messagesByHour: hours({ 12: 25, 17: 25, 18: 50 }) })],
+    ["marathon", "call-hours", 100, year({ callSeconds: 100 * H, callSecondsP90: 50 * H })],
+    ["musical", "tracks-queued", 80, year({ tracksQueued: 80, tracksQueuedP90: 40 })],
+    ["making-of", "share-percent", 50, year({ callSeconds: 10 * H, shareSeconds: 5 * H, callSecondsP90: 90 * H })],
+    ["director", "parties-hosted", 3, year({ partiesHosted: 3 })],
+    ["subtitled", "messages", 900, year({ messages: 900, messagesByHour: hours({ 9: 900 }), callSeconds: H })],
+    ["short-film", "messages", 80, year({ messages: 80, messagesByHour: hours({ 9: 80 }) })],
+  ] as const)("calls it %s, and says why", (genre, reason, value, input) => {
+    expect(yearRecapGenre(input)).toEqual({ genre, reason, value });
+  });
+
+  it("picks the strongest match, not the first rule", () => {
+    // Just over the line at night, four times the marathon line.
+    const input = year({
+      messages: 100,
+      messagesByHour: hours({ 23: 41, 9: 59 }),
+      callSeconds: 200 * H,
+      callSecondsP90: 50 * H,
+    });
+    expect(yearRecapGenre(input).genre).toBe("marathon");
+    // And the other way round.
+    expect(
+      yearRecapGenre({ ...input, messagesByHour: hours({ 23: 95, 9: 5 }), callSeconds: 51 * H }).genre,
+    ).toBe("night-owl");
+  });
+
+  it("keeps the title honest on an instance where the top tenth is an hour", () => {
+    expect(
+      yearRecapGenre(year({ callSeconds: 2 * H, callSecondsP90: H, tracksQueued: 4, tracksQueuedP90: 1 })).genre,
+    ).toBe("short-film");
+  });
+
+  it("does not read a habit into a handful of messages", () => {
+    const messages = YEAR_RECAP_GENRE_RULES.hourMinMessages - 1;
+    expect(yearRecapGenre(year({ messages, messagesByHour: hours({ 2: messages }) })).genre).toBe("short-film");
+  });
+
+  it("only asks about subtitles once nothing more particular fits", () => {
+    expect(
+      yearRecapGenre(year({ messages: 5000, messagesByHour: hours({ 1: 2050, 9: 2950 }) })).genre,
+    ).toBe("night-owl");
+  });
+});
+
+describe("yearRecapSeason", () => {
+  // São Paulo is UTC-3 all year.
+  it.each([
+    ["the last minute of November", "2026-12-01T02:59:00Z", 2025, false, true],
+    ["December 1", "2026-12-01T03:00:00Z", 2026, true, false],
+    ["the last minute of the year", "2027-01-01T02:59:00Z", 2026, true, false],
+    ["the hour the last counts land in", "2027-01-01T03:59:00Z", 2026, true, false],
+    ["one in the morning on January 1", "2027-01-01T04:00:00Z", 2026, true, true],
+    ["the last minute of January", "2027-02-01T02:59:00Z", 2026, true, true],
+    ["February", "2027-02-01T03:00:00Z", 2026, false, true],
+  ])("%s", (_name, at, recapYear, open, final) => {
+    expect(yearRecapSeason(new Date(at))).toEqual({
+      year: recapYear,
+      open,
+      final,
+      lastDay: `${recapYear + 1}-01-31`,
+    });
+  });
+});
