@@ -30,6 +30,7 @@ import {
 } from "@/components/voice/peer-audio-menu";
 import { SoundboardFloat } from "@/components/voice/soundboard-float";
 import {
+  ROOM_CARD_LIMIT,
   ROOM_CARD_RATIO,
   fitRoomCards,
   planRoomCards,
@@ -38,6 +39,11 @@ import {
 import { copyInvitePaste } from "@/lib/invite-paste-copy";
 import { useInviteSpot } from "@/lib/invite-spot";
 import { setMusicOpen } from "@/lib/music-store";
+import {
+  useLiveSpeakers,
+  useLiveSpeaking,
+  type SpeakingRef,
+} from "@/lib/voice-activity-store";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -58,12 +64,11 @@ import { cn } from "@/lib/utils";
  * and how many columns is `planRoomCards`; this file only draws the answer.
  */
 
-export interface RoomCardEntry {
+export interface RoomCardEntry extends SpeakingRef {
   key: string;
   userId?: string;
   name: string;
   avatarUrl: string | null;
-  speaking: boolean;
   muted: boolean;
   deafened: boolean;
   serverMuted: boolean;
@@ -221,10 +226,10 @@ export function RoomCards({
   const strip = stage !== undefined;
   // One cell per person, plus the "+N" card only when they cannot all fit.
   const stripFit = roomStripFit(box, GAP, people.length);
-  const plan = planRoomCards(people, {
-    aloneCard: !strip,
-    limit: strip ? Math.max(1, stripFit.perRow - 1) : undefined,
-  });
+  const limit = strip ? Math.max(1, stripFit.perRow - 1) : ROOM_CARD_LIMIT;
+  // Who is talking only decides a place once somebody has to go behind "+N".
+  const ranked = useLiveSpeakers(people, people.length > limit + 1);
+  const plan = planRoomCards(ranked, { aloneCard: !strip, limit });
   const shown = showAll ? people : plan.shown;
   const overflow = showAll ? 0 : plan.overflow;
   const cells = showAll ? people.length + 1 : plan.cells;
@@ -352,7 +357,7 @@ export function RoomCards({
 }
 
 function RoomCard({
-  person,
+  person: entry,
   youLabel,
   style,
   compact = false,
@@ -366,6 +371,7 @@ function RoomCard({
   menuFor?: RoomCardMenuFor;
 }) {
   const { t } = useTranslation();
+  const person = useLiveSpeaking(entry);
   const menu = usePeerAudioMenu<HTMLLIElement>();
   const actionable = Boolean(person.audio || (person.failed && person.onRetry));
   // The sidebar row's menu, on the card. "Their sound" leads it, as it does

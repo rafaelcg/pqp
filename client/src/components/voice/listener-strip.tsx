@@ -12,6 +12,11 @@ import { TOUCH_REACH_CHIP_REDESIGN } from "@/components/voice/call-control-class
 import { VoiceAvatar } from "@/components/voice/voice-avatar";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useTranslation } from "@/lib/i18n";
+import {
+  useLiveSpeakers,
+  useLiveSpeaking,
+  type SpeakingRef,
+} from "@/lib/voice-activity-store";
 import { useSoundboardUserMuted } from "@/lib/soundboard";
 import { cn } from "@/lib/utils";
 import { listenerStripSlots } from "@/components/voice/stage-layout";
@@ -32,7 +37,7 @@ import { listenerStripSlots } from "@/components/voice/stage-layout";
  * the answer.
  */
 
-export interface StripListener {
+export interface StripListener extends SpeakingRef {
   key: string;
   /** Whose clips light this chip. Absent where the caller has no id. */
   userId?: string;
@@ -44,7 +49,6 @@ export interface StripListener {
   soundboardUserId?: string;
   name: string;
   avatarUrl: string | null;
-  speaking: boolean;
   muted: boolean;
   serverMuted: boolean;
   isSelf: boolean;
@@ -77,7 +81,9 @@ export function ListenerStrip({
   // "Show everyone" is a look, not a setting: a room this person is scanning
   // now. It folds back the moment the row can hold everybody again.
   const [expanded, setExpanded] = useState(false);
-  const slots = listenerStripSlots(people, limit);
+  // Who is talking only decides a place once somebody has to go behind "+N".
+  const ranked = useLiveSpeakers(people, people.length > limit + 1);
+  const slots = listenerStripSlots(ranked, limit);
   const overflow = expanded ? 0 : slots.overflow;
   const shown = expanded ? people : slots.shown;
   useEffect(() => {
@@ -177,7 +183,7 @@ export function ListenerStrip({
 }
 
 function ListenerChip({
-  person,
+  person: listener,
   youLabel,
   compact,
 }: {
@@ -186,6 +192,7 @@ function ListenerChip({
   compact: boolean;
 }) {
   const { t } = useTranslation();
+  const person = useLiveSpeaking(listener);
   const menu = usePeerAudioMenu<HTMLSpanElement>();
   const [soundboardMuted] = useSoundboardUserMuted(person.soundboardUserId);
   const name = person.isSelf ? `${person.name} ${youLabel}` : person.name;

@@ -113,7 +113,6 @@ const baseProps = {
   channels: [cinema, lobby],
   selectedChannelId: null,
   canManage: false,
-  speakingPeerIds: [],
   activeVoiceChannelId: null,
   unread: {},
   onSelectChannel: () => {},

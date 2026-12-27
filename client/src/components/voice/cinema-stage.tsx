@@ -1,14 +1,35 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Crown, Phone } from "lucide-react";
 import { UserAvatar } from "@/components/user/user-avatar";
 import { HlsWatchPlayer } from "@/components/voice/hls-watch-player";
 import { presenceAvatars, type CinemaStagePerson } from "@/lib/cinema-layout";
 import { watchPlayerMode, type HlsMode } from "@/lib/hls-live-edge";
+import { useLiveSpeaking } from "@/lib/voice-activity-store";
 import { useTranslation } from "@/lib/i18n";
 import { usePrefersReducedMotion } from "@/hooks/use-reduced-motion";
 import { cn } from "@/lib/utils";
 import { STAGE_LAYER } from "@/lib/stage-layers";
 import { SHEET_SAFE_BOTTOM, SHEET_SCRIM, SHEET_SURFACE_PHONE } from "@/components/ui/sheet";
+
+/** One person on the call: a ring around their face while they talk. */
+function SpeakingFace({
+  person,
+  className,
+  speakingClassName,
+  children,
+}: {
+  person: CinemaStagePerson;
+  className: string;
+  speakingClassName: string;
+  children: ReactNode;
+}) {
+  const { speaking } = useLiveSpeaking(person);
+  return (
+    <span className={cn(className, speaking && speakingClassName)}>
+      {children}
+    </span>
+  );
+}
 
 /**
  * Full-bleed HLS video for a live stream's audience: no roster, no mute or
@@ -143,15 +164,13 @@ export function CinemaStage({
           onClick={() => setSheetOpen(true)}
         >
           {stagePeople.slice(0, 5).map((person) => (
-            <span
+            <SpeakingFace
               key={person.key}
-              className={cn(
-                "relative block h-7 w-7 rounded-full ring-2 ring-black",
-                person.speaking &&
-                  (reducedMotion
-                    ? "ring-success"
-                    : "animate-pulse ring-success"),
-              )}
+              person={person}
+              className="relative block h-7 w-7 rounded-full ring-2 ring-black"
+              speakingClassName={
+                reducedMotion ? "ring-success" : "animate-pulse ring-success"
+              }
             >
               <UserAvatar
                 name={person.name}
@@ -162,7 +181,7 @@ export function CinemaStage({
               {person.isHost && (
                 <Crown className="absolute -top-1.5 -right-1 h-3.5 w-3.5 text-warning" />
               )}
-            </span>
+            </SpeakingFace>
           ))}
         </button>
       )}
@@ -191,11 +210,10 @@ export function CinemaStage({
                   key={person.key}
                   className="flex items-center gap-2 rounded-md px-2 py-1.5"
                 >
-                  <span
-                    className={cn(
-                      "relative block h-8 w-8 rounded-full",
-                      person.speaking && "ring-2 ring-success",
-                    )}
+                  <SpeakingFace
+                    person={person}
+                    className="relative block h-8 w-8 rounded-full"
+                    speakingClassName="ring-2 ring-success"
                   >
                     <UserAvatar
                       name={person.name}
@@ -203,7 +221,7 @@ export function CinemaStage({
                       rounded="full"
                       className="h-full w-full"
                     />
-                  </span>
+                  </SpeakingFace>
                   <span className="truncate text-sm text-paper">
                     {person.name}
                   </span>

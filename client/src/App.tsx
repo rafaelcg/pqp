@@ -403,7 +403,7 @@ import {
 } from "@/components/voice/push-to-talk";
 import { usePushToTalk } from "@/components/voice/use-push-to-talk";
 import { useVoiceStateSync } from "@/components/voice/voice-state-sync";
-import { VoiceStatusBar } from "@/components/voice/voice-status-bar";
+import { LiveVoiceStatusBar } from "@/components/voice/voice-status-bar";
 import { MusicMiniPlayer } from "@/components/voice/music-mini-player";
 import { MusicComposer } from "@/components/voice/music-composer";
 import {
@@ -458,7 +458,7 @@ import {
   THREAD_CHANNEL_FRAMES,
   type ChatMessage,
 } from "@/hooks/use-chat";
-import { createVoiceController } from "@/hooks/use-voice";
+import { createVoiceController, type VoiceState } from "@/hooks/use-voice";
 import {
   ApiError,
   putChannelLayout,
@@ -2864,7 +2864,7 @@ function MainAppContent({
       voice.dispose();
     };
   }, [voice]);
-  const [voiceState, setVoiceState] = useState(voice.getState());
+  const [voiceState, setVoiceState] = useState<VoiceState>(voice.getState());
   // In a call, the socket keeps a tighter watch on itself: a dead link under
   // a voice seat is found in about ten seconds instead of half a minute. Only
   // in a call, because the pings are paid for on the server by everybody.
@@ -13199,7 +13199,7 @@ function MainAppContent({
         }
       />
       {voiceState.status !== "idle" && !seatedInLiveParty && (
-        <VoiceStatusBar
+        <LiveVoiceStatusBar
           channelName={
             voiceChannel?.name ??
             (voiceConversation
@@ -13214,7 +13214,6 @@ function MainAppContent({
           status={voiceState.status}
           isMuted={voiceState.isMuted}
           inputMode={voiceState.inputMode}
-          isTransmitting={voiceState.isTransmitting}
           listenOnly={
             !voiceState.canSpeak || Boolean(voiceState.micUnavailableReason)
           }
@@ -15565,7 +15564,6 @@ function MainAppContent({
           voiceOccupancy={voiceState.occupancy}
           channelLive={voiceState.channelLive}
           channelMusic={voiceState.channelMusic}
-          speakingPeerIds={voiceState.speakingPeerIds}
           activeVoiceChannelId={voiceState.voiceChannelId}
           unread={unread}
           upcomingSessionStartsAtByChannel={upcomingSessionStartsAt}

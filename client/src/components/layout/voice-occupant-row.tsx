@@ -12,7 +12,7 @@ import {
   usePeerAudioMenu,
   type PeerAudioTrack,
 } from "@/components/voice/peer-audio-menu";
-import { VoiceAvatar } from "@/components/voice/voice-avatar";
+import { LiveVoiceAvatar } from "@/components/voice/voice-avatar";
 import {
   SoundboardMutedMark,
   SoundboardOccupantMark,
@@ -59,14 +59,14 @@ import { VoiceOccupantBadges } from "./voice-occupant-badges";
  * cannot own its trigger: the open state is this row's. The moderation items
  * keep the menu they have always had.
  *
- * The speaking ring lives on `VoiceAvatar`. The drag ghost is a clone of this
- * row, taken at dragstart, so the ring is still on the preview after the
- * source fades.
+ * The speaking ring lives on `LiveVoiceAvatar`, which listens to this one
+ * person, so somebody talking redraws a face and not the list. The drag ghost
+ * is a clone of this row, taken at dragstart, so the ring is still on the
+ * preview after the source fades.
  */
 export function VoiceOccupantRow({
   person,
   channelId,
-  isSpeaking,
   handPosition = null,
   canDrag,
   isDragging = false,
@@ -77,7 +77,6 @@ export function VoiceOccupantRow({
 }: {
   person: VoiceParticipant;
   channelId: string;
-  isSpeaking: boolean;
   /** Their place in the room's queue of raised hands (1-based), or null. */
   handPosition?: number | null;
   canDrag: boolean;
@@ -227,10 +226,11 @@ export function VoiceOccupantRow({
             "redesign:gap-2 redesign:rounded-[var(--list-row-radius)] redesign:px-2 redesign:text-[13px] redesign:text-[color:var(--list-row-text)] redesign:hover:bg-[color:var(--list-row-hover)] redesign:hover:text-text redesign:focus-visible:ring-inset redesign:focus-visible:ring-[color:var(--list-row-ring)]",
           )}
         >
-          <VoiceAvatar
+          <LiveVoiceAvatar
+            // Muted or deafened, nobody hears them: the ring stays dark.
+            peerId={person.muted || person.deafened ? null : person.peerId}
             name={person.displayName}
             avatarUrl={person.avatarUrl}
-            isSpeaking={isSpeaking}
             muted={person.muted || person.deafened}
             size="sm"
           />

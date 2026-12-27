@@ -220,6 +220,11 @@ import {
   SPEAKING_THRESHOLD,
   tuneAnalyserForPoll,
 } from "@/lib/voice-audio";
+import {
+  publishVoiceActivity,
+  type VoiceActivity,
+} from "@/lib/voice-activity-store";
+import { reuseEqual } from "@/lib/reuse-equal";
 import { calmDetectorEnabled } from "@/lib/calm-detector-flag";
 import {
   createGateClock,
@@ -427,6 +432,11 @@ export interface MicFallbackNotice {
   label: string | null;
 }
 
+/**
+ * What the app draws the call from. Who is talking, and whether our own voice
+ * is going out, are not here: they change several times a second, and this is
+ * `App`'s state. Read them from `lib/voice-activity-store.ts`.
+ */
 export interface VoiceState {
   status: VoiceStatus;
   peerId: string | null;
@@ -472,15 +482,6 @@ export interface VoiceState {
   /** `Permission.MANAGE_SOUNDBOARD`. False until welcome says otherwise. */
   canManageSoundboard: boolean;
   inputMode: VoiceInputMode;
-  /**
-   * Whether audio is actually leaving this machine right now — the one thing
-   * a push-to-talk or voice-activity user needs to be able to check at a glance.
-   *
-   * Derived, never set: `!muted && !deafened && (voice-activity speaking ||
-   * key held)`. The UI reads this rather than `isMuted` when it wants to say
-   * "you are live", because those two answer different questions.
-   */
-  isTransmitting: boolean;
   error: string | null;
   /**
    * What `error` is about, when the stage can do something with that.
@@ -530,7 +531,6 @@ export interface VoiceState {
   micNotice?: "lost" | "muted-by-system" | null;
   voiceChannelId: string | null;
   self: VoiceParticipant | null;
-  speakingPeerIds: string[];
   /**
    * peerIds in OUR room that a moderator has muted for everyone, from the
    * roster's `serverMuted`. Never includes our own peer id: that case is
@@ -896,6 +896,29 @@ function clampVolume(value: number): number {
     return 1;
   }
   return Math.min(2, Math.max(0, value));
+}
+
+/** How deep an unchanged field is recognised. One level is the default. */
+const REUSE_DEPTH: Partial<Record<keyof VoiceState, number>> = {
+  // channel, then seat, then the seat's own fields
+  occupancy: 3,
+  channelLive: 2,
+  remotePeers: 2,
+  incomingCalls: 2,
+};
+
+/**
+ * `next`, holding `previous`'s copy of every field that says the same. Always
+ * a new object: the app also reads the controller while it draws (the mic
+ * meter), so an `emit` must still redraw it.
+ */
+function reuseSnapshot(previous: VoiceState, next: VoiceState): VoiceState {
+  const merged = { ...next };
+  const keep = <K extends keyof VoiceState>(key: K) => {
+    merged[key] = reuseEqual(previous[key], next[key], REUSE_DEPTH[key] ?? 1);
+  };
+  (Object.keys(next) as (keyof VoiceState)[]).forEach(keep);
+  return merged;
 }
 
 function sameSpeaking(a: string[], b: string[]): boolean {
@@ -2212,7 +2235,7 @@ export function createVoiceController(transport: RealtimeTransport) {
   let cameraDeviceId = "";
   // What this browser remembered from an earlier session (issue 1592).
   const storedVolumes = loadPeerVolumes();
-  let state: VoiceState = {
+  let state: VoiceState & VoiceActivity = {
     status: "idle",
     peerId: null,
     remotePeers: [],
@@ -2560,7 +2583,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     return state.roomTransport === "mesh" && sessionProvider !== null;
   }
 
-  function snapshot(): VoiceState {
+  function snapshot(): VoiceState & VoiceActivity {
     const self = state.self ? overlayLocalSelfVoice(state.self) : null;
     const occupancy = overlayOccupancy(state.occupancy);
     return {
@@ -2638,7 +2661,13 @@ export function createVoiceController(transport: RealtimeTransport) {
   let soundboardRoom: string | null = null;
   let soundboardDeafened = false;
 
-  function emit() {
+  /** What the listener was last given, so an unchanged list keeps its identity. */
+  let handedOut: VoiceState | null = null;
+  /** `state`, field by field, as of that hand-over. */
+  let handedOutFrom: typeof state | null = null;
+
+  /** Everything a change of state does besides telling the app about it. */
+  function runStateEffects() {
     pushAudioDelivery();
     // Deafening cuts the clips already sounding: the check at the start of a
     // play only stops the next one. Muting is not deafening, so a muted
@@ -2660,7 +2689,42 @@ export function createVoiceController(transport: RealtimeTransport) {
     if (hlsSourceRefreshOwed()) {
       void refreshHlsSource();
     }
-    listener?.(snapshot());
+  }
+
+  function emit() {
+    runStateEffects();
+    publishVoiceActivity(state);
+    handedOutFrom = { ...state };
+    // `getState()` gives out plain copies; only the app's snapshot reuses.
+    const { speakingPeerIds: _s, isTransmitting: _t, ...next } = snapshot();
+    handedOut = handedOut ? reuseSnapshot(handedOut, next) : next;
+    listener?.(handedOut);
+  }
+
+  /**
+   * Somebody started or stopped talking, or our own voice opened or closed.
+   * Only the readers of that hear about it (`lib/voice-activity-store.ts`);
+   * going through `emit` redrew the whole app on every syllable.
+   *
+   * A field set without an `emit` of its own used to reach the screen with the
+   * next syllable, so anything else that differs still takes the full path.
+   */
+  function emitActivity() {
+    const was = handedOutFrom;
+    const onlyActivity =
+      was !== null &&
+      (Object.keys(state) as (keyof typeof state)[]).every(
+        (key) =>
+          key === "speakingPeerIds" ||
+          key === "isTransmitting" ||
+          Object.is(state[key], was[key]),
+      );
+    if (!onlyActivity) {
+      emit();
+      return;
+    }
+    runStateEffects();
+    publishVoiceActivity(state);
   }
 
   function sendRelay(message: ClientRelayMessage) {
@@ -2745,7 +2809,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     voiceActivityOpen = voiceActivityTracker.update("local", level, true);
     if (micShouldBeOpen() !== state.isTransmitting) {
       applyMute();
-      emit();
+      emitActivity();
     }
   }
 
@@ -4018,7 +4082,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     voiceActivityOpen = false;
     if (state.speakingPeerIds.length > 0) {
       state.speakingPeerIds = [];
-      emit();
+      emitActivity();
     }
   }
 
@@ -4075,7 +4139,7 @@ export function createVoiceController(transport: RealtimeTransport) {
       next.sort();
       if (!sameSpeaking(state.speakingPeerIds, next)) {
         state.speakingPeerIds = next;
-        emit();
+        emitActivity();
       }
       speakingScheduler.next(tick);
     };
@@ -8968,7 +9032,7 @@ export function createVoiceController(transport: RealtimeTransport) {
       }
       pushToTalkHeld = active;
       applyMute();
-      emit();
+      emitActivity();
     },
 
     async setInputDevice(deviceId: string) {
