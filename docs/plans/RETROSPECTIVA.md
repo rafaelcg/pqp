@@ -9,8 +9,9 @@ A personal recap of the year, told as a rental tape, with a card to share.
    runtime flag `year_recap`.
 3. **Story: built, reachable only by address.** The eight slides, the eight
    genre covers and the short version. See "The story" below.
-4. **Share card, entry and privacy: not started.** The privacy policy text and
-   the switch in Privacidade ship with the entry.
+4. **Share card: built.** See "The card" below.
+5. **Entry and privacy: not started.** The privacy policy text and the switch
+   in Privacidade ship with the entry.
 
 Plan for the 2026 edition (São Paulo time):
 
@@ -165,6 +166,25 @@ which opens `/app/retrospectiva`.
 10. It wears the new pqp look (Parkinsans, Onest, the rail green, the lime) for
     everybody, whatever look they use in the app. The colours are the `--yr-*`
     tokens in `client/src/index.css`.
+
+## The card
+
+`share-card.ts` draws it, `share-view.tsx` shows it. Compartilhar on the last
+slide opens it.
+
+1. It is one 1080 by 1920 PNG, drawn in the person's browser. Nothing is
+   uploaded.
+2. It has the genre, the person's own name and handle, and up to three
+   numbers. It never has a friend's name, a server's name or a message.
+   `cardStats` in `model.ts` picks the numbers.
+3. A number counted from mid-year keeps its date, "desde outubro".
+4. A phone opens its own share sheet with the picture only. A text or a link
+   beside it makes some apps drop the picture. Android also gets Salvar
+   imagem. An iPhone saves from its share sheet.
+5. A computer gets Copiar imagem and Salvar imagem.
+6. The top 170 pixels are empty on purpose. Instagram puts its own bar there.
+7. Umami counts `year_recap_share` with how it was shared, and nothing about
+   the person or the genre.
 
 ## Privacy
 

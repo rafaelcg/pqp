@@ -21,6 +21,7 @@ import { useTranslation } from "@/lib/i18n";
 import { useInertBackground } from "@/lib/use-inert-background";
 import { recapSlides, type SlideId } from "./model";
 import { BlankTape, ShortTape, SLIDE_HUE, SLIDES, slideName, type RecapViewer } from "./slides";
+import { ShareView } from "./share-view";
 import { activeLayer, moveTo, type Direction, type Layer } from "./stack";
 import { useYearRecap } from "./use-year-recap";
 import "./year-recap.css";
@@ -57,7 +58,8 @@ export function YearRecapStory({ me, onClose, onInvite }: YearRecapStoryProps) {
   // ONE SHELL FOR EVERY STATE. A second one would unmount the first, and the
   // app underneath would show through while the new one faded in.
   if (story) {
-    return <Shell {...story} onClose={onClose} />;
+    const { onBack, ...shell } = story;
+    return <Shell {...shell} onClose={onBack ?? onClose} />;
   }
   let content: ReactNode;
   if (load.status === "ready") {
@@ -93,13 +95,17 @@ export function YearRecapStory({ me, onClose, onInvite }: YearRecapStoryProps) {
 const FIRST: Layer[] = [{ index: 0, x: 0, from: null }];
 
 /** The eight slides as what `Shell` draws. Null until there is a year to tell. */
-function useStory(recap: YearRecap | null, me: RecapViewer): Omit<ShellProps, "onClose"> | null {
+function useStory(
+  recap: YearRecap | null,
+  me: RecapViewer,
+): (Omit<ShellProps, "onClose"> & { onBack?: () => void }) | null {
   const { t } = useTranslation();
   const still = usePrefersReducedMotion();
   const slides = useMemo(() => (recap ? recapSlides(recap) : []), [recap]);
   const last = slides.length - 1;
   const [layers, setLayers] = useState(FIRST);
   const [rewinding, setRewinding] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const page = useRef<HTMLElement>(null);
   const at = activeLayer(layers).index;
 
@@ -137,7 +143,7 @@ function useStory(recap: YearRecap | null, me: RecapViewer): Omit<ShellProps, "o
   }, [rewinding, step]);
 
   useEffect(() => {
-    if (last < 0) {
+    if (last < 0 || sharing) {
       return;
     }
     const scroll = (by: number) => () => page.current?.scrollBy({ top: by });
@@ -164,10 +170,28 @@ function useStory(recap: YearRecap | null, me: RecapViewer): Omit<ShellProps, "o
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [go, last, step]);
+  }, [go, last, sharing, step]);
 
   if (!recap) {
     return null;
+  }
+  if (sharing) {
+    return {
+      label: t("yearRecap.share.title"),
+      hue: "ink",
+      // Closing the card is one step back, not the way out of the story.
+      onBack: () => {
+        setSharing(false);
+        setLayers([{ index: last, x: 0, from: still ? null : -1 }]);
+      },
+      children: (
+        <section className="yr-slide" data-hue="ink" aria-label={t("yearRecap.share.title")}>
+          <div className="yr-page yr-share">
+            <ShareView recap={recap} me={me} />
+          </div>
+        </section>
+      ),
+    };
   }
   const neighbour = (index: number): Neighbour | null => {
     const id = slides[index];
@@ -200,6 +224,7 @@ function useStory(recap: YearRecap | null, me: RecapViewer): Omit<ShellProps, "o
                 rewinding={rewinding && index === 0}
                 onStart={() => (still ? step(1) : setRewinding(true))}
                 onReplay={() => go(() => 0)}
+                onShare={() => setSharing(true)}
               />
             </SlideLayer>
           );

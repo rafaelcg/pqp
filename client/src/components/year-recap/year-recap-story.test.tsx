@@ -8,6 +8,9 @@ import { EMPTY_RECAP, FULL_RECAP } from "./recap-fixture";
 const fetchYearRecap = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/year-recap", () => ({ fetchYearRecap }));
 
+const drawShareCard = vi.hoisted(() => vi.fn());
+vi.mock("./share-card", () => ({ CARD_WIDTH: 1080, CARD_HEIGHT: 1920, drawShareCard }));
+
 import { YearRecapStory } from "./year-recap-story";
 
 const me = { displayName: "Duda", avatarUrl: null, handle: "duda" };
@@ -164,6 +167,79 @@ describe("the story", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     act(() => root.render(null));
     expect(app.hasAttribute("inert")).toBe(false);
+  });
+});
+
+describe("the card to share", () => {
+  const share = vi.fn();
+  beforeEach(() => {
+    fetchYearRecap.mockResolvedValue(FULL_RECAP);
+    drawShareCard.mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+    share.mockResolvedValue(undefined);
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(pointer: coarse)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    Object.assign(URL, { createObjectURL: () => "blob:card", revokeObjectURL: () => {} });
+    Object.assign(navigator, { share, canShare: () => true });
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "share");
+    Reflect.deleteProperty(navigator, "canShare");
+  });
+  async function openCard() {
+    await open();
+    press("End");
+    await wait(600);
+    await act(async () => button("Share")!.click());
+  }
+
+  it("carries the viewer's own name and nobody else's", async () => {
+    await openCard();
+    const card = JSON.stringify(drawShareCard.mock.calls[0]![0]);
+    expect(card).toContain("Duda's year on pqp");
+    expect(card).toContain("pqp.gg/@duda");
+    expect(card).toContain("since October");
+    for (const { user } of FULL_RECAP.people) {
+      expect(card).not.toContain(user.displayName);
+    }
+    expect(card).not.toContain(FULL_RECAP.habits.server!.name);
+  });
+
+  it("hands the phone the picture and nothing beside it", async () => {
+    await openCard();
+    await act(async () => button("Share")!.click());
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(Object.keys(share.mock.calls[0]![0])).toEqual(["files"]);
+    expect(share.mock.calls[0]![0].files[0].name).toBe("pqp-2026.png");
+  });
+
+  it("says nothing when the share sheet is closed, and says so when it broke", async () => {
+    await openCard();
+    share.mockRejectedValueOnce(new DOMException("closed", "AbortError"));
+    await act(async () => button("Share")!.click());
+    expect(layer().textContent).not.toContain("didn't work");
+    share.mockRejectedValueOnce(new DOMException("no", "NotAllowedError"));
+    await act(async () => button("Share")!.click());
+    expect(layer().textContent).toContain("didn't work");
+  });
+
+  it("goes back to the last slide on Escape, not out of the story", async () => {
+    await openCard();
+    press("ArrowLeft");
+    expect(layer().querySelector("img")).not.toBeNull();
+    press("Escape");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(slide().dataset.slide).toBe("genre");
+  });
+
+  it("offers another try when the card could not be drawn", async () => {
+    drawShareCard.mockRejectedValueOnce(new Error("no"));
+    await openCard();
+    expect(button("Share")).toBeUndefined();
+    await act(async () => button("Try again")!.click());
+    expect(button("Share")).toBeDefined();
   });
 });
 

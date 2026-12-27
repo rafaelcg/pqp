@@ -4,7 +4,7 @@ import {
   yearRecapSeason,
   type YearRecap,
 } from "@pqp/shared";
-import { Lock, Rewind } from "lucide-react";
+import { Lock, Rewind, Share } from "lucide-react";
 import { type CSSProperties, type ReactNode } from "react";
 import { Breu } from "@/components/breu/breu";
 import { CustomEmojiImage } from "@/components/chat/custom-emoji";
@@ -52,6 +52,7 @@ export interface SlideProps {
   /** The opening button: the tape rewinds, then the story starts. */
   onStart: () => void;
   onReplay: () => void;
+  onShare: () => void;
   /** The tape is racing back. */
   rewinding: boolean;
 }
@@ -81,14 +82,14 @@ export function slideName(id: SlideId, recap: YearRecap, t: Translator["t"]): st
 }
 
 /** A size in the slide's own unit (`--u`, year-recap.css). */
-function size(units: number): CSSProperties {
+export function size(units: number): CSSProperties {
   return { fontSize: `calc(var(--u) * ${units})` };
 }
 
 /** Width a line of text has on a slide, in the slide's unit: 390 less the margins. */
 const LINE = 340;
 
-function useNumbers() {
+export function useNumbers() {
   const { t, locale } = useTranslation();
   const format = new Intl.NumberFormat(locale);
   const n = (value: number) => format.format(value);
@@ -590,7 +591,7 @@ function BackstageSlide({ recap }: SlideProps) {
   );
 }
 
-function GenreSlide({ recap, me, onReplay }: SlideProps) {
+function GenreSlide({ recap, me, onReplay, onShare }: SlideProps) {
   const { t, n, span } = useNumbers();
   const { genre, because } = recap.genre;
   const name = t(`yearRecap.cover.${genre}`);
@@ -625,10 +626,15 @@ function GenreSlide({ recap, me, onReplay }: SlideProps) {
       </div>
       {reason && <p className="yr-body yr-reason">{reason}</p>}
       <div className="yr-gap" />
-      <button type="button" className="yr-button" onClick={onReplay}>
-        <Rewind aria-hidden="true" fill="currentColor" />
-        {t("yearRecap.genre.replay")}
-      </button>
+      <div className="yr-actions">
+        <button type="button" className="yr-button yr-button-main" onClick={onShare}>
+          <Share aria-hidden="true" />
+          {t("yearRecap.share.action")}
+        </button>
+        <button type="button" className="yr-button" onClick={onReplay}>
+          {t("yearRecap.genre.replay")}
+        </button>
+      </div>
     </>
   );
 }

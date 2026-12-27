@@ -36,6 +36,28 @@ export function recapSlides(recap: YearRecap): SlideId[] {
   return (Object.keys(has) as SlideId[]).filter((id) => has[id]);
 }
 
+export interface CardStat {
+  kind: "calls" | "parties" | "songs" | "screen" | "messages";
+  /** Seconds for `calls` and `screen`, a count for the rest. */
+  value: number;
+  since: string | null;
+}
+
+/** The three numbers on the card people share: the first three this year has, in this order. */
+export function cardStats(recap: YearRecap): CardStat[] {
+  const { calls, watchParties, music, share, opening } = recap;
+  const all: (CardStat | null)[] = [
+    calls && { kind: "calls", value: calls.seconds, since: calls.since },
+    watchParties && { kind: "parties", value: watchParties.total, since: watchParties.since },
+    music && { kind: "songs", value: music.tracks, since: music.since },
+    share && { kind: "screen", value: share.seconds, since: share.since },
+    opening.messages === null
+      ? null
+      : { kind: "messages", value: opening.messages, since: null },
+  ];
+  return all.filter((stat): stat is CardStat => stat !== null && stat.value > 0).slice(0, 3);
+}
+
 /** A length of time as one number and its unit: whole hours, or minutes under one hour. Nothing is 0 h. */
 export function spanOf(seconds: number): { value: number; unit: "hours" | "minutes" } {
   return seconds >= 3600 || seconds < 60

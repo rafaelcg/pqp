@@ -1,6 +1,7 @@
 import { yearRecapSchema, type YearRecap } from "@pqp/shared";
 import { describe, expect, it } from "vitest";
 import {
+  cardStats,
   cassetteColumns,
   clockIsElsewhere,
   compareHours,
@@ -138,5 +139,27 @@ describe("days and hours are São Paulo's", () => {
     const now = new Date("2026-12-27T15:00:00.000Z");
     expect(clockIsElsewhere(now, "America/Bahia")).toBe(false);
     expect(clockIsElsewhere(now, "Europe/Lisbon")).toBe(true);
+  });
+});
+
+describe("the numbers on the card", () => {
+  it("takes the first three there are, and fills in from the next ones", () => {
+    const kinds = (recap: YearRecap) => cardStats(recap).map((stat) => stat.kind);
+    expect(kinds(FULL_RECAP)).toEqual(["calls", "parties", "songs"]);
+    expect(kinds({ ...FULL_RECAP, calls: null, music: null })).toEqual([
+      "parties",
+      "screen",
+      "messages",
+    ]);
+    expect(kinds(EMPTY_RECAP)).toEqual([]);
+  });
+
+  it("never prints a zero", () => {
+    const none = { ...FULL_RECAP.watchParties!, total: 0 };
+    expect(cardStats({ ...FULL_RECAP, watchParties: none }).map((stat) => stat.kind)).toEqual([
+      "calls",
+      "songs",
+      "screen",
+    ]);
   });
 });

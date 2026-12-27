@@ -202,6 +202,55 @@
   outline-color: var(--yr-paper);
 }
 
+/* Side by side while both fit, one over the other when they do not. */
+.yr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: calc(var(--u) * 22);
+}
+.yr-actions .yr-button {
+  flex: 1 1 auto;
+  margin-top: 0;
+  padding: 0 16px;
+  white-space: nowrap;
+}
+.yr-button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ---- the card to share ---- */
+.yr-share {
+  height: 100%;
+  min-height: 420px;
+  padding-top: calc(var(--yr-head) + 8px);
+}
+/* The picture takes what the buttons leave, whole. */
+.yr-share-picture {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+}
+.yr-share-picture img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  align-self: center;
+  border-radius: 14px;
+  outline: 2px solid var(--yr-edge);
+  animation: yr-fade 0.3s ease-out;
+}
+.yr-share-said {
+  margin-top: 12px !important;
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: center;
+}
+
 /* ---- the head, over every slide ---- */
 .yr-head {
   position: absolute;
