@@ -33,19 +33,16 @@ final class CachedImageStore {
 
     private var flights: [String: Flight] = [:]
     private let fetch: @Sendable (URL) async throws -> Data
-    private var memoryWarning: NSObjectProtocol?
 
     init(fetch: @escaping @Sendable (URL) async throws -> Data = CachedImageStore.download) {
         self.fetch = fetch
-        memoryWarning = NotificationCenter.default.addObserver(
+        // The one instance that matters lives as long as the app; `[weak self]`
+        // leaves a test's store free to go.
+        NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.removeAll() }
         }
-    }
-
-    deinit {
-        if let memoryWarning { NotificationCenter.default.removeObserver(memoryWarning) }
     }
 
     nonisolated static func download(_ url: URL) async throws -> Data {
@@ -81,10 +78,11 @@ final class CachedImageStore {
         }
         flights[flightKey]?.waiters += 1
         let flight = flights[flightKey]!
+        let id = flight.id
         let image = await withTaskCancellationHandler {
             await flight.task.value
         } onCancel: {
-            Task { @MainActor [weak self] in self?.abandon(flightKey, id: flight.id) }
+            Task { @MainActor [weak self] in self?.abandon(flightKey, id: id) }
         }
         if flights[flightKey]?.id == flight.id { flights[flightKey] = nil }
         if let image, let cg = image.cgImage {
