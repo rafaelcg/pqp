@@ -163,7 +163,7 @@ function VolumeRow({
         <Button
           variant="ghost"
           size="icon"
-          className="h-7 w-7 shrink-0"
+          className="h-7 w-7 shrink-0 redesign:pointer-coarse:h-11 redesign:pointer-coarse:w-11"
           aria-pressed={silenced}
           aria-label={silenced ? unmuteLabel : muteLabel}
           onClick={() => track.onSetVolume(silenced ? restoreRef.current : 0)}
@@ -181,7 +181,7 @@ function VolumeRow({
             percent: Math.round(track.volume * 100),
           })}
           onChange={(event) => track.onSetVolume(Number(event.target.value))}
-          className="h-1 min-w-0 flex-1 cursor-pointer accent-signal"
+          className="h-1 min-w-0 flex-1 cursor-pointer accent-signal redesign:pointer-coarse:h-11"
         />
       </div>
     </div>

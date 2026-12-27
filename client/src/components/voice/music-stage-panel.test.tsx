@@ -594,6 +594,7 @@ describe("the music panel on a phone's page", () => {
     expect(count(el, "[data-share-leads]")).toBe(0);
     act(() => setMusicPlacement("stage"));
     expect(count(el, "[data-share-leads]")).toBe(1);
+    expect(count(el, "[data-video-stays]")).toBe(1);
   });
 
   it("is the video alone over the open chat, queue open or not", () => {

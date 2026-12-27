@@ -612,7 +612,7 @@ function StageFila({
   const length = useQueueLength(queue);
   const nothing = !current && queue.length === 0;
   const icon =
-    "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-secondary hover:bg-[color:var(--button-ghost-hover)] hover:text-text";
+    "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-secondary hover:bg-[color:var(--button-ghost-hover)] hover:text-text redesign:pointer-coarse:h-11 redesign:pointer-coarse:w-11";
 
   return (
     <section
@@ -701,7 +701,7 @@ function StageFila({
             <div className="flex items-center justify-between gap-2 px-2 pb-1">
               <p className="text-xs font-semibold text-text-secondary">{t("music.queue")}</p>
               {underVideo && canManage && queue.length > 1 ? (
-                <MusicShuffleButton className="-my-2 h-11 w-11" />
+                <MusicShuffleButton className="-mt-2 h-11 w-11" />
               ) : null}
             </div>
             <MusicQueueList

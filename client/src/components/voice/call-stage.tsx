@@ -3407,6 +3407,7 @@ function ActiveCall({
       data-bar-floats={barFloats ? "" : undefined}
       data-music-picture={musicPictureOnly ? "" : undefined}
       // Read by the split: a share gets the height to be read on a phone.
+      data-video-stays={phoneVideoLeads ? "" : undefined}
       // So does the music's video on a phone's page: it stays in sight with the
       // chat open. Asked without `stageHidden`, which this mark decides.
       data-share-leads={

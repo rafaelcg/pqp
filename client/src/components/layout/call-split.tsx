@@ -241,6 +241,9 @@ function usePaneSize(ref: RefObject<HTMLDivElement | null>): PaneSize {
   return size;
 }
 
+/** YouTube's 200 px and the stage's own gutters. */
+const PHONE_VIDEO_STAGE_MIN_PX = 224;
+
 /**
  * Whether the call's controls float on the stage (the stage marks itself
  * `data-bar-floats`): fullscreen, a phone held sideways with a picture on,
@@ -249,7 +252,7 @@ function usePaneSize(ref: RefObject<HTMLDivElement | null>): PaneSize {
  */
 function useStageMark(
   paneRef: RefObject<HTMLDivElement | null>,
-  attribute: "data-bar-floats" | "data-share-leads",
+  attribute: "data-bar-floats" | "data-share-leads" | "data-video-stays",
 ): boolean {
   const [marked, setMarked] = useState(false);
   useEffect(() => {
@@ -471,7 +474,12 @@ export function CallSplit({
   // pane that cannot hold two columns, or a stage with nothing on it, draws
   // the stacked layout without touching what is stored: widening the window,
   // or somebody turning a camera on, brings the choice back on its own.
-  const orientation = resolveOrientation(
+  // A video that may not be hidden while it plays (the Rádio's, see
+  // `MusicStagePanel`): held sideways, the chat opens beside it on any width.
+  const videoStays = useStageMark(stagePaneRef, "data-video-stays");
+  const videoBesideChat =
+    videoStays && phoneRoom?.sideways === true && shape === "expanded";
+  const orientation = videoBesideChat ? "side-by-side" : resolveOrientation(
     phoneRoom
       ? phoneRoom.sideways
         ? "side-by-side"
@@ -714,7 +722,10 @@ export function CallSplit({
           // needs, the stage takes the rest.
           Math.max(0, Math.min(squeezedFrom ?? 0, container - chatNeed))
       : phoneSide
-      ? Math.max(0, container - MIN_ROOM_CHAT_WIDTH_PX)
+      ? Math.max(
+          videoBesideChat ? PHONE_VIDEO_STAGE_MIN_PX : 0,
+          container - MIN_ROOM_CHAT_WIDTH_PX,
+        )
       : phoneCall
       ? phoneCallStageTarget(container, chatNeed, shareLeads ? phoneShareNeed(width) : 0)
       : phoneShort

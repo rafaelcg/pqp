@@ -95,6 +95,9 @@ const PAD = 12;
 /** "Ver todos" lays cards at least this wide and scrolls. */
 const SHOW_ALL_MIN_WIDTH = 200;
 
+/** Narrower than this, a sideways page is the queue without the faces. */
+const PHONE_QUEUE_BESIDE_FACES_PX = 640;
+
 /** On a phone the cards sit closer, and the column beside a sideways picture. */
 const PHONE_GAP = 8;
 const PHONE_SIDE_WIDTH = 148;
@@ -258,6 +261,11 @@ export function RoomCards({
   // under it, or beside it when the phone is held sideways.
   const phoneBeside = Boolean(phone) && strip && box.width > box.height * 1.3;
   const phoneUnder = Boolean(phone?.picture) && !phoneBeside;
+  // The Rádio's open queue takes the faces' column too on a short, narrow
+  // phone, as it does upright: beside them a song's title was two letters.
+  const stageOnly =
+    phone?.stageOnly ||
+    (phoneBeside && phone?.picture === "queue" && box.width < PHONE_QUEUE_BESIDE_FACES_PX);
   const phoneGrid = Boolean(phone) && (!strip || phoneBeside || phoneUnder);
   const pictureAspect = usePictureAspect(
     phone?.picture === "video" && phoneUnder ? stageEl : null,
@@ -434,12 +442,12 @@ export function RoomCards({
           className={cn(
             "relative min-h-0",
             phone && "outline-none",
-            phoneUnder && !phone?.stageOnly
+            phoneUnder && !stageOnly
               ? "shrink-0 transition-[height] duration-[var(--duration-slow)] ease-out motion-reduce:transition-none"
               : "min-w-0 flex-1",
           )}
           style={
-            phoneUnder && !phone?.stageOnly && box.height > 0
+            phoneUnder && !stageOnly && box.height > 0
               ? phone?.picture === "fit"
                 ? // Whatever is in it is never clipped: past the page it scrolls.
                   { maxHeight: box.height, overflowY: "auto" }
@@ -460,7 +468,7 @@ export function RoomCards({
         </div>
       )}
       {strip && !phoneBeside && below}
-      {phone?.stageOnly && strip ? null : strip && phoneGrid ? (
+      {stageOnly && strip ? null : strip && phoneGrid ? (
         <div
           ref={setCardsEl}
           data-testid="room-cards-people"
