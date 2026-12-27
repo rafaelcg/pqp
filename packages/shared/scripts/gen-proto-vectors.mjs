@@ -208,6 +208,12 @@ export const serverExamples = {
   "call-incoming": { type: "call-incoming", conversationId: CONV, kind: "dm", caller: { userId: U, displayName: "Rafa", avatarUrl: null } },
   "call-ring-cancelled": { type: "call-ring-cancelled", conversationId: CONV, reason: "timeout" },
   "call-declined": { type: "call-declined", conversationId: CONV, userId: U },
+  // The caller's side of the same ring: somebody turns out to be in another
+  // call, then nobody picks up. The list is empty once the ring has ended.
+  "call-ring-state": [
+    { type: "call-ring-state", conversationId: CONV, state: "ringing", busyUserIds: [U] },
+    { type: "call-ring-state", conversationId: CONV, state: "ended", busyUserIds: [], reason: "timeout" },
+  ],
   "voice-moderation": { type: "voice-moderation", action: "moved", voiceChannelId: CH, movedToChannelId: CH, message: "Você foi movido", reason: "idle", aloneMinutes: 15 },
   "voice-speak-changed": { type: "voice-speak-changed", voiceChannelId: CH, canSpeak: false, speakReason: "audience" },
   "voice-idle-warning": { type: "voice-idle-warning", voiceChannelId: CH, disconnectAt: NOW + 60_000 },
