@@ -51,6 +51,13 @@ const card = () => host.querySelector(".yr-entry");
 const toggle = () => host.querySelector<HTMLElement>('[role="switch"]')!;
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
 
+/** The tab is looked at again, at another time. */
+async function comeBack(at: string) {
+  vi.setSystemTime(new Date(at));
+  await act(async () => void window.dispatchEvent(new Event("focus")));
+  await settle();
+}
+
 async function show(node: React.ReactNode) {
   await act(async () => root.render(node));
   await settle();
@@ -101,6 +108,55 @@ describe("the card in Conversas", () => {
     expect(card()).toBeNull();
   });
 
+  it("turns up in a tab left open over the launch, without a reload", async () => {
+    apiFetch.mockResolvedValue({ ...CONFIG, available: false });
+    await show(entry);
+    apiFetch.mockResolvedValue(CONFIG);
+    await comeBack("2027-01-07T15:05:00Z");
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    await comeBack("2027-01-07T15:20:00Z");
+    expect(apiFetch).toHaveBeenCalledTimes(2);
+    expect(card()).not.toBeNull();
+  });
+
+  it("follows the calendar in an open tab", async () => {
+    vi.setSystemTime(new Date("2026-11-30T15:00:00Z"));
+    await show(entry);
+    expect(card()).toBeNull();
+    await comeBack("2026-12-01T15:00:00Z");
+    expect(card()?.textContent).toContain("is recording");
+    // One in the morning on January 1, in São Paulo.
+    await comeBack("2027-01-01T04:00:00Z");
+    expect(card()?.textContent).toContain("is here");
+    await comeBack("2027-02-01T03:00:00Z");
+    expect(card()).toBeNull();
+  });
+
+  it("keeps the new account's answer when the old one's comes late", async () => {
+    let late!: (config: typeof CONFIG) => void;
+    apiFetch.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    await show(<YearRecapEntry viewerId="old" name="Duda" onOpen={onOpen} />);
+    let mine!: (config: typeof CONFIG) => void;
+    apiFetch.mockReturnValueOnce(new Promise((resolve) => (mine = resolve)));
+    await show(<YearRecapEntry viewerId="new" name="Bia" onOpen={onOpen} />);
+    await act(async () => late({ ...CONFIG, available: false }));
+    await act(async () => mine(CONFIG));
+    await settle();
+    expect(card()).not.toBeNull();
+  });
+
+  it("leaves the keyboard at the next thing in the list when it goes", async () => {
+    await show(
+      <aside>
+        <button type="button">before</button>
+        {entry}
+        <button type="button">Bia</button>
+      </aside>,
+    );
+    await act(async () => button("Hide")!.click());
+    expect(document.activeElement).toBe(button("Bia"));
+  });
+
   it("stays away once hidden, but the finished year still shows after December's was", async () => {
     vi.setSystemTime(new Date(DECEMBER));
     await show(entry);
@@ -137,6 +193,20 @@ describe("the switch in Privacidade", () => {
     expect(toggle().getAttribute("aria-checked")).toBe("false");
     expect(card()).toBeNull();
     expect(button("See my 2026 Rewind")).toBeUndefined();
+  });
+
+  it("ends on the last press, however fast they came", async () => {
+    await show(both);
+    apiFetch.mockImplementation(async (_path: string, init: { body: string }) => {
+      const { optedOut } = JSON.parse(init.body) as { optedOut: boolean };
+      return { ...CONFIG, available: !optedOut, optedOut };
+    });
+    for (let press = 0; press < 3; press += 1) {
+      await act(async () => toggle().click());
+    }
+    await settle();
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    expect(card()).toBeNull();
   });
 
   it("goes back to what is stored when the write fails, and says so", async () => {

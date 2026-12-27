@@ -5,6 +5,15 @@ import { HUES, Tape } from "./art";
 import { dayAndMonth } from "./model";
 import "./year-recap.css";
 
+/** The X goes with its card: whoever is on the keyboard carries on at the next thing in the list. */
+function focusAfter(card: Element) {
+  const stops = [...(card.closest("aside")?.querySelectorAll<HTMLElement>("button, input") ?? [])];
+  const next =
+    stops.find((one) => card.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING && !card.contains(one)) ??
+    stops[0];
+  next?.focus({ preventScroll: true });
+}
+
 /** The tape has arrived: the card on top of Conversas. In the Retrospectiva's own colours, whatever look the app wears. */
 export function YearRecapCard({
   name,
@@ -59,7 +68,10 @@ export function YearRecapCard({
         type="button"
         className="yr-entry-hide"
         aria-label={t("yearRecap.entry.hide")}
-        onClick={onHide}
+        onClick={(event) => {
+          focusAfter(event.currentTarget.closest("section")!);
+          onHide();
+        }}
       >
         <X aria-hidden="true" />
       </button>

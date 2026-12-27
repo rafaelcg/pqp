@@ -20,10 +20,15 @@ export async function fetchYearRecap(signal?: AbortSignal): Promise<YearRecap> {
 /**
  * Whether there is a year to open, and whether they turned it off. One answer
  * for the whole app, so the card in Conversas goes the moment the switch in
- * Privacidade does. Asked again after a while: the feature is switched on for
- * everybody while people have pqp open.
+ * Privacidade does.
+ *
+ * PEOPLE LEAVE PQP OPEN FOR DAYS, over the launch, over New Year and over the
+ * last day. So whoever uses this looks at the clock again when the tab comes
+ * back and every few minutes while it is on screen, and asks the server again
+ * once the answer is old. A tab nobody is looking at asks nothing.
  */
 const FRESH_MS = 15 * 60_000;
+const LOOK_MS = 5 * 60_000;
 
 let held: { viewerId: string; config: YearRecapConfig; at: number } | null = null;
 /** Every answer that changed `held` and every change under way, so a read that started before one is dropped. */
@@ -54,7 +59,8 @@ function readConfig(viewerId: string): Promise<void> {
 async function askConfig(viewerId: string): Promise<void> {
   const asked = version;
   const config = yearRecapConfigSchema.parse(await apiFetch<unknown>("/api/me/year-recap/config"));
-  if (asked === version) {
+  // Not if it changed meanwhile, nor if somebody else has signed in since.
+  if (asked === version && reading?.viewerId === viewerId) {
     hold(viewerId, config);
   }
 }
@@ -80,7 +86,7 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-/** Null asks nothing. */
+/** Null asks nothing. Renders its component again as time passes, so a date read there stays right. */
 export function useYearRecapConfig(viewerId: string | null): {
   config: YearRecapConfig | null;
   failed: boolean;
@@ -88,7 +94,23 @@ export function useYearRecapConfig(viewerId: string | null): {
 } {
   const now = useSyncExternalStore(subscribe, () => held);
   const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
+  const [look, setLook] = useState(0);
+
+  useEffect(() => {
+    const again = () => {
+      if (document.visibilityState === "visible") {
+        setLook((n) => n + 1);
+      }
+    };
+    const timer = window.setInterval(again, LOOK_MS);
+    document.addEventListener("visibilitychange", again);
+    window.addEventListener("focus", again);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", again);
+      window.removeEventListener("focus", again);
+    };
+  }, []);
 
   useEffect(() => {
     if (!viewerId || (held?.viewerId === viewerId && Date.now() - held.at < FRESH_MS)) {
@@ -99,11 +121,11 @@ export function useYearRecapConfig(viewerId: string | null): {
     return () => {
       live = false;
     };
-  }, [viewerId, attempt]);
+  }, [viewerId, look]);
 
   const retry = useCallback(() => {
     setFailed(false);
-    setAttempt((n) => n + 1);
+    setLook((n) => n + 1);
   }, []);
   const config = viewerId && now?.viewerId === viewerId ? now.config : null;
   return { config, failed: failed && !config, retry };

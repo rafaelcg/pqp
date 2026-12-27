@@ -337,33 +337,35 @@ export const privacyEn: LegalDocument = {
           </p>
           <p>
             <strong>Year in review.</strong> For each account and each day, in
-            São Paulo time, we also count how long you spent in calls with at least one other person, how
-            much of that time your microphone was open, how long you shared your
-            screen, how much of that was with no microphone open, and how many
-            tracks you added to a call&apos;s music queue. We also keep a list
-            of the watch parties you watched. We do not record who was in a call
-            with you, or anything that was said.
+            São Paulo time, we also count how long you spent in calls with at
+            least one other person, how much of that time your microphone was
+            open, how long you shared your screen, how much of that was with
+            your microphone closed, and how many tracks you added to a
+            call&apos;s music queue. We also keep a list of the watch parties
+            you watched. We do not record who was in a call with you, or
+            anything that was said.
           </p>
           <p>
-            Your year in review is put together when you open it. It uses these counts, the
-            days your account was active, and what your account already holds:
-            the messages you wrote, how many messages you and each person you
-            talk to one to one sent each other, your reactions, your servers,
-            and the watch parties you hosted. To
-            pick its genre, it compares your call time and the tracks you
-            queued with a total for all accounts, which names nobody. Once the year is over we save the
-            result: numbers, the reaction you used most, and the internal ids of
-            the people, servers, channels and watch parties in it, never a name
-            or the text of a message. Only you can open it. The microphone
-            counts are not shown in it. We use those to understand how calls are
-            used.
+            Your year in review is put together when you open it. It uses these
+            counts, the days your account was active, and what your account
+            already holds: the messages you wrote, how many messages you and
+            each person you talk to one to one sent each other, your reactions,
+            your servers, and the watch parties you hosted. To pick its genre,
+            it compares your call time and the tracks you queued with the level
+            that one account in ten reaches, a number that names nobody. The
+            first time you open it after the year is over, we save the result:
+            numbers, the reaction you used most, and the internal ids of the
+            people, servers, channels and watch parties in it, never a name or
+            the text of a message. Only you can open it. The microphone counts
+            are not shown in it. We use those to understand how calls are used.
           </p>
           <p>
-            You can turn this off in Settings, under Privacy. That deletes the saved result
-            and stops these counts and the list of watch parties. The days your
-            account was active are still recorded, for the counts described
-            above. What was already counted stays until you delete your account,
-            in case you turn it back on. The data export includes all of it.
+            You can turn this off in Settings, under Privacy. That deletes the
+            saved result and stops these counts and the list of watch parties.
+            The days your account was active are still recorded, for the counts
+            described above. What was already counted stays until you delete
+            your account, in case you turn it back on. The data export includes
+            all of it.
           </p>
           <p>
             <strong>Technical.</strong> Application logs of errors and

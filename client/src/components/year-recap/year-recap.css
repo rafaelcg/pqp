@@ -985,6 +985,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .yr-entry,
+  .yr-entry *,
   .yr-root,
   .yr-root *,
   .yr-root *::before,
@@ -995,7 +997,8 @@
 }
 
 /* ---- the card in Conversas ---- */
-/* In the app's own page, not in the dark room: sizes are plain pixels. */
+/* In the app's own page, not in the dark room: text is in rem, so it follows
+   the size somebody reads pqp at. */
 .yr-entry {
   --yr-display: "Parkinsans", "Parkinsans Fallback", "Onest", "Onest Fallback", sans-serif;
   position: relative;
@@ -1029,21 +1032,21 @@
 }
 .yr-entry h3 {
   margin: 0;
-  font: 700 18px / 1.2 var(--yr-display);
+  font: 700 1.125rem / 1.2 var(--yr-display);
   word-spacing: 0.08em;
   text-wrap: balance;
 }
 .yr-entry p {
   margin: 4px 0 0;
   color: var(--yr-paper-2);
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.4;
 }
 .yr-entry .yr-button {
   grid-column: 1 / -1;
   min-height: 44px;
   margin: 0;
-  font: 700 16px / 1.2 var(--yr-display);
+  font: 700 1rem / 1.2 var(--yr-display);
 }
 .yr-entry .yr-button svg {
   width: 18px;

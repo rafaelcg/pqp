@@ -198,11 +198,12 @@ slide opens it.
 `year-recap-entry.tsx` decides, `year-recap-card.tsx` draws.
 
 1. A card on top of the Conversas list, while `GET /api/me/year-recap/config`
-   says there is a year to open. It scrolls with the list. It is not drawn
-   while the list is searched or filtered.
-2. Outside December and January the card asks the server nothing. In season it
-   asks at most every 15 minutes, so people with pqp open get the card without
-   a reload on the day it is switched on.
+   says there is a year to open. It scrolls with the list. The new list does
+   not draw it while it is searched or filtered.
+2. Outside December and January the card asks the server nothing. In season an
+   open tab asks again when somebody comes back to it, or every few minutes
+   while it is on screen, once the last answer is 15 minutes old. So people
+   with pqp open get the card without a reload on the day it is switched on.
 3. The X hides it in that browser until the next one. December's card (the
    year is still recording) and January's (the year is final) are two cards.
 4. Hidden or not, Privacidade has "Ver minha Retrospectiva" while it is open.

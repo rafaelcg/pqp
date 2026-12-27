@@ -138,7 +138,7 @@ export const privacyPtBr: LegalDocument = {
     },
     {
       id: "what-we-collect",
-      sourceRev: "13ccc9eb",
+      sourceRev: "2eceb48b",
       heading: "O que a gente coleta",
       body: (
         <>
@@ -374,37 +374,37 @@ export const privacyPtBr: LegalDocument = {
           </p>
           <p>
             <strong>Retrospectiva.</strong> Por conta e por dia, no horário de
-            São Paulo, a gente também conta quanto tempo você passou em chamadas com pelo menos mais
-            uma pessoa, quanto desse tempo o seu microfone ficou aberto, quanto
-            tempo você compartilhou a tela, quanto disso foi sem nenhum
-            microfone aberto, e quantas músicas você pôs na fila de uma chamada.
-            A gente também guarda a lista das watch parties que você assistiu. A
-            gente não registra quem estava na chamada com você, nem nada do que
-            foi dito.
+            São Paulo, a gente também conta quanto tempo você passou em chamadas
+            com pelo menos mais uma pessoa, quanto desse tempo o seu microfone
+            ficou aberto, quanto tempo você compartilhou a tela, quanto disso
+            foi com o seu microfone fechado, e quantas músicas você pôs na fila
+            de uma chamada. A gente também guarda a lista das watch parties que
+            você assistiu. A gente não registra quem estava na chamada com você,
+            nem nada do que foi dito.
           </p>
           <p>
-            A sua retrospectiva é montada quando você abre. Ela usa essas contagens, os dias
-            em que a sua conta esteve ativa e o que a sua conta já tem: as
-            mensagens que você escreveu, quantas mensagens você e cada pessoa
-            com quem conversa a dois mandaram um para o outro, as suas reações,
-            os seus servidores e as watch parties que você apresentou. Para
-            escolher o gênero, ela compara o seu tempo em chamadas e as músicas
-            que você pôs na fila com um total de todas as contas, que não
-            identifica ninguém. Depois
-            que o ano acaba, a gente guarda o resultado: números, a reação que
-            você mais usou e os identificadores internos das pessoas, dos
-            servidores, dos canais e das watch parties que aparecem nele, nunca
-            um nome nem o texto de uma mensagem. Só você pode abrir. As
-            contagens do microfone não aparecem nela. A gente usa essas para
-            entender como as chamadas são usadas.
+            A sua retrospectiva é montada quando você abre. Ela usa essas
+            contagens, os dias em que a sua conta esteve ativa e o que a sua
+            conta já tem: as mensagens que você escreveu, quantas mensagens você
+            e cada pessoa com quem conversa a dois mandaram um para o outro, as
+            suas reações, os seus servidores e as watch parties que você
+            apresentou. Para escolher o gênero, ela compara o seu tempo em
+            chamadas e as músicas que você pôs na fila com o nível que uma em
+            cada dez contas alcança, um número que não identifica ninguém. Na
+            primeira vez que você abre depois que o ano acaba, a gente guarda o
+            resultado: números, a reação que você mais usou e os identificadores
+            internos das pessoas, dos servidores, dos canais e das watch parties
+            que aparecem nele, nunca um nome nem o texto de uma mensagem. Só
+            você pode abrir. As contagens do microfone não aparecem nela. A
+            gente usa essas para entender como as chamadas são usadas.
           </p>
           <p>
-            Dá para desligar isso em Configurações, na seção Privacidade. Desligar apaga o
-            resultado guardado e para essas contagens e a lista de watch
-            parties. Os dias em que a sua conta esteve ativa continuam sendo
-            registrados, para as contagens descritas acima. O que já foi contado
-            fica guardado até você excluir a conta, caso você queira ligar de
-            novo. A exportação de dados inclui tudo isso.
+            Dá para desligar isso em Configurações, na seção Privacidade.
+            Desligar apaga o resultado guardado e interrompe essas contagens e a
+            lista de watch parties. Os dias em que a sua conta esteve ativa continuam
+            sendo registrados, para as contagens descritas acima. O que já foi
+            contado fica guardado até você excluir a conta, caso você queira
+            ligar de novo. A exportação de dados inclui tudo isso.
           </p>
           <p>
             <strong>Técnicos.</strong> Logs de aplicação com erros e eventos de
