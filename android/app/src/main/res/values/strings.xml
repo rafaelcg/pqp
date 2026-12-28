@@ -770,6 +770,18 @@
     <string name="arrival_owner_copy">Copy invite</string>
     <string name="arrival_owner_copied">Copied</string>
     <string name="arrival_dismiss">Got it</string>
+    <!-- Somebody opened an invite that was made in a call. %1$s is the people in it. -->
+    <plurals name="call_invite_title">
+        <item quantity="one">%1$s is in the call</item>
+        <item quantity="other">%1$s are in the call</item>
+    </plurals>
+    <plurals name="call_invite_more">
+        <item quantity="one">%1$d more</item>
+        <item quantity="other">%1$d more</item>
+    </plurals>
+    <string name="call_invite_body">Your mic only opens once you join.</string>
+    <string name="call_invite_title_empty">You were invited to this call</string>
+    <string name="call_invite_body_empty">Join and wait for the others. Your mic only opens once you join.</string>
     <plurals name="onboarding_you_members">
         <item quantity="one">%1$d person inside</item>
         <item quantity="other">%1$d people inside</item>
