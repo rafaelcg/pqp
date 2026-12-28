@@ -29,7 +29,7 @@ impl Cors {
                 header::ACCESS_CONTROL_ALLOW_HEADERS,
                 "Content-Type, Authorization, If-None-Match, Idempotency-Key",
             ),
-            (header::ACCESS_CONTROL_EXPOSE_HEADERS, "ETag"),
+            (header::ACCESS_CONTROL_EXPOSE_HEADERS, "ETag, Retry-After"),
             (
                 header::ACCESS_CONTROL_ALLOW_METHODS,
                 "GET, POST, PUT, PATCH, DELETE, OPTIONS",
