@@ -1,3 +1,4 @@
+import { isEnabled } from "../lib/flags.js";
 import type pg from "pg";
 import { createHash } from "node:crypto";
 import {
@@ -963,13 +964,25 @@ export function channelVisibleSql(viewer: string): string {
   // privacy question is `channel_viewable`: owner, Administrator, then the
   // Discord overwrite algorithm. Conversations still have no role escape
   // hatch at all.
+  //
+  // The flag `channel_access_previous_sql` puts the wrapped form back, for a
+  // plan regression nobody predicted. Read per call: never keep the result of
+  // this function in a module constant.
+  const effective = `CASE WHEN c.type = 'thread' THEN c.parent_id ELSE c.id END`;
+  const viewable = isEnabled("channel_access_previous_sql")
+    ? `EXISTS (
+             SELECT 1 FROM channels eff
+             WHERE eff.id = ${effective}
+               AND channel_viewable(eff.id, ${viewer})
+           )`
+    : `channel_viewable(
+             ${effective},
+             ${viewer}
+           )`;
   return `(
          CASE WHEN c.kind = 'server' THEN
            sm.user_id IS NOT NULL
-           AND channel_viewable(
-             CASE WHEN c.type = 'thread' THEN c.parent_id ELSE c.id END,
-             ${viewer}
-           )
+           AND ${viewable}
          ELSE ${channelMemberSql(viewer)}
          END
        )`;
@@ -1513,6 +1526,43 @@ export async function liftBan(
  * unread from these keys.
  */
 export async function listUnread(serverId: string, userId: string) {
+  // The first half of the statement, per channel. `unread_previous_sql` puts
+  // the joined count back: same rows, one scan instead of one per channel.
+  const previous = isEnabled("unread_previous_sql");
+  const unreadMessages = `m.author_id <> $2
+          AND m.created_at > COALESCE(cr.last_read_at, TIMESTAMPTZ '-infinity')
+          AND ${notBlockedSql("$2", "m.author_id")}`;
+  const countColumns = `COUNT(m.id)::text AS count,
+              COUNT(DISTINCT CASE
+                WHEN mm.user_id IS NOT NULL OR m.mention_everyone THEN m.id
+              END)::text AS mentions`;
+  const mentionJoin = `LEFT JOIN message_mentions mm
+           ON mm.message_id = m.id AND mm.user_id = $2`;
+  const channelRows = `FROM channels c
+     JOIN server_members sm ON sm.server_id = c.server_id AND sm.user_id = $2
+     LEFT JOIN channel_reads cr
+       ON cr.channel_id = c.id AND cr.user_id = $2`;
+  const counted = previous
+    ? `SELECT c.id AS channel_id,
+            ${countColumns}
+     ${channelRows}
+     LEFT JOIN messages m
+       ON m.channel_id = c.id
+      AND ${unreadMessages}
+     ${mentionJoin}`
+    : `SELECT c.id AS channel_id, unread.count, unread.mentions
+     ${channelRows}
+     -- Counted one channel at a time, from that channel's own cursor, so the
+     -- index on (channel_id, created_at) does the skipping. Written as a plain
+     -- join, the planner read every message in the database for a large
+     -- account. The aggregate always returns one row, zeros included.
+     CROSS JOIN LATERAL (
+       SELECT ${countColumns}
+         FROM messages m
+         ${mentionJoin}
+        WHERE m.channel_id = c.id
+          AND ${unreadMessages}
+     ) unread`;
   const result = await getPool().query<{
     channel_id: string;
     count: string;
@@ -1543,28 +1593,7 @@ export async function listUnread(serverId: string, userId: string) {
          ) hit
         WHERE mm.user_id = $2
      )
-     SELECT c.id AS channel_id, unread.count, unread.mentions
-     FROM channels c
-     JOIN server_members sm ON sm.server_id = c.server_id AND sm.user_id = $2
-     LEFT JOIN channel_reads cr
-       ON cr.channel_id = c.id AND cr.user_id = $2
-     -- Counted one channel at a time, from that channel's own cursor, so the
-     -- index on (channel_id, created_at) does the skipping. Written as a plain
-     -- join, the planner read every message in the database for a large
-     -- account. The aggregate always returns one row, zeros included.
-     CROSS JOIN LATERAL (
-       SELECT COUNT(m.id)::text AS count,
-              COUNT(DISTINCT CASE
-                WHEN mm.user_id IS NOT NULL OR m.mention_everyone THEN m.id
-              END)::text AS mentions
-         FROM messages m
-         LEFT JOIN message_mentions mm
-           ON mm.message_id = m.id AND mm.user_id = $2
-        WHERE m.channel_id = c.id
-          AND m.author_id <> $2
-          AND m.created_at > COALESCE(cr.last_read_at, TIMESTAMPTZ '-infinity')
-          AND ${notBlockedSql("$2", "m.author_id")}
-     ) unread
+     ${counted}
      WHERE c.server_id = $1
        AND c.type <> 'forum'
        -- Not a forum post. Written against the parent rather than as a probe
@@ -1581,6 +1610,7 @@ export async function listUnread(serverId: string, userId: string) {
          )
        )
        AND ${channelVisibleSql("$2")}
+     ${previous ? "GROUP BY c.id" : ""}
 
      UNION ALL
 

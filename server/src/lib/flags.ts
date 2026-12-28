@@ -239,6 +239,22 @@ export const FEATURE_FLAGS = {
     codeDefault: true,
     perServer: false,
   },
+  channel_access_previous_sql: {
+    description:
+      "Reversão: a checagem de acesso a canais volta à consulta anterior (mesmas respostas, bem mais lenta em conta grande).",
+    env: "CHANNEL_ACCESS_PREVIOUS_SQL",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
+  unread_previous_sql: {
+    description:
+      "Reversão: a contagem de não lidas do servidor volta à consulta anterior (mesmos números).",
+    env: "UNREAD_PREVIOUS_SQL",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
   user_stats: {
     description:
       "Conta por pessoa e por dia o tempo em call, o tempo compartilhando tela, as músicas postas na fila e as watch parties assistidas, pra Retrospectiva (desligado: nada novo é gravado).",
