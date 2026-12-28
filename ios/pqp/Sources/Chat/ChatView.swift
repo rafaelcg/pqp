@@ -80,6 +80,7 @@ struct ChatView: View {
     var onJumped: () -> Void = {}
 
     @State private var model = ChatModel()
+    @State private var rowActions = MessageRowActions()
     /// Encaminhar: the flag (`GET /api/forwards/config`), the message whose
     /// picker is up, and the message a jump landed on.
     @State private var forwardsEnabled = false
@@ -293,7 +294,12 @@ struct ChatView: View {
                 sanctionRow
                 errorRow
                 composerContext
-                mentionStrip
+                MentionStrip(
+                    model: model,
+                    candidates: mentionCandidates,
+                    offered: forumPost == nil,
+                    loadCandidates: loadMentionCandidates
+                )
                 attachmentStrip
                 slowModeRow
                 voiceNoteNotices
@@ -307,8 +313,8 @@ struct ChatView: View {
                     if forumPost?.isLocked == true {
                         ForumLockedStaffNote()
                     }
-                    Composer(
-                        text: $model.draft,
+                    DraftComposer(
+                        model: model,
                         isSending: model.isSending,
                         isHeld: model.isHeldBySlowMode,
                         canAttach: model.attachmentsEnabled,
@@ -794,6 +800,18 @@ struct ChatView: View {
         }
     }
 
+    /// The one `MessageRowActions` of this screen, pointed at what it does now.
+    private var boundRowActions: MessageRowActions {
+        // No closure here may capture `self`: the object is held in this view's
+        // state, so that would keep the screen's model alive for good.
+        rowActions.toggleReaction = { [model] emoji, message in
+            Task { await model.toggleReaction(emoji, on: message) }
+        }
+        rowActions.openThread = { [thread = $openedThread] in thread.wrappedValue = $0 }
+        rowActions.openProfile = { [profile = $profileSubject] in profile.wrappedValue = $0 }
+        return rowActions
+    }
+
     private var messageList: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -834,6 +852,7 @@ struct ChatView: View {
                     // Without anybody the reader blocked, and live: see
                     // `ChatModel.visibleMessages`.
                     let rows = model.visibleMessages
+                    let actions = boundRowActions
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, message in
                         // A new calendar day opens with a row that says which
                         // day, the way the web transcript does. The oldest
@@ -872,13 +891,10 @@ struct ChatView: View {
                             // A day boundary always breaks the block.
                             isGrouped: model.isGrouped(at: index, in: rows) && !model.startsDay(at: index, in: rows)
                                 && !forumBreaksGroup(at: index, message: message),
-                            onToggleReaction: { emoji in
-                                Task { await model.toggleReaction(emoji, on: message) }
-                            },
-                            onOpenThread: { openedThread = $0 },
-                            onOpenProfile: { profileSubject = $0 },
-                            isOriginalPoster: forumPost?.post.map { $0.authorId == message.authorId } ?? false
+                            isOriginalPoster: forumPost?.post.map { $0.authorId == message.authorId } ?? false,
+                            actions: actions
                         )
+                        .equatable()
                         .overlay(alignment: .leading) {
                             if let answerId = forumPost?.post?.acceptedAnswerId, answerId == message.id {
                                 // The chosen reply, marked in the stream too.
@@ -1310,78 +1326,6 @@ struct ChatView: View {
         }
     }
 
-    // MARK: - @mention autocomplete
-
-    /// The members matching the `@token` at the end of the draft, best first
-    /// (`MentionAutocomplete`, the web's rules). Nothing while no token is being
-    /// typed, and nothing for a forum post's reply (its replies are not mentions
-    /// of the people in a channel).
-    private var mentionSuggestions: [MentionCandidate] {
-        guard forumPost == nil, let active = MentionAutocomplete.findAtEnd(of: model.draft) else { return [] }
-        let me = session.currentUser?.id
-        return MentionAutocomplete.filter(mentionCandidates.filter { $0.id != me }, query: active.query)
-    }
-
-    @ViewBuilder
-    private var mentionStrip: some View {
-        let suggestions = mentionSuggestions
-        // The members are read the first time a `@` is typed, not on every open.
-        Color.clear.frame(height: 0)
-            // Keyed on the draft's length while a token is open, so a members read
-            // that failed is tried again on the next keystroke (`mentionsLoaded`
-            // keeps a read that worked from repeating).
-            .task(id: forumPost == nil && MentionAutocomplete.findAtEnd(of: model.draft) != nil ? model.draft.count : -1) {
-                if forumPost == nil, MentionAutocomplete.findAtEnd(of: model.draft) != nil {
-                    await loadMentionCandidates()
-                }
-            }
-        if !suggestions.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(suggestions) { candidate in
-                        Button {
-                            insertMention(candidate)
-                        } label: {
-                            HStack(spacing: 8) {
-                                Avatar(name: candidate.displayName, seed: candidate.id, size: 24, url: candidate.avatarUrl)
-                                VStack(alignment: .leading, spacing: 0) {
-                                    Text(verbatim: candidate.displayName)
-                                        .font(Typography.callout.weight(.semibold))
-                                        .foregroundStyle(Palette.paper)
-                                        .lineLimit(1)
-                                    if let username = candidate.username {
-                                        Text(verbatim: "@\(username)")
-                                            .font(Typography.caption)
-                                            .foregroundStyle(Palette.paperMuted)
-                                            .lineLimit(1)
-                                    }
-                                }
-                            }
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 44)
-                            .background(Capsule().fill(Palette.surfaceRaised))
-                            .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text(verbatim: "@\(candidate.username ?? candidate.displayName)"))
-                        .accessibilityIdentifier("mention.suggestion.\(candidate.username ?? candidate.id)")
-                    }
-                }
-                .padding(.horizontal, Metrics.hPadding)
-                .padding(.vertical, 6)
-            }
-            .background(Palette.surface)
-            .transition(.opacity)
-            .accessibilityIdentifier("mention.strip")
-        }
-    }
-
-    private func insertMention(_ candidate: MentionCandidate) {
-        guard let username = candidate.username, let active = MentionAutocomplete.findAtEnd(of: model.draft) else { return }
-        model.draft = MentionAutocomplete.apply(to: model.draft, active: active, username: username).value
-        model.noteTyping()
-    }
-
     /// The people a mention may name here, read the first time a `@` is typed: a
     /// server's members, or the other people in a conversation.
     private func loadMentionCandidates() async {
@@ -1584,6 +1528,126 @@ struct ChatView: View {
 ///
 /// One smiley, not a smiley and a "GIF": emoji and GIFs are the same errand
 /// ("put something expressive in this message") and they now share one sheet.
+/// The composer bound to the draft, in a view of its own: reading the draft
+/// here keeps a keystroke from re-running the whole of `ChatView`.
+private struct DraftComposer: View {
+    @Bindable var model: ChatModel
+    let isSending: Bool
+    let isHeld: Bool
+    let canAttach: Bool
+    let hasAttachments: Bool
+    let isExpressing: Bool
+    let onSend: () -> Void
+    let onType: () -> Void
+    let onAttach: () -> Void
+    let onExpress: () -> Void
+    let recorder: VoiceRecorder?
+    let callIsLive: Bool
+    let seatedInVoiceRoom: Bool
+    let placeholder: LocalizedStringKey
+
+    var body: some View {
+        Composer(
+            text: $model.draft,
+            isSending: isSending,
+            isHeld: isHeld,
+            canAttach: canAttach,
+            hasAttachments: hasAttachments,
+            isExpressing: isExpressing,
+            onSend: onSend,
+            onType: onType,
+            onAttach: onAttach,
+            onExpress: onExpress,
+            recorder: recorder,
+            callIsLive: callIsLive,
+            seatedInVoiceRoom: seatedInVoiceRoom,
+            placeholder: placeholder
+        )
+    }
+}
+
+/// The `@` suggestions above the composer. A view of its own for the same
+/// reason as `DraftComposer`: it reads the draft on every keystroke.
+private struct MentionStrip: View {
+    let model: ChatModel
+    let candidates: [MentionCandidate]
+    /// False for a forum post's reply.
+    let offered: Bool
+    let loadCandidates: @MainActor () async -> Void
+    @Environment(SessionStore.self) private var session
+
+    private var isTyping: Bool {
+        offered && MentionAutocomplete.findAtEnd(of: model.draft) != nil
+    }
+
+    /// The members matching the `@token` at the end of the draft, best first
+    /// (`MentionAutocomplete`, the web's rules). Nothing while no token is being
+    /// typed, and nothing for a forum post's reply (its replies are not mentions
+    /// of the people in a channel).
+    private var suggestions: [MentionCandidate] {
+        guard offered, let active = MentionAutocomplete.findAtEnd(of: model.draft) else { return [] }
+        let me = session.currentUser?.id
+        return MentionAutocomplete.filter(candidates.filter { $0.id != me }, query: active.query)
+    }
+
+    var body: some View {
+        let suggestions = self.suggestions
+        // The members are read the first time a `@` is typed, not on every open.
+        Color.clear.frame(height: 0)
+            // Keyed on the draft's length while a token is open, so a members read
+            // that failed is tried again on the next keystroke (`mentionsLoaded`
+            // keeps a read that worked from repeating).
+            .task(id: isTyping ? model.draft.count : -1) {
+                if isTyping { await loadCandidates() }
+            }
+        if !suggestions.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(suggestions) { candidate in
+                        Button {
+                            insertMention(candidate)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Avatar(name: candidate.displayName, seed: candidate.id, size: 24, url: candidate.avatarUrl)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Text(verbatim: candidate.displayName)
+                                        .font(Typography.callout.weight(.semibold))
+                                        .foregroundStyle(Palette.paper)
+                                        .lineLimit(1)
+                                    if let username = candidate.username {
+                                        Text(verbatim: "@\(username)")
+                                            .font(Typography.caption)
+                                            .foregroundStyle(Palette.paperMuted)
+                                            .lineLimit(1)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 44)
+                            .background(Capsule().fill(Palette.surfaceRaised))
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(verbatim: "@\(candidate.username ?? candidate.displayName)"))
+                        .accessibilityIdentifier("mention.suggestion.\(candidate.username ?? candidate.id)")
+                    }
+                }
+                .padding(.horizontal, Metrics.hPadding)
+                .padding(.vertical, 6)
+            }
+            .background(Palette.surface)
+            .transition(.opacity)
+            .accessibilityIdentifier("mention.strip")
+        }
+    }
+
+    private func insertMention(_ candidate: MentionCandidate) {
+        guard let username = candidate.username, let active = MentionAutocomplete.findAtEnd(of: model.draft) else { return }
+        model.draft = MentionAutocomplete.apply(to: model.draft, active: active, username: username).value
+        model.noteTyping()
+    }
+}
+
 struct Composer: View {
     @Environment(\.appLook) private var look
     @Binding var text: String
@@ -1770,19 +1834,76 @@ struct DaySeparator: View {
     }
 }
 
-struct MessageRow: View {
-    let message: Message
-    let isGrouped: Bool
-    var onToggleReaction: (String) -> Void = { _ in }
-    var onOpenThread: (ThreadSummary) -> Void = { _ in }
+/// What a transcript row can ask its screen to do.
+///
+/// One object for the screen's life, so that handing it to a row never makes the
+/// row look changed. The screen re-points the closures on every pass
+/// (`ChatView.boundRowActions`), and every row reads them at the moment of the
+/// tap, so a row that was not drawn again never acts on an old state.
+@MainActor
+final class MessageRowActions {
+    /// For a transcript that only shows messages (the reported-message preview).
+    static let inert = MessageRowActions()
+
+    var toggleReaction: (String, Message) -> Void = { _, _ in }
+    var openThread: (ThreadSummary) -> Void = { _ in }
     /// Tapping who said it opens them. This is the discovery path that was
     /// missing: before it, the only way to befriend someone you were talking to
     /// was to already know their full `name#1234` and type it into a different
     /// screen.
-    var onOpenProfile: (ProfileSubject) -> Void = { _ in }
+    var openProfile: (ProfileSubject) -> Void = { _ in }
+}
+
+/// Everything the screen tells a row. The row is drawn again only when one of
+/// these differs, so whatever a new feature needs from the screen belongs here,
+/// where `==` is written by the compiler and cannot forget a field.
+struct MessageRowContent: Equatable, Sendable {
+    let message: Message
+    let isGrouped: Bool
     /// In a forum post, the person who asked: an "OP" beside their name
     /// wherever they appear in it.
-    var isOriginalPoster = false
+    let isOriginalPoster: Bool
+    /// The minute, for a row with a thread: its chip says how long ago the last
+    /// reply was, and whether the thread has been archived by age. Nil for every
+    /// other row, which shows nothing that goes stale.
+    let minute: Int?
+
+    init(message: Message, isGrouped: Bool, isOriginalPoster: Bool = false, now: Date = Date()) {
+        self.message = message
+        self.isGrouped = isGrouped
+        self.isOriginalPoster = isOriginalPoster
+        minute = message.thread == nil ? nil : Int(now.timeIntervalSinceReferenceDate / 60)
+    }
+}
+
+/// `Equatable` so that a keystroke, a typing frame or somebody else's message
+/// does not redraw every row on screen. What a row reads for itself (the look,
+/// the session, the block list, custom emoji pictures) still redraws it: SwiftUI
+/// follows those separately from `==`.
+///
+/// A new stored property here has to be either in `==` or a property wrapper
+/// SwiftUI watches. `MessageRowEqualityTests` fails on any other.
+struct MessageRow: View, Equatable {
+    let content: MessageRowContent
+    let actions: MessageRowActions
+
+    init(
+        message: Message,
+        isGrouped: Bool,
+        isOriginalPoster: Bool = false,
+        actions: MessageRowActions = .inert
+    ) {
+        content = MessageRowContent(message: message, isGrouped: isGrouped, isOriginalPoster: isOriginalPoster)
+        self.actions = actions
+    }
+
+    nonisolated static func == (lhs: MessageRow, rhs: MessageRow) -> Bool {
+        lhs.content == rhs.content && lhs.actions === rhs.actions
+    }
+
+    private var message: Message { content.message }
+    private var isGrouped: Bool { content.isGrouped }
+    private var isOriginalPoster: Bool { content.isOriginalPoster }
 
     /// A webhook has no account behind it, so there is nobody to open.
     private var isPerson: Bool { !message.isWebhook }
@@ -1830,7 +1951,7 @@ struct MessageRow: View {
                 Color.clear.frame(width: 36, height: 1)
             } else {
                 Button {
-                    onOpenProfile(ProfileSubject(message: message))
+                    actions.openProfile(ProfileSubject(message: message))
                 } label: {
                     Avatar(name: message.authorName, seed: message.authorId, size: 36,
                            url: message.authorAvatarUrl)
@@ -1845,7 +1966,7 @@ struct MessageRow: View {
                 if !isGrouped {
                     HStack(spacing: 6) {
                         Button {
-                            onOpenProfile(ProfileSubject(message: message))
+                            actions.openProfile(ProfileSubject(message: message))
                         } label: {
                             Text(message.authorName)
                                 .font(Typography.bodyMedium)
@@ -1960,11 +2081,11 @@ struct MessageRow: View {
                 }
 
                 if !message.reactions.isEmpty {
-                    ReactionRow(reactions: message.reactions, onTap: onToggleReaction)
+                    ReactionRow(reactions: message.reactions) { actions.toggleReaction($0, message) }
                 }
 
                 if let thread = message.thread {
-                    ThreadChip(thread: thread) { onOpenThread(thread) }
+                    ThreadChip(thread: thread) { actions.openThread(thread) }
                 }
             }
 
