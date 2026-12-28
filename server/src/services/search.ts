@@ -5,6 +5,7 @@ import {
   type MessageSearchResponse,
 } from "@pqp/shared";
 import { getPool } from "../db.js";
+import { isEnabled } from "../lib/flags.js";
 import { isUuid } from "../lib/http.js";
 import { channelVisibleSql } from "./users.js";
 
@@ -259,6 +260,14 @@ export async function searchMessages(
   // The match repeats `pqp_search_query($3)` instead of using `q.query`: a
   // column of a CTE is unknown when Postgres plans, a call it can evaluate
   // then, so it knows how common the words are.
+  //
+  // `search_previous_sql` puts the column back. So does the access check's own
+  // rollback: with the wrapped form of that check, the better estimate can make
+  // Postgres run it on every channel in the database.
+  const matchQuery =
+    isEnabled("search_previous_sql") || isEnabled("channel_access_previous_sql")
+      ? "q.query"
+      : "pqp_search_query($3)";
   // `hits` is limited before the outer select runs, so ts_headline — which
   // re-parses the whole body — is only paid for the rows actually returned.
   const result = await getPool().query<SearchRow>(
@@ -283,7 +292,7 @@ export async function searchMessages(
        JOIN users u ON u.id = m.author_id
        JOIN server_members sm ON sm.server_id = c.server_id AND sm.user_id = $2
        WHERE c.server_id = $1
-         AND m.search_tsv @@ pqp_search_query($3)
+         AND m.search_tsv @@ ${matchQuery}
          AND ${visibleChannelSql()}
          ${cursorClause}
          ${filterClauses.join("\n         ")}

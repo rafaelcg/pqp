@@ -1946,6 +1946,7 @@
   var FLAG_RISK = {
     channel_access_previous_sql: "Ligado, a checagem de acesso a canais volta à consulta antiga. Mesmas respostas, lista de canais lenta pra quem está em muitos servidores. Só ligue se a nova der problema.",
     unread_previous_sql: "Ligado, as não lidas do servidor voltam a ser contadas como antes. Mesmos números, mais lento. Só ligue se a nova der problema.",
+    search_previous_sql: "Ligado, a busca de mensagens volta à consulta antiga. Mesmos resultados, mais lenta com palavra comum. Só ligue se a nova der problema.",
     read_cache: "Desligado, toda leitura repetida vai direto ao banco. Com muita gente on (watch party, deploy), o banco pode chegar ao limite de conexões.",
     ws_auth_admission: "Desligado, uma rajada de reconexão (todo deploy) entra de uma vez e espera no pool do banco em vez de na porta do WebSocket. Volta ao comportamento de antes.",
     ws_shared_deflate: "Ligado, um roster ou mensagem grande para muitos sockets é comprimido uma vez só e os mesmos bytes vão para todos (bem menos processador e memória na API num envio em massa). Desligado, o ws comprime de novo para cada socket, como antes. Os dois dão os mesmos bytes no fio. Contadores em runtime.wsSharedDeflate nas métricas.",

@@ -255,6 +255,14 @@ export const FEATURE_FLAGS = {
     codeDefault: false,
     perServer: false,
   },
+  search_previous_sql: {
+    description:
+      "Reversão: a busca de mensagens volta à consulta anterior (mesmos resultados, mais lenta com palavra comum).",
+    env: "SEARCH_PREVIOUS_SQL",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
   user_stats: {
     description:
       "Conta por pessoa e por dia o tempo em call, o tempo compartilhando tela, as músicas postas na fila e as watch parties assistidas, pra Retrospectiva (desligado: nada novo é gravado).",

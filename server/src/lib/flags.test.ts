@@ -72,6 +72,7 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   // New with the flags, so there was no old reader: this is their definition.
   channel_access_previous_sql: (raw) => raw === "true",
   unread_previous_sql: (raw) => raw === "true",
+  search_previous_sql: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   user_stats: offWords,
   // New with the flag, so there was no old reader: this is its definition.
