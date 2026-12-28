@@ -628,7 +628,7 @@ export const privacyPtBr: LegalDocument = {
     },
     {
       id: "voice",
-      sourceRev: "5b58193f",
+      sourceRev: "5dc48867",
       heading: "Chamadas de voz",
       body: (
         <>
@@ -745,12 +745,14 @@ export const privacyPtBr: LegalDocument = {
             enquanto estão no ar. Quem assiste não é gravado, mas a gente anota
             quem está assistindo para contar o público, como está em &quot;O que
             a gente coleta&quot;. A gravação fica no Cloudflare R2, na
-            região leste da América do Norte, por 30 dias depois do fim da
-            transmissão. Quem pode começar watch parties ou gerenciar aquele
-            canal, normalmente o dono e os admins do servidor, pode assistir de
-            novo e baixar a gravação durante esses 30 dias. Essas pessoas também
-            podem desligar &quot;Manter gravação&quot;, e aí ela é apagada uns
-            10 minutos depois do fim da transmissão.
+            região leste da América do Norte, e é apagada algumas horas depois do
+            fim da transmissão, a não ser que seja mantida. Ela é mantida, por
+            30 dias, quando alguém que pode começar watch parties ou gerenciar
+            aquele canal, normalmente o dono e os admins do servidor, liga
+            &quot;Manter gravação&quot; depois da transmissão, ou quando o
+            servidor está configurado para guardar as gravações. Essas mesmas
+            pessoas podem assistir de novo e baixar a gravação enquanto ela
+            existir.
           </p>
           <p>Três ressalvas honestas:</p>
           <ul>
@@ -1203,7 +1205,7 @@ export const privacyPtBr: LegalDocument = {
     },
     {
       id: "retention",
-      sourceRev: "1cbbd0dd",
+      sourceRev: "8d3288e7",
       heading: "Por quanto tempo a gente guarda cada coisa",
       body: (
         <>
@@ -1258,9 +1260,10 @@ export const privacyPtBr: LegalDocument = {
               desfazer, para o banimento sobreviver à saída da pessoa banida.
             </li>
             <li>
-              <strong>Gravações de watch party</strong>: 30 dias depois do fim
-              da transmissão, e depois apagadas. Se a equipe do servidor
-              desligar &quot;Manter gravação&quot;, uns 10 minutos depois do fim.
+              <strong>Gravações de watch party</strong>: algumas horas depois do
+              fim da transmissão, e depois apagadas. Uma gravação mantida,
+              porque a equipe do servidor ligou &quot;Manter gravação&quot; ou o
+              servidor está configurado para guardar, fica 30 dias.
             </li>
             <li>
               <strong>Dias de atividade e primeiros passos</strong>: até a sua

@@ -693,11 +693,12 @@ export const privacyEn: LegalDocument = {
             who is watching to count the audience, as described under
             &quot;What we collect&quot;. The recording is
             stored in Cloudflare R2, in its Eastern North America location, and
-            kept for 30 days after the broadcast ends. Anyone who can start watch
-            parties or manage that channel, normally the server&apos;s owner and
-            its admins, can watch it back and download it during those 30 days.
-            They can also switch &quot;Keep recording&quot; off, and then it is
-            deleted about 10 minutes after the broadcast ends.
+            deleted a few hours after the broadcast ends, unless it is kept. It is
+            kept, for 30 days, when somebody who can start watch parties or
+            manage that channel, normally the server&apos;s owner and its admins,
+            switches &quot;Keep recording&quot; on after the broadcast, or when
+            the server is set to keep its recordings. Those same people can
+            watch it back and download it for as long as it is there.
           </p>
           <p>Three honest caveats:</p>
           <ul>
@@ -1192,9 +1193,10 @@ export const privacyEn: LegalDocument = {
               that a ban survives the banned person leaving.
             </li>
             <li>
-              <strong>Watch party recordings</strong>: 30 days after the
-              broadcast ends, then deleted. If the server&apos;s staff switch
-              &quot;Keep recording&quot; off, about 10 minutes after it ends.
+              <strong>Watch party recordings</strong>: a few hours after the
+              broadcast ends, then deleted. A recording that is kept, because
+              the server&apos;s staff switched &quot;Keep recording&quot; on or
+              the server is set to keep them, stays 30 days.
             </li>
             <li>
               <strong>Activity days and first steps</strong>: until your
