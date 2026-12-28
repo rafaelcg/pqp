@@ -525,7 +525,6 @@ import {
 import { readBootLanding, rememberBootLanding } from "@/lib/boot-landing";
 import {
   GAP_READ_LIMIT,
-  LATE_READ_JITTER_MS,
   startGapRead,
 } from "@/lib/early-history";
 import { jamHistoryState, type JamRouteMode } from "@/lib/jam-history";
@@ -4898,9 +4897,8 @@ function MainAppContent({
    * already, and a conversation is a channel. Resolving which channel exists is
    * the caller's job, and asking for one that does not simply loads nothing.
    */
-  const firstReadRef = useRef<{
+  const firstPageRef = useRef<{
     channelId: string;
-    at: number;
     page: ReturnType<typeof fetchMessages>;
   } | null>(null);
   const openChannel = useCallback(
@@ -4946,8 +4944,16 @@ function MainAppContent({
       setForumDroppedFiles(null);
 
       const pageRead = fetchMessages(channelId);
-      // For the first `ready`: what was read before the socket existed.
-      firstReadRef.current = { channelId, at: Date.now(), page: pageRead };
+      // For the first `ready`: this page, once it is on screen.
+      let shown!: (page: ReturnType<typeof fetchMessages>) => void;
+      const onScreen = new Promise<Awaited<ReturnType<typeof fetchMessages>>>(
+        (resolve) => {
+          shown = resolve;
+        },
+      );
+      // Its failure is handled below.
+      onScreen.catch(() => {});
+      firstPageRef.current = { channelId, page: onScreen };
       try {
         const [page, previousLastReadAt] = await Promise.all([
           pageRead,
@@ -4988,6 +4994,7 @@ function MainAppContent({
           setHistoryFailedChannelId(channelId);
         }
       } finally {
+        shown(pageRead);
         if (selectedChannelIdRef.current === channelId) {
           setMessagesLoading(false);
         }
@@ -6751,18 +6758,16 @@ function MainAppContent({
             // The channel on screen was read before this socket existed, and
             // its join is still in the queue.
             if (channelId && !isCommunityHomeChannelId(channelId)) {
-              const first =
-                firstReadRef.current?.channelId === channelId
-                  ? firstReadRef.current
-                  : null;
               cancelGapRead = startGapRead({
                 chat,
-                firstRead: first?.page ?? null,
-                firstReadAgeMs: first ? Date.now() - first.at : 0,
+                firstPage:
+                  firstPageRef.current?.channelId === channelId
+                    ? firstPageRef.current.page
+                    : null,
                 stillOpen: () =>
                   !cancelled && selectedChannelIdRef.current === channelId,
-                fetchAfter: (after) =>
-                  fetchMessages(channelId, { after, limit: GAP_READ_LIMIT }),
+                fetchAround: (around) =>
+                  fetchMessages(channelId, { around, limit: GAP_READ_LIMIT }),
                 fetchPage: () =>
                   fetchMessages(channelId, { limit: GAP_READ_LIMIT }),
                 beginLoad: () => historyLoads.quiet(channelId),
@@ -6777,7 +6782,6 @@ function MainAppContent({
                   }
                   refresh();
                 },
-                jitter: () => uniformJitterMs(0, LATE_READ_JITTER_MS),
               });
             }
             // Messages saved before a reload or a quit go out on the first

@@ -2065,7 +2065,7 @@ export const markChannelRead = (
 
 const fetchMessagesFromNetwork = (
   channelId: string,
-  options: { limit?: number; before?: string; after?: string } = {},
+  options: { limit?: number; before?: string; around?: string } = {},
 ) => {
   const params = new URLSearchParams();
   if (options.limit) {
@@ -2074,8 +2074,8 @@ const fetchMessagesFromNetwork = (
   if (options.before) {
     params.set("before", options.before);
   }
-  if (options.after) {
-    params.set("after", options.after);
+  if (options.around) {
+    params.set("around", options.around);
   }
   const query = params.toString();
   return apiFetch<{ messages: Message[]; hasMore: boolean; hasNewer?: boolean }>(
@@ -2090,9 +2090,9 @@ const fetchMessagesFromNetwork = (
  */
 export const fetchMessages = (
   channelId: string,
-  options: { limit?: number; before?: string; after?: string } = {},
+  options: { limit?: number; before?: string; around?: string } = {},
 ) =>
-  options.limit || options.before || options.after
+  options.limit || options.before || options.around
     ? fetchMessagesFromNetwork(channelId, options)
     : takeOrFetch(messagesPrefetchKey(channelId), () =>
         fetchMessagesFromNetwork(channelId, options),

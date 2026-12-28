@@ -5,8 +5,7 @@ import { createHistoryLoadTracker } from "@/lib/history-load-tracker";
 import type { RealtimeTransport } from "@/lib/realtime";
 import {
   GAP_READ_ATTEMPTS,
-  LATE_READ_MIN_MS,
-  LONG_GAP_MS,
+  GAP_READ_LIMIT,
   startGapRead,
 } from "./early-history";
 
@@ -103,75 +102,75 @@ function setup(first: Message[], hasMore = false) {
   chat.setMessages(first, hasMore);
   const tracker = createHistoryLoadTracker();
   const state = { open: true };
-  const fetchAfter = vi.fn<(id: string) => Promise<Page>>();
+  const fetchAround = vi.fn<(id: string) => Promise<Page>>();
   const fetchPage = vi.fn<() => Promise<Page>>();
   const arrived = vi.fn();
   const start = (
-    firstRead: Promise<Page> | null = Promise.resolve(page(first, hasMore)),
-    firstReadAgeMs = 1_000,
+    firstPage: Promise<Page> | null = Promise.resolve(page(first, hasMore)),
   ) =>
     startGapRead({
       chat,
-      firstRead,
-      firstReadAgeMs,
+      firstPage,
       stillOpen: () => state.open,
-      fetchAfter,
+      fetchAround,
       fetchPage,
       beginLoad: () => tracker.quiet(CHANNEL),
       onRead: () => {},
       onArrived: arrived,
-      jitter: () => 0,
     });
   const bodies = () => chat.getMessages().map((one) => one.body);
   const live = (one: Message) =>
     chat.handleServerMessage({ type: "message-broadcast", message: one });
   const run = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
-  return { chat, sent, fetchAfter, fetchPage, arrived, start, state, bodies, live, run };
+  return { chat, sent, fetchAround, fetchPage, arrived, start, state, bodies, live, run };
 }
+
+const badCursor = () => Object.assign(new Error("Unknown cursor"), { status: 400 });
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("the read after the first ready", () => {
-  it("asks at once for what came after the page, and shows it once, in order", async () => {
+  it("reads around the newest row at once, and shows what is new once, in order", async () => {
     const t = setup([message(1), message(2)]);
-    t.fetchAfter.mockResolvedValue(page([message(3), message(4)]));
+    t.fetchAround.mockResolvedValue(page([message(1), message(2), message(3), message(4)]));
     t.start();
     // Nothing before this turn ends: the queued join goes out first.
-    expect(t.fetchAfter).not.toHaveBeenCalled();
+    expect(t.fetchAround).not.toHaveBeenCalled();
     // 3 was stored before the join, 4 reached the socket too.
     t.live(message(4));
     await t.run();
-    expect(t.fetchAfter).toHaveBeenCalledWith(message(2).id);
+    expect(t.fetchAround).toHaveBeenCalledWith(message(2).id);
     expect(t.bodies()).toEqual(["m1", "m2", "m3", "m4"]);
     expect(t.arrived).toHaveBeenCalledWith([message(3)]);
     t.live(message(3));
     expect(t.bodies()).toEqual(["m1", "m2", "m3", "m4"]);
     await t.run(60_000);
-    expect(t.fetchAfter).toHaveBeenCalledTimes(1);
+    expect(t.fetchAround).toHaveBeenCalledTimes(1);
     expect(t.fetchPage).not.toHaveBeenCalled();
+    // Half the answer must hold a whole first page of 50.
+    expect(GAP_READ_LIMIT).toBe(100);
   });
 
-  it("waits for a first read that is still on its way", async () => {
+  it("waits until the first page is on screen", async () => {
     const t = setup([]);
-    let land!: (value: Page) => void;
-    t.fetchAfter.mockResolvedValue(page([message(2)]));
-    t.start(new Promise<Page>((resolve) => (land = resolve)));
+    let shown!: (value: Page) => void;
+    t.fetchAround.mockResolvedValue(page([message(1), message(2)]));
+    t.start(new Promise<Page>((resolve) => (shown = resolve)));
+    await t.run(60_000);
+    expect(t.fetchAround).not.toHaveBeenCalled();
+    // As `openChannel` does: on screen first, then resolved.
+    t.chat.setMessages([message(1), message(3)], false);
+    shown(page([message(1), message(3)]));
     await t.run();
-    expect(t.fetchAfter).not.toHaveBeenCalled();
-    land(page([message(1)]));
-    await t.run();
-    expect(t.bodies()).toEqual(["m2"]);
-    // The first page is applied after, as `openChannel` does.
-    t.chat.setMessages([message(1)], false);
+    expect(t.fetchAround).toHaveBeenCalledWith(message(3).id);
     expect(t.bodies()).toEqual(["m1", "m2"]);
   });
 
-  it("reads the whole page when there is nothing to ask after", async () => {
-    for (const firstRead of [
+  it("reads the newest page when there is nothing to read around", async () => {
+    for (const firstPage of [
       () => Promise.resolve(page([])),
       () => {
-        // `openChannel` handles its own read's failure; so does this.
         const failed = Promise.reject(new Error("offline"));
         failed.catch(() => {});
         return failed;
@@ -180,87 +179,67 @@ describe("the read after the first ready", () => {
     ]) {
       const t = setup([]);
       t.fetchPage.mockResolvedValue(page([message(1)]));
-      t.start(firstRead());
+      t.start(firstPage());
       await t.run();
       expect(t.bodies()).toEqual(["m1"]);
-      expect(t.fetchAfter).not.toHaveBeenCalled();
+      expect(t.fetchAround).not.toHaveBeenCalled();
     }
   });
 
-  it("reads the page instead when the cursor was deleted in the gap", async () => {
+  it("reads around an older row when the newest was deleted in the gap", async () => {
     const t = setup([message(1), message(2)]);
-    t.fetchAfter.mockRejectedValue(Object.assign(new Error("Unknown cursor"), { status: 400 }));
-    t.fetchPage.mockResolvedValue(page([message(1), message(3)]));
+    t.fetchAround.mockRejectedValueOnce(badCursor()).mockResolvedValue(page([message(1)]));
     t.start();
     await t.run();
-    expect(t.fetchAfter).toHaveBeenCalledTimes(1);
-    expect(t.bodies()).toEqual(["m1", "m3"]);
-  });
-
-  it("reads the newest page when the gap holds more than one read", async () => {
-    const t = setup([message(1)], true);
-    t.fetchAfter.mockResolvedValue({ messages: [message(2)], hasMore: true, hasNewer: true });
-    t.fetchPage.mockResolvedValue(page([message(200)], true));
-    t.start();
-    await t.run();
-    expect(t.bodies()).toEqual(["m200"]);
-  });
-
-  it("after a long gap, also takes away what was deleted, later", async () => {
-    const t = setup([message(1), message(2), message(3)]);
-    t.fetchAfter.mockResolvedValue(page([]));
-    t.fetchPage.mockResolvedValue(page([message(1), message(3)]));
-    t.start(undefined, LONG_GAP_MS + 1);
-    await t.run(LATE_READ_MIN_MS - 1);
+    expect(t.fetchAround).toHaveBeenLastCalledWith(message(1).id);
+    expect(t.bodies()).toEqual(["m1"]);
     expect(t.fetchPage).not.toHaveBeenCalled();
-    await t.run(1);
-    expect(t.bodies()).toEqual(["m1", "m3"]);
-    // Past two cache lifetimes (2 s each), so no page from before the join.
-    expect(LATE_READ_MIN_MS).toBeGreaterThan(4_000);
   });
 
-  it("empties a channel whose only message was deleted in a long gap", async () => {
+  it("empties a channel whose only message was deleted", async () => {
     const t = setup([message(1)]);
-    t.fetchAfter.mockRejectedValue(Object.assign(new Error("Unknown cursor"), { status: 400 }));
+    t.fetchAround.mockRejectedValue(badCursor());
     t.fetchPage.mockResolvedValue(page([]));
-    t.start(undefined, LONG_GAP_MS + 1);
-    await t.run(LATE_READ_MIN_MS);
+    t.start();
+    await t.run();
     expect(t.bodies()).toEqual([]);
   });
 
-  it("keeps a message that arrived live but is not in a late page", async () => {
-    const t = setup([message(1)]);
-    t.fetchAfter.mockResolvedValue(page([]));
-    t.fetchPage.mockResolvedValue(page([message(1)]));
-    t.start(undefined, LONG_GAP_MS + 1);
-    t.live(message(5));
-    await t.run(LATE_READ_MIN_MS);
-    expect(t.bodies()).toEqual(["m1", "m5"]);
-  });
-
-  it("drops the old rows rather than leave a hole", async () => {
-    const t = setup([message(1), message(2)], true);
-    t.fetchAfter.mockResolvedValue({ messages: [], hasMore: true, hasNewer: true });
-    t.fetchPage.mockResolvedValue(page([message(80), message(81)], true));
+  it("reads the newest page when more came in than one read holds", async () => {
+    const t = setup([message(1)], true);
+    t.fetchAround.mockResolvedValue({ messages: [message(1), message(2)], hasMore: true, hasNewer: true });
+    t.fetchPage.mockResolvedValue(page([message(200)], true));
     t.start();
     await t.run();
-    expect(t.bodies()).toEqual(["m80", "m81"]);
+    // Sharing no row, so the old ones go rather than leave a hole.
+    expect(t.bodies()).toEqual(["m200"]);
     expect(t.chat.hasMoreHistory()).toBe(true);
   });
 
-  it("keeps older rows a late page does not reach", async () => {
+  it("keeps older rows the answer does not reach", async () => {
     const t = setup([message(1), message(2), message(3)], true);
-    t.fetchAfter.mockResolvedValue(page([]));
-    t.fetchPage.mockResolvedValue(page([message(2), message(3)], true));
-    t.start(undefined, LONG_GAP_MS + 1);
-    await t.run(LATE_READ_MIN_MS);
+    t.fetchAround.mockResolvedValue(page([message(2), message(3)], true));
+    t.start();
+    await t.run();
     expect(t.bodies()).toEqual(["m1", "m2", "m3"]);
+  });
+
+  it("keeps a message that arrived live while the read was out", async () => {
+    const t = setup([message(1)]);
+    let answer!: (value: Page) => void;
+    t.fetchAround.mockReturnValue(new Promise<Page>((resolve) => (answer = resolve)));
+    t.start();
+    await t.run();
+    t.live(message(5));
+    answer(page([message(1)]));
+    await t.run();
+    expect(t.bodies()).toEqual(["m1", "m5"]);
   });
 
   it("keeps a send still waiting for its echo at the bottom", async () => {
     const t = setup([message(1)]);
     t.chat.sendMessage("typed while connecting");
-    t.fetchAfter.mockResolvedValue(page([message(2)]));
+    t.fetchAround.mockResolvedValue(page([message(1), message(2)]));
     t.start();
     await t.run();
     expect(t.bodies()).toEqual(["m1", "m2", "typed while connecting"]);
@@ -268,13 +247,13 @@ describe("the read after the first ready", () => {
 
   it("does nothing once the reader is on another channel, or after cancel", async () => {
     const t = setup([message(1)]);
-    t.start(undefined, LONG_GAP_MS + 1);
+    t.start();
     t.state.open = false;
     await t.run(60_000);
     t.state.open = true;
-    t.start(undefined, LONG_GAP_MS + 1)();
+    t.start()();
     await t.run(60_000);
-    expect(t.fetchAfter).not.toHaveBeenCalled();
+    expect(t.fetchAround).not.toHaveBeenCalled();
     expect(t.fetchPage).not.toHaveBeenCalled();
   });
 
@@ -283,15 +262,15 @@ describe("the read after the first ready", () => {
     t.start();
     t.chat.setMessages([message(1)], true, true);
     await t.run();
-    expect(t.fetchAfter).not.toHaveBeenCalled();
+    expect(t.fetchAround).not.toHaveBeenCalled();
   });
 
   it("tries again when the read fails, then stops", async () => {
     const t = setup([message(1)]);
-    t.fetchAfter.mockRejectedValue(new Error("offline"));
+    t.fetchAround.mockRejectedValue(new Error("offline"));
     t.start();
     await t.run(60_000);
-    expect(t.fetchAfter).toHaveBeenCalledTimes(GAP_READ_ATTEMPTS);
+    expect(t.fetchAround).toHaveBeenCalledTimes(GAP_READ_ATTEMPTS);
     expect(t.bodies()).toEqual(["m1"]);
   });
 });
