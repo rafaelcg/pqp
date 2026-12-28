@@ -12,6 +12,7 @@ import { playlistLooksLive, type LiveHlsStream } from "@pqp/shared";
 import { isLiveKitConfigured } from "./backends.js";
 import { isEnabled } from "../lib/flags.js";
 import { homeBoxBudgetMbps } from "./box-budget.js";
+import { keepRecordingValue } from "./hls-keep-recording.js";
 import {
   CAMERA_RUNG,
   CAMERA_RUNG_480,
@@ -1134,12 +1135,10 @@ export function liveHlsLadder(): LadderRung[] {
 
 const DEFAULT_RETENTION_MINUTES = 10;
 /**
- * Thirty days, and the window every recording gets by default now: new rows
- * are inserted with `keep_replay = TRUE` (`recordSessionStarted` here and
- * `recordLlSessionStarted` in `hls-remux.ts`), so a show is in "Transmissões
- * anteriores" the morning after without anybody having remembered to flip the
- * toggle within ten minutes of the end. Switching it off is what sends a
- * broadcast to the short `LIVE_HLS_RETENTION_MINUTES` window instead.
+ * Thirty days, the window of a KEPT recording. Whether a new row is kept is
+ * `keepRecordingValue` (`hls-keep-recording.ts`): off unless the flag says
+ * otherwise for the server, or the host switched "Manter gravação" on. Anything
+ * not kept goes after the short `LIVE_HLS_RETENTION_MINUTES` window.
  */
 const DEFAULT_REPLAY_HOURS = 720;
 const DEFAULT_URL_TTL_SECONDS = 900;
@@ -1450,7 +1449,7 @@ interface RecordedSession {
  * with "did it work" would make a mocked pool's silence about the id look
  * like the insert never happened, which is a different bug from B0.4.
  */
-async function recordSessionStarted(
+export async function recordSessionStarted(
   channelId: string,
   startedAt: number,
   egressId: string,
@@ -1472,16 +1471,16 @@ async function recordSessionStarted(
 ): Promise<RecordedSession> {
   const objectPrefix = hlsObjectPrefix(channelId, startedAt, rung);
   try {
+    const keep = keepRecordingValue(11);
     const result = await getPool().query<{ id: string }>(
-      // `keep_replay = TRUE` on every new row: recordings are kept by default
-      // (see `DEFAULT_REPLAY_HOURS`). The camera's reopen below leaves the
-      // column alone, so a broadcast a moderator already chose to drop is
-      // not quietly kept again.
+      // `keep_replay`: see `hls-keep-recording.ts`. The reopen below leaves the
+      // column alone, so what a moderator chose stays.
       `INSERT INTO hls_sessions
          (channel_id, object_prefix, started_at, egress_id, rung,
           presenter_peer_id, video_track_id, audio_track_id, instance_id,
           keep_replay, runs)
-       VALUES ($1, $2, to_timestamp($3 / 1000.0), $4, $5, $6, $7, $8, $9, TRUE,
+       VALUES ($1, $2, to_timestamp($3 / 1000.0), $4, $5, $6, $7, $8, $9,
+               ${keep.sql},
                $10::jsonb)
        ${
          reopen
@@ -1511,6 +1510,7 @@ async function recordSessionStarted(
         // ends or stops anything: see `hls-ownership.ts`.
         hlsOwnerInstanceId(),
         runs ? serializeHlsRuns(runs) : null,
+        ...keep.params,
       ],
     );
     if (result.rows[0]) {

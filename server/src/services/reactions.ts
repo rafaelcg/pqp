@@ -66,17 +66,21 @@ export async function listReactionsForMessages(
     return new Map();
   }
 
+  // The nickname is a subquery, not a LEFT JOIN, on purpose. As a join,
+  // Postgres looked server_members up by server_id alone and filtered on
+  // user_id afterwards, reading the whole member list once per reaction. The
+  // subquery is always planned with both columns of the primary key.
   const result = await getPool().query<ReactionRow>(
     `SELECT r.message_id,
             r.emoji,
             r.user_id,
-            COALESCE(NULLIF(sm.nickname, ''), u.display_name) AS display_name
+            COALESCE(NULLIF((SELECT sm.nickname FROM server_members sm
+              WHERE sm.server_id = c.server_id AND sm.user_id = r.user_id), ''),
+              u.display_name) AS display_name
        FROM message_reactions r
        JOIN users u ON u.id = r.user_id
        JOIN messages m ON m.id = r.message_id
        LEFT JOIN channels c ON c.id = m.channel_id
-       LEFT JOIN server_members sm
-         ON sm.server_id = c.server_id AND sm.user_id = r.user_id
       WHERE r.message_id = ANY($1::uuid[])
       ORDER BY r.created_at ASC`,
     [messageIds],
