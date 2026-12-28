@@ -97,6 +97,10 @@ final class JamSongModel {
     var viewer: JamSongViewer { state.viewer }
     var viewerId: String? { session?.currentUser?.id }
 
+    /// What a menu may report here: somebody else's song, or their part.
+    var reportSubject: JamReportSubject? { .song(song, viewerId: viewerId) }
+    func reportSubject(for track: JamTrack) -> JamReportSubject? { .part(track, of: song, viewerId: viewerId) }
+
     var active: [JamTrack] { JamMixRules.activeTracks(tracks, auditioning: auditioning) }
     var stack: [JamTrack] { JamMixRules.stack(tracks, auditioning: auditioning) }
     /// Competing takes waiting for a vote. A part from outside that waits for the

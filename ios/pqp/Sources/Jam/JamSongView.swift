@@ -20,6 +20,7 @@ struct JamSongView: View {
     @State private var trackToDelete: JamTrack?
     @State private var scrubbing = false
     @State private var editing = false
+    @State private var personAction: JamPersonAction?
     let zoomSpace: Namespace.ID
     let wall: JamWallModel?
 
@@ -64,6 +65,7 @@ struct JamSongView: View {
         ) { track in
             JamAdjustSheet(song: model, track: track)
         }
+        .modifier(JamPersonSheets(action: $personAction, server: model.server))
         .confirmationDialog("Delete this song?", isPresented: $confirmingDeleteSong, titleVisibility: .visible) {
             Button("Delete song", role: .destructive) {
                 Task { if await model.deleteSong() { dismiss() } }
@@ -127,13 +129,18 @@ struct JamSongView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     // The parts people outside sent come FIRST, above the stage.
-                    JamRequestsView(model: model)
+                    JamRequestsView(model: model, onPerson: { personAction = $0 })
                     JamStageView(model: model)
                     header
                     if let progress = model.loading { loadingRow(progress) }
                     if model.downloadFailed { retryRow }
-                    JamStackView(model: model, scrubbing: $scrubbing, onDelete: { trackToDelete = $0 })
-                    JamOtherTakesView(model: model, onDelete: { trackToDelete = $0 })
+                    JamStackView(
+                        model: model, scrubbing: $scrubbing, onDelete: { trackToDelete = $0 },
+                        onPerson: { personAction = $0 }
+                    )
+                    JamOtherTakesView(
+                        model: model, onDelete: { trackToDelete = $0 }, onPerson: { personAction = $0 }
+                    )
                     Color.clear.frame(height: 8)
                 }
                 .padding(.bottom, 12)
@@ -269,6 +276,10 @@ struct JamSongView: View {
                     Button { editing = true } label: {
                         Label("Edit song", systemImage: "pencil")
                     }
+                }
+                if let subject = model.reportSubject {
+                    Divider()
+                    JamPersonMenuItems(subject: subject) { personAction = $0 }
                 }
                 if model.canDeleteSong {
                     Divider()

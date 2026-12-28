@@ -33,6 +33,7 @@ struct JamWallView: View {
     /// The first render staggers its tiles in; after that a tile that arrives
     /// uses the transition instead.
     @State private var hasEntered = false
+    @State private var personAction: JamPersonAction?
     @Namespace private var zoomSpace
     /// The width the mosaic has, to size its cells.
     @State private var contentWidth: CGFloat = UIScreen.main.bounds.width
@@ -78,6 +79,7 @@ struct JamWallView: View {
             )
             .pinnedDarkScreen()
         }
+        .modifier(JamPersonSheets(action: $personAction, server: model.server))
         .sheet(isPresented: $showingNewSong) {
             JamNewSongSheet { draft in
                 // The sheet is closing: the studio opens after it has left.
@@ -333,6 +335,7 @@ struct JamWallView: View {
                     JamSearchRow(song: song, waiting: waitingCounts[song.id] ?? 0)
                 }
                 .buttonStyle(.plain)
+                .contextMenu { personMenu(song) }
                 .accessibilityIdentifier("jam.search.result")
             }
         }
@@ -531,6 +534,8 @@ struct JamWallView: View {
             )
         }
         .buttonStyle(JamTilePressStyle(reduceMotion: reduceMotion))
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Metrics.cornerRadius, style: .continuous))
+        .contextMenu { personMenu(song) }
         .jamMatchedSource(id: song.id, in: zoomSpace, enabled: !reduceMotion)
         .modifier(JamEntrance(index: index, entered: hasEntered, reduceMotion: reduceMotion))
         .transition(reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
@@ -550,6 +555,11 @@ struct JamWallView: View {
             }
         }
         .task { await model.loadMoreIfNeeded(after: song) }
+    }
+
+    /// Long press on somebody else's song. Their own has no menu.
+    private func personMenu(_ song: JamSongSummary) -> some View {
+        JamPersonMenuItems(subject: .song(song, viewerId: session.currentUser?.id)) { personAction = $0 }
     }
 
     /// Whether this phone may start a song here: the flag is on for the server
