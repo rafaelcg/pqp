@@ -150,7 +150,8 @@ which opens `/app/retrospectiva`.
    anywhere else goes on. Swipes, arrow keys, Space, Home, End and Escape work
    too. A tap during a change bends it from where the slides are (`stack.ts`).
 3. A slide with nothing on it is skipped. `recapSlides` in `model.ts` decides.
-   A `short` year gets one screen instead of the story.
+   A `short` year gets one screen instead of the story: the day they joined,
+   their first message of the year in a server, and an invite.
 4. The people slide says that only the viewer sees it. The genre cover carries
    the viewer's own name and no other.
 5. On a 503 it waits and asks again, up to four times. On a 404 it says that
@@ -177,7 +178,9 @@ slide opens it.
    uploaded.
 2. It has the genre, the person's own name and handle, and up to three
    numbers. It never has a friend's name, a server's name or a message.
-   `cardStats` in `model.ts` picks the numbers.
+   `cardStats` in `model.ts` picks the numbers. A small one stays off
+   (`CARD_FLOORS`). With none left the card has the genre's tagline and the
+   day the person joined.
 3. Numbers counted from mid-year keep their date: one line under the row when
    it is true for all of them, else one under each.
 4. A phone opens its own share sheet with the picture only. A text or a link

@@ -8800,6 +8800,7 @@
   "yearRecap.card.eyebrow": "O ano de {name} no pqp",
   "yearRecap.card.since": "desde {month}",
   "yearRecap.card.counted": "tudo isso desde {month}",
+  "yearRecap.card.joined": "no pqp desde {date}",
   "yearRecap.card.calls": "em call",
   "yearRecap.card.screen": "tela compartilhada",
   "yearRecap.card.parties_one": "watch party",
@@ -8810,6 +8811,8 @@
   "yearRecap.card.messages_other": "mensagens",
   "yearRecap.short.title": "Tua fita mal começou",
   "yearRecap.short.joined": "Tu chegou em {date}. Ainda cabe um {next} inteiro aqui.",
+  "yearRecap.short.joinedFirst": "Tu chegou em {date}. Tua primeira mensagem num servidor foi:",
+  "yearRecap.short.first": "Tua primeira mensagem num servidor em {year} foi:",
   "yearRecap.short.body": "Ainda cabe um {next} inteiro aqui.",
   "yearRecap.short.invite": "Chamar a galera"
 }

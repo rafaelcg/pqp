@@ -39,11 +39,12 @@ export const FULL_RECAP: YearRecap = {
     { user: person(2, "Zeca"), messages: 873 },
   ],
   watchParties: {
-    total: 2,
+    total: 3,
     since: "2026-10-13",
     tapes: [
       { title: "Noite de terror", watchedOn: "2026-12-20" },
       { title: null, watchedOn: "2026-11-02" },
+      { title: "Curtas", watchedOn: "2026-10-20" },
     ],
     fullest: { title: "Noite de terror", viewers: 86 },
   },

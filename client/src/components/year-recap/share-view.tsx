@@ -7,7 +7,7 @@ import { useTranslation } from "@/lib/i18n";
 import { downloadImage } from "@/lib/image-actions";
 import { track } from "@/lib/track";
 import { GenreArt, HUES } from "./art";
-import { cardStats, dayParts } from "./model";
+import { cardStats, dayAndMonth, dayParts } from "./model";
 import { CARD_HEIGHT, CARD_WIDTH, drawShareCard, type ShareCard } from "./share-card";
 import { size, useNumbers, type RecapViewer } from "./slides";
 
@@ -21,6 +21,8 @@ function useCard(recap: YearRecap, me: RecapViewer): ShareCard {
     const notes = stats.map((stat) => since(stat.since));
     const agree = notes.every((note) => note === notes[0]);
     const counted = agree ? notes[0] : null;
+    const { joinedOn } = recap.opening;
+    const plain = stats.length === 0;
     return {
       title: t("yearRecap.title", { year: recap.year }),
       eyebrow: t("yearRecap.card.eyebrow", { name: me.displayName }),
@@ -33,7 +35,13 @@ function useCard(recap: YearRecap, me: RecapViewer): ShareCard {
             : t(`yearRecap.card.${stat.kind}`, { count: stat.value }),
         note: !agree && notes[at] ? t("yearRecap.card.since", { month: notes[at] }) : null,
       })),
-      note: counted ? t("yearRecap.card.counted", { month: counted }) : null,
+      tagline: plain ? t(`yearRecap.tagline.${recap.genre.genre}`) : null,
+      note:
+        plain && joinedOn
+          ? t("yearRecap.card.joined", { date: dayAndMonth(joinedOn, locale) })
+          : counted
+            ? t("yearRecap.card.counted", { month: counted })
+            : null,
       address: me.handle ? `pqp.gg/@${me.handle}` : "pqp.gg",
     };
     // `n` and `span` follow `locale`.
@@ -189,7 +197,11 @@ export function ShareView({ recap, me }: { recap: YearRecap; me: RecapViewer }) 
                   card.eyebrow,
                   card.genre,
                   ...card.stats.map(({ value, label }) => `${value} ${label}`),
-                ].join(". ")}
+                  ...(card.tagline === null ? [] : [card.tagline, card.note]),
+                ]
+                  .filter(Boolean)
+                  .map((line) => line!.replace(/\.$/, ""))
+                  .join(". ")}
               />
             )}
           </div>

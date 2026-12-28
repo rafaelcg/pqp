@@ -8873,6 +8873,7 @@
   "yearRecap.card.eyebrow": "El año de {name} en pqp",
   "yearRecap.card.since": "desde {month}",
   "yearRecap.card.counted": "todo desde {month}",
+  "yearRecap.card.joined": "en pqp desde el {date}",
   "yearRecap.card.calls": "en llamadas",
   "yearRecap.card.screen": "compartiendo pantalla",
   "yearRecap.card.parties_one": "watch party",
@@ -8883,6 +8884,8 @@
   "yearRecap.card.messages_other": "mensajes",
   "yearRecap.short.title": "Tu cinta recién empieza",
   "yearRecap.short.joined": "Llegaste el {date}. Todavía cabe un {next} entero aquí.",
+  "yearRecap.short.joinedFirst": "Llegaste el {date}. Tu primer mensaje en un servidor fue:",
+  "yearRecap.short.first": "Tu primer mensaje en un servidor en {year} fue:",
   "yearRecap.short.body": "Todavía cabe un {next} entero aquí.",
   "yearRecap.short.invite": "Invitar a la gente"
 }

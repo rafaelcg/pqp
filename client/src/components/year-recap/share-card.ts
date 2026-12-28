@@ -18,7 +18,9 @@ export interface ShareCard {
   genre: string;
   /** Up to three. `note` says since when, when they do not all agree. */
   stats: { value: string; label: string; note: string | null }[];
-  /** Since when, when one date is true for every number. */
+  /** What is said about the year in the numbers' place, when there are none. */
+  tagline: string | null;
+  /** Since when: every number, when one date is true for all, or the person. */
   note: string | null;
   /** "pqp.gg/@duda" */
   address: string;
@@ -150,6 +152,7 @@ export async function drawShareCard(
     card.title,
     card.eyebrow,
     card.genre,
+    card.tagline,
     card.address,
     card.note,
     ...card.stats.flatMap((stat) => [stat.value, stat.label, stat.note]),
@@ -228,8 +231,12 @@ export async function drawShareCard(
     tracking: -0.03,
   });
 
+  context.fillRect(EDGE, y + 304, INNER, 6);
+  if (card.tagline !== null) {
+    write(card.tagline, EDGE, y + 392, { weight: 700, family: DISPLAY, size: 56, min: 34 });
+    write(card.note ?? "", EDGE, y + 454, { weight: 500, family: TEXT, size: 40, min: 30 });
+  }
   if (card.stats.length > 0) {
-    context.fillRect(EDGE, y + 304, INNER, 6);
     const lines = (scale: number) => {
       const text = (size: number, min: number): Line => ({
         weight: 500,

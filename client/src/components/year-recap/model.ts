@@ -43,7 +43,20 @@ export interface CardStat {
   since: string | null;
 }
 
-/** The three numbers on the card people share: the first three this year has, in this order. */
+/** Less than this is a fine thing to be told, and a sad one to post. Seconds for time. */
+export const CARD_FLOORS: Record<CardStat["kind"], number> = {
+  calls: 5 * 3600,
+  parties: 3,
+  songs: 10,
+  screen: 5 * 3600,
+  messages: 200,
+};
+
+/**
+ * The numbers on the card people share: the first three this year has that are
+ * worth showing off, in this order. None at all is an answer: the card says
+ * something else then.
+ */
 export function cardStats(recap: YearRecap): CardStat[] {
   const { calls, watchParties, music, share, opening } = recap;
   const all: (CardStat | null)[] = [
@@ -55,7 +68,7 @@ export function cardStats(recap: YearRecap): CardStat[] {
       ? null
       : { kind: "messages", value: opening.messages, since: null },
   ];
-  return all.filter((stat): stat is CardStat => stat !== null && stat.value > 0).slice(0, 3);
+  return all.filter((stat): stat is CardStat => stat !== null && stat.value >= CARD_FLOORS[stat.kind]).slice(0, 3);
 }
 
 /** A length of time as one number and its unit: whole hours, or minutes under one hour. Nothing is 0 h. */

@@ -130,6 +130,43 @@ function OpeningSlide({ recap, me, onStart, rewinding }: SlideProps) {
   );
 }
 
+/** What they said, as it looked in the chat. `shown` is the day already on the screen: another one is said here. */
+function FirstMessage({
+  message,
+  me,
+  shown,
+}: {
+  message: NonNullable<YearRecap["opening"]["firstMessage"]>;
+  me: RecapViewer;
+  shown: string | null;
+}) {
+  const { locale } = useTranslation();
+  const wroteOn = recapDayOf(message.sentAt);
+  const otherDay = wroteOn === shown ? null : wroteOn;
+  return (
+    <figure className="yr-bubble">
+      <UserAvatar
+        name={me.displayName}
+        avatarUrl={me.avatarUrl}
+        rounded="full"
+        className="yr-bubble-avatar"
+        fallbackClassName="yr-monogram yr-hue-sun"
+        ownPalette
+      />
+      <div>
+        <figcaption>
+          <strong>{me.displayName}</strong>
+          <span>
+            {otherDay && `${dayAndMonth(otherDay, locale)}, `}
+            {recapClock(message.sentAt, locale)}, #{message.channelName}
+          </span>
+        </figcaption>
+        <blockquote>{customEmojiTokensAsText(message.text)}</blockquote>
+      </div>
+    </figure>
+  );
+}
+
 function DebutSlide({ recap, me }: SlideProps) {
   const { t, locale, n } = useNumbers();
   const { joinedOn, firstMessage, messages } = recap.opening;
@@ -148,8 +185,6 @@ function DebutSlide({ recap, me }: SlideProps) {
       : null;
   const total = messages === null ? null : n(messages);
   const written = t("yearRecap.debut.count", { count: messages ?? 0, year: recap.year });
-  // Written on another day than the one in big letters: say which.
-  const otherDay = wroteOn !== null && wroteOn !== day ? wroteOn : null;
   return (
     <>
       <Eyebrow>{slideName("debut", recap, t)}</Eyebrow>
@@ -175,28 +210,7 @@ function DebutSlide({ recap, me }: SlideProps) {
         )
       )}
       {lead && <p className="yr-body yr-lead">{lead}</p>}
-      {firstMessage && (
-        <figure className="yr-bubble">
-          <UserAvatar
-            name={me.displayName}
-            avatarUrl={me.avatarUrl}
-            rounded="full"
-            className="yr-bubble-avatar"
-            fallbackClassName="yr-monogram yr-hue-sun"
-            ownPalette
-          />
-          <div>
-            <figcaption>
-              <strong>{me.displayName}</strong>
-              <span>
-                {otherDay && `${dayAndMonth(otherDay, locale)}, `}
-                {recapClock(firstMessage.sentAt, locale)}, #{firstMessage.channelName}
-              </span>
-            </figcaption>
-            <blockquote>{customEmojiTokensAsText(firstMessage.text)}</blockquote>
-          </div>
-        </figure>
-      )}
+      {firstMessage && <FirstMessage message={firstMessage} me={me} shown={day} />}
       <div className="yr-gap" />
       {date && total !== null && messages !== null && (
         <p className="yr-tally">
@@ -667,10 +681,12 @@ export function ShortTape({
   onInvite: (() => void) | null;
 }) {
   const { t, locale } = useTranslation();
+  const { joinedOn, firstMessage } = recap.opening;
   const next = recap.year + 1;
+  const date = joinedOn && dayAndMonth(joinedOn, locale);
   return (
     <>
-      <div className="yr-hero yr-hero-short">
+      <div className={firstMessage ? "yr-hero yr-hero-short yr-hero-small" : "yr-hero yr-hero-short"}>
         <Breu mood="curious" className="yr-hero-breu" />
         <div className="yr-hero-tape">
           <Tape name={me.displayName} year={recap.year} wound={0.9} />
@@ -680,14 +696,21 @@ export function ShortTape({
       <h2 className="yr-title" style={size(46)}>
         {t("yearRecap.short.title")}
       </h2>
-      <p className="yr-body yr-soft">
-        {recap.opening.joinedOn
-          ? t("yearRecap.short.joined", {
-              date: dayAndMonth(recap.opening.joinedOn, locale),
-              next,
-            })
-          : t("yearRecap.short.body", { next })}
-      </p>
+      {firstMessage ? (
+        <>
+          <p className="yr-body">
+            {date
+              ? t("yearRecap.short.joinedFirst", { date })
+              : t("yearRecap.short.first", { year: recap.year })}
+          </p>
+          <FirstMessage message={firstMessage} me={me} shown={joinedOn} />
+          <p className="yr-body yr-soft yr-short-next">{t("yearRecap.short.body", { next })}</p>
+        </>
+      ) : (
+        <p className="yr-body yr-soft">
+          {date ? t("yearRecap.short.joined", { date, next }) : t("yearRecap.short.body", { next })}
+        </p>
+      )}
       {onInvite && (
         <button type="button" className="yr-button yr-button-main" onClick={onInvite}>
           {t("yearRecap.short.invite")}

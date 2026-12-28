@@ -387,6 +387,31 @@
   transform: rotate(-3deg);
 }
 
+/* Their first message is on the same screen, so the tape makes room. */
+.yr-hero-small {
+  width: calc(var(--u) * 250);
+  height: calc(var(--u) * 238);
+  margin-top: calc(var(--u) * 24);
+}
+.yr-hero-small .yr-hero-breu {
+  left: calc(var(--u) * 60);
+  width: calc(var(--u) * 130);
+  height: calc(var(--u) * 130);
+}
+.yr-hero-small .yr-hero-tape {
+  top: calc(var(--u) * 86);
+}
+.yr-short-next {
+  margin-top: calc(var(--u) * 18) !important;
+}
+.yr-hero-short ~ .yr-bubble {
+  background: var(--yr-paper);
+  color: var(--yr-ink);
+}
+.yr-hero-short ~ .yr-bubble figcaption span {
+  color: inherit;
+}
+
 /* ---- the debut ---- */
 .yr-date,
 .yr-big {

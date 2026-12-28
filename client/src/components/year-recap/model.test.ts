@@ -154,6 +154,20 @@ describe("the numbers on the card", () => {
     expect(kinds(EMPTY_RECAP)).toEqual([]);
   });
 
+  it("leaves a small number off, and all of them if they all are", () => {
+    const few = {
+      ...FULL_RECAP,
+      calls: { ...FULL_RECAP.calls!, seconds: 4 * HOUR },
+      share: null,
+      watchParties: { ...FULL_RECAP.watchParties!, total: 2 },
+      music: { tracks: 3, since: null },
+      opening: { ...FULL_RECAP.opening, messages: 55 },
+    };
+    expect(cardStats(few)).toEqual([]);
+    const wrote = { ...few, opening: { ...few.opening, messages: 200 } };
+    expect(cardStats(wrote).map((stat) => stat.kind)).toEqual(["messages"]);
+  });
+
   it("never prints a zero", () => {
     const none = { ...FULL_RECAP.watchParties!, total: 0 };
     expect(cardStats({ ...FULL_RECAP, watchParties: none }).map((stat) => stat.kind)).toEqual([

@@ -205,6 +205,20 @@ describe("the card to share", () => {
     await act(async () => button("Share")!.click());
   }
 
+  it("says when they arrived instead of a small number", async () => {
+    fetchYearRecap.mockResolvedValue({
+      ...EMPTY_RECAP,
+      length: "full",
+      opening: { ...FULL_RECAP.opening, messages: 55 },
+    });
+    await openCard();
+    const card = drawShareCard.mock.calls[0]![0];
+    expect(card.stats).toEqual([]);
+    expect(card.tagline).toBe("Short, but worth it.");
+    expect(card.note).toBe("on pqp since August 14");
+    expect(JSON.stringify(card)).not.toContain("55");
+  });
+
   it("carries the viewer's own name and nobody else's", async () => {
     await openCard();
     const card = JSON.stringify(drawShareCard.mock.calls[0]![0]);
@@ -314,6 +328,18 @@ describe("before there is a story", () => {
     expect(onInvite).toHaveBeenCalledTimes(1);
     await open(null);
     expect(button("Invite your friends")).toBeUndefined();
+  });
+
+  it("gives a short tape their first message", async () => {
+    const { firstMessage } = FULL_RECAP.opening;
+    fetchYearRecap.mockResolvedValue({
+      ...EMPTY_RECAP,
+      opening: { joinedOn: "2026-08-14", messages: null, firstMessage },
+    });
+    await open();
+    expect(layer().textContent).toContain("You arrived on August 14");
+    expect(layer().querySelector("blockquote")!.textContent).toBe(firstMessage!.text);
+    expect(layer().textContent).toContain("2027");
   });
 
   it("never takes the layer away between loading and the story", async () => {

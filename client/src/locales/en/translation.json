@@ -8800,6 +8800,7 @@
   "yearRecap.card.eyebrow": "{name}'s year on pqp",
   "yearRecap.card.since": "since {month}",
   "yearRecap.card.counted": "all since {month}",
+  "yearRecap.card.joined": "on pqp since {date}",
   "yearRecap.card.calls": "in calls",
   "yearRecap.card.screen": "sharing a screen",
   "yearRecap.card.parties_one": "watch party",
@@ -8810,6 +8811,8 @@
   "yearRecap.card.messages_other": "messages",
   "yearRecap.short.title": "Your tape has barely started",
   "yearRecap.short.joined": "You arrived on {date}. There's room for a whole {next} on here.",
+  "yearRecap.short.joinedFirst": "You arrived on {date}. Your first message in a server was:",
+  "yearRecap.short.first": "Your first message in a server in {year} was:",
   "yearRecap.short.body": "There's room for a whole {next} on here.",
   "yearRecap.short.invite": "Invite your friends"
 }
