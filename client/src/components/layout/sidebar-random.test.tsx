@@ -244,6 +244,7 @@ function FakeApp({ log }: { log: Call[] }) {
     disconnect: useStableCallback(say("disconnect")),
     mute: useStableCallback(say("mute")),
     kick: useStableCallback(say("kick")),
+    moveTo: useStableCallback(say("moveTo")),
     volume: useStableCallback(say("volume")),
     invite: useStableCallback(say("invite")),
     members: useStableCallback(say("members")),
@@ -307,6 +308,7 @@ function FakeApp({ log }: { log: Call[] }) {
           mixedLayout={mixedLayout}
           onSelectChannel={on.select}
           onJoinVoice={on.join}
+          onMoveVoiceOccupant={on.moveTo}
           onDisconnectVoiceOccupant={on.disconnect}
           onServerMuteOccupant={on.mute}
           onKickOccupant={on.kick}
@@ -383,6 +385,7 @@ beforeEach(() => {
   setAppearancePreference("signal");
   setDraftsAccount(ME);
   model = start();
+  deck = [];
   copies = [mount(false), mount(true)];
 });
 afterEach(() => {
@@ -480,21 +483,53 @@ async function compareMenu(find: Find) {
   return seen[0]!;
 }
 
+/** One button for each server, channel, person in a call and member. */
+const TILES = "[data-rail-item]";
+const ROWS = "[data-channel-id]";
+const SEATS = "[data-voice-occupant]";
+const FACES = "[data-member-sidebar-trigger]";
+const things = (host: HTMLElement, what: string) =>
+  [...host.querySelectorAll<HTMLElement>(what)].map((one) => one.querySelector("button") ?? one);
+
 /**
  * What a person may do shows only in menus, and any other change that redraws
  * the list first would hide that it was stale. So look in all of them.
  */
-async function compareEveryMenu() {
-  const things = [
-    "[data-rail-item] button",
-    "[data-channel-id] button",
-    "[data-voice-occupant]",
-    "[data-member-sidebar-trigger]",
-  ].join();
-  const count = copies[0]!.host.querySelectorAll(things).length;
-  for (let n = 0; n < count; n += 1) {
-    await compareMenu((host) => host.querySelectorAll(things)[n]);
+async function compareMenus(what: string) {
+  const ids = [...copies[0]!.host.querySelectorAll(what)].map(
+    (one) => one.getAttribute(what.slice(1, -1))!,
+  );
+  expect(ids.length, `something to right-click: ${what}`).toBeGreaterThan(0);
+  // By id and not by place: whatever comes first never has "Move up".
+  const seen: Record<string, string[]> = {};
+  for (const [n, who] of ids.entries()) {
+    seen[who] = await compareMenu((host) => things(host, what)[n]);
   }
+  return seen;
+}
+
+/** jsdom has no drag events. React only wants the name and a `dataTransfer`. */
+function drag(target: Element | null | undefined, type: string) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  const dataTransfer = { effectAllowed: "", dropEffect: "", setData() {}, setDragImage() {} };
+  Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+  act(() => target?.dispatchEvent(event));
+  return dataTransfer.dropEffect;
+}
+const inSeat = (host: HTMLElement, who: string) =>
+  host.querySelector(`[data-voice-occupant="${who}"]`);
+
+/** Drag somebody over every channel, changing something on the way. */
+async function dragOver(who: string, meanwhile: () => void) {
+  await both(({ host }) => void drag(inSeat(host, who), "dragstart"));
+  meanwhile();
+  compare("a change during a drag");
+  const allowed: string[][] = [];
+  await both(({ host }) => {
+    allowed.push(things(host, ROWS).map((one) => drag(one, "dragover")));
+  });
+  expect(allowed[0], "where they may be dropped").toEqual(allowed[1]);
+  return allowed[0]!;
 }
 
 /** Right-click the same thing in both copies, compare the menus, then pick the same item. */
@@ -509,6 +544,8 @@ async function pickFromMenu(find: Find, choose: number) {
   });
 }
 
+/** Dealt from a shuffled deck, so that everything happens in every run. */
+let deck: string[] = [];
 async function step(rnd: ReturnType<typeof seeded>): Promise<string> {
   const list = model.channels[model.serverId]!;
   const any = () => rnd.pick(list);
@@ -707,11 +744,25 @@ async function step(rnd: ReturnType<typeof seeded>): Promise<string> {
       const { id: at } = any();
       return pickFromMenu((host) => host.querySelector(`[data-channel-id="${at}"] button`), rnd.int(30));
     },
-    "every menu": compareEveryMenu,
-    "permission, then every menu": async () => {
+    "permission, then a menu": async () => {
       const bit = rnd.pick(Object.keys(model.can) as Array<keyof Model["can"]>);
       set({ can: { ...model.can, [bit]: !model.can[bit] } });
-      await compareEveryMenu();
+      const what = rnd.pick([ROWS, SEATS, FACES]);
+      const n = rnd.int(9);
+      await compareMenu((host) => things(host, what)[n]);
+    },
+    "somebody dragged to a room": async () => {
+      if (seated.length === 0) return;
+      const who = rnd.pick(rnd.pick(seated)[1]).userId;
+      const allowed = await dragOver(who, () => set({ locked: rnd.chance(0.5) ? [room().id] : [] }));
+      // Only where it may land: a refusal shows a hint that goes away on a timer.
+      const at = allowed.indexOf("move");
+      await both(({ host }) => {
+        if (at >= 0) {
+          drag(things(host, ROWS)[at], "drop");
+        }
+        drag(inSeat(host, who), "dragend");
+      });
     },
     // Each of these reaches the real app on its own as well as with the roster.
     "my own call": () => set({ activeVoice: rnd.chance(0.3) ? null : room().id }),
@@ -726,7 +777,10 @@ async function step(rnd: ReturnType<typeof seeded>): Promise<string> {
       return pickFromMenu((host) => host.querySelector(`[data-voice-occupant="${who}"]`), rnd.int(30));
     },
   };
-  const name = rnd.pick(Object.keys(events));
+  if (deck.length === 0) {
+    deck = Object.keys(events);
+  }
+  const name = deck.splice(rnd.int(deck.length), 1)[0]!;
   await events[name]!();
   // After "Move up" the rail focuses the tile that moved. Both copies do, the
   // document has one focus, and a focused tile shows its tooltip.
@@ -734,9 +788,75 @@ async function step(rnd: ReturnType<typeof seeded>): Promise<string> {
   return name;
 }
 
-const SEEDS = Number(process.env.SIDEBAR_SEEDS ?? 4);
-const STEPS = Number(process.env.SIDEBAR_STEPS ?? 120);
+/**
+ * Each thing that shows only in a menu, in a drag, or beside another change,
+ * changed ALONE and looked at at once. Chance rarely does that.
+ */
+async function eachAlone() {
+  const change = (what: string, next: Partial<Model>) => {
+    set(next);
+    compare(what);
+  };
+  const allow = (bit: keyof Model["can"]) =>
+    change(bit, { can: { ...model.can, [bit]: true } });
+  const here = () => model.channels[model.serverId]!;
+  const edit = (what: string, each: (one: Channel) => Channel) =>
+    change(what, { channels: { ...model.channels, [model.serverId]: here().map(each) } });
+  const inMenus = async (what: string, changes: Array<() => void>) => {
+    let before = await compareMenus(what);
+    for (const make of changes) {
+      make();
+      const after = await compareMenus(what);
+      // Without this a menu that never shows the thing would pass for a fresh one.
+      expect(after, "the change shows in a menu").not.toEqual(before);
+      before = after;
+    }
+  };
+
+  change("another channel, nothing unread", { selected: id(102) });
+  change("somebody speaks", { speaking: [`peer-${PEOPLE[1]}`] });
+  await inMenus(SEATS, [
+    () => allow("kick"),
+    () => allow("mute"),
+    () => allow("move"),
+    () =>
+      change("a handle", {
+        members: model.members.map((one) =>
+          one.id === PEOPLE[1] ? { ...one, handle: "bia" } : one,
+        ),
+      }),
+  ]);
+  await inMenus(ROWS, [
+    () => allow("purge"),
+    () => allow("manage"),
+    () =>
+      edit("a category renamed", (one) =>
+        one.type === "category" ? { ...one, name: "Else" } : one,
+      ),
+    // The rows it moves past gain and lose "Move up" and "Move down".
+    () =>
+      edit("a channel to the end", (one) =>
+        one.id === id(101) ? { ...one, position: 103.5 } : one,
+      ),
+  ]);
+  await inMenus(TILES, [
+    () =>
+      change("servers reordered", { servers: [...model.servers.slice(1), model.servers[0]!] }),
+  ]);
+  // May I connect there: asked only while I drag myself.
+  change("me in a room", { occupancy: { [id(104)]: [seat(ME, NAMES[0]!)] } });
+  const open = await dragOver(ME, () => set({ locked: [] }));
+  await both(({ host }) => void drag(inSeat(host, ME), "dragend"));
+  const shut = await dragOver(ME, () => set({ locked: [id(105)] }));
+  await both(({ host }) => void drag(inSeat(host, ME), "dragend"));
+  expect(shut, "a closed room takes nobody").not.toEqual(open);
+}
+
+const SEEDS = Number(process.env.SIDEBAR_SEEDS ?? 2);
+const STEPS = Number(process.env.SIDEBAR_STEPS ?? 100);
 const FIRST = Number(process.env.SIDEBAR_FIRST_SEED ?? 1);
+
+it("what shows only in a menu or a drag is never stale", { timeout: 120_000 }, eachAlone);
 
 describe("whatever happens, in whatever order", () => {
   for (let seed = FIRST; seed < FIRST + SEEDS; seed += 1) {
