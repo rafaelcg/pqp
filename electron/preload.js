@@ -472,6 +472,28 @@ contextBridge.exposeInMainWorld("pqpDesktop", {
     return ipcRenderer.invoke("pqp:linux-share-audio-diagnostics");
   },
 
+  /**
+   * Is the window minimised or hidden right now? The page cannot tell: with
+   * background throttling off it stays "visible". `lib/window-hidden.js`.
+   */
+  getWindowHidden() {
+    return ipcRenderer.invoke("pqp:get-window-hidden");
+  },
+
+  /** The same, as it changes. Returns the unsubscribe. */
+  onWindowHiddenChange(callback) {
+    if (typeof callback !== "function") {
+      return () => {};
+    }
+    const handler = (_event, hidden) => {
+      callback(hidden === true);
+    };
+    ipcRenderer.on("pqp:window-hidden", handler);
+    return () => {
+      ipcRenderer.removeListener("pqp:window-hidden", handler);
+    };
+  },
+
   /** Subscribe to Cmd/Ctrl+Shift+M mute toggle from the app menu. */
   onToggleMute(callback) {
     if (typeof callback !== "function") {

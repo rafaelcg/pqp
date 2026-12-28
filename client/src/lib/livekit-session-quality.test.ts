@@ -283,6 +283,21 @@ class FakeRoom {
   }
 }
 
+/** The desktop shell's window state, driven by hand. */
+const shellWindow = vi.hoisted(() => ({
+  report: (_hidden: boolean) => {},
+  stopped: false,
+}));
+vi.mock("./shell-window-hidden", () => ({
+  watchShellWindowHidden: (onChange: (hidden: boolean) => void) => {
+    shellWindow.report = onChange;
+    shellWindow.stopped = false;
+    return () => {
+      shellWindow.stopped = true;
+    };
+  },
+}));
+
 vi.mock("livekit-client", () => {
   class LocalAudioTrack {
     constructor(public track: unknown) {}
@@ -1830,6 +1845,29 @@ describe("video nobody is drawing", () => {
     doc.setVisibility("visible");
     expect(screen.enabled).toEqual([false, true]);
     expect(camera.enabled).toEqual([false, true]);
+  });
+
+  it("treats a minimised desktop window like a hidden tab", async () => {
+    await watchedSession();
+    const rafa = room().join("rafa");
+    const screen = room().subscribe(rafa, Track.Source.ScreenShare);
+    bindRemoteVideo(video(), peers.find((p) => p.peerId === "rafa")!.screenStream!);
+
+    shellWindow.report(true);
+    vi.advanceTimersByTime(HIDDEN_GRACE_MS);
+    expect(screen.enabled).toEqual([false]);
+    // The page itself still says visible, and says so: the shell's word holds.
+    doc.setVisibility("visible");
+    expect(screen.enabled).toEqual([false]);
+
+    shellWindow.report(false);
+    expect(screen.enabled).toEqual([false, true]);
+  });
+
+  it("stops listening to the shell when the session ends", async () => {
+    const sfu = await watchedSession();
+    await sfu.disconnect();
+    expect(shellWindow.stopped).toBe(true);
   });
 
   it("stops listening to the tab when the session ends", async () => {
