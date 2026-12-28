@@ -357,6 +357,12 @@ const BROKEN: Record<string, (sql: string) => string> = {
     sql.replace(/m\.author_id = (\$\d+)::uuid/, "$1::uuid IS NOT NULL"),
   "any mention counts": (sql) =>
     sql.replace(/mm\.user_id = (\$\d+)::uuid/, "$1::uuid IS NOT NULL"),
+  "the channel filter is dropped": (sql) =>
+    sql.replace(/\(m\.channel_id = (\$\d+)::uuid/, "($1::uuid IS NOT NULL"),
+  "the since filter is dropped": replace("m.created_at >= ", "'infinity'::timestamptz >= "),
+  "the until filter is dropped": replace("m.created_at < (", "'-infinity'::timestamptz < ("),
+  "the link filter is dropped": replace("m.body ~* 'https?://'", "TRUE"),
+  "files include images": replace("a.content_type NOT LIKE 'image/%'", "TRUE"),
   "until includes its own midnight": replace("m.created_at < (", "m.created_at <= ("),
   "images include every file": replace("LIKE 'image/%'", "LIKE '%'"),
 };
