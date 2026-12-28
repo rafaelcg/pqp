@@ -9,6 +9,12 @@ import Observation
 /// phone's alone (they are how a person listens), and never leave it. What
 /// reaches the server is a vote, the in-mix switch (author or moderator) and a
 /// delete. The engine plays `JamMixRules.activeTracks`.
+/// A refused answer, with the part it belongs to: shown on THAT part's row.
+struct JamRequestFailure: Equatable, Sendable {
+    let trackId: String
+    let message: String
+}
+
 @MainActor
 @Observable
 final class JamSongModel {
@@ -91,9 +97,94 @@ final class JamSongModel {
     var viewer: JamSongViewer { state.viewer }
     var viewerId: String? { session?.currentUser?.id }
 
+    /// What a menu may report here: somebody else's song, or their part.
+    var reportSubject: JamReportSubject? { .song(song, viewerId: viewerId) }
+    func reportSubject(for track: JamTrack) -> JamReportSubject? { .part(track, of: song, viewerId: viewerId) }
+
     var active: [JamTrack] { JamMixRules.activeTracks(tracks, auditioning: auditioning) }
     var stack: [JamTrack] { JamMixRules.stack(tracks, auditioning: auditioning) }
-    var otherTakes: [JamTrack] { JamMixRules.otherTakes(tracks, auditioning: auditioning) }
+    /// Competing takes waiting for a vote. A part from outside that waits for the
+    /// starter is a QUESTION, not a take to vote on: it is in `requestTracks`.
+    var otherTakes: [JamTrack] {
+        let waiting = pendingTrackIds
+        let blocked = blockedIds
+        return JamMixRules.otherTakes(tracks, auditioning: auditioning)
+            .filter { !waiting.contains($0.id) && !BlockRules.hides($0, blocked: blocked) }
+    }
+
+    private var blockedIds: Set<String> { session?.blocked.ids ?? [] }
+
+    /// A take the reader was trying out goes back to the mix when its author is
+    /// blocked: its row, with the way to stop it, is gone.
+    func dropBlockedAuditions() {
+        let blocked = blockedIds
+        let gone = tracks.filter { isAuditioned($0) && BlockRules.hides($0, blocked: blocked) }
+        guard !gone.isEmpty else { return }
+        for track in gone { auditioning.removeValue(forKey: track.instrument) }
+        Task { await syncEngine() }
+    }
+
+    // MARK: - Sharing
+
+    /// Where the song stands as a public jam (`GET /api/jam-songs/:id/public`),
+    /// nil until read, when never published, and when the read failed.
+    private(set) var publicationStatus: String?
+
+    /// Only a song a stranger can open is shared with the public message and
+    /// link; every other song keeps the channel permalink it always had.
+    var publicShareLink: URL? {
+        guard session?.jamPublic.enabled == true, JamShare.isShareable(publicationStatus: publicationStatus) else { return nil }
+        return JamShare.publicLink(songId: song.id)
+    }
+
+    /// "falta baixo nessa. Grava a tua parte:", and what the sender has already
+    /// sent that waits for the starter (it is not asked for again).
+    var shareText: String {
+        JamShare.text(
+            song: song,
+            pending: JamShare.pending(tracks: tracks, viewerId: viewerId, isStarter: viewer.isAuthor)
+        )
+    }
+
+    func loadPublication() async {
+        guard let session else { return }
+        publicationStatus = await session.api.jamPublicationStatus(songId: song.id)
+    }
+
+    // MARK: - Parts waiting for the starter
+
+    /// The outside takes of THIS song waiting for this account's answer. The
+    /// inbox is the state (`GET /api/jam-public/inbox`, held by the session), so
+    /// the song reads the same list the wall's marker and the card read.
+    var pendingTrackIds: Set<String> {
+        Set(JamWaiting.tracks(in: session?.jamPublic.inbox ?? [], songId: song.id).map(\.id))
+    }
+
+    /// The waiting parts, as the detail holds them (it carries their media for
+    /// the audition), in the band's order. Empty for anybody but the starter.
+    var requestTracks: [JamTrack] {
+        let waiting = pendingTrackIds
+        let blocked = blockedIds
+        return JamMixRules.ordered(
+            tracks.filter { waiting.contains($0.id) && !$0.inMix && !BlockRules.hides($0, blocked: blocked) }
+        )
+    }
+
+    /// What the song's chips and band name: the tracks that are part of it. A
+    /// waiting part is not a lane, a chip or an instrument until it is accepted.
+    var settledTracks: [JamTrack] {
+        let waiting = pendingTrackIds
+        let blocked = blockedIds
+        return tracks.filter { (!waiting.contains($0.id) || $0.inMix) && !BlockRules.hides($0, blocked: blocked) }
+    }
+
+    /// What the starter's last answer did, said where they gave it.
+    private(set) var answer: JamAnswer?
+    /// The part an answer is in flight for: its two buttons are off.
+    private(set) var requestBusy: String?
+    /// A refused answer, said next to the buttons it came from (never only in the
+    /// song's passing banner).
+    private(set) var requestError: JamRequestFailure?
     var timeline: (originMs: Double, durationMs: Double) { JamMixRules.timeline(of: active) }
     var durationMs: Double { timeline.durationMs }
 
@@ -153,6 +244,12 @@ final class JamSongModel {
 
     var canSetMix: Bool { JamPermissions.canSetMix(viewer) }
     var canDeleteSong: Bool { JamPermissions.canDeleteSong(viewer) }
+    /// The song's author or a moderator, with the flag on for this server.
+    var canEditSong: Bool { JamPermissions.canEditSong(viewer, enabled: config.enabled) }
+    /// A take's own timing and volume are its author's alone.
+    func canAdjust(_ track: JamTrack) -> Bool {
+        JamPermissions.canAdjustTrack(track, viewerId: viewerId, enabled: config.enabled)
+    }
     func canDelete(_ track: JamTrack) -> Bool {
         JamPermissions.canDeleteTrack(track, viewer: viewer, viewerId: viewerId)
     }
@@ -178,6 +275,7 @@ final class JamSongModel {
         await load()
         config = await configAnswer
         guard mine == lifecycle else { return }
+        Task { await loadPublication() }
         await syncEngine()
     }
 
@@ -187,6 +285,15 @@ final class JamSongModel {
         guard started else { return }
         lifecycle += 1
         syncGeneration += 1
+        previewTask?.cancel()
+        previewTask = nil
+        previews = [:]
+        adjustingId = nil
+        // A take that was put on only to be adjusted does not stay on after the screen.
+        if let adjusted = auditionedForAdjust, auditioning[adjusted.instrument] == adjusted.id {
+            auditioning.removeValue(forKey: adjusted.instrument)
+        }
+        auditionedForAdjust = nil
         pauseInternal(keepSession: false)
         ticker?.cancel()
         video.stop()
@@ -242,7 +349,10 @@ final class JamSongModel {
         guard started else { return }
         syncGeneration += 1
         let generation = syncGeneration
-        let wanted = active
+        // What plays is the track as stored, or as the person adjusting it is
+        // hearing it right now (`previews`): a reload while an adjustment is
+        // open must not undo what they are listening to.
+        let wanted = active.map(effective)
         video.load(wanted)
         let missing = wanted.filter { files[$0.id] == nil }
         downloadFailed = false
@@ -273,7 +383,18 @@ final class JamSongModel {
         let wasPlaying = isPlaying
         let songTime = engine.originMs + engine.positionMs
         let hadStems = engine.durationMs > 0
-        let stems = JamMixRules.stems(wanted, files: files)
+        // Read again NOW: while the stems downloaded a person may have moved a
+        // take (a preview), or a frame may have changed the mix. The stems come
+        // from what plays at this moment, not from what played when the sync began.
+        let current = active.map(effective)
+        video.load(current)
+        let stems = JamMixRules.stems(current, files: files)
+        if hadStems, !stems.isEmpty, missing.isEmpty, engine.holds(stems) {
+            // Nothing the engine plays changed (the echo of a change this phone
+            // made itself, a vote that moved a count): the song is not restarted.
+            applyMix()
+            return
+        }
         let failures = engine.load(stems)
         unplayable = Set(failures.keys)
         applyMix()
@@ -285,14 +406,202 @@ final class JamSongModel {
         if wasPlaying { startPlayback(from: engine.positionMs) } else { video.park(atSongMs: engine.originMs + engine.positionMs) }
     }
 
-    private func applyMix() {
-        for track in active {
+    private func applyMix(only id: String? = nil) {
+        for track in active where id == nil || track.id == id {
             engine.setMix(
-                JamEngine.Mix(gain: track.gain, volume: volume(track.id), muted: false),
+                JamEngine.Mix(gain: effective(track).gain, volume: volume(track.id), muted: false),
                 for: track.id
             )
             engine.setAudible(isAudible(track), for: track.id)
         }
+    }
+
+    // MARK: - Adjusting a take
+
+    /// The take being adjusted, while its sheet is open.
+    private(set) var adjustingId: String?
+    /// The take being adjusted, as stored (nil once it is deleted, which closes
+    /// the sheet that is bound to it).
+    var adjustingTrack: JamTrack? { adjustingId.flatMap { id in tracks.first { $0.id == id } } }
+    /// What each adjusted take sounds like right now, before anything is saved.
+    /// Local to this phone, like a mute: only "Save" tells the server.
+    @ObservationIgnored private var previews: [String: JamTrackPlacement] = [:]
+    /// The take was out of the mix, so opening the adjuster put it on to be
+    /// heard (`audition`); closing takes it off again.
+    @ObservationIgnored private var auditionedForAdjust: JamTrack?
+    @ObservationIgnored private var previewTask: Task<Void, Never>?
+    /// How many `jam-song-updated` frames of this song have arrived (see `applySongEdit`).
+    @ObservationIgnored private var songFrameRevision = 0
+    /// How many updates of each take have arrived as frames (see `saveAdjustment`).
+    @ObservationIgnored private var trackRevisions: [String: Int] = [:]
+    @ObservationIgnored private var lastPreviewApply = Date.distantPast
+    /// A preview moved the song in time and has not been heard yet.
+    @ObservationIgnored private var previewPlacementDirty = false
+    /// How often a drag may restart the song: it is rescheduled from the file
+    /// each time, which is cheap, and a finger moves faster than a restart helps.
+    static let previewInterval: TimeInterval = 0.06
+
+    /// The track as the engine should play it: its stored numbers, or the
+    /// preview of an adjustment in progress.
+    func effective(_ track: JamTrack) -> JamTrack {
+        guard let preview = previews[track.id] else { return track }
+        var heard = track
+        heard.offsetMs = preview.offsetMs
+        heard.trimStartMs = preview.trimStartMs
+        heard.trimEndMs = preview.trimEndMs
+        heard.gain = preview.gain
+        return heard
+    }
+
+    /// Open the adjuster on one of this person's takes. A take out of the mix
+    /// is put on, for this phone only, so what they change is what they hear.
+    func beginAdjust(_ track: JamTrack) {
+        guard canAdjust(track) else { return }
+        if !track.inMix, !isAuditioned(track) {
+            auditionedForAdjust = track
+            audition(track)
+        } else {
+            auditionedForAdjust = nil
+        }
+        adjustingId = track.id
+    }
+
+    /// The adjuster closed (saved, or "Back to saved"): what was previewed is
+    /// put back to what is stored, which is a no-op after a save because the
+    /// stored numbers ARE the preview by then.
+    func endAdjust() {
+        guard let id = adjustingId else { return }
+        adjustingId = nil
+        clearPreview(trackId: id)
+        if let track = auditionedForAdjust, isAuditioned(track) { audition(track) }
+        auditionedForAdjust = nil
+    }
+
+    /// Hear these edits at once: the volume now, the placement within a frame
+    /// of the drag (restarting the song at the same moment of the song, with a
+    /// trailing apply so the last position is always heard).
+    func preview(_ track: JamTrack, edits: JamClipEdits) {
+        let next = edits.placed(track)
+        let gainChanged = (previews[track.id]?.gain ?? track.gain) != next.gain
+        let moved = previews[track.id].map { $0.offsetMs != next.offsetMs || $0.trimStartMs != next.trimStartMs || $0.trimEndMs != next.trimEndMs }
+            ?? (next.offsetMs != track.offsetMs || next.trimStartMs != track.trimStartMs || next.trimEndMs != track.trimEndMs)
+        previews[track.id] = next
+        if moved { previewPlacementDirty = true }
+        // A drag of the clip changes no volume: only the edited take's mix is
+        // touched, and only when its gain moved, not every stem on every tick.
+        if gainChanged { applyMix(only: track.id) }
+        if previewPlacementDirty { flushPreviewSoon() }
+    }
+
+    /// Put a take back to its stored numbers in the engine.
+    func clearPreview(trackId: String) {
+        guard previews.removeValue(forKey: trackId) != nil else { return }
+        previewPlacementDirty = true
+        applyMix()
+        applyPreviewPlacement()
+    }
+
+    private func flushPreviewSoon() {
+        let since = Date().timeIntervalSince(lastPreviewApply)
+        if since >= Self.previewInterval {
+            applyPreviewPlacement()
+        } else if previewTask == nil {
+            previewTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Self.previewInterval - since))
+                guard !Task.isCancelled, let self else { return }
+                self.previewTask = nil
+                self.applyPreviewPlacement()
+            }
+        }
+    }
+
+    /// Hand the engine the previewed places and carry on from the same moment
+    /// of the SONG (the earliest heard sample may have moved, which moves the
+    /// number that "the same position" is).
+    private func applyPreviewPlacement() {
+        previewTask?.cancel()
+        previewTask = nil
+        guard started, previewPlacementDirty else { return }
+        previewPlacementDirty = false
+        lastPreviewApply = Date()
+        let wanted = active.map(effective)
+        let stems = JamMixRules.stems(wanted, files: files)
+        guard !stems.isEmpty, !engine.holds(stems) else { return }
+        let wasPlaying = isPlaying
+        let songTime = engine.originMs + engine.positionMs
+        video.load(wanted)
+        engine.place(stems)
+        let target = max(0, min(engine.durationMs, songTime - engine.originMs))
+        if wasPlaying {
+            startPlayback(from: target)
+        } else {
+            try? engine.seek(to: target)
+            video.park(atSongMs: engine.originMs + engine.positionMs)
+        }
+        seekRevision += 1
+    }
+
+    /// Send the edits. The answer is applied to the song the way its frame is,
+    /// idempotent by id, so the lane moves without waiting for the socket; the
+    /// engine already plays the saved numbers (they were the preview), so
+    /// nothing restarts. Throws what the server said.
+    func saveAdjustment(_ track: JamTrack, patch: JamTrackPatchBody) async throws {
+        guard let session else { throw APIError.transport("No session") }
+        let revision = trackRevisions[track.id, default: 0]
+        let answer = try await session.api.updateJamTrack(id: track.id, patch: patch)
+        // A track has no version number, so "is the answer older than the screen"
+        // is read from the screen: if a frame moved this take WHILE the request was
+        // out, and what it moved it to is not this answer's own numbers, a later
+        // change from another session got here first. The answer is then not laid
+        // over it (the frame is what the song holds); the preview is dropped and
+        // the engine follows the stored take.
+        let now = tracks.first { $0.id == track.id }.map(JamStoredTake.init)
+        let superseded = now != nil && trackRevisions[track.id, default: 0] != revision && now != JamStoredTake(answer.track)
+        if !superseded {
+            var next = state
+            next.apply(.trackUpdated(channelId: channel.id, song: answer.song, track: answer.track), auditioned: Set(auditioning.values))
+            state = next
+        }
+        clearPreview(trackId: track.id)
+        await syncEngine()
+    }
+
+    /// Read just before a song write is sent; hand it back to `applySongEdit`.
+    func songWriteRevision() -> Int { songFrameRevision }
+
+    /// Show a song the server answered an edit with (the title, the artist or
+    /// the cover): applied like `jam-song-updated`, which the writer's own
+    /// socket gets too.
+    func applySongEdit(_ song: JamSongSummary, sentAt revision: Int? = nil) {
+        // An answer that left the server before a newer change (another moderator,
+        // whose frame already arrived) is older than what is on screen: it does not
+        // go over it. The bump is the song's `updatedAt`, and two changes can share
+        // one (the clock has a resolution), so on a tie the order is the one this
+        // phone saw: an answer to a request sent BEFORE a song frame arrived
+        // (`sentAt` is `songWriteRevision()` when it was sent) is the older.
+        guard song.updatedAt >= state.song.updatedAt else { return }
+        if song.updatedAt == state.song.updatedAt, let revision, revision != songFrameRevision { return }
+        var next = state
+        next.apply(.songUpdated(channelId: channel.id, song: song))
+        state = next
+    }
+
+    /// The server refused an edit as not this person's to make: what they may
+    /// do on this song is read again, because it was wrong.
+    func refreshPermissions() async {
+        await load()
+    }
+
+    /// `GET /api/jam/config` again: the operator flips the flag per server with no
+    /// deploy, so a song that stays open (or comes back to the foreground) must not
+    /// keep offering what the server now refuses.
+    func refreshConfig() async {
+        guard let session else { return }
+        // A failed read is "do not know", not "off": the answer that hides the
+        // pencil is the server's, never a lost connection's.
+        let query = [URLQueryItem(name: "serverId", value: server.id)]
+        let fresh: JamConfig? = try? await session.api.get("/api/jam/config", query: query)
+        if let fresh, fresh != config { config = fresh }
     }
 
     // MARK: - Transport
@@ -434,6 +743,113 @@ final class JamSongModel {
 
     // MARK: - Server actions
 
+    /// "Ouvir com a banda": the waiting part plays in place of the same
+    /// instrument with the rest of the band, on this phone only, and the song
+    /// starts if it was stopped. Again, and it is the band as it was.
+    func hear(_ request: JamTrack) async {
+        if isAuditioned(request) {
+            auditioning.removeValue(forKey: request.instrument)
+            await syncEngine()
+            return
+        }
+        auditioning[request.instrument] = request.id
+        await syncEngine()
+        if !isPlaying { play() }
+    }
+
+    /// Aceitar: the part goes into the mix (`PATCH inMix: true`), the public sees
+    /// it now, and the sender is told. Undo is offered for a few seconds.
+    func accept(_ request: JamTrack) async {
+        guard let session, requestBusy == nil else { return }
+        requestBusy = request.id
+        requestError = nil
+        defer { requestBusy = nil }
+        do {
+            let reply = try await session.api.updateJamTrack(id: request.id, patch: .init(inMix: true))
+            if auditioning[request.instrument] == request.id { auditioning.removeValue(forKey: request.instrument) }
+            let effect = state.apply(.trackUpdated(channelId: channel.id, song: reply.song, track: reply.track))
+            session.jamPublic.dropInboxTake(trackId: request.id)
+            answer = JamAnswer(kind: .accepted, trackId: request.id, instrument: request.instrument, name: request.authorName)
+            // The part is part of the song now: heard from the next play, with the band.
+            if effect == .reloadStems { await syncEngine() }
+        } catch {
+            if Self.isMissing(error) { await partIsGone(request); return }
+            requestError = JamRequestFailure(trackId: request.id, message: Self.message(for: error))
+            session.jamPublic.waitingMayHaveChanged()
+        }
+    }
+
+    /// Recusar, after the person confirmed: the recording is deleted (the API has
+    /// no way to bring it back) and the sender is told. No undo.
+    func decline(_ request: JamTrack) async {
+        guard let session, requestBusy == nil else { return }
+        requestBusy = request.id
+        requestError = nil
+        defer { requestBusy = nil }
+        do {
+            try await session.api.deleteJamTrack(id: request.id)
+            if auditioning[request.instrument] == request.id { auditioning.removeValue(forKey: request.instrument) }
+            var next = state
+            let effect = next.apply(.trackDeleted(channelId: channel.id, song: state.song, trackId: request.id))
+            state = next
+            files.removeValue(forKey: request.id)
+            session.jamPublic.dropInboxTake(trackId: request.id)
+            answer = JamAnswer(kind: .refused, trackId: request.id, instrument: request.instrument, name: request.authorName)
+            if effect == .reloadStems { await syncEngine() }
+        } catch {
+            if Self.isMissing(error) { await partIsGone(request); return }
+            requestError = JamRequestFailure(trackId: request.id, message: Self.message(for: error))
+            session.jamPublic.waitingMayHaveChanged()
+        }
+    }
+
+    /// Desfazer, after Aceitar: the same take is taken out of the mix again and
+    /// goes back to the queue. The sender's "entrou" item goes with it (the
+    /// server voids it), and the inbox is read again because it is what lists a
+    /// waiting part.
+    func undoAccept(_ previous: JamAnswer) async {
+        guard let session, requestBusy == nil, previous.kind == .accepted else { return }
+        requestBusy = previous.trackId
+        requestError = nil
+        defer { requestBusy = nil }
+        do {
+            let reply = try await session.api.updateJamTrack(id: previous.trackId, patch: .init(inMix: false))
+            let effect = state.apply(.trackUpdated(channelId: channel.id, song: reply.song, track: reply.track))
+            answer = JamAnswer(kind: .undone, trackId: previous.trackId, instrument: previous.instrument, name: previous.name)
+            // Back in the inbox at once, whatever the read that follows does.
+            session.jamPublic.restoreInboxTake(JamPublicInboxItem(songId: song.id, songTitle: song.title, track: reply.track))
+            session.jamPublic.waitingMayHaveChanged()
+            if effect == .reloadStems { await syncEngine() }
+        } catch {
+            if Self.isMissing(error) { await partIsGone(JamTrack(id: previous.trackId, songId: song.id, authorId: "", instrument: previous.instrument)); return }
+            requestError = JamRequestFailure(trackId: previous.trackId, message: Self.message(for: error))
+            // The undo may have committed with its answer lost: ask where things stand.
+            session.jamPublic.waitingMayHaveChanged()
+        }
+    }
+
+    /// A part that no longer exists (a 404 on its answer): said where the block
+    /// was, and the WHOLE song read again so no ghost chip, lane or "other take"
+    /// is left behind.
+    private func partIsGone(_ request: JamTrack) async {
+        guard let session else { return }
+        answer = JamAnswer(kind: .gone, trackId: request.id, instrument: request.instrument, name: request.authorName)
+        if auditioning[request.instrument] == request.id { auditioning.removeValue(forKey: request.instrument) }
+        files.removeValue(forKey: request.id)
+        session.jamPublic.dropInboxTake(trackId: request.id)
+        session.jamPublic.waitingMayHaveChanged()
+        await load()
+        await syncEngine()
+    }
+
+    private static func isMissing(_ error: Error) -> Bool {
+        if case .notFound = error as? APIError { return true }
+        return false
+    }
+
+    func clearAnswer() { answer = nil }
+    func clearRequestError() { requestError = nil }
+
     func vote(_ track: JamTrack) async {
         guard let session, !busyVotes.contains(track.id) else { return }
         busyVotes.insert(track.id)
@@ -513,6 +929,11 @@ final class JamSongModel {
     func apply(_ event: RealtimeEvent) {
         guard case .jam(let frame) = event, frame.channelId == channel.id else { return }
         if isReading { bufferedFrames.append(frame) }
+        // Every update of a take that arrives is counted, so a request in flight can
+        // tell "something changed it meanwhile" even when it changed back (A, B, A).
+        if case .trackUpdated(_, _, let changed) = frame { trackRevisions[changed.id, default: 0] += 1 }
+        if case .songUpdated(_, let changed) = frame, changed.id == song.id { songFrameRevision += 1 }
+        noteWaitingMayHaveChanged(by: frame)
         var next = state
         var effect = next.apply(frame, auditioned: Set(auditioning.values))
         guard next != state else { return }
@@ -536,6 +957,23 @@ final class JamSongModel {
         if state.wasDeleted {
             pause()
             notice = String(localized: "This song was deleted.")
+        }
+    }
+
+    /// A take of this song arrived out of the mix, or left: the inbox (the state
+    /// the requests block reads) is read again, for the starter or a moderator
+    /// only, since nobody else has an inbox.
+    private func noteWaitingMayHaveChanged(by frame: JamFrame) {
+        guard viewer.isAuthor || viewer.canModerate else { return }
+        switch frame {
+        case .trackAdded(_, let changed, let track), .trackUpdated(_, let changed, let track):
+            if changed.id == song.id, !track.inMix || pendingTrackIds.contains(track.id) {
+                session?.jamPublic.waitingMayHaveChanged()
+            }
+        case .trackDeleted(_, let changed, let id):
+            if changed.id == song.id, pendingTrackIds.contains(id) { session?.jamPublic.waitingMayHaveChanged() }
+        default:
+            break
         }
     }
 
@@ -573,8 +1011,9 @@ final class JamSongModel {
         guard force || Date().timeIntervalSince(lastNowPlaying) > 1 else { return }
         lastNowPlaying = Date()
         JamNowPlaying.publish(
-            title: song.title,
-            artist: song.artist ?? song.authorName,
+            // the lock screen draws each in its own field: dropped controls only
+            title: JamBidi.clean(song.title),
+            artist: (song.artist ?? song.authorName).map(JamBidi.clean),
             positionMs: engine.positionMs,
             durationMs: engine.durationMs,
             isPlaying: isPlaying

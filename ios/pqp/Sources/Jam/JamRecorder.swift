@@ -77,6 +77,12 @@ final class JamRecorder {
         band.load(stems)
     }
 
+    /// Whether a band stem is heard in the person's ears while they record. Local
+    /// listening only: the microphone is what is captured.
+    func setBandAudible(_ audible: Bool, for id: String) {
+        band.setAudible(audible, for: id)
+    }
+
     /// Where the band starts on the song: its earliest heard sample. The take is
     /// recorded from here (the web's is song time 0; this one starts at the
     /// first sound, so a part never waits through a silent head), and the
@@ -87,7 +93,13 @@ final class JamRecorder {
 
     // MARK: Start and stop
 
-    func start(countIn: JamCountIn?, rawURL: URL, leadSeconds: Double = 0.25) throws -> Started {
+    /// `onCaptureStart` is told the host time (s) of the take's first captured
+    /// sample, from the tap's own thread, the moment it is known: the camera's
+    /// video starts there.
+    func start(
+        countIn: JamCountIn?, rawURL: URL, leadSeconds: Double = 0.25,
+        onCaptureStart: (@Sendable (Double) -> Void)? = nil
+    ) throws -> Started {
         precondition(!isRunning, "one recorder, one take")
         let engine = band.audioEngine
         let input = engine.inputNode
@@ -95,6 +107,7 @@ final class JamRecorder {
         guard format.sampleRate > 0, format.channelCount > 0 else { throw StartError.noInput }
 
         let sink = JamCaptureSink(fileURL: rawURL, keepInMemory: false)
+        sink.onStart = onCaptureStart
         JamCaptureSink.install(on: input, format: format, into: sink)
         self.sink = sink
 

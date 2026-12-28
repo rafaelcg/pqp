@@ -16,6 +16,7 @@ import {
 import { getPool } from "../db.js";
 import { forumChannelsEnabled } from "../lib/forum-config.js";
 import { HttpError } from "../lib/http.js";
+import { HttpErrorWithDetail } from "../lib/route-results.js";
 import { processRole, runsColdJobs } from "../lib/process-role.js";
 import { channelVisibleSql } from "./users.js";
 import { notifyOutgoingWebhookEnqueued } from "./outgoing-webhook-poller.js";
@@ -167,33 +168,37 @@ async function skipUsersFor(ids: string[]): Promise<
   });
 }
 
+type HookChannel = { id: string; name: string; visible: boolean };
+
+/** The hook's channels that still exist, and whether `viewerId` sees each. */
 async function channelsFor(
   serverId: string,
   ids: string[],
-): Promise<OutgoingWebhook["channels"]> {
+  viewerId: string,
+): Promise<HookChannel[]> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) {
     return [];
   }
-  const result = await getPool().query<{ id: string; name: string }>(
-    `SELECT id, name FROM channels
-      WHERE server_id = $1
-        AND kind = 'server'
-        AND type IN ('text', 'forum')
-        AND id = ANY($2::uuid[])`,
-    [serverId, unique],
+  const result = await getPool().query<HookChannel>(
+    `SELECT c.id, c.name, COALESCE(${channelVisibleSql("$3")}, FALSE) AS visible
+       FROM channels c
+       LEFT JOIN server_members sm
+         ON sm.server_id = c.server_id AND sm.user_id = $3
+      WHERE c.server_id = $1
+        AND c.kind = 'server'
+        AND c.type IN ('text', 'forum')
+        AND c.id = ANY($2::uuid[])`,
+    [serverId, unique, viewerId],
   );
   const byId = new Map(result.rows.map((row) => [row.id, row]));
   return unique.flatMap((id) => {
     const row = byId.get(id);
-    return row ? [{ id: row.id, name: row.name }] : [];
+    return row ? [row] : [];
   });
 }
 
-function channelsNamed(
-  channels: OutgoingWebhook["channels"],
-  ids: string[],
-): OutgoingWebhook["channels"] {
+function channelsNamed(channels: HookChannel[], ids: string[]): HookChannel[] {
   const byId = new Map(channels.map((channel) => [channel.id, channel]));
   return ids.flatMap((id) => {
     const channel = byId.get(id);
@@ -204,15 +209,17 @@ function channelsNamed(
 export async function mapOutgoingWebhook(
   row: OutgoingWebhookRow,
   options: {
+    /** Who this is for: a channel they cannot see is not named. */
+    viewerId: string;
     includeSecret?: boolean;
     /** Already loaded for every hook in a list, so mapping does not query again. */
-    channels?: OutgoingWebhook["channels"];
+    channels?: HookChannel[];
     /**
      * After a create or update has committed, a failed name lookup must not
      * turn that success into an error the client will retry.
      */
     bestEffortChannels?: boolean;
-  } = {},
+  },
 ): Promise<OutgoingWebhook> {
   const skipUserIds = row.skip_user_ids ?? [];
   let channels = options.channels
@@ -220,7 +227,7 @@ export async function mapOutgoingWebhook(
     : undefined;
   if (!channels) {
     try {
-      channels = await channelsFor(row.server_id, row.channel_ids);
+      channels = await channelsFor(row.server_id, row.channel_ids, options.viewerId);
     } catch (error) {
       if (!options.bestEffortChannels) {
         throw error;
@@ -234,7 +241,12 @@ export async function mapOutgoingWebhook(
     name: row.name,
     url: row.url,
     channelIds: row.channel_ids,
-    channels,
+    channels: channels
+      .filter((channel) => channel.visible)
+      .map(({ id, name }) => ({ id, name })),
+    hiddenChannelIds: channels
+      .filter((channel) => !channel.visible)
+      .map((channel) => channel.id),
     skipUserIds,
     skipUsers: await skipUsersFor(skipUserIds),
     secretHint: secretHint(row.signing_secret),
@@ -266,7 +278,8 @@ export type OutgoingWebhookChannelProblem = {
    * `forum_not_visible`: a forum the acting user cannot view (a private one),
    * newly added in this save. `name` is the id then, so a crafted request
    * learns nothing about a channel it cannot see.
-   * `channel_not_visible`: the same rule for a text channel.
+   * `channel_not_visible`: the same rule for every other type, asked before
+   * any reason above that would name the channel.
    */
   reason:
     | "type"
@@ -402,12 +415,7 @@ async function validateTextChannelIds(
   let viewable: Set<string> | null = null;
   const forumsOn = forumChannelsEnabled(serverId);
   const added = result.rows
-    .filter(
-      (row) =>
-        row.kind === "server" &&
-        (row.type === "text" || (row.type === "forum" && forumsOn)) &&
-        !alreadySelected.has(row.id.toLowerCase()),
-    )
+    .filter((row) => !alreadySelected.has(row.id.toLowerCase()))
     .map((row) => row.id);
   if (added.length > 0) {
     const visible = await db.query<{ id: string }>(
@@ -426,39 +434,30 @@ async function validateTextChannelIds(
     if (!row) {
       continue;
     }
+    if (
+      viewable &&
+      !alreadySelected.has(id.toLowerCase()) &&
+      !viewable.has(row.id.toLowerCase())
+    ) {
+      problems.push({
+        id,
+        name: row.id,
+        type: row.type,
+        reason:
+          row.type === "forum" ? "forum_not_visible" : "channel_not_visible",
+      });
+      continue;
+    }
     if (row.kind === "server" && row.type === "text") {
-      if (
-        viewable &&
-        !alreadySelected.has(id.toLowerCase()) &&
-        !viewable.has(row.id.toLowerCase())
-      ) {
-        problems.push({
-          id,
-          name: row.id,
-          type: row.type,
-          reason: "channel_not_visible",
-        });
-        continue;
-      }
       kept.push(row.id);
       continue;
     }
     if (row.kind === "server" && row.type === "forum") {
-      const forumsOn = forumChannelsEnabled(serverId);
       if (alreadySelected.has(id.toLowerCase())) {
         kept.push(row.id);
         continue;
       }
       if (forumsOn) {
-        if (viewable && !viewable.has(row.id.toLowerCase())) {
-          problems.push({
-            id,
-            name: row.id,
-            type: row.type,
-            reason: "forum_not_visible",
-          });
-          continue;
-        }
         kept.push(row.id);
         continue;
       }
@@ -655,6 +654,7 @@ export function statusWithCharacterHook(
 
 export async function listOutgoingWebhooks(
   serverId: string,
+  viewerId: string,
 ): Promise<OutgoingWebhook[]> {
   const result = await getPool().query<OutgoingWebhookRow>(
     `SELECT ${HOOK_COLUMNS} FROM outgoing_webhooks
@@ -665,9 +665,10 @@ export async function listOutgoingWebhooks(
   const channels = await channelsFor(
     serverId,
     result.rows.flatMap((row) => row.channel_ids),
+    viewerId,
   );
   return Promise.all(
-    result.rows.map((row) => mapOutgoingWebhook(row, { channels })),
+    result.rows.map((row) => mapOutgoingWebhook(row, { viewerId, channels })),
   );
 }
 
@@ -733,9 +734,40 @@ export async function createOutgoingWebhook(
     client.release();
   }
   return mapOutgoingWebhook(row!, {
+    viewerId: createdBy,
     includeSecret: true,
     bestEffortChannels: true,
   });
+}
+
+/**
+ * Pointing a hook at a new address decides who reads every channel on it, so
+ * the person doing it has to be able to view all of them, including the ones
+ * somebody else put there. Renaming, or editing the list around a channel one
+ * cannot see, stays open (see `alreadySelected`).
+ */
+async function assertAllChannelsVisible(
+  actorId: string,
+  channelIds: string[],
+  db: Sql,
+): Promise<void> {
+  const hidden = await db.query<{ id: string; type: string }>(
+    `SELECT c.id, c.type FROM channels c
+       LEFT JOIN server_members sm
+         ON sm.server_id = c.server_id AND sm.user_id = $2
+      WHERE c.id = ANY($1::uuid[]) AND NOT COALESCE(${channelVisibleSql("$2")}, FALSE)`,
+    [channelIds, actorId],
+  );
+  if (hidden.rows.length > 0) {
+    throw new OutgoingWebhookChannelsError(
+      hidden.rows.map((row) => ({
+        id: row.id,
+        name: row.id,
+        type: row.type,
+        reason: row.type === "forum" ? "forum_not_visible" : "channel_not_visible",
+      })),
+    );
+  }
 }
 
 export async function updateOutgoingWebhook(
@@ -777,6 +809,9 @@ export async function updateOutgoingWebhook(
             new Set(existing.channel_ids.map((channelId) => channelId.toLowerCase())),
           )
         : existing.channel_ids;
+    if (url !== existing.url) {
+      await assertAllChannelsVisible(actorId, channelIds, client);
+    }
     const skipUserIds =
       body.skipUserIds !== undefined
         ? await validateSkipUserIds(
@@ -800,6 +835,16 @@ export async function updateOutgoingWebhook(
       );
       authName = auth.name;
       authValue = auth.value;
+    }
+    // The stored value was typed in for the old address and is never shown
+    // again, so it does not follow the hook to another one. The whole address
+    // and not only the host: many receivers share a host and differ by path.
+    if (authValue !== null && !body.authHeaderValue && url !== existing.url) {
+      throw new HttpErrorWithDetail(
+        400,
+        "Enter the auth header value again to send it to a different address.",
+        { code: "outgoing_webhook_auth_value" },
+      );
     }
 
     let status = existing.status;
@@ -846,7 +891,7 @@ export async function updateOutgoingWebhook(
     client.release();
   }
   return saved
-    ? mapOutgoingWebhook(saved, { bestEffortChannels: true })
+    ? mapOutgoingWebhook(saved, { viewerId: actorId, bestEffortChannels: true })
     : null;
 }
 
@@ -860,6 +905,7 @@ export async function deleteOutgoingWebhook(id: string): Promise<boolean> {
 
 export async function rotateOutgoingWebhookSecret(
   id: string,
+  actorId: string,
 ): Promise<OutgoingWebhook | null> {
   const existing = await getOutgoingWebhookRow(id);
   if (!existing) {
@@ -878,6 +924,7 @@ export async function rotateOutgoingWebhookSecret(
   );
   return result.rows[0]
     ? mapOutgoingWebhook(result.rows[0], {
+        viewerId: actorId,
         includeSecret: true,
         bestEffortChannels: true,
       })

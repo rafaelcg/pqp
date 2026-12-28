@@ -105,6 +105,7 @@ Superseded by the section above. Kept for the flag history and rollout recipes.
 | `conversations_home` + `conversations_home_phone_tabs` | global | **on** | DM redesign "Conversas" (rail item, WhatsApp-style list, Ctrl/Cmd+K, phone bottom bar) on web, iOS, Android | Already on; watch `conversations` on `/api/admin/metrics` (success metric: senders7d / activeSenders7d) |
 | `nudge` | global | off | "Chamar a atenção" in 1:1 friend DMs (web, iOS, Android) | QA with two accounts on web + both phones |
 | `retro_look` | global | on (kill switch) | "Modo 2005", the hidden MSN-inspired look (`/2005` or Konami code), synced to the account | Nothing; turn off only if it breaks |
+| `pqp_look` | global | off | The new "pqp (novo)" look offered in Aparência (web). Who picked it keeps it with the flag off | Try it with the `pqp:look-preview` key (`docs/THEMING.md` stage 5.6), then flip |
 | `stories` / `stories_friends` | per server / global | off / off | Stories (server, web, iOS, Android) | QA pass on all three clients, QG first. Upload and scanning were only tested against local fakes, so test one real upload on QG |
 | `bau_latest_preview` | global | on | Latest Baú post card in the sidebar and phone channel list | n/a |
 | `bau_custom_cover` | per server | on | Choose a video cover in the Baú composer | n/a |
@@ -648,7 +649,7 @@ unregisters first, while the call can still authenticate, or a shared phone keep
 previous account's DMs.
 
 **Invite links** reuse the shape the web already copies (`/app/invite/<code>`) — universal links
-via `applinks:pqp.gg` and an AASA claiming *only* that path, plus `pqp://invite/<code>` for where
+via `applinks:pqp.gg` and an AASA claiming that path (and, since the song link, a jam song's own), plus `pqp://invite/<code>` for where
 universal links do not fire. A pending invite is stashed in `UserDefaults`, not a property:
 Clerk sign-in can hand off to a web flow and return through a relaunch, which is exactly the
 brand-new-user case the feature exists for. Notification taps and invite links share one parser

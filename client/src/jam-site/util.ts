@@ -86,3 +86,5 @@ export function initials(name: string): string {
   const letters = words.slice(0, 2).map((word) => Array.from(word)[0] ?? "");
   return letters.join("").toUpperCase() || "?";
 }
+
+export { copyText } from "@/lib/jam-clipboard";

@@ -1,0 +1,26 @@
+pqp is a place to hang out with your people — the group chat you'd actually leave open all day.
+
+Make a server, fill it with channels, and share the invite link. Text channels for the chatter, voice channels you drop into with one tap and leave when you're done. No scheduling, no meeting links, no "can everyone hear me?".
+
+WHAT'S IN IT
+
+• Servers and channels — organise a group by topic instead of one endless thread. Open to anyone or invite-only, with roles for the people you trust.
+• Voice channels — tap to join, talk, tap to leave. You can see who's already in a room before you walk in.
+• Video and screen share — show the thing instead of describing it.
+• DMs and group DMs — one to one, or a small huddle without spinning up a whole server.
+• Calls — ring a friend directly, audio or video.
+• Threads — take a tangent somewhere else so the channel stays readable.
+• Reactions and GIFs — the important part, obviously.
+• Attachments — photos, screenshots and files, straight into the conversation.
+• Friends list — add someone once and find them anywhere.
+
+OPEN SOURCE
+
+The whole thing is on GitHub. Read it, fork it, run your own copy on your own server against your own database. The hosted version at pqp.gg is just the copy we run for you.
+
+No ads. No feed. Nothing ranking your friends for you.
+
+You confirm your age when you sign up, and the same account works on the web app.
+
+Web app: https://pqp.gg
+Source: https://github.com/rafaelcg/pqp

@@ -15,7 +15,8 @@ import { openApp } from "./fixtures";
 /**
  * Every section, in nav order: Account (Profile, Connections, Privacy, Your
  * data), App (Voice & Video, Notifications, Appearance & Language, Keyboard),
- * Support (Feedback, Help and contact). The list IS the assertion.
+ * Support (Feedback, Help and contact). The list IS the assertion. Beta is not
+ * in it: the redesign switch is offered only to an unlocked browser.
  */
 const SECTIONS = [
   "Profile",
@@ -192,4 +193,27 @@ test.describe("settings on a phone", () => {
     await page.getByRole("tab", { name: "Profile", exact: true }).click();
     await page.screenshot({ path: "/tmp/settings-mobile.png" });
   });
+});
+
+test("Beta > New look turns the redesign attribute on and off", async ({ page }) => {
+  // `useRedesignOffered`: the same unlock as the `pqp` look.
+  await page.addInitScript(() => localStorage.setItem("pqp:look-preview", "1"));
+  await openApp(page);
+  await openSettings(page);
+  await page.getByRole("tab", { name: "Beta", exact: true }).click();
+  const toggle = page.getByRole("switch", { name: "New look" });
+  const flagged = () =>
+    page.evaluate(() => document.documentElement.hasAttribute("data-redesign"));
+  await expect(toggle).not.toBeChecked();
+  expect(await flagged()).toBe(false);
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  expect(await flagged()).toBe(true);
+  await page.reload();
+  // The boot script paints the choice before the bundle runs.
+  expect(await flagged()).toBe(true);
+  await openSettings(page);
+  await page.getByRole("tab", { name: "Beta", exact: true }).click();
+  await page.getByRole("switch", { name: "New look" }).click();
+  expect(await flagged()).toBe(false);
 });

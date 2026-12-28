@@ -1,20 +1,27 @@
-import type { JamPublicSongForViewer, JamSongSummary, JamTrack } from "@pqp/shared";
-import { Flag, Globe, Heart, Link2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { JamInstrument, JamPublicSongForViewer, JamSongSummary, JamTrack } from "@pqp/shared";
+import { Flag, Globe, Heart, Share2 } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ReportTarget } from "@/components/chat/report-dialog";
 import { ReportDialog } from "@/components/deferred-panels";
 import type { ContextMenuItemDef } from "@/components/ui/context-menu";
 import { useJamPublication } from "@/hooks/use-jam-publication";
+import { useJamPublicOffer } from "@/hooks/use-jam-public-offer";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
 import { fetchPublicSongForViewer, likePublicJam } from "@/lib/jam-public-api";
-import { publicJamShareUrl } from "@/lib/jam-public-links";
+import { jamShareable } from "@/lib/jam-share-link";
+import { jamPendingOf } from "@/lib/jam-share-text";
+import { publicJamViewUrl } from "@/lib/jam-public-links";
 import {
   answerConsent,
   useJamPublicMe,
   useJamPublicWaiting,
 } from "@/lib/jam-public-store";
+import { wasClosedWithItsChannel } from "@/lib/jam-public-closed";
 import { cn } from "@/lib/utils";
+import { isolate } from "@/lib/bidi";
+import { useJamInviteButton, type JamInviteSubject } from "./jam-invite";
 import { JamConsentChoices, useConsentAnswer } from "./jam-public-parts";
+import { JamClosedNote, JamPublishBlock } from "./jam-public-notes";
 import { JamPublicSheet } from "./jam-public-sheet";
 
 /**
@@ -51,12 +58,18 @@ export interface JamPublicPanelPieces {
   overlays: ReactNode;
   /** Report one part of the song. Undefined when this viewer has nothing to report (their own part, a private song). */
   reportTrack: ((trackId: string) => void) | undefined;
-  /** In a public view the share button copies the public address. */
-  copyLink: (() => void) | undefined;
+  /**
+   * Share this song with people outside: a phone's share sheet, or a card with the link and WhatsApp, X and
+   * Telegram. Undefined where the song has no public page a stranger can open (a private channel song, the
+   * flag off): the panel then keeps its chat share.
+   */
+  share: (() => void) | undefined;
   /** The viewer started this song and public jams are on: the song's public state changed (refresh what depends on it). */
   refreshPublication: () => void;
   /** The starter turned on auto-accept: outside parts go in the mix by themselves once the platform's checks clear. */
   autoAccept: boolean;
+  /** A visitor's own take on this public song is sent and not in the mix yet: the song page says so instead of offering to send another. */
+  viewerWaiting: boolean;
 }
 
 export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPieces {
@@ -69,14 +82,9 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
   const state = useJamPublication(song.id, me.enabled && involved);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [report, setReport] = useState<ReportTarget | null>(null);
-  const [copied, setCopied] = useState(false);
-  const copyTimer = useRef<number | null>(null);
-  useEffect(
-    () => () => {
-      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
-    },
-    [],
-  );
+  // Whether this song's channel is one @everyone can see (the server's rule, `channel-offer`): a song in a private
+  // channel is never offered "Publicar no jam.pqp.gg", and what a publish shows of the server starts as it says.
+  const offer = useJamPublicOffer(song.channelId ?? "", me.enabled && isStarter && !publicView && song.channelId !== null, true);
 
   // What a visitor sees of a public jam: its counts, where it came from, whether they liked it.
   const [meta, setMeta] = useState<JamPublicSongForViewer | null>(null);
@@ -124,15 +132,19 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
     }
   }
 
-  const copyLink = useCallback(() => {
-    const url = publicJamShareUrl(song.id);
-    const done = () => {
-      setCopied(true);
-      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
-      copyTimer.current = window.setTimeout(() => setCopied(false), 2600);
-    };
-    void navigator.clipboard?.writeText(url).then(done, () => undefined);
-  }, [song.id]);
+  const inviteSubject: JamInviteSubject = {
+    id: song.id,
+    title: song.title,
+    coverUrl: song.coverUrl,
+    artist: song.artist,
+    joinMode: song.joinMode,
+    wantedInstruments: song.wantedInstruments,
+    instruments: song.instruments,
+    // What this visitor sent that the starter has not put in yet: the same rule the "sent" card
+    // uses, so the two share messages for one person and one song cannot disagree (round 3, N-2).
+    // The same in a public view and in a channel's own song (`jamPendingOf`).
+    pending: jamPendingOf(tracks, viewerId, isStarter) as JamInstrument[],
+  };
 
   // Answers arrive while the song is open: the sheet reads again every time it opens.
   const refreshPublication = state.refresh;
@@ -149,7 +161,12 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
     onAutoAcceptChange?.(autoAccept);
   }, [autoAccept, onAutoAcceptChange]);
   const on = publication !== null && ["live", "review", "hidden"].includes(publication.status);
-  const canPublish = me.enabled && isStarter && me.publishing !== "blocked" && song.channelId !== null;
+  // A stranger can open the public page of a public view and of a channel song that is live; nothing else.
+  const publicShare =
+    me.enabled && (publicView || (publication !== null && jamShareable(publication.status) && song.channelId !== null));
+  const invite = useJamInviteButton(publicShare ? inviteSubject : null);
+  const canPublish =
+    me.enabled && isStarter && me.publishing !== "blocked" && song.channelId !== null && offer?.offered === true;
   const showSheet = me.enabled && isStarter && (canPublish || on);
   const pendingConsent = waiting.consents.some((one) => one.songId === song.id);
   const consent = useConsentAnswer(answerConsent);
@@ -169,8 +186,11 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
         onSelect: () => setSheetOpen(true),
       });
     }
+    if (publicShare && !publicView) {
+      menuItems.push({ id: "share-public", label: t("jam.invite.title"), icon: Share2, onSelect: () => void invite.onPress() });
+    }
     if (publicView) {
-      menuItems.push({ id: "copy-link", label: t("jam.public.menu.copyLink"), icon: Link2, onSelect: copyLink });
+      menuItems.push({ id: "share-public", label: t("jam.invite.share"), icon: Share2, onSelect: () => void invite.onPress() });
       if (!isStarter) {
         menuItems.push({
           id: "report",
@@ -184,6 +204,25 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
 
   // ---- the quiet lines under the title ---------------------------------------
   const lines: ReactNode[] = [];
+  // The way a channel song gets onto the public site, where its starter can see it without opening a menu: what it
+  // does in one line, and the button that opens the same sheet (consent, rights, what becomes public) as the menu entry.
+  const offersPublish =
+    me.enabled &&
+    isStarter &&
+    !publicView &&
+    song.channelId !== null &&
+    me.publishing !== "blocked" &&
+    !on &&
+    publication?.status !== "removed" &&
+    !state.loading &&
+    !state.lookupFailed;
+  if (offersPublish && canPublish) {
+    lines.push(<JamPublishBlock key="publish" onPublish={() => setSheetOpen(true)} />);
+  }
+  // A starter who was away when the channel closed finds out here, durably, until they dismiss it.
+  if (me.enabled && isStarter && !publicView && wasClosedWithItsChannel(publication)) {
+    lines.push(<JamClosedNote key={`closed:${viewerId}:${song.id}`} viewerId={viewerId} songId={song.id} />);
+  }
   if (me.enabled && isStarter && on && publication) {
     // One fact and the way in. Who answered is in the sheet; the outside requests are listed below the stage.
     const bits = [t(`jam.public.status.short.${publication.status}` as MessageKey)];
@@ -212,7 +251,7 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
         data-jam-public-line="consent"
         className="flex flex-col gap-2 rounded-[var(--radius-card)] bg-surface-2 px-3.5 py-3"
       >
-        <p className="text-sm font-semibold leading-snug text-text">{t("jam.public.consent.ask", { title: song.title })}</p>
+        <p className="text-sm font-semibold leading-snug text-text">{t("jam.public.consent.ask", { title: isolate(song.title) })}</p>
         <p className="text-[13px] leading-snug text-text-secondary">{t("jam.public.consent.askHint")}</p>
         <JamConsentChoices busy={consent.busy} onChoose={(choice) => void consent.choose(song.id, choice).then(() => state.refresh())} />
         {consent.error && (
@@ -281,7 +320,7 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
       </p>,
     );
   }
-  if (me.enabled && publicView && (meta || copied)) {
+  if (me.enabled && publicView && meta) {
     const origin = meta?.song.origin ?? null;
     lines.push(
       <p key="meta" data-jam-public-line="meta" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] font-semibold text-text-secondary">
@@ -313,16 +352,11 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
               data-jam-origin=""
               className="rounded-sm underline-offset-2 hover:text-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
-              {t("jam.public.origin", { name: origin.name })}
+              {t("jam.public.origin", { name: isolate(origin.name) })}
             </a>
           ) : (
-            <span data-jam-origin="">{t("jam.public.origin", { name: origin.name })}</span>
+            <span data-jam-origin="">{t("jam.public.origin", { name: isolate(origin.name) })}</span>
           ))}
-        {copied && (
-          <span role="status" data-jam-copied="">
-            {t("jam.public.linkCopied")}
-          </span>
-        )}
       </p>,
     );
   }
@@ -347,10 +381,12 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
           songTitle={song.title}
           originName={originName}
           state={state}
-          publicUrl={publicJamShareUrl(song.id)}
+          publicUrl={publicJamViewUrl(song.id)}
+          showOriginDefault={offer?.showOriginDefault === true}
         />
       )}
       {report && <ReportDialog target={report} onClose={() => setReport(null)} />}
+      {invite.dialog}
     </>
   );
 
@@ -360,8 +396,9 @@ export function useJamPublicPanel(args: UseJamPublicPanelArgs): JamPublicPanelPi
     pendingTakeIds,
     overlays,
     reportTrack,
-    copyLink: publicView && me.enabled ? copyLink : undefined,
+    share: publicView && me.enabled ? () => void invite.onPress() : undefined,
     refreshPublication: () => void state.refresh(),
     autoAccept,
+    viewerWaiting: me.enabled && waitsForStarter,
   };
 }

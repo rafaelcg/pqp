@@ -1,4 +1,6 @@
 import type { PublicJamTrack } from "@pqp/shared";
+import { songBytes, type SongBytes, type StemBytes } from "@/lib/jam/fetch-progress";
+import { holdForScrub } from "@/lib/jam-seek";
 
 /**
  * Playing a public song.
@@ -42,23 +44,7 @@ export function warmJamEngine(): Promise<SessionModule> {
   return sessionPromise;
 }
 
-/**
- * Unlock the audio from inside a click that is about to take somebody to a song
- * and start it (a play button on the home). The engine is one object for the
- * whole page, so the song page picks up the context this made.
- */
-export function unlockAudioInGesture(): boolean {
-  if (sessionModule) {
-    sessionModule.unlockJamAudio();
-    return true;
-  }
-  // The engine's code is not here yet: nothing could be unlocked in this click,
-  // so the caller must not promise a start it cannot make. The song opens paused.
-  void warmJamEngine();
-  return false;
-}
-
-export type PlayerPhase ="idle" | "loading" | "ready" | "error";
+export type PlayerPhase = "idle" | "loading" | "ready" | "error";
 
 export interface PlayerState {
   phase: PlayerPhase;
@@ -67,8 +53,20 @@ export interface PlayerState {
   durationMs: number;
   /** The track heard alone (spotlight), or null for the whole band. */
   solo: string | null;
+  /**
+   * Tracks the listener has silenced in their own ear (never sent anywhere, forgotten with the page). With a
+   * solo, a muted track stays silent and does not count as the solo (the engine's rule, `lib/jam-listen-mix.ts`).
+   */
+  muted: readonly string[];
   /** The stems of the tracks are decoded and the videos can follow the clock. */
   stemsReady: boolean;
+  /**
+   * What has been downloaded of the stems while they load, from the responses'
+   * `Content-Length`; null outside a load (and before the first byte). `total`
+   * is 0 when no stem has said its size, and `exact` is false while a stem's
+   * size is a guess.
+   */
+  bytes: SongBytes | null;
 }
 
 type Engine = Awaited<ReturnType<SessionModule["getJamEngine"]>>;
@@ -92,6 +90,13 @@ export interface PublicPlayer {
   seek(ms: number): void;
   /** Hear one track alone, or the band again. */
   setSolo(trackId: string | null): void;
+  /** Silence one track in the listener's ear, or hear it again. */
+  toggleMute(trackId: string): void;
+  /**
+   * Hold the sound while somebody drags a seek: playing pauses, and the returned function lets it go, playing
+   * on from where the drag ended. A no-op before the stems are ready.
+   */
+  hold(): () => void;
   /** Keep a muted video on a track's clock. Only works once the stems are ready. */
   attachVideo(trackId: string, element: HTMLVideoElement): () => void;
   /** Let go: pause and drop the stems. */
@@ -107,6 +112,9 @@ export interface PlayerOptions {
   refreshTracks?: () => Promise<readonly PublicJamTrack[] | null>;
 }
 
+/** This page only LISTENS: a stem may come from the Opus copy (falling back to the FLAC per stem). */
+const LISTEN = { listen: true } as const;
+
 export function createPublicPlayer(options: PlayerOptions): PublicPlayer {
   let tracks = options.tracks;
   let state: PlayerState = {
@@ -114,7 +122,9 @@ export function createPublicPlayer(options: PlayerOptions): PublicPlayer {
     playing: false,
     durationMs: options.durationMs,
     solo: null,
+    muted: [],
     stemsReady: false,
+    bytes: null,
   };
   const listeners = new Set<() => void>();
   let engine: Engine | null = null;
@@ -180,11 +190,24 @@ export function createPublicPlayer(options: PlayerOptions): PublicPlayer {
     });
   }
 
+  /** The listener's mix onto every stem: one place, so a solo, a mute and a late load all agree. */
+  function applyMix() {
+    if (!engine || !state.stemsReady) return;
+    for (const track of tracks) {
+      const solo = state.solo === track.id;
+      // solo wins over that lane's own mute while it is on; the mute comes back when it ends (lib/jam-listen-mix.ts)
+      engine.player.updateStem(track.id, { solo, muted: state.muted.includes(track.id) && !solo });
+    }
+  }
+
   function stemTracks() {
     return tracks.map((track) => ({
       id: track.id,
       inMix: true,
       audioUrl: track.audioUrl,
+      // The Opus listening copy, when the server offers one (runtime flag
+      // jam_audio_copy): this player only listens, so it asks for it.
+      audioSources: track.audioSources,
       offsetMs: track.offsetMs,
       trimStartMs: track.trimStartMs,
       trimEndMs: track.trimEndMs,
@@ -192,13 +215,36 @@ export function createPublicPlayer(options: PlayerOptions): PublicPlayer {
     }));
   }
 
+  /**
+   * Fold the per-stem byte counts into the state, at most every 120 ms (a chunk
+   * arrives far more often than a number can be read) and always when a stem's
+   * size first becomes known or the load is over.
+   */
+  function trackBytes() {
+    const stems = new Map<string, StemBytes>();
+    let last = 0;
+    return {
+      report(trackId: string, loaded: number, total: number | null) {
+        const first = !stems.has(trackId) || stems.get(trackId)!.total !== total;
+        stems.set(trackId, { loaded, total });
+        const now = performance.now();
+        if (disposed || (!first && now - last < 120)) return;
+        last = now;
+        set({ bytes: songBytes([...stems.values()], tracks.length) });
+      },
+    };
+  }
+
   async function load(session: SessionModule): Promise<Engine | null> {
     const next = await session.getJamEngine();
     if (disposed) return null;
+    // The engine is one object for the whole page: whatever an earlier song left running is not this song's sound.
+    if (next.player.state !== "stopped") next.player.stop();
     engine = next;
-    set({ phase: "loading" });
+    set({ phase: "loading", bytes: null });
     let wanted = stemTracks();
-    await session.syncJamStems(next, wanted);
+    const progress = trackBytes();
+    await session.syncJamStems(next, wanted, undefined, progress.report, LISTEN);
     if (disposed) return null;
     let missing = wanted.filter((track) => !next.player.stem(track.id));
     if (missing.length > 0 && options.refreshTracks) {
@@ -207,23 +253,25 @@ export function createPublicPlayer(options: PlayerOptions): PublicPlayer {
       if (fresh && !disposed) {
         tracks = fresh;
         wanted = stemTracks();
-        await session.syncJamStems(next, wanted);
+        await session.syncJamStems(next, wanted, undefined, progress.report, LISTEN);
         missing = wanted.filter((track) => !next.player.stem(track.id));
       }
     }
     if (disposed) return null;
     if (missing.length > 0) {
-      set({ phase: "error" });
+      set({ phase: "error", bytes: null });
       return null;
     }
     follow(next);
-    // A part chosen before the stems were here is heard alone from the first note.
-    if (state.solo) {
-      for (const track of tracks) {
-        next.player.updateStem(track.id, { solo: track.id === state.solo });
-      }
+    // A place chosen while they loaded goes to the engine before anything shows "ready": the bar would
+    // otherwise read the engine's 0 for the moment between the load and the first play.
+    if (parked > 0) {
+      next.player.seek(parked);
+      parked = 0;
     }
-    set({ phase: "ready", stemsReady: true, durationMs: next.player.durationMs || state.durationMs });
+    set({ phase: "ready", stemsReady: true, bytes: null, durationMs: next.player.durationMs || state.durationMs });
+    // A part chosen or muted before the stems were here is heard that way from the first note.
+    applyMix();
     return next;
   }
 
@@ -246,6 +294,7 @@ export function createPublicPlayer(options: PlayerOptions): PublicPlayer {
       // A seek made before the stems were loaded is where the first play starts.
       const from = parked > 0 && active.player.state === "stopped" ? parked : undefined;
       parked = 0;
+      // (a place chosen while the stems loaded was applied by `load`; this is for one chosen after, before the press)
       await active.player.play(from);
       if (!firstPlayed) {
         firstPlayed = true;
@@ -292,12 +341,16 @@ export function createPublicPlayer(options: PlayerOptions): PublicPlayer {
       emit();
     },
     setSolo(trackId) {
-      if (engine && state.stemsReady) {
-        for (const track of tracks) {
-          engine.player.updateStem(track.id, { solo: trackId !== null && track.id === trackId });
-        }
-      }
       set({ solo: trackId });
+      applyMix();
+    },
+    toggleMute(trackId) {
+      const muted = state.muted.includes(trackId) ? state.muted.filter((id) => id !== trackId) : [...state.muted, trackId];
+      set({ muted });
+      applyMix();
+    },
+    hold() {
+      return engine && state.stemsReady ? holdForScrub(engine.player) : () => undefined;
     },
     attachVideo(trackId, element) {
       if (!engine || !state.stemsReady) {

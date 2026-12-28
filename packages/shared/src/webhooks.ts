@@ -77,6 +77,25 @@ export function cleanWebhookPayload(value: unknown): unknown {
   return value;
 }
 
+/** Discord's own answer to a webhook with nothing to show, and its code. */
+export const WEBHOOK_EMPTY_MESSAGE =
+  "Cannot send an empty message: send content, or an embed with a title, description, field or footer";
+export const WEBHOOK_EMPTY_MESSAGE_CODE = 50006;
+
+/**
+ * Whether an embed draws anything. `{}` or one that only carries a url, color
+ * or timestamp is a blank card, and a message made of nothing else is not a
+ * message (on a forum it used to be answered as a missing `thread_name`).
+ */
+function webhookEmbedHasSomethingToShow(embed: WebhookEmbed): boolean {
+  return (
+    Boolean(embed.title?.trim()) ||
+    Boolean(embed.description?.trim()) ||
+    (embed.fields?.length ?? 0) > 0 ||
+    Boolean(embed.footer?.text.trim())
+  );
+}
+
 /**
  * The execute body, in Discord's own wire format — deliberately snake_case
  * and deliberately not reshaped to this codebase's usual camelCase, because
@@ -102,8 +121,9 @@ const executeWebhookObjectSchema = z
     applied_tags: z.array(z.union([z.string(), z.number()])).nullish(),
   })
   .refine(
-    (body) => Boolean(body.content?.trim()) || (body.embeds?.length ?? 0) > 0,
-    { message: "A webhook message needs content or at least one embed" },
+    (body) =>
+      Boolean(body.content?.trim()) || (body.embeds ?? []).some(webhookEmbedHasSomethingToShow),
+    { message: WEBHOOK_EMPTY_MESSAGE },
   );
 export const executeWebhookSchema = z.preprocess(
   cleanWebhookPayload,

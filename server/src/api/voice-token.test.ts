@@ -11,6 +11,9 @@ import {
   it,
   vi,
 } from "vitest";
+import type { WebSocket } from "ws";
+import { Permission } from "@pqp/shared";
+import type { DbUser } from "../db.js";
 
 /**
  * `POST /api/voice/token` on an instance whose peer map is empty.
@@ -51,14 +54,18 @@ const { handleApi, resetApiRateLimits } = await import("./index.js");
 const { getPool, initDb, closePool } = await import("../db.js");
 const { upsertUser } = await import("../services/users.js");
 const {
+  handleVoiceMessage,
   pinRoomTransportLocallyForTests,
+  removeVoicePeerBySocket,
   resetVoicePeers,
   resetVoiceRoomTransports,
 } = await import(
   "../ws/voice.js"
 );
+const { setAuthenticatedSocket } = await import("../ws/sockets.js");
 const { mintVoiceResumeToken } = await import("../ws/voice-resume-token.js");
-const { claimVoiceRoomTransport, pinVoiceRoom } = await import(
+const { keepUnsavedRetirement, saveRetirements } = await import("../voice/retired-peers.js");
+const { claimVoiceRoomTransport, pinVoiceRoom, retireVoicePeerId } = await import(
   "../voice/registry.js"
 );
 
@@ -212,6 +219,238 @@ describeDb("POST /api/voice/token with an empty peer map", () => {
       resumeToken: tokenFor(member.id, peerId, randomUUID()),
     });
     expect(elsewhere.status).toBe(403);
+  });
+
+  describe("asks what the join asks, at the time of the request", () => {
+    async function ask(as: { id: string; clerk_id: string }, peerId = randomUUID()) {
+      return call(as, "POST", "/api/voice/token", {
+        voiceChannelId,
+        peerId,
+        resumeToken: tokenFor(as.id, peerId),
+      });
+    }
+
+    async function serverId(): Promise<string> {
+      const row = await getPool().query<{ server_id: string }>(
+        `SELECT server_id FROM channels WHERE id = $1`,
+        [voiceChannelId],
+      );
+      return row.rows[0]!.server_id;
+    }
+
+    it("a time-out issued since the join", async () => {
+      expect((await ask(member)).status).toBe(200);
+      const issued = await call(
+        owner,
+        "POST",
+        `/api/servers/${await serverId()}/timeouts`,
+        { userId: member.id, minutes: 60 },
+      );
+      expect(issued.status).toBeLessThan(300);
+      expect((await ask(member)).status).toBe(403);
+      expect((await ask(other)).status).toBe(200);
+    });
+
+    it("CONNECT taken away since the join", async () => {
+      await getPool().query(
+        `INSERT INTO channel_overwrites (channel_id, target_type, target_id, allow, deny)
+         VALUES ($1, 'member', $2, 0, $3)`,
+        [voiceChannelId, member.id, Permission.CONNECT.toString()],
+      );
+      expect((await ask(member)).status).toBe(403);
+      expect((await ask(other)).status).toBe(200);
+    });
+
+    it("a seat that was given up", async () => {
+      process.env.VOICE_REGISTRY = "postgres";
+      await pinVoiceRoom(voiceChannelId, "livekit");
+      const peerId = randomUUID();
+      expect((await ask(member, peerId)).status).toBe(200);
+      await retireVoicePeerId(peerId);
+      expect((await ask(member, peerId)).status).toBe(403);
+      expect((await ask(member)).status).toBe(200);
+    });
+
+    it("a seat that was retired from afar and written back is still held", async () => {
+      process.env.VOICE_REGISTRY = "postgres";
+      await pinVoiceRoom(voiceChannelId, "livekit");
+      const peerId = randomUUID();
+      await retireVoicePeerId(peerId);
+      await getPool().query(
+        `INSERT INTO voice_peers (peer_id, channel_id, user_id, instance_id, display_name)
+         VALUES ($1, $2, $3, $4, 'Member')`,
+        [peerId, voiceChannelId, member.id, randomUUID()],
+      );
+      expect((await ask(member, peerId)).status).toBe(200);
+    });
+  });
+
+  describe.each([undefined, "postgres"])("a call from join to hangup (registry %s)", (registry) => {
+    function socket() {
+      const frames: Array<Record<string, unknown>> = [];
+      const ws = {
+        readyState: 1,
+        send: (payload: string) => frames.push(JSON.parse(payload)),
+        on: () => {},
+      } as unknown as WebSocket;
+      return { ws, welcome: () => frames.find((f) => f.type === "welcome") as Seat };
+    }
+    type Seat = { peerId: string; resumeToken: string; resumed?: boolean };
+
+    async function join(ws: WebSocket, seat?: Seat) {
+      const user = member as unknown as DbUser;
+      setAuthenticatedSocket(ws, user);
+      await handleVoiceMessage(
+        { socket: ws, user },
+        {
+          type: "join-voice-room",
+          voiceChannelId,
+          resume: true,
+          transports: ["mesh", "livekit"],
+          ...(seat ? { resumePeerId: seat.peerId, resumeToken: seat.resumeToken } : {}),
+        },
+      );
+    }
+
+    // Android sends the resume token; the web and iOS send the peer id alone.
+    // The token first: it waits for the room's row writes, so after a hangup
+    // the second read is of a settled table.
+    async function mint(seat: Seat) {
+      const body = { voiceChannelId, peerId: seat.peerId };
+      const both = [
+        await call(member, "POST", "/api/voice/token", {
+          ...body,
+          resumeToken: seat.resumeToken,
+        }),
+        await call(member, "POST", "/api/voice/token", body),
+      ];
+      return both.map((answer) => answer.status);
+    }
+
+    it("mints at the join, on a refresh, after a resume and after a restart, not after a hangup", async () => {
+      if (registry) {
+        process.env.VOICE_REGISTRY = registry;
+      }
+      const first = socket();
+      await join(first.ws);
+      const seat = first.welcome();
+      expect(await mint(seat)).toEqual([200, 200]);
+      expect(await mint(seat)).toEqual([200, 200]);
+
+      // The socket drops and comes back.
+      removeVoicePeerBySocket(first.ws);
+      expect(await mint(seat)).toEqual([200, 200]);
+      const second = socket();
+      await join(second.ws, seat);
+      expect(second.welcome()).toMatchObject({ peerId: seat.peerId, resumed: true });
+      expect(await mint(second.welcome())).toEqual([200, 200]);
+
+      // The process restarts with the call up.
+      resetVoicePeers();
+      resetVoiceRoomTransports();
+      const third = socket();
+      await join(third.ws, second.welcome());
+      expect(third.welcome()).toMatchObject({ peerId: seat.peerId, resumed: true });
+      expect(await mint(third.welcome())).toEqual([200, 200]);
+
+      await handleVoiceMessage(
+        { socket: third.ws, user: member as unknown as DbUser },
+        { type: "leave-voice-room" },
+      );
+      expect(await mint(third.welcome())).toEqual([403, 403]);
+
+      // Still given up after another restart, which is all a hangup leaves.
+      for (let i = 0; i < 50; i += 1) {
+        const row = await getPool().query(
+          `SELECT 1 FROM voice_retired_peers WHERE peer_id = $1`,
+          [seat.peerId],
+        );
+        if (row.rowCount) {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      resetVoicePeers();
+      expect(await mint(third.welcome())).toEqual([403, 403]);
+
+      // Joining again is a new seat.
+      const fourth = socket();
+      await join(fourth.ws);
+      expect(fourth.welcome().peerId).not.toBe(seat.peerId);
+      expect(await mint(fourth.welcome())).toEqual([200, 200]);
+    });
+  });
+
+  it.each([undefined, "postgres"])(
+    "a hangup during a database blip is still given up after a restart (registry %s)",
+    async (registry) => {
+      if (registry) {
+        process.env.VOICE_REGISTRY = registry;
+      }
+      await pinVoiceRoom(voiceChannelId, "livekit");
+      const peerId = randomUUID();
+      const mint = async () =>
+        (
+          await call(member, "POST", "/api/voice/token", {
+            voiceChannelId,
+            peerId,
+            resumeToken: tokenFor(member.id, peerId),
+          })
+        ).status;
+      expect(await mint()).toBe(200);
+      const real = getPool().query.bind(getPool()) as (...args: unknown[]) => unknown;
+      const query = vi.spyOn(getPool(), "query").mockImplementation(((...args: unknown[]) =>
+        String(args[0]).includes("INSERT INTO voice_retired_peers")
+          ? Promise.reject(new Error("down"))
+          : real(...args)) as never);
+      try {
+        await retireVoicePeerId(peerId);
+        await saveRetirements();
+      } finally {
+        query.mockRestore();
+      }
+      // Not written yet, and this process knows it all the same.
+      expect(await mint()).toBe(403);
+      await saveRetirements();
+      resetVoicePeers();
+      expect(await mint()).toBe(403);
+    },
+  );
+
+  it("a seat given up again during a blip counts from the last time", async () => {
+    const peerId = randomUUID();
+    await getPool().query(
+      `INSERT INTO voice_retired_peers (peer_id, retired_at) VALUES ($1, NOW() - INTERVAL '1 day')`,
+      [peerId],
+    );
+    const now = Date.now();
+    keepUnsavedRetirement(peerId, now - 60_000);
+    keepUnsavedRetirement(peerId, now);
+    await saveRetirements();
+    const { rows } = await getPool().query<{ at: string }>(
+      `SELECT EXTRACT(EPOCH FROM retired_at) * 1000 AS at FROM voice_retired_peers WHERE peer_id = $1`,
+      [peerId],
+    );
+    expect(Number(rows[0]!.at)).toBeCloseTo(now, 0);
+  });
+
+  it("reads the member's permissions once", async () => {
+    const peerId = randomUUID();
+    const query = vi.spyOn(getPool(), "query");
+    try {
+      const minted = await call(member, "POST", "/api/voice/token", {
+        voiceChannelId,
+        peerId,
+        resumeToken: tokenFor(member.id, peerId),
+      });
+      expect(minted.status).toBe(200);
+      const reads = query.mock.calls.filter(([sql]) =>
+        /FROM channel_overwrites/.test(typeof sql === "string" ? sql : ""),
+      );
+      expect(reads).toHaveLength(1);
+    } finally {
+      query.mockRestore();
+    }
   });
 
   it("falls back to the registry row when the flag is on", async () => {

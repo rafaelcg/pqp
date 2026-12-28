@@ -6,10 +6,14 @@ import { detectLocale } from "@/lib/locale";
 import type { JamInstrumentName } from "@/lib/jam-intent";
 import { noteJamPlay } from "./api";
 import { mainHref } from "./attribution";
+import { ShareMenu, shareFromButton } from "./share-menu";
 import { useAsk } from "./auth-sheet";
 import { useHead } from "./head";
 import { SongCover } from "./art";
+import { SongInboxNotice } from "./inbox-ui";
+import { takesParts } from "./featured";
 import { asInstrument, type Instrument } from "./instruments";
+import { usePauseWhenCovered } from "./cover";
 import { createPublicPlayer, warmJamEngine, type PublicPlayer } from "./player";
 import { Link, mainOrigin, useJamRoute } from "./router";
 import { jamCanonicalUrl, jamPath } from "./route";
@@ -19,6 +23,7 @@ import { SongStage } from "./song-stage";
 import { SongTransport } from "./song-transport";
 import { button, Skeleton } from "./ui";
 import { useJamSong } from "./use-jam-data";
+import { usePlayerMuted } from "./use-player";
 import { ago, compactCount, clock, cn, initials, listOf, instrumentName, personLabel } from "./util";
 
 /** The song page: the mosaic, one play button, the lanes, where it was born. */
@@ -75,9 +80,6 @@ function OriginCard({ origin }: { origin: NonNullable<PublicJamSongDetail["song"
 function Loaded(props: { detail: PublicJamSongDetail; refresh: () => Promise<PublicJamSongDetail | null>; fromApp: boolean; appRecord: boolean }) {
   const { detail, refresh } = props;
   const [player, setPlayer] = useState<PublicPlayer | null>(null);
-  // Read once, at the first render: the effect below runs twice under strict mode, and the
-  // first run clears the marker so a reload does not start the song again.
-  const [autoplay] = useState(() => (window.history.state as { autoplay?: boolean } | null)?.autoplay === true);
   useEffect(() => {
     const made = createPublicPlayer({
       tracks: detail.tracks,
@@ -87,11 +89,7 @@ function Loaded(props: { detail: PublicJamSongDetail; refresh: () => Promise<Pub
     });
     setPlayer(made);
     void warmJamEngine();
-    // The home's play button sent us here to start it.
-    if (autoplay) {
-      window.history.replaceState(null, "");
-      made.toggle();
-    }
+    // Opening a song never starts it: only this page's own play button does.
     return () => {
       made.dispose();
       setPlayer(null);
@@ -111,8 +109,10 @@ function Ready({ detail, fromApp, appRecord, player }: { detail: PublicJamSongDe
   const locale = detectLocale();
   const ask = useAsk();
   const [spot, setSpot] = useState<number | null>(null);
-  const [shared, setShared] = useState<string | null>(null);
-
+  const muted = usePlayerMuted(player);
+  const [shareOpen, setShareOpen] = useState(false);
+  // The account sheet (and any other) covers the song: it pauses under it instead of playing at a person who is reading.
+  usePauseWhenCovered(player);
 
   const lastSpot = useRef<number | null>(null);
   const select = useCallback(
@@ -144,6 +144,8 @@ function Ready({ detail, fromApp, appRecord, player }: { detail: PublicJamSongDe
     return () => window.removeEventListener("keydown", onKey);
   }, [spot, select]);
 
+  // A closed song takes no part from a visitor: no record button, no dashed tile (`needs` is empty there).
+  const takes = takesParts(song);
   const needs = useMemo(() => song.needs.map(asInstrument), [song.needs]);
   const need: Instrument | null = needs[0] ?? null;
   const record = useCallback(
@@ -152,25 +154,20 @@ function Ready({ detail, fromApp, appRecord, player }: { detail: PublicJamSongDe
     [ask, song.id, need],
   );
 
+  const shareSong = useMemo(
+    () => ({ id: song.id, title: song.title, joinMode: song.joinMode, needs: song.needs }),
+    [song.id, song.title, song.joinMode, song.needs],
+  );
   const share = async () => {
-    const url = `${window.location.origin}${jamPath(mount, { kind: "song", songId: song.id })}`;
-    const who = song.startedBy.handle ? `@${song.startedBy.handle}` : personLabel(song.startedBy);
-    try {
-      if (typeof navigator.share === "function") {
-        await navigator.share({ title: song.title, text: jt("share.text", { title: song.title, who }), url });
-        return;
-      }
-    } catch (error) {
-      // The sheet was dismissed: nothing to say. Anything else falls to the copy.
-      if (error instanceof DOMException && error.name === "AbortError") return;
+    if (shareOpen) {
+      setShareOpen(false);
+      return;
     }
-    try {
-      await navigator.clipboard.writeText(url);
-      setShared(jt("share.copied"));
-    } catch {
-      setShared(url);
+    // A phone: the system's share sheet, with the message prepared from what the song is missing.
+    // Anywhere else (or when the sheet cannot open), a small card with the link, copy, WhatsApp, X and Telegram.
+    if ((await shareFromButton(shareSong, locale)) === "open") {
+      setShareOpen(true);
     }
-    window.setTimeout(() => setShared(null), 3500);
   };
 
   useHead({
@@ -188,16 +185,17 @@ function Ready({ detail, fromApp, appRecord, player }: { detail: PublicJamSongDe
     <div className={cn(CONTAINER, "pt-6 sm:pt-8")} data-jam-song={song.id}>
       <Link
         href={jamPath(mount, { kind: "home" })}
-        className="inline-flex h-10 items-center gap-2 rounded-full pr-3 text-[15px] font-bold text-text-secondary outline-none hover:text-text focus-visible:ring-2 focus-visible:ring-focus-ring sm:hidden"
+        className="inline-flex h-11 items-center gap-2 rounded-full pr-3 text-[15px] font-bold text-text-secondary outline-none hover:text-text focus-visible:ring-2 focus-visible:ring-focus-ring sm:hidden"
       >
         <ArrowLeft className="h-[18px] w-[18px]" aria-hidden />
         {jt("song.back")}
       </Link>
 
       {fromApp && <FromAppNotice body={appRecord ? jt("fromApp.record") : jt("fromApp.body")} />}
+      <SongInboxNotice songId={song.id} />
 
       <div className="mt-4 flex items-center gap-4 sm:gap-5">
-        <SongCover title={song.title} coverUrl={song.coverUrl} className="h-16 w-16 sm:h-24 sm:w-24" />
+        <SongCover song={song} className="h-16 w-16 sm:h-24 sm:w-24" />
         <div className="min-w-0 flex-1">
         {song.origin && (
           <p className="flex items-center gap-2 text-[15px] font-bold text-text-secondary" data-jam-origin-line="">
@@ -229,35 +227,65 @@ function Ready({ detail, fromApp, appRecord, player }: { detail: PublicJamSongDe
         </p>
         </div>
       </div>
+      {/* "Everyone records a part on top of the others" is an invitation; on a song that takes no part the line under the stage says it is complete, and the two together contradicted each other */}
+      {takes && (
+        <p className="mt-4 text-balance text-[15px] font-semibold leading-6 text-text" data-jam-tagline="">
+          {jt("song.tagline")}
+        </p>
+      )}
 
-      <div className="mt-6" data-jam-stagewrap="">
+      {/* The bar (play, share, record) comes first and the tall stage after it: with the stage first the
+          play button sat below the first screen and the record button was cut off (round 2, m6). */}
+      <div className="mt-6 flex flex-col" data-jam-stagewrap="">
+        <div className="order-2">
         <SongStage
           tracks={tracks}
-          need={need}
+          needs={needs}
           player={player}
           spot={spot}
           onSpot={select}
           onRecord={(instrument) => record(instrument)}
           label={jt("stage.label")}
         />
+        </div>
         <SongTransport
           player={player}
           likes={song.likes}
-          need={need}
+          needs={needs}
           onLike={() => ask({ kind: "like", songId: song.id })}
           onShare={() => void share()}
-          onRecord={() => record(need)}
-          shared={shared}
+          onRecord={takes ? record : null}
+          className="order-1 mb-5"
+          shareSlot={shareOpen ? <ShareMenu song={shareSong} locale={locale} onClose={() => setShareOpen(false)} /> : null}
         />
+        {!takes && (
+          <div
+            className="order-4 mt-4 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[var(--radius-panel)] border border-border bg-surface-1 p-3 pl-4"
+            data-jam-closed=""
+          >
+            <p className="min-w-0 flex-1 basis-48 text-[15px] font-semibold leading-5">{jt("song.closed.line")}</p>
+            <button
+              type="button"
+              onClick={() => ask({ kind: "start" })}
+              data-jam-closed-start=""
+              className={button("secondary", "md", "max-sm:w-full")}
+            >
+              {jt("song.closed.cta")}
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className="mt-12 grid gap-10 lg:grid-cols-[minmax(0,1fr)_21rem] lg:gap-14">
+      <div className="mt-12 grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(0,1fr)_21rem] lg:gap-14">
         <SongLanes
           tracks={tracks}
           needs={needs}
           durationMs={duration}
           player={player}
           spot={spot}
+          muted={muted}
+          onMute={(trackId) => player.toggleMute(trackId)}
+          onSolo={(index) => select(spot === index ? null : index)}
           onReport={(trackId) => ask({ kind: "reportPart", songId: song.id, trackId })}
           onCopyright={(trackId) => ask({ kind: "copyrightPart", songId: song.id, trackId })}
         />
@@ -270,12 +298,14 @@ function Ready({ detail, fromApp, appRecord, player }: { detail: PublicJamSongDe
               <OriginCard origin={song.origin} />
             </section>
           )}
-          <section>
-            <h2 className="text-sm font-bold text-text-secondary">{jt("how.title")}</h2>
-            <p className="mt-2 text-[15px] leading-6 text-text-secondary" data-jam-auto-accept={song.autoAcceptOutside ? "on" : undefined}>
-              {song.autoAcceptOutside ? jt("how.auto") : jt("how.body", { who })}
-            </p>
-          </section>
+          {takes && (
+            <section>
+              <h2 className="text-sm font-bold text-text-secondary">{jt("how.title")}</h2>
+              <p className="mt-2 text-[15px] leading-6 text-text-secondary" data-jam-auto-accept={song.autoAcceptOutside ? "on" : undefined}>
+                {song.autoAcceptOutside ? jt("how.auto") : jt("how.body", { who })}
+              </p>
+            </section>
+          )}
           <div className="flex flex-wrap gap-1 border-t border-border pt-3">
             <button
               type="button"

@@ -1,6 +1,6 @@
 {
   "name": "@pqp/electron",
-  "version": "0.2.11",
+  "version": "0.2.15",
   "private": true,
   "license": "AGPL-3.0-only",
   "description": "Desktop shell for pqp",
@@ -28,7 +28,7 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
-    "i18next": "^26.4.0",
+    "i18next": "^27.2.3",
     "uiohook-napi": "^1.5.5"
   },
   "devDependencies": {
@@ -164,6 +164,12 @@
       ],
       "maintainer": "pqp <pqp@users.noreply.github.com>",
       "executableName": "pqp"
+    },
+    "deb": {
+      "fpm": [
+        "-d",
+        "pulseaudio-utils"
+      ]
     },
     "nsis": {
       "oneClick": false,

@@ -23,11 +23,11 @@ import type { LegalDocument } from "./document";
 export const termsPtBr: LegalDocument = {
   locale: "pt-BR",
   path: "/terms",
-  title: "Termos de Uso — pqp",
+  title: "Termos de Uso · pqp",
   description:
     "Termos de uso do serviço hospedado pqp.gg: o que o pqp é de verdade, quem pode usar (18+), uso aceitável, moderação, denúncias e remoção de conteúdo.",
   heading: "Termos de Uso",
-  updated: "5 de novembro de 2026",
+  updated: "27 de dezembro de 2026",
   sections: [
     {
       id: "intro",
@@ -469,7 +469,7 @@ export const termsPtBr: LegalDocument = {
     },
     {
       id: "voice",
-      sourceRev: "6e4ce0a9",
+      sourceRev: "4bb336ee",
       heading: "Voz e mídia",
       body: (
         <p>
@@ -482,7 +482,8 @@ export const termsPtBr: LegalDocument = {
           chamada num servidor pode passar do caminho direto para o repassado
           enquanto está acontecendo. Uma
           watch party é diferente. É uma transmissão que a gente leva ao
-          público e grava, e a gravação fica guardada por 30 dias. Quais salas
+          público e grava, e a gravação é apagada depois de algumas horas, a não
+          ser que seja mantida, e aí fica 30 dias. Quais salas
           são quais, e o que esse repasse e essa gravação significam para os
           seus dados, está na{" "}
           <Link to="/privacy">Política de Privacidade</Link>. A fila de música

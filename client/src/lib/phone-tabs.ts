@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { BELOW_MD_QUERY } from "@/lib/breakpoints";
 
 /**
  * CONVERSAS ON A PHONE (`conversations_home_phone_tabs`): the bottom bar
@@ -45,14 +46,50 @@ export function storePhoneTab(tab: PhoneTab): void {
 export function landingPhoneTab({
   stored,
   arrivedForPerson,
+  firstSteps = false,
 }: {
   stored: PhoneTab | null;
   arrivedForPerson: boolean;
+  /**
+   * The redesign, for somebody in no server who has not put the first-run
+   * checklist away: it stands on Conversas, and Servidores has nothing yet.
+   */
+  firstSteps?: boolean;
 }): PhoneTab {
-  if (arrivedForPerson) {
+  if (arrivedForPerson || firstSteps) {
     return "conversas";
   }
   return stored ?? "servidores";
+}
+
+/**
+ * The window went from wide to phone width with the app already running.
+ *
+ * What was on screen stays on screen, so nothing opens over a conversation or
+ * a call: the tab is only told where the person is. It used to count as the
+ * phone's first landing, which opens the tab's list, over the call.
+ * `keep` is a phone that was turned sideways and back with nothing changed:
+ * its tab and its list are as they were left.
+ */
+export function phoneTabAfterNarrowing({
+  left,
+  now,
+  onServer,
+  conversationOpen,
+}: {
+  /** What was on screen when the phone width was left; null if it never was. */
+  left: string | null;
+  now: string;
+  onServer: boolean;
+  conversationOpen: boolean;
+}): { kind: "keep" } | { kind: "stay"; tab: PhoneTab } | { kind: "list" } {
+  if (left !== null && left === now) {
+    return { kind: "keep" };
+  }
+  if (onServer) {
+    return { kind: "stay", tab: "servidores" };
+  }
+  return conversationOpen ? { kind: "stay", tab: "conversas" } : { kind: "list" };
 }
 
 /** Was this page opened for a person: an `?add=` link or a conversation link? */
@@ -68,7 +105,7 @@ export function arrivedForPerson(location: { pathname: string; search: string })
 }
 
 /** Tailwind's `md`: below it is the phone layout. Must match the `md:` utilities. */
-export const PHONE_QUERY = "(max-width: 47.999rem)";
+export const PHONE_QUERY = BELOW_MD_QUERY;
 
 function phoneQuery(): MediaQueryList | null {
   try {

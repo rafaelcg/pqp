@@ -42,6 +42,10 @@ export const ArrowLeftIcon = make([
   ["path", {"d":"M19 12H5"}],
 ]);
 
+export const CheckIcon = make([
+  ["path", {"d":"M20 6 9 17l-5-5"}],
+]);
+
 export const CopyrightIcon = make([
   ["circle", {"cx":"12","cy":"12","r":"10"}],
   ["path", {"d":"M14.83 14.83a4 4 0 1 1 0-5.66"}],
@@ -158,3 +162,8 @@ export const XIcon = make([
   ["path", {"d":"m6 6 12 12"}],
 ]);
 
+
+export const UserIcon = make([
+  ["path", {"d":"M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"}],
+  ["circle", {"cx":"12","cy":"7","r":"4"}],
+]);

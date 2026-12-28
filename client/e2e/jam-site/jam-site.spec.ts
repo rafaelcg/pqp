@@ -22,6 +22,8 @@ async function shot(page: Page, name: string): Promise<void> {
 const SONG_A = "0b8f2c1e-4d5a-4e6f-8a7b-1c2d3e4f5a6b";
 const SONG_B = "7a1d3b2c-9e8f-4a5b-8c6d-0e1f2a3b4c5d";
 const SONG_C = "5c4b3a29-1807-4f6e-9d5c-3b2a19087f6e";
+const SONG_D = "3d4c5b6a-7e8f-4a9b-8c0d-2e3f4a5b6c7d";
+const SONG_E = "9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a";
 
 const person = (name: string, handle: string | null = null) => ({ name, handle, avatarUrl: null });
 
@@ -30,7 +32,8 @@ function song(id: string, title: string, parts: Array<[string, string]>, needs: 
     id,
     title,
     artist: null,
-    coverUrl: null,
+    // A cover is part of what earns the hero (`pickFeatured`); `song(..., { coverUrl: null })` is the coverless one.
+    coverUrl: "/e2e-media/cover.png",
     durationMs: 6000,
     previewPeaks: [0.2, 0.6, 0.3, 0.9, 0.4, 0.7, 0.2, 0.5, 0.8, 0.3, 0.6, 0.4],
     parts: parts.map(([instrument, name]) => ({ instrument, person: person(name), hasVideo: false })),
@@ -49,6 +52,10 @@ function song(id: string, title: string, parts: Array<[string, string]>, needs: 
 const A = song(SONG_A, "Minuano", [["drums", "Leco"], ["guitar", "Tchelo"]], ["bass"], { likes: 48 });
 const B = song(SONG_B, "Riff solto", [["guitar", "Duda"]], ["vocals"]);
 const C = song(SONG_C, "Duo pronto", [["keys", "Gui"], ["bass", "Nanda"]], []);
+/** A song that takes no part from a visitor: only its starter adds. */
+const D = song(SONG_D, "Gravada e fechada", [["drums", "Leco"], ["guitar", "Tchelo"]], [], { joinMode: "closed" });
+/** A song that asks for more than one instrument (round 3, n-8). */
+const E = song(SONG_E, "Pede duas", [["guitar", "Tchelo"]], ["drums", "vocals", "keys"], { joinMode: "wanted" });
 
 function track(id: string, instrument: string, name: string, offsetMs = 0) {
   return {
@@ -69,6 +76,9 @@ function track(id: string, instrument: string, name: string, offsetMs = 0) {
     videoSources: [],
   };
 }
+
+/** A 2x2 PNG: a cover that loads without a media server. */
+const COVER_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVR4nGP4z8Dwn4GB4T8DAwMDAA0KAgHqk9E0AAAAAElFTkSuQmCC", "base64");
 
 const WAV = (() => {
   const sr = 44100;
@@ -110,21 +120,22 @@ interface Calls {
 
 async function mockApi(
   page: Page,
-  options: { enabled?: boolean; songs?: object[]; page2?: object[]; featuredDelayMs?: number } = {},
+  options: { enabled?: boolean; teaser?: boolean; songs?: object[]; page2?: object[]; featuredDelayMs?: number } = {},
 ): Promise<Calls> {
   const calls: Calls = { list: [], detail: [], media: [], plays: [], config: 0 };
   const enabled = options.enabled ?? true;
   const songs = options.songs ?? [A, B, C];
   await page.route("**/api/public/jams/config", async (route) => {
     calls.config += 1;
-    await route.fulfill({ json: { enabled } });
+    // `teaser` is sent only when a test says so: the config of an API that predates it has no such field.
+    await route.fulfill({ json: options.teaser === undefined ? { enabled } : { enabled, teaser: options.teaser } });
   });
   await page.route("**/api/public/jams?**", async (route) => {
     const url = new URL(route.request().url());
     calls.list.push(url);
     // The hero's read (`useFeatured`, six of Em alta) can be held back, so the grid's
     // own first page lands before it, which is the order a slow network can pick.
-    if (options.featuredDelayMs && url.searchParams.get("limit") === "6") {
+    if (options.featuredDelayMs && url.searchParams.get("limit") === "12") {
       await new Promise((resolve) => setTimeout(resolve, options.featuredDelayMs));
     }
     if (url.searchParams.get("cursor") === "c2") {
@@ -135,7 +146,7 @@ async function mockApi(
   await page.route(/\/api\/public\/jams\/[0-9a-f-]{36}$/, async (route: Route) => {
     const id = route.request().url().split("/").pop()!;
     calls.detail.push(id);
-    const found = [A, B, C].find((candidate) => candidate.id === id);
+    const found = [A, B, C, D, E].find((candidate) => candidate.id === id);
     if (!found) return route.fulfill({ status: 404, json: { error: "not found" } });
     const tracks = found.parts.map((part, index) => track(`${id.slice(0, 8)}-t${index}`, part.instrument, part.person.name, index * 500));
     return route.fulfill({
@@ -145,6 +156,9 @@ async function mockApi(
   await page.route(/\/api\/public\/jams\/[0-9a-f-]{36}\/play$/, async (route) => {
     calls.plays.push(route.request().url());
     await route.fulfill({ status: 204 });
+  });
+  await page.route("**/e2e-media/cover.png", async (route) => {
+    await route.fulfill({ body: COVER_PNG, contentType: "image/png", headers: { "access-control-allow-origin": "*" } });
   });
   await page.route("**/e2e-media/*.wav", async (route) => {
     calls.media.push(route.request().url());
@@ -315,9 +329,9 @@ test.describe("a song", () => {
     expect(shadow).not.toBe("none");
   });
 
-  test("the play button on the home opens the song and starts it", async ({ page }) => {
-    await mockApi(page);
-    // The engine's code is fetched when the page is idle; wait for it so the click can unlock the audio.
+  test("a play button on the home opens the song PAUSED: opening never starts sound", async ({ page }) => {
+    const calls = await mockApi(page);
+    // The engine's code is fetched when the page is idle; wait for it, so the audio could have been unlocked.
     const warmed = page.waitForResponse((response) => /jam-session/.test(response.url()), { timeout: 20_000 });
     await page.goto("/jam");
     await expect(page.locator("[data-jam-card]")).toHaveCount(2);
@@ -326,7 +340,60 @@ test.describe("a song", () => {
     await page.waitForTimeout(1000);
     await page.locator(`[data-jam-card] [data-jam-play="${SONG_B}"]`).click();
     await expect(page).toHaveURL(new RegExp(`/jam/m/${SONG_B}$`));
+    await expect(page.locator("[data-jam-toggle]")).toHaveAttribute("data-playing", "false");
+    await page.waitForTimeout(1200);
+    await expect(page.locator("[data-jam-toggle]")).toHaveAttribute("data-playing", "false");
+    await expect(page.locator("[data-jam-time]")).toContainText("0:00");
+    expect(calls.plays).toEqual([]);
+    expect(calls.media).toEqual([]);
+  });
+
+  test("play song A, then open song B from the home, a link, or Back: B is paused at 0:00 and no play is counted for it", async ({ page }) => {
+    const calls = await mockApi(page);
+    await page.goto("/jam");
+    await expect(page.locator("[data-jam-card]")).toHaveCount(2);
+    // The hero is A. Open it and press its play: this is a person starting a song.
+    await page.locator(`[data-jam-hero="${SONG_A}"] [data-jam-play]`).click();
+    await expect(page).toHaveURL(new RegExp(`/jam/m/${SONG_A}$`));
+    const toggle = page.locator("[data-jam-toggle]");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("data-playing", "true", { timeout: 15_000 });
+    await expect.poll(() => calls.plays.filter((url) => url.includes(SONG_A)).length).toBe(1);
+
+    const assertPausedAtZero = async (id: string, counted = 0) => {
+      await expect(page).toHaveURL(new RegExp(`/jam/m/${id}$`));
+      await expect(page.locator("[data-jam-toggle]")).toHaveAttribute("data-playing", "false");
+      await page.waitForTimeout(1200);
+      await expect(page.locator("[data-jam-toggle]")).toHaveAttribute("data-playing", "false");
+      await expect(page.locator("[data-jam-time]")).toContainText("0:00");
+      expect(calls.plays.filter((url) => url.includes(id)).length).toBe(counted);
+    };
+
+    // 1. back to the home, the round play button on another card
+    await page.goBack();
+    await expect(page.locator("[data-jam-card]").first()).toBeVisible();
+    await page.locator(`[data-jam-card] [data-jam-play="${SONG_B}"]`).click();
+    await assertPausedAtZero(SONG_B);
+
+    // 2. the same song's title link from the home
+    await page.goBack();
+    await expect(page.locator("[data-jam-card]").first()).toBeVisible();
+    await page.locator(`[data-jam-card="${SONG_B}"] h3 a`).click();
+    await assertPausedAtZero(SONG_B);
+
+    // 3. the song that WAS heard, opened again from the hero's "open" link: paused, and not counted again
+    await page.goBack();
+    await expect(page.locator(`[data-jam-hero="${SONG_A}"]`)).toBeVisible();
+    await page.locator(`[data-jam-hero="${SONG_A}"] a:not([data-jam-play])`).first().click();
+    await assertPausedAtZero(SONG_A, 1);
+
+    // 4. pressing B's own play is what starts it, and counts one play
+    await page.goBack();
+    await page.locator(`[data-jam-card="${SONG_B}"] h3 a`).click();
+    await assertPausedAtZero(SONG_B);
+    await page.locator("[data-jam-toggle]").click();
     await expect(page.locator("[data-jam-toggle]")).toHaveAttribute("data-playing", "true", { timeout: 15_000 });
+    await expect.poll(() => calls.plays.filter((url) => url.includes(SONG_B)).length).toBe(1);
   });
 
   test("lays out one to nine parts as a mosaic that covers its box", async ({ page }) => {
@@ -607,6 +674,427 @@ test.describe("what needs an account", () => {
   });
 });
 
+/**
+ * N4 of the launch user test, round 2: after signing up the public site still
+ * treated the person as signed out. The app leaves a hint (`lib/jam-signed-in.ts`)
+ * and the site reads it; these set it the three ways it can arrive.
+ */
+test.describe("a visitor the app says is signed in", () => {
+  const signedIn = (name: string | null) => ({
+    key: "pqp:jam-signed-in",
+    raw: JSON.stringify({ value: name ? `1.${encodeURIComponent(name)}` : "1", at: Date.now() }),
+  });
+
+  async function appRoute(page: Page) {
+    await page.route("**/app?*", (route) => route.fulfill({ body: "<html><body>app</body></html>", contentType: "text/html" }));
+    await page.route("**/app", (route) => route.fulfill({ body: "<html><body>app</body></html>", contentType: "text/html" }));
+  }
+
+  test("sees their name, not Entrar, and record goes straight to the app with no sheet", async ({ page }) => {
+    await mockApi(page);
+    await appRoute(page);
+    const hint = signedIn("Rafa");
+    await page.addInitScript(({ key, raw }) => localStorage.setItem(key, raw), hint);
+    await page.goto(`/jam/m/${SONG_A}`);
+    // The chip is the door to "Tuas músicas" in the app; the name is on its title (round 3, N-3).
+    await expect(page.locator("[data-jam-account]")).toContainText("Tuas músicas");
+    await expect(page.locator("[data-jam-account]")).toHaveAttribute("title", "Rafa · Tuas músicas");
+    await expect(page.locator("[data-jam-account]")).toHaveAttribute("href", /\/app\?jam=mine/);
+    await expect(page.locator("[data-jam-signin]")).toHaveCount(0);
+    await page.locator("[data-jam-record]").click();
+    await page.waitForURL(/\/app\?/);
+    expect(await page.locator("dialog[open]").count()).toBe(0);
+    const url = new URL(page.url());
+    expect(url.searchParams.get("jam")).toBe(SONG_A);
+    expect(url.searchParams.get("record")).toBe("1");
+    expect(url.searchParams.get("instrument")).toBe("bass");
+  });
+
+  test("on a phone the door to the songs has a word beside the initial, and the header still fits (problem 7)", async ({ page }) => {
+    await mockApi(page);
+    await appRoute(page);
+    const hint = signedIn("Rafa");
+    await page.addInitScript(({ key, raw }) => localStorage.setItem(key, raw), hint);
+    for (const width of [390, 360]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/jam");
+      await expect(page.locator("[data-jam-account]")).toBeVisible();
+      // the accessible name never depended on the picture
+      await expect(page.locator("[data-jam-account]")).toHaveAttribute("aria-label", "Tuas músicas");
+      await expect(page.locator("[data-jam-account-short]")).toBeVisible();
+      await expect(page.locator("[data-jam-account-short]")).toHaveText("Músicas");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      // nothing in the header is cut off by the right edge
+      const right = await page.locator("header button").last().evaluate((node) => node.getBoundingClientRect().right);
+      expect(right).toBeLessThanOrEqual(width);
+      const label = await page.locator("[data-jam-account-short]").evaluate((node) => ({ clipped: node.scrollWidth > node.clientWidth }));
+      expect(label.clipped).toBe(false);
+    }
+    // below 360 px the word steps aside for the note, which the link's own name still labels
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto("/jam");
+    await expect(page.locator("[data-jam-account-short]")).toBeHidden();
+    await expect(page.locator("[data-jam-account]")).toHaveAttribute("aria-label", "Tuas músicas");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  });
+
+  test("start, like and report go straight on as well", async ({ page }) => {
+    await mockApi(page);
+    await appRoute(page);
+    const hint = signedIn("Rafa");
+    await page.addInitScript(({ key, raw }) => localStorage.setItem(key, raw), hint);
+    await page.goto(`/jam/m/${SONG_A}`);
+    await page.locator("[data-jam-like]").click();
+    await page.waitForURL(/\/app\?/);
+    expect(new URL(page.url()).searchParams.get("act")).toBe("like");
+    await page.goBack();
+    await page.locator("[data-jam-start]").click();
+    await page.waitForURL(/\/app\?/);
+    expect(new URL(page.url()).searchParams.get("jam")).toBe("new");
+  });
+
+  test("the app's own link (?signed=1) is enough: remembered for the visit, off the address, no wall", async ({ page }) => {
+    await mockApi(page);
+    await appRoute(page);
+    await page.goto(`/jam?signed=1&ref=clip`);
+    await expect(page.locator("[data-jam-account]")).toBeVisible();
+    expect(new URL(page.url()).searchParams.has("signed")).toBe(false);
+    expect(new URL(page.url()).searchParams.get("ref")).toBe("clip");
+    // the visit, not the browser: nothing was written where the next tab would find it
+    expect(await page.evaluate(() => localStorage.getItem("pqp:jam-signed-in"))).toBeNull();
+    // moving about the site keeps it
+    await page.locator("[data-jam-card] a").first().click();
+    await expect(page.locator("[data-jam-account]")).toBeVisible();
+    await page.locator("[data-jam-record]").click();
+    await page.waitForURL(/\/app\?/);
+  });
+
+  test("a sign-out elsewhere (the shared cookie goes) ends a visit that arrived with the marker", async ({ page }) => {
+    await mockApi(page);
+    await page.addInitScript(() => {
+      if (!sessionStorage.getItem("__seeded")) {
+        sessionStorage.setItem("__seeded", "1");
+        document.cookie = "pqp_jam_in=1.Ana; Path=/";
+      }
+    });
+    await page.goto("/jam?signed=1");
+    await expect(page.locator("[data-jam-account]")).toBeVisible();
+    await page.evaluate(() => {
+      document.cookie = "pqp_jam_in=; Path=/; Max-Age=0";
+      window.dispatchEvent(new Event("focus"));
+    });
+    await expect(page.locator("[data-jam-signin]")).toBeVisible();
+    await expect(page.locator("[data-jam-account]")).toHaveCount(0);
+  });
+
+  test("a stranger with a junk hint is a stranger: Entrar and the sheet", async ({ page }) => {
+    await mockApi(page);
+    await page.addInitScript(() => {
+      localStorage.setItem("pqp:jam-signed-in", "not json");
+      document.cookie = "pqp_jam_in=yes; Path=/";
+    });
+    await page.goto(`/jam/m/${SONG_A}`);
+    await expect(page.locator("[data-jam-signin]")).toBeVisible();
+    await page.locator("[data-jam-record]").click();
+    await expect(page.locator("dialog[open]")).toContainText("Pra gravar tu precisa de uma conta");
+  });
+
+  test("a cookie from the app (the hosted way) is read too", async ({ page }) => {
+    await mockApi(page);
+    await page.addInitScript(() => {
+      document.cookie = "pqp_jam_in=1.Ana; Path=/";
+    });
+    await page.goto("/jam");
+    // The name is on the chip's title, the words are the door's (round 3, N-3).
+    await expect(page.locator("[data-jam-account]")).toHaveAttribute("title", /Ana/);
+  });
+
+  for (const width of [320, 390, 1280]) {
+    test(`at ${width} px a signed-out visitor sees Entrar and a signed-in one sees the account, both inside the screen`, async ({ page }) => {
+      await mockApi(page);
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/jam");
+      const entrar = page.locator("[data-jam-signin]");
+      await expect(entrar).toBeVisible();
+      const box = await entrar.boundingBox();
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+      await page.evaluate(() => {
+        document.cookie = "pqp_jam_in=1.Rafa; Path=/";
+        window.dispatchEvent(new Event("focus"));
+      });
+      const account = page.locator("[data-jam-account]");
+      await expect(account).toBeVisible();
+      await expect(page.locator("[data-jam-signin]")).toHaveCount(0);
+      const accountBox = await account.boundingBox();
+      expect(accountBox!.x + accountBox!.width).toBeLessThanOrEqual(width);
+      expect(accountBox!.height).toBeGreaterThanOrEqual(44);
+      const toggle = await page.locator("[data-jam-theme-toggle]").boundingBox();
+      expect(toggle!.x + toggle!.width).toBeLessThanOrEqual(width);
+    });
+  }
+});
+
+test.describe("how it works and the featured slot", () => {
+  const ORIGINAL = song("1d2c3b4a-5f6e-4d7c-8b9a-0a1b2c3d4e5f", "Cantiga nossa", [["vocals", "Lia"], ["keys", "Beto"]], []);
+  const COVER = song("2e3d4c5b-6a7f-4e8d-9c0b-1b2c3d4e5f60", "Um hit", [["guitar", "Duda"], ["drums", "Ivo"]], ["bass"], { artist: "Banda Famosa", likes: 900 });
+
+  test("the strip is under the hero, in three steps, and costs no media request", async ({ page }) => {
+    await mockApi(page);
+    const media: string[] = [];
+    page.on("request", (request) => {
+      if (/\.(wav|webm|mp4|flac|mp3|ogg)(\?|$)/.test(request.url()) || request.resourceType() === "media") media.push(request.url());
+    });
+    await page.goto("/jam");
+    const how = page.locator("[data-jam-how]");
+    await expect(how).toBeVisible();
+    await expect(how.locator("[data-jam-how-step]")).toHaveCount(3);
+    await expect(how).toContainText("Como funciona");
+    await expect(how).toContainText("Ouve. Não precisa de conta.");
+    await expect(how).toContainText("Grava a parte que falta, de fone, em cima da banda.");
+    await expect(how).toContainText("Quem começou escolhe o que entra na mistura.");
+    // under the hero, above the tabs
+    const [hero, strip, tabs] = await Promise.all(
+      ["[data-jam-hero]", "[data-jam-how]", '[data-jam-tab="top"]'].map(async (selector) => (await page.locator(selector).boundingBox())!.y),
+    );
+    expect(hero).toBeLessThan(strip!);
+    expect(strip).toBeLessThan(tabs!);
+    await shot(page, "02-home-how-it-works");
+    await page.waitForTimeout(400);
+    expect(media).toEqual([]);
+  });
+
+  for (const [width, height] of [[360, 740], [320, 640]] as const) {
+    test(`on a ${width} px phone the strip comes before the hero, inside the first screen`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await mockApi(page);
+      await page.goto("/jam");
+      await expect(page.locator("[data-jam-hero]")).toBeVisible();
+      const strip = (await page.locator("[data-jam-how]").boundingBox())!;
+      const hero = (await page.locator("[data-jam-hero]").boundingBox())!;
+      expect(strip.y + strip.height).toBeLessThanOrEqual(hero.y);
+      expect(strip.y + strip.height).toBeLessThan(height);
+      await shot(page, `05-home-${width}`);
+    });
+  }
+
+  test("the strip is on the empty home too, and fits a 320 px screen", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await mockApi(page, { songs: [] });
+    await page.goto("/jam");
+    await expect(page.locator("[data-jam-empty]")).toBeVisible();
+    await expect(page.locator("[data-jam-how-step]")).toHaveCount(3);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await shot(page, "03-home-empty-320");
+  });
+
+  test("the featured slot is an original, not a more liked cover", async ({ page }) => {
+    await mockApi(page, { songs: [COVER, ORIGINAL] });
+    await page.goto("/jam");
+    await expect(page.locator(`[data-jam-hero="${ORIGINAL.id}"]`)).toBeVisible();
+    // the cover is still on the page, as a card
+    await expect(page.locator(`[data-jam-card="${COVER.id}"]`)).toHaveCount(1);
+    await expect(page.locator(`[data-jam-card="${ORIGINAL.id}"]`)).toHaveCount(0);
+  });
+
+  test("a rough upload does not take the front page: no hero, and the page leads with how it works and the list", async ({ page }) => {
+    const rough = song("3f4e5d6c-7b8a-4c9d-8e0f-1a2b3c4d5e6f", "Primeira gravação", [["guitar", "Estranho"]], [], { coverUrl: null, plays: 0, likes: 0 });
+    await mockApi(page, { songs: [rough, B] });
+    await page.goto("/jam");
+    await expect(page.locator("[data-jam-card]")).toHaveCount(2);
+    await expect(page.locator("[data-jam-hero]")).toHaveCount(0);
+    await expect(page.locator("[data-jam-lead]")).toHaveAttribute("data-jam-lead", "how");
+    // The strip is the first thing under the tagline, on a wide window too, and the list follows it.
+    const how = (await page.locator("[data-jam-how]").boundingBox())!;
+    const grid = (await page.locator("[data-jam-grid]").boundingBox())!;
+    expect(how.y).toBeLessThan(grid.y);
+    await expect(page.locator("[data-jam-hero] , [data-jam-wants]")).toHaveCount(0);
+  });
+
+  test("the hero is the song that earned it, not the newest one: a cover, two people, and the most engagement among them", async ({ page }) => {
+    const fresh = song("4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d", "Acabou de sair", [["guitar", "Zé"], ["bass", "Nina"]], [], { plays: 2, likes: 0 });
+    const loved = song("5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e", "Todo mundo ouviu", [["guitar", "Zé"], ["keys", "Nina"]], [], { plays: 400, likes: 30 });
+    await mockApi(page, { songs: [fresh, loved] });
+    await page.goto("/jam");
+    await expect(page.locator(`[data-jam-hero="${loved.id}"]`)).toBeVisible();
+    await expect(page.locator(`[data-jam-card="${fresh.id}"]`)).toHaveCount(1);
+  });
+
+  test("with only covers the featured slot is the first song", async ({ page }) => {
+    await mockApi(page, { songs: [COVER, { ...ORIGINAL, artist: "Outra Banda" }] });
+    await page.goto("/jam");
+    await expect(page.locator(`[data-jam-hero="${COVER.id}"]`)).toBeVisible();
+  });
+});
+
+test.describe("a song that takes no part", () => {
+  test("a closed song offers no record button and no dashed tile, only to start your own", async ({ page }) => {
+    await mockApi(page);
+    await page.goto(`/jam/m/${SONG_D}`);
+    await expect(page.locator("[data-jam-toggle]")).toBeVisible();
+    await expect(page.locator("[data-jam-record]")).toHaveCount(0);
+    await expect(page.locator("[data-jam-need-tile]")).toHaveCount(0);
+    await expect(page.locator("[data-jam-closed]")).toContainText("Essa música tá fechada: só quem começou grava nela.");
+    // "Cada pessoa grava a parte dela em cima das outras" over a closed song contradicted itself
+    await expect(page.locator("[data-jam-tagline]")).toHaveCount(0);
+    await shot(page, "06-song-closed");
+    await page.locator("[data-jam-closed-start]").click();
+    await expect(page.locator("dialog[open]")).toContainText("Pra começar uma jam tu precisa de uma conta");
+  });
+
+  test("an open song keeps its record button and dashed tile, and no closed note", async ({ page }) => {
+    await mockApi(page);
+    await page.goto(`/jam/m/${SONG_A}`);
+    await expect(page.locator("[data-jam-record]")).toBeVisible();
+    await expect(page.locator("[data-jam-need-tile]")).toBeVisible();
+    await expect(page.locator("[data-jam-closed]")).toHaveCount(0);
+    await expect(page.locator("[data-jam-tagline]")).toContainText("Cada pessoa grava a parte dela");
+  });
+
+  test("a closed song on a phone: the note is in the page, nothing scrolls sideways", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await mockApi(page);
+    await page.goto(`/jam/m/${SONG_D}`);
+    await expect(page.locator("[data-jam-closed]")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    await shot(page, "07-song-closed-320");
+  });
+
+  // A closed original is the hero (it beats an open cover), so the home points at what still takes a part.
+  const COVER_ASKS = song("2e3d4c5b-6a7f-4e8d-9c0b-1b2c3d4e5f60", "Um hit pedindo baixo", [["guitar", "Duda"]], ["bass"], {
+    artist: "Banda Famosa",
+    joinMode: "wanted",
+  });
+
+  test("a closed hero gets a 'these want a part' entry right under it, and its songs open", async ({ page }) => {
+    await mockApi(page, { songs: [D, COVER_ASKS] });
+    await page.goto("/jam");
+    await expect(page.locator(`[data-jam-hero="${SONG_D}"]`)).toBeVisible();
+    const wants = page.locator("[data-jam-wants]");
+    await expect(wants).toContainText("Essas tão pedindo gente");
+    await expect(wants.locator("[data-jam-wants-song]")).toHaveCount(1);
+    await expect(wants).toContainText("Um hit pedindo baixo");
+    await expect(wants).toContainText("Falta um baixo.");
+    const hero = (await page.locator("[data-jam-hero]").boundingBox())!;
+    const box = (await wants.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(hero.y + hero.height - 1);
+    await shot(page, "08-home-closed-hero-wants");
+    await wants.locator("[data-jam-wants-song]").click();
+    await expect(page).toHaveURL(new RegExp(`/jam/m/${COVER_ASKS.id}$`));
+  });
+
+  test("'Ver todas' opens the Falta alguém tab", async ({ page }) => {
+    await mockApi(page, { songs: [D, COVER_ASKS] });
+    await page.goto("/jam");
+    await page.locator("[data-jam-wants-all]").click();
+    await expect(page.locator('[data-jam-tab="needs"]')).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("no entry when the hero takes a part, and none when no song does", async ({ page }) => {
+    await mockApi(page, { songs: [A, B, C] });
+    await page.goto("/jam");
+    await expect(page.locator("[data-jam-hero]")).toBeVisible();
+    await expect(page.locator("[data-jam-wants]")).toHaveCount(0);
+    const closedToo = song("4a5b6c7d-8e9f-4a0b-8c1d-3e4f5a6b7c8d", "Outra fechada", [["keys", "Gui"]], [], { joinMode: "closed" });
+    await page.unroute("**/api/public/jams?**");
+    await page.route("**/api/public/jams?**", (route) => route.fulfill({ json: { songs: [D, closedToo], nextCursor: null } }));
+    await page.goto("/jam");
+    await expect(page.locator(`[data-jam-hero="${SONG_D}"]`)).toBeVisible();
+    await expect(page.locator("[data-jam-wants]")).toHaveCount(0);
+  });
+
+  test("on a 360 px phone the entry fits and sits under the hero", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await mockApi(page, { songs: [D, COVER_ASKS] });
+    await page.goto("/jam");
+    await expect(page.locator("[data-jam-wants]")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    const link = (await page.locator("[data-jam-wants-song]").boundingBox())!;
+    expect(link.height).toBeGreaterThanOrEqual(44);
+    await page.locator("[data-jam-wants]").scrollIntoViewIfNeeded();
+    await shot(page, "09-home-closed-hero-wants-360");
+  });
+
+  test("the featured slot passes over a closed original for one that takes a part", async ({ page }) => {
+    const open = song("1d2c3b4a-5f6e-4d7c-8b9a-0a1b2c3d4e5f", "Cantiga aberta", [["vocals", "Lia"], ["keys", "Beto"]], []);
+    await mockApi(page, { songs: [D, open] });
+    await page.goto("/jam");
+    await expect(page.locator(`[data-jam-hero="${open.id}"]`)).toBeVisible();
+    await expect(page.locator(`[data-jam-card="${SONG_D}"]`)).toHaveCount(1);
+  });
+});
+
+test.describe("shared links carry ref=share", () => {
+  /** A share sheet that records what it was handed, or none at all (the copy path). */
+  async function withShare(page: Page, mode: "sheet" | "copy") {
+    await page.addInitScript((m) => {
+      const w = window as unknown as { __shared: unknown[]; __copied: string[] };
+      w.__shared = [];
+      w.__copied = [];
+      Object.defineProperty(navigator, "share", {
+        configurable: true,
+        value: m === "sheet" ? async (data: unknown) => void w.__shared.push(data) : undefined,
+      });
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: async (text: string) => void w.__copied.push(text) },
+      });
+    }, mode);
+  }
+  const read = <T,>(page: Page, key: "__shared" | "__copied") => page.evaluate((k) => (window as never as Record<string, T[]>)[k]!, key);
+
+  test("the share sheet is handed the address with ref=share", async ({ page }) => {
+    await mockApi(page);
+    await withShare(page, "sheet");
+    await page.goto(`/jam/m/${SONG_A}`);
+    await page.locator("[data-jam-share]").click();
+    await expect.poll(async () => (await read<{ url: string }>(page, "__shared")).length).toBe(1);
+    const [data] = await read<{ url: string }>(page, "__shared");
+    const url = new URL(data!.url);
+    expect(url.pathname).toBe(`/jam/m/${SONG_A}`);
+    expect(url.searchParams.get("ref")).toBe("share");
+  });
+
+  test("the copied link has ref=share and the toast says it was copied", async ({ page }) => {
+    await mockApi(page);
+    await withShare(page, "copy");
+    await page.goto(`/jam/m/${SONG_A}`);
+    await page.locator("[data-jam-share]").click();
+    // No share sheet here: a small card with the link, copy, and the three places to send it to.
+    await expect(page.locator("[data-jam-share-menu]")).toBeVisible();
+    await expect(page.locator("[data-jam-share-network]")).toHaveCount(3);
+    await page.locator("[data-jam-share-copy]").click();
+    await expect(page.getByText("Link copiado").first()).toBeVisible();
+    const [copied] = await read<string>(page, "__copied");
+    expect(new URL(copied!).searchParams.get("ref")).toBe("share");
+    await shot(page, "04-song-share-copied");
+  });
+
+  test("a page opened with a ref keeps it on the link it shares", async ({ page }) => {
+    await mockApi(page);
+    await withShare(page, "copy");
+    await page.goto(`/jam/m/${SONG_A}?ref=clip-ana`);
+    await page.locator("[data-jam-share]").click();
+    await page.locator("[data-jam-share-copy]").click();
+    await expect.poll(async () => (await read<string>(page, "__copied")).length).toBe(1);
+    const [copied] = await read<string>(page, "__copied");
+    expect(new URL(copied!).searchParams.get("ref")).toBe("clip-ana");
+  });
+
+  test("arriving on a shared link and pressing Gravar hands ref=share to the app", async ({ page }) => {
+    await mockApi(page);
+    await page.route("**/app?*", (route) => route.fulfill({ body: "<html><body>app</body></html>", contentType: "text/html" }));
+    await page.goto(`/jam/m/${SONG_A}?ref=share`);
+    await page.locator("[data-jam-record]").click();
+    await page.locator("[data-jam-ask-go]").click();
+    await page.waitForURL(/\/app\?/);
+    const url = new URL(page.url());
+    expect(url.searchParams.get("jam")).toBe(SONG_A);
+    expect(url.searchParams.get("record")).toBe("1");
+    expect(url.searchParams.get("ref")).toBe("share");
+  });
+});
+
 test.describe("when the flag is off", () => {
   test("is a small page that asks nothing but the config, and is kept out of search", async ({ page }) => {
     const calls = await mockApi(page, { enabled: false });
@@ -622,6 +1110,239 @@ test.describe("when the flag is off", () => {
     await expect(page.locator("[data-jam-soon]")).toBeVisible();
     expect(calls.detail).toEqual([]);
   });
+
+  /** The flag is flipped on while a tab is open on the holding page (the answer is cached for 60 s on purpose). */
+  async function flippable(page: Page) {
+    const state = { enabled: false, asked: 0, fresh: 0 };
+    await mockApi(page, { enabled: false });
+    await page.unroute("**/api/public/jams/config");
+    await page.route("**/api/public/jams/config", async (route) => {
+      state.asked += 1;
+      await route.fulfill({ json: { enabled: state.enabled }, headers: { "cache-control": "public, max-age=60" } });
+    });
+    return state;
+  }
+
+  test("a tab left on the holding page opens by itself when it gets focus after the flag went on", async ({ page }) => {
+    const state = await flippable(page);
+    await page.goto("/jam");
+    await expect(page.locator("[data-jam-soon]")).toBeVisible();
+    const before = state.asked;
+    state.enabled = true;
+    // The tab comes back into view (a real switch fires both events).
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.locator("[data-jam-soon]")).toHaveCount(0);
+    await expect(page.locator("[data-jam-card]").first()).toBeVisible();
+    expect(state.asked).toBeGreaterThan(before);
+  });
+
+  test("with no focus at all it asks again after the answer's own cache window, and not before", async ({ page }) => {
+    await page.clock.install();
+    const state = await flippable(page);
+    await page.goto("/jam");
+    await expect(page.locator("[data-jam-soon]")).toBeVisible();
+    const first = state.asked;
+    state.enabled = true;
+    await page.clock.fastForward(30_000);
+    expect(state.asked).toBe(first);
+    await page.clock.fastForward(36_000);
+    await expect(page.locator("[data-jam-card]").first()).toBeVisible();
+    expect(state.asked).toBeGreaterThan(first);
+  });
+
+  test("a site that is on never goes back to the holding page under somebody who is listening", async ({ page }) => {
+    await page.clock.install();
+    const state = await flippable(page);
+    state.enabled = true;
+    await page.goto("/jam");
+    await expect(page.locator("[data-jam-card]").first()).toBeVisible();
+    const asked = state.asked;
+    state.enabled = false;
+    await page.clock.fastForward(200_000);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.locator("[data-jam-soon]")).toHaveCount(0);
+    expect(state.asked).toBe(asked);
+  });
+});
+
+/**
+ * The closed site with the Jam beta list open (`jam_teaser`, `docs/JAM_BETA.md`):
+ * "Falta a tua parte" instead of "A jam ainda não abriu". The page asks for the
+ * config and nothing else (no list, no song, no audio or video), carries no auth
+ * (so its one button always hands over to the app, with the intent in the
+ * address), and says "Tu tá na lista" only to a browser the app marked.
+ */
+test.describe("when the flag is off and the beta list is open", () => {
+  const signedInHint = {
+    key: "pqp:jam-signed-in",
+    raw: JSON.stringify({ value: "1.Ana", at: Date.now() }),
+  };
+
+  async function appRoute(page: Page) {
+    await page.route("**/app?*", (route) => route.fulfill({ body: "<html><body>app</body></html>", contentType: "text/html" }));
+  }
+
+  test("is the beta page: the line, the mosaic with its dashed fourth tile, and no other request", async ({ page }) => {
+    const calls = await mockApi(page, { enabled: false, teaser: true });
+    const mediaRequests: string[] = [];
+    page.on("request", (request) => {
+      if (/\.(wav|webm|mp4|flac|mp3|ogg)(\?|$)/.test(request.url()) || request.resourceType() === "media") {
+        mediaRequests.push(request.url());
+      }
+    });
+    await page.goto("/jam");
+    const soon = page.locator('[data-jam-soon="teaser"]');
+    await expect(soon).toBeVisible();
+    await expect(soon.locator("h1")).toHaveText("Falta a tua parte.");
+    await expect(soon.locator("[data-jam-teaser-kicker]")).toHaveText("Jam: música gravada por partes, cada um na sua hora");
+    await expect(soon).toContainText("Camila");
+    await expect(soon).toContainText("Rodrigo");
+    await expect(soon).toContainText("Thiago");
+    await expect(page.locator("[data-mosaic]")).toHaveAttribute("data-mosaic-count", "4");
+    await expect(page.locator("[data-jam-teaser-gap]")).toHaveCount(1);
+    await expect(page.locator("[data-jam-teaser-join]")).toHaveText("Entrar no beta");
+    await expect(page.locator("[data-jam-teaser-note]")).toContainText("Precisa de uma conta do pqp, que é de graça.");
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "noindex, nofollow");
+    await page.waitForTimeout(400);
+    expect(mediaRequests).toEqual([]);
+    expect(calls.media).toEqual([]);
+    expect(calls.list).toEqual([]);
+    expect(calls.detail).toEqual([]);
+    expect(calls.config).toBeLessThanOrEqual(2);
+    await shot(page, "jam-site-closed-teaser");
+  });
+
+  test("an API with no teaser field, or with it false, is the page it always was", async ({ page }) => {
+    await mockApi(page, { enabled: false });
+    await page.goto("/jam");
+    await expect(page.locator('[data-jam-soon=""]')).toBeVisible();
+    await expect(page.locator("h1")).toHaveText("A jam ainda não abriu");
+    await expect(page.locator("[data-jam-teaser-join]")).toHaveCount(0);
+
+    const other = await page.context().newPage();
+    await mockApi(other, { enabled: false, teaser: false });
+    await other.goto("/jam");
+    await expect(other.locator("h1")).toHaveText("A jam ainda não abriu");
+    await expect(other.locator("[data-jam-teaser-join]")).toHaveCount(0);
+  });
+
+  test("the button goes through sign-up with the intent and the site's tag in the address", async ({ page }) => {
+    await mockApi(page, { enabled: false, teaser: true });
+    await appRoute(page);
+    await page.goto("/jam");
+    await page.locator("[data-jam-teaser-join]").click();
+    await page.waitForURL(/\/app\?/);
+    const url = new URL(page.url());
+    expect(url.pathname).toBe("/app");
+    expect(url.searchParams.get("intent")).toBe("jam-beta");
+    expect(url.searchParams.get("ref")).toBe("jam-teaser");
+  });
+
+  test("a clip's own tag wins, and the campaign's utm rides along", async ({ page }) => {
+    await mockApi(page, { enabled: false, teaser: true });
+    await appRoute(page);
+    await page.goto("/jam?ref=clip-teaser&utm_source=x");
+    await page.locator("[data-jam-teaser-join]").click();
+    await page.waitForURL(/\/app\?/);
+    const url = new URL(page.url());
+    expect(url.searchParams.get("intent")).toBe("jam-beta");
+    expect(url.searchParams.get("ref")).toBe("clip-teaser");
+    expect(url.searchParams.get("utm_source")).toBe("x");
+  });
+
+  test("a signed-in visitor goes straight to the app's popup: the same address, no sheet in between", async ({ page }) => {
+    await mockApi(page, { enabled: false, teaser: true });
+    await appRoute(page);
+    await page.addInitScript(({ key, raw }) => localStorage.setItem(key, raw), signedInHint);
+    await page.goto("/jam");
+    await page.locator("[data-jam-teaser-join]").click();
+    await page.waitForURL(/\/app\?/);
+    const url = new URL(page.url());
+    expect(url.searchParams.get("intent")).toBe("jam-beta");
+    expect(url.searchParams.get("ref")).toBe("jam-teaser");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+  });
+
+  test("somebody the app marked as on the list sees the chip and the line under it, not the button", async ({ page }) => {
+    await mockApi(page, { enabled: false, teaser: true });
+    await page.addInitScript(({ key, raw }) => {
+      localStorage.setItem(key, raw);
+      localStorage.setItem("pqp:jam-beta-listed", String(Date.now()));
+    }, signedInHint);
+    await page.goto("/jam");
+    await expect(page.locator("[data-jam-teaser-listed]")).toHaveText("Tu tá na lista");
+    await expect(page.locator("[data-jam-teaser-join]")).toHaveCount(0);
+    await expect(page.locator("[data-jam-teaser-note]")).toHaveText("A gente te avisa no pqp quando chegar a vez do teu servidor.");
+    await shot(page, "jam-site-closed-teaser-listed");
+  });
+
+  test("the list hint alone is nothing: a browser that is not signed in gets the button", async ({ page }) => {
+    await mockApi(page, { enabled: false, teaser: true });
+    await page.addInitScript(() => localStorage.setItem("pqp:jam-beta-listed", String(Date.now())));
+    await page.goto("/jam");
+    await expect(page.locator("[data-jam-teaser-join]")).toBeVisible();
+    await expect(page.locator("[data-jam-teaser-listed]")).toHaveCount(0);
+  });
+
+  test("speaks English and Spanish with the same shape", async ({ page }) => {
+    await mockApi(page, { enabled: false, teaser: true });
+    await page.goto("/jam?lang=en");
+    await expect(page.locator("h1")).toHaveText("One part missing. Yours.");
+    await expect(page.locator("[data-jam-teaser-join]")).toHaveText("Join the beta");
+    await page.goto("/jam?lang=es");
+    await expect(page.locator("h1")).toHaveText("Falta tu parte.");
+    await expect(page.locator("[data-jam-teaser-join]")).toHaveText("Entrar a la beta");
+  });
+
+  test("a tab left on 'ainda não abriu' takes the beta page when the flag goes on, with no reload", async ({ page }) => {
+    const state = { enabled: false, teaser: false };
+    await mockApi(page, { enabled: false });
+    await page.unroute("**/api/public/jams/config");
+    await page.route("**/api/public/jams/config", async (route) => {
+      await route.fulfill({ json: { enabled: state.enabled, teaser: state.teaser }, headers: { "cache-control": "public, max-age=60" } });
+    });
+    await page.goto("/jam");
+    await expect(page.locator("h1")).toHaveText("A jam ainda não abriu");
+    state.teaser = true;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.locator("h1")).toHaveText("Falta a tua parte.");
+  });
+
+  test.describe("on a phone", () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    // The CI runner's fonts are about 11 px wider per header than a Mac's: real spare room, not a hair.
+    for (const width of [390, 360, 320]) {
+      test(`nothing scrolls sideways at ${width} px, and the button and the line under it are on screen`, async ({ page }) => {
+        await mockApi(page, { enabled: false, teaser: true });
+        await page.setViewportSize({ width, height: 800 });
+        for (const lang of ["pt-BR", "en", "es"]) {
+          await page.goto(`/jam?lang=${lang}`);
+          await expect(page.locator("[data-jam-teaser-join]")).toBeVisible();
+          const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+          expect(overflow, `${width} ${lang}`).toBeLessThanOrEqual(0);
+          // Spare room on the right of every piece of text and the button: 11 px of slack at least.
+          const right = await page.evaluate(() =>
+            Math.max(
+              ...[...document.querySelectorAll("[data-jam-soon] h1, [data-jam-soon] p, [data-jam-teaser-join], [data-jam-teaser-mosaic]")].map(
+                (node) => node.getBoundingClientRect().right,
+              ),
+            ),
+          );
+          expect(right, `${width} ${lang}`).toBeLessThanOrEqual(width - 11);
+          const toggle = await page.locator("[data-jam-theme-toggle]").boundingBox();
+          expect(toggle!.x + toggle!.width, `${width} ${lang}`).toBeLessThanOrEqual(width - 11);
+        }
+      });
+    }
+
+    test("390 px picture for the PR", async ({ page }) => {
+      await mockApi(page, { enabled: false, teaser: true });
+      await page.goto("/jam");
+      await expect(page.locator("[data-jam-teaser-join]")).toBeVisible();
+      await shot(page, "jam-site-closed-teaser-390");
+    });
+  });
 });
 
 test.describe("on a phone", () => {
@@ -636,6 +1357,111 @@ test.describe("on a phone", () => {
       expect(overflow, path).toBeLessThanOrEqual(0);
     }
   });
+
+  test("the header fits from 320 to 768 px, with the theme toggle inside the screen", async ({ page }) => {
+    await mockApi(page);
+    for (const width of [320, 360, 390, 768]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const path of ["/jam", `/jam/m/${SONG_A}`]) {
+        await page.goto(path);
+        await expect(page.locator("main")).toBeVisible();
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(overflow, `${width} ${path}`).toBeLessThanOrEqual(0);
+        const toggle = await page.locator("[data-jam-theme-toggle]").boundingBox();
+        expect(toggle!.x + toggle!.width, `${width} ${path}`).toBeLessThanOrEqual(width);
+      }
+    }
+  });
+
+  test("the home does not jump when the config answer lands late (the booting frame has the home's height)", async ({ page }) => {
+    await mockApi(page);
+    await page.route("**/api/public/jams/config", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      await route.fulfill({ json: { enabled: true } });
+    });
+    await page.addInitScript(() => {
+      (window as unknown as { __cls: number }).__cls = 0;
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries() as unknown as Array<{ value: number; hadRecentInput: boolean }>) {
+          if (!entry.hadRecentInput) (window as unknown as { __cls: number }).__cls += entry.value;
+        }
+      }).observe({ type: "layout-shift", buffered: true });
+    });
+    await page.goto("/jam");
+    await expect(page.locator("[data-jam-grid]")).toBeVisible();
+    await page.waitForTimeout(500);
+    const cls = await page.evaluate(() => (window as unknown as { __cls: number }).__cls);
+    // 0.195 with the old short placeholder (the footer moved a whole screen); well under the 0.1 "good" line now
+    expect(cls).toBeLessThan(0.05);
+  });
+
+  test("says what this is in the first screen, on the home and on a song", async ({ page }) => {
+    await mockApi(page);
+    for (const path of ["/jam", `/jam/m/${SONG_A}`]) {
+      await page.goto(path);
+      const line = page.locator("[data-jam-tagline]");
+      await expect(line).toBeVisible();
+      const box = await line.boundingBox();
+      expect(box!.y + box!.height, path).toBeLessThan(844);
+    }
+  });
+
+  test("play, share and record are all on the first screen of a song, on a short phone too", async ({ page }) => {
+    await mockApi(page);
+    for (const height of [844, 667]) {
+      await page.setViewportSize({ width: 390, height });
+      await page.goto(`/jam/m/${SONG_A}`);
+      for (const selector of ["[data-jam-toggle]", "[data-jam-share]", "[data-jam-record]"]) {
+        const box = await page.locator(selector).boundingBox();
+        expect(box, `${selector} at ${height}`).not.toBeNull();
+        expect(box!.y + box!.height, `${selector} at ${height}`).toBeLessThanOrEqual(height);
+      }
+    }
+  });
+
+  test("every control on the song page is at least 44 px", async ({ page }) => {
+    await mockApi(page);
+    await page.goto(`/jam/m/${SONG_A}`);
+    await expect(page.locator("[data-jam-toggle]")).toBeVisible();
+    const small = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>("button, a[href], input")]
+        .filter((node) => !node.closest("dialog") && !node.matches(".sr-only") && node.getBoundingClientRect().width > 0)
+        .map((node) => ({ node: node.getAttribute("aria-label") ?? node.textContent?.trim() ?? node.tagName, box: node.getBoundingClientRect() }))
+        .filter(({ box }) => box.width < 44 || box.height < 44)
+        .map(({ node, box }) => `${node} ${Math.round(box.width)}x${Math.round(box.height)}`),
+    );
+    expect(small).toEqual([]);
+  });
+
+  test("the first mute press shows its line without moving the lane buttons under the finger", async ({ page }) => {
+    await mockApi(page);
+    await page.goto(`/jam/m/${SONG_A}`);
+    const mute = page.locator("[data-jam-lane-mute]").first();
+    await mute.scrollIntoViewIfNeeded();
+    const before = await mute.boundingBox();
+    await mute.click();
+    await expect(page.locator("[data-jam-listen-hint]")).toContainText("Só pra ti ouvir");
+    const after = await mute.boundingBox();
+    expect(Math.round(after!.y)).toBe(Math.round(before!.y));
+    expect(Math.round(after!.height)).toBe(Math.round(before!.height));
+  });
+
+  test("the like button's name carries the count", async ({ page }) => {
+    await mockApi(page);
+    await page.goto(`/jam/m/${SONG_A}`);
+    await expect(page.getByRole("button", { name: "Curtir, 48 curtidas" })).toBeVisible();
+  });
+
+  test("the seek bar says the time it is at", async ({ page }) => {
+    await mockApi(page);
+    await page.goto(`/jam/m/${SONG_A}`);
+    const seek = page.locator("[data-jam-seek]");
+    await seek.focus();
+    await seek.press("End");
+    await expect(seek).toHaveAttribute("aria-valuetext", "0:06 de 0:06");
+    await seek.press("Home");
+    await expect(seek).toHaveAttribute("aria-valuetext", "0:00 de 0:06");
+  });
 });
 
 test.describe("the host mount", () => {
@@ -645,9 +1471,157 @@ test.describe("the host mount", () => {
     const jam = `http://jam.localhost:${host.port}`;
     await page.goto(`${jam}/`);
     await expect(page.locator("[data-jam-card]")).toHaveCount(2);
-    await page.locator("[data-jam-hero]").getByRole("link", { name: "Abrir a música" }).click();
+    await page.locator("[data-jam-hero]").getByRole("link", { name: "Abrir sem tocar" }).click();
     await expect(page).toHaveURL(`${jam}/m/${SONG_A}`);
     await expect(page.locator("[data-jam-song]")).toBeVisible();
+  });
+});
+
+test.describe("the language", () => {
+  // The Vite page has no edge in front of it, so this is the browser's half: `navigator.languages`,
+  // the saved choice and `?lang=`. The edge's half (`pqp:locale`, `<html lang>`) is `jam-edge.test.ts`.
+  test.describe("of a Spanish browser", () => {
+    test.use({ locale: "es-MX" });
+
+    test("is Spanish on the home and on a song, with <html lang> to match", async ({ page }) => {
+      await mockApi(page);
+      for (const path of ["/jam", `/jam/m/${SONG_A}`]) {
+        await page.goto(path);
+        await expect(page.locator("main")).toBeVisible();
+        await expect(page.getByRole("link", { name: "Conocer pqp" })).toBeVisible();
+        await expect(page.locator("html")).toHaveAttribute("lang", "es");
+      }
+      await page.goto("/jam");
+      await expect(page.locator("[data-jam-tagline]")).toHaveText("Canciones hechas en conjunto, una parte grabada a la vez.");
+    });
+
+    test("the footer switch goes to Portuguese and English, keeps the page, and the choice survives moving about", async ({ page }) => {
+      await mockApi(page);
+      await page.goto(`/jam/m/${SONG_A}?ref=clip-ana`);
+      const group = page.getByRole("group", { name: "Idioma" });
+      await expect(group.getByRole("button", { name: "Español" })).toHaveAttribute("aria-pressed", "true");
+      await expect(group.getByRole("button", { name: "Português" })).toHaveAttribute("aria-pressed", "false");
+
+      await group.getByRole("button", { name: "Português" }).click();
+      await expect(page).toHaveURL(new RegExp(`/jam/m/${SONG_A}\\?ref=clip-ana$`));
+      await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
+      await expect(page.getByRole("link", { name: "Conhecer o pqp" })).toBeVisible();
+      expect(await page.evaluate(() => localStorage.getItem("pqp:locale"))).toBe("pt-BR");
+
+      // Move within the site (pushState) and the language stays.
+      await page.getByRole("link", { name: "pqp jam, início" }).click();
+      await expect(page).toHaveURL(/\/jam$/);
+      await expect(page.locator("[data-jam-tagline]")).toHaveText("Músicas feitas em conjunto, uma parte gravada por vez.");
+      // A fresh load, with the browser still Spanish, stays Portuguese: the choice outranks it.
+      await page.goto("/jam");
+      await expect(page.locator("html")).toHaveAttribute("lang", "pt-BR");
+
+      await page.getByRole("group", { name: "Idioma" }).getByRole("button", { name: "English" }).click();
+      await expect(page.locator("html")).toHaveAttribute("lang", "en");
+      await expect(page.locator("[data-jam-tagline]")).toHaveText("Songs built together, one recorded part at a time.");
+    });
+
+    test("the switch is reachable and usable from the keyboard", async ({ page }) => {
+      await mockApi(page);
+      await page.goto("/jam");
+      await page.getByRole("button", { name: "Português" }).focus();
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("button", { name: "English" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    });
+
+    test("a language asked for rides into the app, and one only implied by the browser does not", async ({ page }) => {
+      await mockApi(page);
+      await page.goto("/jam");
+      await expect(page.locator("header").getByRole("link", { name: "Entrar" })).toHaveAttribute("href", "/app?ref=jam");
+      await page.getByRole("button", { name: "English" }).click();
+      await expect(page.locator("html")).toHaveAttribute("lang", "en");
+      await expect(page.locator("header").getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/app?ref=jam&lang=en");
+      await page.locator("[data-jam-start]").click();
+      await page.getByRole("button", { name: "Create an account and start" }).click();
+      await expect(page).toHaveURL(/\/app\?jam=new&ref=jam&lang=en$/);
+    });
+  });
+
+  test("?lang= beats a Portuguese browser, and the switch drops it once the choice is stored", async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/jam?lang=es");
+    await expect(page.locator("html")).toHaveAttribute("lang", "es");
+    await page.getByRole("button", { name: "English" }).click();
+    await expect(page).toHaveURL(/\/jam$/);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  });
+
+  test("the switch fits a 320 px footer and stays 44 px tall", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await mockApi(page);
+    for (const path of ["/jam", `/jam/m/${SONG_A}`]) {
+      await page.goto(path);
+      const group = page.locator("[data-jam-language]");
+      await group.scrollIntoViewIfNeeded();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, path).toBeLessThanOrEqual(0);
+      for (const button of await group.getByRole("button").all()) {
+        const box = await button.boundingBox();
+        expect(box!.height, path).toBeGreaterThanOrEqual(44);
+        expect(box!.x + box!.width, path).toBeLessThanOrEqual(320);
+        expect(box!.x, path).toBeGreaterThanOrEqual(0);
+      }
+      await shot(page, `language-320-${path.includes("/m/") ? "song" : "home"}`);
+    }
+  });
+});
+
+test.describe("round 3 minors", () => {
+  test("every instrument the song asks for is a choice on the first screen, and each carries its own to the app (n-8)", async ({ page }) => {
+    await mockApi(page);
+    await page.route("**/app?*", (route) => route.fulfill({ body: "<html><body>app</body></html>", contentType: "text/html" }));
+    await page.goto(`/jam/m/${SONG_E}`);
+    await expect(page.locator("[data-jam-record]")).toContainText("Gravar a bateria");
+    await expect(page.locator("[data-jam-record-alt]")).toHaveCount(2);
+    await expect(page.locator("[data-jam-record-alt=vocals]")).toBeVisible();
+    // three dashed tiles on the stage, one per instrument asked for
+    await expect(page.locator("[data-jam-need-tile]")).toHaveCount(3);
+    await shot(page, "n8-several-needs");
+    await page.locator("[data-jam-record-alt=vocals]").click();
+    await expect(page.locator("dialog[open]")).toContainText("Pra gravar tu precisa de uma conta");
+    await page.locator("[data-jam-ask-go]").click();
+    await page.waitForURL(/\/app\?/);
+    expect(new URL(page.url()).searchParams.get("instrument")).toBe("vocals");
+  });
+
+  test("a song with one need still has one record button and no list of others", async ({ page }) => {
+    await mockApi(page);
+    await page.goto(`/jam/m/${SONG_A}`);
+    await expect(page.locator("[data-jam-record]")).toHaveCount(1);
+    await expect(page.locator("[data-jam-record-others]")).toHaveCount(0);
+  });
+
+  test("the song pauses under the account sheet and stays paused when it closes (round 1 m9)", async ({ page }) => {
+    await mockApi(page);
+    const warmed = page.waitForResponse((response) => /jam-session/.test(response.url()), { timeout: 20_000 });
+    await page.goto(`/jam/m/${SONG_A}`);
+    await warmed;
+    await page.waitForLoadState("networkidle");
+    const toggle = page.locator("[data-jam-toggle]");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("data-playing", "true", { timeout: 15_000 });
+    await page.locator("[data-jam-record]").click();
+    await expect(page.locator("dialog[open]")).toBeVisible();
+    await expect(toggle).toHaveAttribute("data-playing", "false");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    // closing the sheet starts nothing: playing is a press
+    await page.waitForTimeout(400);
+    await expect(toggle).toHaveAttribute("data-playing", "false");
+  });
+
+  test("the hero's play says where it goes, and a card's has a tooltip (m5)", async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/jam");
+    await expect(page.locator("[data-jam-hero] [data-jam-play-label]")).toContainText("Ouvir na página da música");
+    await expect(page.locator("[data-jam-card] [data-jam-play]").first()).toHaveAttribute("title", /Abre a página da música/);
   });
 });
 

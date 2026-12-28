@@ -506,6 +506,60 @@ describeDb("automod", () => {
     expect(cleared.body.rule.alertChannelId).toBeNull();
   });
 
+  it("an alert does not carry a message to people who could not have read it", async () => {
+    const { serverId, channelId } = await makeServer();
+    const other = await upsertUser({ clerkId: "clerk_other", displayName: "Other", avatarUrl: null });
+    await getPool().query(
+      `INSERT INTO server_members (server_id, user_id, role) VALUES ($1, $2, 'member')`,
+      [serverId, other.id],
+    );
+    const make = async (name: string, isPrivate = false) =>
+      (
+        await call<{ channel: { id: string } }>(
+          owner,
+          "POST",
+          `/api/servers/${serverId}/channels`,
+          { name, type: "text", isPrivate },
+        )
+      ).body.channel.id;
+    const alertChannelId = await make("mod-log", true);
+    const secretId = await make("diretoria", true);
+    const join = (channel: string, user: { id: string }) =>
+      call(owner, "POST", `/api/channels/${channel}/members`, { userId: user.id });
+    expect((await join(secretId, member)).status).toBeLessThan(300);
+    await call(owner, "POST", rulesPath(serverId), {
+      kind: "keywords",
+      keywords: ["golpe"],
+      alertChannelId,
+    });
+    const alertAfter = async (channel: string, body: string) => {
+      await getPool().query(`DELETE FROM messages WHERE channel_id = $1`, [alertChannelId]);
+      await getPool().query(`DELETE FROM automod_alert_cooldowns`);
+      resetAutomodAlertCooldown();
+      expect((await send(member, channel, body)).status).toBe(422);
+      return vi.waitFor(async () => {
+        const rows = await getPool().query<{ webhook_embeds: unknown }>(
+          `SELECT webhook_embeds FROM messages WHERE channel_id = $1`,
+          [alertChannelId],
+        );
+        expect(rows.rows).toHaveLength(1);
+        return JSON.stringify(rows.rows[0]!.webhook_embeds);
+      });
+    };
+
+    // Only the owner reads the alerts, and the owner reads both channels.
+    expect(await alertAfter(secretId, "golpe um")).toContain("golpe um");
+
+    // Somebody who is not in the private channel starts reading the alerts.
+    expect((await join(alertChannelId, other)).status).toBeLessThan(300);
+    const hidden = await alertAfter(secretId, "golpe dois");
+    expect(hidden).not.toContain("golpe");
+    expect(hidden).not.toContain("diretoria");
+    expect(hidden).toContain("canal privado");
+    expect(hidden).toContain("Palavras bloqueadas");
+    expect(await alertAfter(channelId, "golpe aberto")).toContain("golpe aberto");
+  });
+
   it("MANAGE_SERVER walks through even without MANAGE_MESSAGES", async () => {
     const { serverId, channelId } = await makeServer();
     await call(owner, "POST", rulesPath(serverId), { kind: "keywords", keywords: ["golpe"] });

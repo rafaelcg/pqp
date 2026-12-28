@@ -156,7 +156,7 @@ struct ChannelOrganizerView: View {
                 .accessibilityIdentifier("organize.row.\(channel.name)")
         case .empty:
             Text("Empty. Drag a channel here.")
-                .font(.system(size: 14).italic())
+                .font(Typography.text(14).italic())
                 .foregroundStyle(Palette.paperMuted)
                 .padding(.leading, 12)
                 .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
@@ -232,7 +232,7 @@ struct ChannelOrganizerView: View {
             .accessibilityIdentifier("organize.createCategory")
 
             Text("Hold ≡ and drag a channel or a category. Nothing is saved until you tap Done.")
-                .font(.system(size: 13))
+                .font(Typography.text(13))
                 .foregroundStyle(Palette.paperMuted)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)

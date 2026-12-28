@@ -20,6 +20,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,11 +29,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,9 +54,12 @@ import gg.pqp.app.ui.components.Avatar
 import gg.pqp.app.ui.components.ChromeDivider
 import gg.pqp.app.ui.screens.ServersScreen
 import gg.pqp.app.ui.screens.YouScreen
+import gg.pqp.app.ui.theme.AppLook
+import gg.pqp.app.ui.theme.LookFrame
 import gg.pqp.app.ui.theme.Motion
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
+import gg.pqp.app.ui.theme.lookTokens
 import kotlinx.coroutines.launch
 
 /**
@@ -211,57 +218,58 @@ private fun ClassicHome(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
-            Column {
-                ChromeDivider()
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                ) {
-                    HomeTab.entries.forEach { entry ->
-                        val badge = when (entry) {
-                            HomeTab.Messages -> unreadConversations
-                            HomeTab.Friends -> pendingRequests
-                            HomeTab.Servers -> 0
-                        }
-                        NavigationBarItem(
-                            selected = tab == entry,
-                            onClick = { tab = entry },
-                            icon = {
-                                BadgedBox(
-                                    badge = {
-                                        // A pending friend request is a thing to
-                                        // act on, and acting on it is the only
-                                        // way it goes away, so it earns the loud
-                                        // colour. Unread conversations do not:
-                                        // the number already says there is
-                                        // something there, and a second lime
-                                        // object on the bar would make neither
-                                        // of them mean anything.
-                                        CountBadge(
-                                            count = badge,
-                                            loud = entry == HomeTab.Friends,
-                                        )
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = when (entry) {
-                                            HomeTab.Servers -> PqpIcons.Server
-                                            HomeTab.Messages -> PqpIcons.Messages
-                                            HomeTab.Friends -> PqpIcons.People
+            LookFrame {
+                HomeBar {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    ) {
+                        HomeTab.entries.forEach { entry ->
+                            val badge = when (entry) {
+                                HomeTab.Messages -> unreadConversations
+                                HomeTab.Friends -> pendingRequests
+                                HomeTab.Servers -> 0
+                            }
+                            NavigationBarItem(
+                                selected = tab == entry,
+                                onClick = { tab = entry },
+                                icon = {
+                                    BadgedBox(
+                                        badge = {
+                                            // A pending friend request is a thing to
+                                            // act on, and acting on it is the only
+                                            // way it goes away, so it earns the loud
+                                            // colour. Unread conversations do not:
+                                            // the number already says there is
+                                            // something there, and a second lime
+                                            // object on the bar would make neither
+                                            // of them mean anything.
+                                            CountBadge(
+                                                count = badge,
+                                                loud = entry == HomeTab.Friends,
+                                            )
                                         },
-                                        contentDescription = null,
-                                        modifier = Modifier.size(Sizes.iconAction),
+                                    ) {
+                                        Icon(
+                                            imageVector = when (entry) {
+                                                HomeTab.Servers -> PqpIcons.Server
+                                                HomeTab.Messages -> PqpIcons.Messages
+                                                HomeTab.Friends -> PqpIcons.People
+                                            },
+                                            contentDescription = null,
+                                            modifier = Modifier.size(Sizes.iconAction),
+                                        )
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = stringResource(entry.label),
+                                        style = MaterialTheme.typography.labelLarge,
                                     )
-                                }
-                            },
-                            label = {
-                                Text(
-                                    text = stringResource(entry.label),
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                            },
-                            colors = homeBarColors(),
-                            modifier = Modifier.testTag("home.tab.${entry.name.lowercase()}"),
-                        )
+                                },
+                                colors = homeBarColors(),
+                                modifier = Modifier.testTag("home.tab.${entry.name.lowercase()}"),
+                            )
+                        }
                     }
                 }
             }
@@ -289,37 +297,43 @@ private fun ClassicHome(
                 label = "home-tab",
             ) { current ->
                 when (current) {
-                    HomeTab.Servers -> ServersScreen(
-                        session = session,
-                        onOpenServer = onOpenServer,
-                        onOpenProfile = onOpenProfile,
-                    )
-
-                    HomeTab.Messages -> if (conversasRows) {
-                        ConversasScreen(
+                    HomeTab.Servers -> LookFrame {
+                        ServersScreen(
                             session = session,
-                            social = social,
-                            onOpen = onOpen,
-                            onNewConversation = onNewConversation,
-                            onOpenFriends = { tab = HomeTab.Friends },
-                            onAddFriend = onAddFriend,
-                            onJoinStoryCall = onJoinStoryCall,
-                        )
-                    } else {
-                        ConversationsScreen(
-                            social = social,
-                            onOpen = onOpen,
-                            onNewConversation = onNewConversation,
-                            session = session,
-                            onJoinStoryCall = onJoinStoryCall,
+                            onOpenServer = onOpenServer,
+                            onOpenProfile = onOpenProfile,
                         )
                     }
 
-                    HomeTab.Friends -> FriendsScreen(
-                        social = social,
-                        api = session.api,
-                        onOpenConversation = onOpen,
-                    )
+                    HomeTab.Messages -> LookFrame {
+                        if (conversasRows) {
+                            ConversasScreen(
+                                session = session,
+                                social = social,
+                                onOpen = onOpen,
+                                onNewConversation = onNewConversation,
+                                onOpenFriends = { tab = HomeTab.Friends },
+                                onAddFriend = onAddFriend,
+                                onJoinStoryCall = onJoinStoryCall,
+                            )
+                        } else {
+                            ConversationsScreen(
+                                social = social,
+                                onOpen = onOpen,
+                                onNewConversation = onNewConversation,
+                                session = session,
+                                onJoinStoryCall = onJoinStoryCall,
+                            )
+                        }
+                    }
+
+                    HomeTab.Friends -> LookFrame {
+                        FriendsScreen(
+                            social = social,
+                            api = session.api,
+                            onOpenConversation = onOpen,
+                        )
+                    }
                 }
             }
         }
@@ -367,75 +381,76 @@ private fun PhoneTabsHome(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         bottomBar = {
-            Column {
-                ChromeDivider()
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                    PhoneTab.entries.forEach { entry ->
-                        val waitingLabel = if (entry == PhoneTab.Conversas && waiting > 0) {
-                            pluralStringResource(R.plurals.conversas_waiting, waiting, waiting)
-                        } else {
-                            null
-                        }
-                        NavigationBarItem(
-                            selected = tab == entry,
-                            onClick = { select(entry) },
-                            icon = {
-                                BadgedBox(
-                                    badge = {
-                                        if (entry == PhoneTab.Conversas) {
-                                            // Red, the WhatsApp count: people are
-                                            // waiting on a reply. It counts
-                                            // conversations, never messages.
-                                            CountBadge(count = waiting, loud = false, danger = true)
-                                        }
-                                    },
-                                    modifier = Modifier.semantics {
-                                        waitingLabel?.let { contentDescription = it }
-                                    },
-                                ) {
-                                    when (entry) {
-                                        PhoneTab.Conversas -> Icon(
-                                            PqpIcons.Messages,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(Sizes.iconAction),
-                                        )
-                                        PhoneTab.Servidores -> Icon(
-                                            PqpIcons.Server,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(Sizes.iconAction),
-                                        )
-                                        PhoneTab.Tu -> if (me != null) {
-                                            Avatar(
-                                                name = me.displayName,
-                                                url = me.avatarUrl,
-                                                size = 24.dp,
-                                                seed = me.id,
-                                            )
-                                        } else {
-                                            Icon(
-                                                PqpIcons.Person,
+            LookFrame {
+                HomeBar {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                        PhoneTab.entries.forEach { entry ->
+                            val waitingLabel = if (entry == PhoneTab.Conversas && waiting > 0) {
+                                pluralStringResource(R.plurals.conversas_waiting, waiting, waiting)
+                            } else {
+                                null
+                            }
+                            NavigationBarItem(
+                                selected = tab == entry,
+                                onClick = { select(entry) },
+                                icon = {
+                                    BadgedBox(
+                                        badge = {
+                                            if (entry == PhoneTab.Conversas) {
+                                                // Red, the WhatsApp count: people are
+                                                // waiting on a reply. It counts
+                                                // conversations, never messages.
+                                                CountBadge(count = waiting, loud = false, danger = true)
+                                            }
+                                        },
+                                        modifier = Modifier.semantics {
+                                            waitingLabel?.let { contentDescription = it }
+                                        },
+                                    ) {
+                                        when (entry) {
+                                            PhoneTab.Conversas -> Icon(
+                                                PqpIcons.Messages,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(Sizes.iconAction),
                                             )
+                                            PhoneTab.Servidores -> Icon(
+                                                PqpIcons.Server,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(Sizes.iconAction),
+                                            )
+                                            PhoneTab.Tu -> if (me != null) {
+                                                Avatar(
+                                                    name = me.displayName,
+                                                    url = me.avatarUrl,
+                                                    size = 24.dp,
+                                                    seed = me.id,
+                                                )
+                                            } else {
+                                                Icon(
+                                                    PqpIcons.Person,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(Sizes.iconAction),
+                                                )
+                                            }
                                         }
                                     }
-                                }
-                            },
-                            label = {
-                                Text(
-                                    text = stringResource(
-                                        when (entry) {
-                                            PhoneTab.Conversas -> R.string.conversas_tab_conversas
-                                            PhoneTab.Servidores -> R.string.conversas_tab_servidores
-                                            PhoneTab.Tu -> R.string.conversas_tab_tu
-                                        },
-                                    ),
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                            },
-                            colors = homeBarColors(),
-                            modifier = Modifier.testTag("home.tab.${entry.name.lowercase()}"),
-                        )
+                                },
+                                label = {
+                                    Text(
+                                        text = stringResource(
+                                            when (entry) {
+                                                PhoneTab.Conversas -> R.string.conversas_tab_conversas
+                                                PhoneTab.Servidores -> R.string.conversas_tab_servidores
+                                                PhoneTab.Tu -> R.string.conversas_tab_tu
+                                            },
+                                        ),
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                },
+                                colors = homeBarColors(),
+                                modifier = Modifier.testTag("home.tab.${entry.name.lowercase()}"),
+                            )
+                        }
                     }
                 }
             }
@@ -454,20 +469,24 @@ private fun PhoneTabsHome(
                 label = "phone-tab",
             ) { current ->
                 when (current) {
-                    PhoneTab.Conversas -> ConversasScreen(
-                        session = session,
-                        social = social,
-                        onOpen = onOpen,
-                        onNewConversation = onNewConversation,
-                        onOpenFriends = onOpenFriends,
-                        onAddFriend = onAddFriend,
-                        onJoinStoryCall = onJoinStoryCall,
-                    )
-                    PhoneTab.Servidores -> ServersScreen(
-                        session = session,
-                        onOpenServer = onOpenServer,
-                        onOpenProfile = null,
-                    )
+                    PhoneTab.Conversas -> LookFrame {
+                        ConversasScreen(
+                            session = session,
+                            social = social,
+                            onOpen = onOpen,
+                            onNewConversation = onNewConversation,
+                            onOpenFriends = onOpenFriends,
+                            onAddFriend = onAddFriend,
+                            onJoinStoryCall = onJoinStoryCall,
+                        )
+                    }
+                    PhoneTab.Servidores -> LookFrame {
+                        ServersScreen(
+                            session = session,
+                            onOpenServer = onOpenServer,
+                            onOpenProfile = null,
+                        )
+                    }
                     PhoneTab.Tu -> YouScreen(
                         session = session,
                         onBack = null,
@@ -479,14 +498,37 @@ private fun PhoneTabsHome(
     }
 }
 
+/**
+ * The bottom bar's ground. In the new look its words stop growing at
+ * [barFontScale]: a third of the screen does not hold "Mensagens" at 200%, and
+ * it broke the word in two. Three labels at one size, never one shrunk.
+ */
+@Composable
+private fun HomeBar(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val most = barFontScale(LocalConfiguration.current.screenWidthDp)
+    val capped = if (lookTokens.look == AppLook.Pqp && density.fontScale > most) {
+        Density(density.density, most)
+    } else {
+        density
+    }
+    Column {
+        ChromeDivider()
+        CompositionLocalProvider(LocalDensity provides capped, content = content)
+    }
+}
+
+/** The largest font a third of the bar holds "Mensagens" at: 84dp for each 100%, and 150% at most. */
+internal fun barFontScale(screenWidthDp: Int): Float = (screenWidthDp / 3f / 84f).coerceIn(1f, 1.5f)
+
 @Composable
 private fun homeBarColors() = NavigationBarItemDefaults.colors(
     selectedIconColor = MaterialTheme.colorScheme.primary,
-    selectedTextColor = MaterialTheme.colorScheme.primary,
+    selectedTextColor = lookTokens.navSelectedText,
     // Low alpha, because a solid lime pill behind a lime glyph would leave the
     // glyph unreadable and would be the loudest thing on every screen in the
     // app at once.
-    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+    indicatorColor = lookTokens.navIndicator,
     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
 )

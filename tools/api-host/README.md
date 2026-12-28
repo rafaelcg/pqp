@@ -146,6 +146,12 @@ compares the two hashes after every reload and recreates only `caddy` when
 they differ. The one-time move from the old layout is in
 `docs/deploy-vultr.md` §8, "Caddy directory layout".
 
+A deploy reloads Caddy without `--force`, so a deploy that does not change
+the config leaves the open `/ws` connections alone. After replacing
+`certs/origin.pem`, either deploy (it notices and forces the reload) or run
+the reload above with `--force`: the config is the same text, so a plain
+reload would keep the old certificate.
+
 `caddy reload` validates the new config before it swaps it in, so a bad
 config is refused rather than left half-applied — the explicit `validate`
 step above just surfaces that same check before you commit to the reload.

@@ -151,14 +151,14 @@ struct CommunitiesView: View {
                             // Decorative: the label beside it is the accessible
                             // name, and "🎮 Games" announced in full is worse
                             // than "Games".
-                            Text(chip.emoji).font(.system(size: 13))
+                            Text(chip.emoji).font(Typography.text(13))
                             Text(chip.label)
                                 .font(Typography.caption)
-                                .foregroundStyle(active ? Palette.inkDeep : Palette.paperSubtle)
+                                .foregroundStyle(active ? Palette.onSignal : Palette.paperSubtle)
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(Capsule().fill(active ? Palette.signal : Palette.surface))
+                        .background(Capsule().fill(active ? Palette.signalFill : Palette.surface))
                         .overlay(
                             Capsule().strokeBorder(
                                 active ? Color.clear : Palette.border, lineWidth: 1
@@ -522,10 +522,10 @@ struct CommunityCard: View {
         .overlay(alignment: .top) {
             HStack {
                 HStack(spacing: 4) {
-                    Text(community.category.emoji).font(.system(size: 11))
+                    Text(community.category.emoji).font(Typography.text(11))
                     Text(community.category.label)
                         .font(Typography.label)
-                        .foregroundStyle(Palette.paper)
+                        .foregroundStyle(Palette.onPicture)
                 }
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
@@ -538,7 +538,7 @@ struct CommunityCard: View {
                 Button(action: onReport) {
                     Image(systemName: "flag")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Palette.paperMuted)
+                        .foregroundStyle(Palette.onPictureMuted)
                         .padding(6)
                         .background(Circle().fill(.black.opacity(0.42)))
                 }
@@ -564,7 +564,7 @@ struct CommunityCard: View {
                 )
             Text(CommunityDirectory.monogram(community.name))
                 .font(.system(size: 19, weight: .bold, design: .rounded))
-                .foregroundStyle(Palette.inkDeep)
+                .foregroundStyle(Palette.onSignal)
 
             if let url = Avatar.resolve(community.iconUrl) {
                 AsyncImage(url: url) { image in
@@ -589,17 +589,17 @@ struct CommunityCard: View {
         Button(action: onEnter) {
             Group {
                 if joining {
-                    ProgressView().tint(Palette.inkDeep)
+                    ProgressView().tint(Palette.onSignal)
                 } else {
                     Text(action == .open ? "Open" : "Join")
                         .font(Typography.caption)
                 }
             }
-            .foregroundStyle(action == .open ? Palette.paper : Palette.inkDeep)
+            .foregroundStyle(action == .open ? Palette.paper : Palette.onSignal)
             .frame(minWidth: 68)
             .frame(height: 34)
             .background(
-                Capsule().fill(action == .open ? Palette.surfaceRaised : Palette.signal)
+                Capsule().fill(action == .open ? Palette.surfaceRaised : Palette.signalFill)
             )
         }
         .buttonStyle(.plain)

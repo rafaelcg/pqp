@@ -355,6 +355,22 @@ PipeWire without those two tools, keep the move path, which now traces a native
 stream to its client's process, asks a refused stream once instead of every two
 seconds, and says why in the report.
 
+**`pactl` is the one hard requirement (2026-11).** Feedback #133, a `.deb` on
+Ubuntu: the mic worked, share sound did not, and a friend's did. Ubuntu's desktop
+image runs PipeWire since 23.04 and `pipewire-pulse` only *suggests*
+`pulseaudio-utils`; the 24.04 desktop ISO manifest carries `pipewire-pulse`,
+`pipewire-bin` and `libpulse0` but not `pulseaudio-utils`, so a stock install has
+the sound server and no `pactl`. 22.04 (PulseAudio) has it. The probe answers
+`no-pactl`, the page never offers the sound, and it used to show "this app cannot
+send sound", which is false there. Now the `.deb` depends on `pulseaudio-utils`
+(`build.deb.fpm` in `electron/package.json`; a hard Depends because the in-app
+update runs `dpkg -i`, which skips Recommends and falls back to `apt-get install
+-f` on an unmet dependency), the page says "install `pulseaudio-utils`" when the
+shell can and the flag is on but the probe fails
+(`linuxShellShareAudioSoundServerMissing`), and a share the person said yes to
+sound for that comes out silent says so (`voice.notice.shareAudioFallback`).
+The AppImage cannot declare a dependency, so the page line is its only help.
+
 **Which streams are pqp's.** Process ids only: the stream's own
 `application.process.id`, its client's, and its client's `pipewire.sec.pid` (the
 socket peer as the kernel reports it, which a Flatpak cannot choose; inside its
@@ -709,7 +725,50 @@ Also worth one run each: the game's compatibility tab with "Disable fullscreen
 optimizations" ticked (expected worse), and alt-tab in Fullscreen (Discord's
 test: a game that minimizes on alt-tab is in exclusive fullscreen).
 
+### Running as administrator breaks every share (Windows)
+
+Windows Graphics Capture refuses an elevated process
+([electron/electron#49684](https://github.com/electron/electron/issues/49684)),
+so a pqp started with "Executar como administrador" (or the Compatibility
+checkbox on the shortcut) fails every screen and window share with
+`NotReadableError`, with and without sound. People tick that box exactly when
+something else broke, so the generic "could not capture this screen" never
+led back to it (a user on 0.2.13 and 0.2.14, two machines; unticking fixed it
+at once).
+
+The shell answers `elevationState()` (`capabilities.elevationState`, Windows
+only): `whoami /groups` looked at for the High Mandatory Level label
+`S-1-16-12288` (`electron/lib/elevation.js`). The SID does not translate, no
+service has to be running (unlike `net session`) and there is no native module.
+Run hidden, bounded to 5 s, cached for the process. An error, a timeout or no
+label at all is `null` and never read as elevated. The page asks only after a
+`NotReadableError` (`client/src/lib/desktop-elevation.ts`) and then says to
+reopen pqp normally (`voice.error.shareElevated`), with no silent retry and no
+"share without sound". A shell without the capability keeps the generic
+message, and so does a new shell under an old page.
+
 ---
+
+## 1b. Minimised or hidden: the shell tells the page
+
+Background throttling is off, so `document.visibilityState` stays "visible"
+when the window is minimised or hidden to the tray. `lib/window-hidden.js` reads
+the window and tells the page, which stops receiving remote video
+(`client/src/lib/shell-window-hidden.ts`, flag `desktop_hidden_video_pause`).
+Only minimised and hidden count: covered, unfocused, another Space and a locked
+screen keep their video. Under Wayland only hide to tray counts.
+
+Check by hand on each OS, in a call where somebody shares a screen, flag on.
+In each step wait 15 s, come back, and the picture must move within a second or
+two:
+
+1. Minimise, restore from the taskbar or dock.
+2. Close to tray, open from the tray icon; again by starting the app a second time.
+3. macOS: Cmd+H and back. Windows: Win+D twice. Linux: another workspace and back.
+4. Cover the window, and leave it unfocused on a second monitor: it must never stop.
+5. Pop the share into Picture-in-Picture, minimise: the little window keeps playing.
+6. Lock the screen and unlock.
+7. Reload (Ctrl/Cmd+R) while hidden through the tray, then open it.
 
 ## 2. Build locally
 
@@ -1812,3 +1871,21 @@ Do those on a Linux desktop before submitting.
    to serve at `https://pqp.gg/.well-known/org.flathub.VerifiedApps.txt`,
    which is a file in `client/public/.well-known/` here.
 6. Add "Flathub" to the download page once the listing is live.
+
+### On Wayland, `getSources` is the system picker: ask once (2026-11-30)
+
+Feedback #134 (CachyOS, AppImage and Flatpak, 0.2.11 and 0.2.12): pick a screen,
+get asked to "select a window", then "the window you picked closed before the
+share started" (`voice.error.shareSourceGone`, raised by the shell's
+`source-gone` refusal). Cause: under Wayland, Electron 44's
+`desktopCapturer.getSources` builds ONE generic PipeWire capturer for screens and
+windows (treated as window capture) and shows the xdg-desktop-portal dialog on
+every call. `windowStillListed` (0.2.11, #1634, a window closed after the picker
+opened) called `getSources` a second time to see whether the pick was still
+there: a second portal dialog, a new PipeWire session, ids that never match.
+`shouldRecheckWindow` (`lib/display-sources.js`) now skips that re-check after an
+auto-pick and on any Linux session with `XDG_SESSION_TYPE=wayland` or
+`WAYLAND_DISPLAY` set (the Flatpak always); X11, Windows and macOS keep it.
+Needs a desktop release. Not run on a real Wayland session, from the code and
+Electron's own source only. Unrelated to `linux_desktop_system_audio`: the
+re-check runs before the audio bus is touched.

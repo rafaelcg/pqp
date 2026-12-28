@@ -29,12 +29,15 @@ export interface JamPublicationState {
   publication: JamPublication | null;
   busy: boolean;
   error: JamPublicErrorKind | null;
-  refresh: () => Promise<void>;
+  /** Read it again; says what was read, or that the read failed (a caller that must not guess waits on this). */
+  refresh: () => Promise<JamPublicationRead>;
   publish: (showOrigin?: boolean) => Promise<boolean>;
   setShowOrigin: (showOrigin: boolean) => Promise<boolean>;
   setAutoAccept: (on: boolean) => Promise<boolean>;
   unpublish: () => Promise<boolean>;
 }
+
+export type JamPublicationRead = { ok: true; publication: JamPublication | null } | { ok: false };
 
 export function useJamPublication(songId: string, active: boolean): JamPublicationState {
   const [publication, setPublication] = useState<JamPublication | null>(null);
@@ -52,9 +55,9 @@ export function useJamPublication(songId: string, active: boolean): JamPublicati
     };
   }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (): Promise<JamPublicationRead> => {
     if (!active) {
-      return;
+      return { ok: false };
     }
     const asked = songId;
     try {
@@ -64,13 +67,15 @@ export function useJamPublication(songId: string, active: boolean): JamPublicati
         setError(null);
         setLookupFailed(false);
       }
+      return { ok: true, publication: answer.publication };
     } catch (failure) {
+      // Not somebody the answer is for (404): nothing to show. Any other failure leaves the state unknown.
+      const gone = jamPublicErrorKind(failure) === "gone";
       if (live.current && forSong.current === asked) {
-        // Not somebody the answer is for (404): nothing to show. Any other failure leaves the state unknown.
-        const gone = jamPublicErrorKind(failure) === "gone";
         if (gone) setPublication(null);
         setLookupFailed(!gone);
       }
+      return gone ? { ok: true, publication: null } : { ok: false };
     } finally {
       if (live.current && forSong.current === asked) {
         setLoading(false);

@@ -20,14 +20,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import gg.pqp.app.core.Backend
-import gg.pqp.app.ui.theme.Gabarito
-import gg.pqp.app.ui.theme.Palette
+import gg.pqp.app.ui.theme.AppLook
+import gg.pqp.app.ui.theme.lookTokens
 
 /**
  * A picture when there is one, initials when there is not.
@@ -50,6 +51,9 @@ import gg.pqp.app.ui.theme.Palette
  * `seed` defaults to the name so no call site has to change, but anything that
  * has an id should pass it: two people called "Ana" should not be the same
  * colour, and one person who renames themselves should not change colour.
+ *
+ * In the new look only a person has a colour ([personColor]); a [place] stands
+ * on the look's own plate.
  */
 @Composable
 fun Avatar(
@@ -65,16 +69,26 @@ fun Avatar(
      * this person is talking right now.
      */
     speaking: Boolean = false,
+    /** A server's mark rather than somebody's face. */
+    place: Boolean = false,
+    /** How many initials: one where another face covers part of this one. */
+    letters: Int = 2,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val resolved = Backend.absolute(url)
+    val tokens = lookTokens
+    val ownColor = tokens.look == AppLook.Pqp && !place
 
     // The ring is drawn INSIDE the avatar's own bounds, with the picture inset
     // to match. Drawing it outside would mean every avatar in a list reserving
     // 6dp it almost never uses, and a row that changes height the moment
     // somebody starts talking.
     val ring by animateDpAsState(
-        targetValue = if (speaking) 2.5.dp else 0.dp,
+        targetValue = when {
+            !speaking -> 0.dp
+            tokens.look == AppLook.Pqp -> 2.dp
+            else -> 2.5.dp
+        },
         animationSpec = spring(dampingRatio = 0.7f, stiffness = 1400f),
         label = "speaking-ring",
     )
@@ -82,10 +96,10 @@ fun Avatar(
     Box(
         modifier = modifier
             .size(size)
-            .then(if (ring > 0.dp) Modifier.border(ring, Palette.Signal, shape) else Modifier)
+            .then(if (ring > 0.dp) Modifier.border(ring, tokens.speaking, shape) else Modifier)
             .padding(speakingRingInset(ring))
             .clip(shape)
-            .background(monogramColor(seed)),
+            .background(if (ownColor) personColor(seed) else tokens.monogram ?: monogramColor(seed)),
         contentAlignment = Alignment.Center,
     ) {
         // A picture that fails to load (a feed's avatar on a host that is
@@ -102,18 +116,22 @@ fun Avatar(
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
+            // The disc does not grow with the font scale, so at 200% two letters
+            // wrapped out of a small one. The new look sizes them to the disc.
+            val scale = if (tokens.look == AppLook.Pqp) LocalDensity.current.fontScale else 1f
+            val letterSize = (size.value * (if (letters == 1) 0.46f else 0.38f) / scale).sp
             Text(
-                text = initials(name),
+                text = initials(name).take(letters),
                 // Ink, not white. The derived colours below are bright by
                 // construction, and white on a bright ground is the one
                 // pairing that fails a contrast check at every hue.
-                color = Palette.InkDeep,
-                fontFamily = Gabarito,
+                color = if (ownColor) tokens.onPerson else tokens.onMonogram,
+                fontFamily = tokens.monogramFont,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = (size.value * 0.38f).sp,
+                fontSize = letterSize,
                 // The face is set solid; a line height taken from the theme
                 // would push two capitals off centre in a circle.
-                lineHeight = (size.value * 0.38f).sp,
+                lineHeight = letterSize,
             )
         }
     }
@@ -155,6 +173,26 @@ fun monogramColor(seed: String): Color {
     }
     val hue = (hash % 360L).toFloat()
     return Color.hsv(hue, SATURATION, VALUE)
+}
+
+/**
+ * A person's colour in the new look: the one iOS gives them (`Avatar.hue` in
+ * `ios/pqp/Sources/Design/Components.swift`), so somebody is the same colour on
+ * both phones. The seed is their user id.
+ *
+ * Not [monogramColor]: that one keeps 32 bits of the hash where iOS keeps 64,
+ * and past a few characters the two land on different hues. It stays as it is
+ * because today's look is painted with it.
+ */
+fun personColor(seed: String): Color = Color.hsv(personHue(seed).toFloat(), SATURATION, VALUE)
+
+/** 0 to 359. Unsigned 64-bit djb2 over the UTF-8 bytes, wrapping, as Swift's `&*` and `&+` do. */
+internal fun personHue(seed: String): Int {
+    var hash = 5381uL
+    for (byte in seed.toByteArray()) {
+        hash = hash * 33uL + byte.toUByte()
+    }
+    return (hash % 360uL).toInt()
 }
 
 // Fixed, so every monogram in the app is the same brightness and the same

@@ -179,6 +179,7 @@ fun StoryCallCard(
             seed = serverId,
             size = dp(0.11f),
             cornerRadius = dp(0.028f),
+            place = true,
         )
         Column(Modifier.weight(1f).padding(horizontal = dp(0.028f))) {
             Row(verticalAlignment = Alignment.CenterVertically) {

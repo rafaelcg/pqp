@@ -126,6 +126,9 @@ jobs:
           # VARIABLES, not secrets: a Pix key is meant to be handed out and is
           # printed on the page. Empty simply hides Pix; the page still exists
           # while the Sponsors URL is set. See client/src/lib/support-links.ts.
+          # The footer's "pqp jam" link. Hosted-only, inline like the Sponsors
+          # URL: a fork builds without it. See client/src/lib/jam-site-link.ts.
+          VITE_JAM_SITE_URL: "https://jam.pqp.gg"
           VITE_SPONSOR_URL: "https://github.com/sponsors/rafaelcg"
           VITE_PIX_KEY: ${{ vars.VITE_PIX_KEY }}
           VITE_PIX_BRCODE: ${{ vars.VITE_PIX_BRCODE }}

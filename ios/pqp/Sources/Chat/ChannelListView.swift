@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ChannelListView: View {
+    @Environment(\.appLook) private var appLook
     @Environment(SessionStore.self) private var session
     /// For a host landing on their party's channel; see `landOnHostStage`.
     @Environment(VoiceModel.self) private var voice
@@ -28,6 +29,9 @@ struct ChannelListView: View {
     /// Set when a forwarded message's card brought us here: `initialChannel`
     /// opens scrolled to this message, once.
     let initialMessageId: String?
+    /// Set when a jam song's link brought us here: `initialChannel` is the jam
+    /// channel and its wall opens this song, once.
+    let initialJamSongId: String?
 
     init(
         server: Server,
@@ -35,7 +39,8 @@ struct ChannelListView: View {
         opensBau: Bool = false,
         initialBau: BauFocus? = nil,
         initialForum: ForumFocus? = nil,
-        initialMessageId: String? = nil
+        initialMessageId: String? = nil,
+        initialJamSongId: String? = nil
     ) {
         self.server = server
         self.initialChannel = initialChannel
@@ -43,7 +48,9 @@ struct ChannelListView: View {
         self.initialBau = initialBau
         self.initialForum = initialForum
         self.initialMessageId = initialMessageId
+        self.initialJamSongId = initialJamSongId
         _jumpMessageId = State(initialValue: initialMessageId)
+        _jamSongId = State(initialValue: initialJamSongId)
         _current = State(initialValue: server)
         _collapsed = State(initialValue: CollapsedSections().load(serverId: server.id))
         _layoutConfig = State(initialValue: ChannelLayoutMemory().load(serverId: server.id))
@@ -192,6 +199,9 @@ struct ChannelListView: View {
     /// The message a link asked for, until the chat it opened has scrolled to
     /// it (so coming back to the channel later does not jump again).
     @State private var jumpMessageId: String?
+    /// The song a link asked for, until the wall has opened it (so coming
+    /// back to the jam later does not open it again).
+    @State private var jamSongId: String?
 
     /**
      A WATCH PARTY IS NOT A VOICE ROW, AND THIS IS WHERE THAT IS ENFORCED.
@@ -639,14 +649,19 @@ struct ChannelListView: View {
         .animation(.channelList(reduceMotion: reduceMotion), value: people.isEmpty)
     }
 
+    /// The system lays its own lighter band behind a hidden bar. It is close to
+    /// invisible on classic's ink and plain to see on the green, so there the
+    /// bar is painted with the list's own colour. A banner still runs under it.
+    private var paintsBar: Bool { appLook == .pqp && current.bannerUrl == nil }
+
     private var navigatedList: some View {
         channelScroll
         // Kept for the back button of every screen pushed from here; the bar
         // itself draws `ServerCompactTitle` once the header has scrolled away.
         .navigationTitle(current.name)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(headerCollapsed ? .visible : .hidden, for: .navigationBar)
-        .toolbarBackground(Palette.ink, for: .navigationBar)
+        .toolbarBackground(headerCollapsed || paintsBar ? .visible : .hidden, for: .navigationBar)
+        .toolbarBackground(Palette.frameInk, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 ServerCompactTitle(name: current.name, activity: activity, isPublic: current.isCommunity)
@@ -705,6 +720,8 @@ struct ChannelListView: View {
                 .accessibilityIdentifier("channels.menu")
             }
         }
+        // Below the sheets on purpose: they float over the page.
+        .appFrame(.sidebar)
         .sheet(isPresented: $composingBau) {
             CommunityHomeComposeView(
                 server: current,
@@ -1026,10 +1043,17 @@ struct ChannelListView: View {
     private func destination(for channel: Channel) -> some View {
         if channel.isForum {
             ForumHomeView(forum: channel, server: current)
+                .appFrame(.page)
         } else if channel.isJam {
-            JamWallView(channel: channel, server: current)
+            JamWallView(
+                channel: channel, server: current,
+                initialSongId: channel.id == initialChannel?.id ? jamSongId : nil,
+                onInitialSongHandled: { jamSongId = nil }
+            )
+            .pinnedDarkScreen()
         } else {
             chat(for: channel)
+                .appFrame(.page)
         }
     }
 

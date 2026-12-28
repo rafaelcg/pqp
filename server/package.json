@@ -16,20 +16,20 @@
     "@anthropic-ai/sdk": "^0.133.0",
     "@clerk/backend": "^3.29.0",
     "@pqp/shared": "workspace:*",
-    "dotenv": "^16.4.7",
-    "livekit-server-sdk": "^2.19.3",
+    "dotenv": "^18.0.10",
+    "livekit-server-sdk": "^2.20.1",
     "pg": "^8.23.1",
-    "web-push": "^3.6.7",
+    "web-push": "^4.0.0",
     "ws": "^8.23.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^22.10.5",
+    "@types/node": "^24.19.2",
     "@types/pg": "^8.23.1",
     "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.2",
     "tsx": "^4.23.15",
-    "typescript": "^5.7.3",
-    "vitest": "^4.1.10"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
   }
 }

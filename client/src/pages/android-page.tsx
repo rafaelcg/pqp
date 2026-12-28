@@ -299,7 +299,7 @@ function PhoneShot({ alt }: { alt: string }) {
         src="/images/beta-android.webp"
         alt={alt}
         width={720}
-        height={1607}
+        height={1280}
         fetchPriority="high"
         className="relative w-[236px] rounded-[2rem] shadow-2xl shadow-black/50 sm:w-[272px] lg:w-full"
       />

@@ -34,7 +34,29 @@ import {
 export const LINUX_SHARE_AUDIO_HINT_STORAGE_KEY =
   "pqp:linux-share-audio-hint-2026-09";
 
+/**
+ * A second, separate memory for "install pactl": a person who dismissed the
+ * September hint ("the app cannot send sound") would otherwise never see the
+ * one that tells them how to make it work.
+ */
+export const LINUX_SHARE_AUDIO_SOUND_SERVER_HINT_STORAGE_KEY =
+  "pqp:linux-share-audio-sound-server-hint-2026-11";
+
 export { HINTS_PERSIST_OVERRIDE_KEY };
+
+export function isLinuxShareAudioSoundServerHintSeen(
+  storage: Pick<Storage, "getItem"> | null = safeStorage(),
+  persist: boolean = linuxShareAudioHintPersists(storage),
+): boolean {
+  return isHintSeen(LINUX_SHARE_AUDIO_SOUND_SERVER_HINT_STORAGE_KEY, storage, persist);
+}
+
+export function rememberLinuxShareAudioSoundServerHint(
+  storage: Pick<Storage, "getItem" | "setItem"> | null = safeStorage(),
+  persist: boolean = linuxShareAudioHintPersists(storage),
+): void {
+  rememberHint(LINUX_SHARE_AUDIO_SOUND_SERVER_HINT_STORAGE_KEY, storage, persist);
+}
 
 export function linuxShareAudioHintPersists(
   storage: Pick<Storage, "getItem"> | null = safeStorage(),

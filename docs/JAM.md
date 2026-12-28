@@ -369,21 +369,76 @@ zero) beside the original, and a track read offers it first.
   logs `jamVideo.transcode.failed trackId=... attempt=... next=... reason=...`
   and a success `jamVideo.transcode.done`.
 
+### The Opus listening copy of a stem
+
+A second derived file, for the stems this time and for listening only: the worker
+makes a 64 kbps Opus copy (Ogg) of every FLAC stem, behind the runtime flag
+`jam_audio_copy` (default off), and the reads that serve listeners (the public site,
+the in-app public view) offer it as `audioSources`, the copy first and the FLAC last.
+It follows the MP4 copy's pattern line for line, as a `speech_jobs` row of kind
+`jam_audio_copy` keyed by `track_id` (queued with the track and by the rate limited
+`jam-audio-copy-backfill`, claimed one at a time by a worker whose ffmpeg has libopus
+and only with the flag on), with `jam_tracks.audio_listen_key`,
+`audio_listen_content_type` and `audio_listen_bytes` (reserve, upload, confirm),
+deleted with the track (`jam-keys.ts`, the sweep), and counted as `jamAudioCopy` on
+`GET /api/admin/metrics`. The FLAC stays the source of truth: the studio records
+against it and every export is made from it. Everything about it (why Opus, why 64
+kbps, how the encoder's delay is kept out of the alignment, the measurements, what
+is left out and the rollout): `docs/JAM_ENGINE.md` §"The listening copy".
+
+## Text a stranger types (title, artist, label)
+
+`jamTitleSchema`, `jamArtistSchema` and `jamLabelSchema` (`packages/shared/src/jam.ts`)
+apply to every write that carries one of the three: create and edit a song, the
+label of an uploaded take and of a take edit. One line, whitespace collapsed,
+control characters refused, and:
+
+- **Bidi override, embedding and isolate controls (U+202A to U+202E, U+2066 to
+  U+2069) are stripped, not refused.** An unclosed U+202E in an artist reversed the
+  app's own sentence around it ("started by you" drawn as "uoy yb detrats").
+  Stripped so a paste does not become a 400 nobody can explain. Right-to-left text
+  is untouched; so are the implicit marks (U+200E, U+200F, U+061C) and the joiners
+  (U+200C, U+200D: Persian and every emoji sequence need them).
+- **Text with nothing visible in it is a 400** (`Invalid request`): only
+  zero-width and other format characters, the fillers that Unicode files as
+  letters, the Braille blank, variation selectors or combining marks on their own.
+  One visible character anywhere is enough. Whitespace alone keeps its old
+  meaning: no title (400), no artist, no label (`null`).
+- Length is counted after the strip.
+
+Rows written before this may still hold the controls, so every screen also
+isolates what it puts inside its own sentences (`client/src/lib/bidi.ts`,
+`<UserText>`). The phones do the same since #1716: `JamBidi` on iOS and Android
+isolates what the jam screens draw inside the app's own sentences (and cleans what
+a screen reader speaks), so old rows and display names cannot reorder them.
+
 ## Phones and older clients
 
-Both native clients leave a channel type they do not know out of the list (iOS
-`Channel.isListed`, Android `drawable`), so a jam channel is invisible there, not
-a dead row, and the jam frames are dropped as unknown. An older **web** tab has
-no such rule: it would draw the channel as text. Turn the flag on for one server
-first.
+A phone build from before the jam screens (before #1572 and #1578) leaves a
+channel type it does not know out of the list (iOS `Channel.isListed`, Android
+`drawable`), so a jam channel is invisible there, not a dead row, and the jam
+frames are dropped as unknown. Current builds draw a jam row only where
+`GET /api/jam/config?serverId=` says `enabled`. An older **web** tab has no such
+rule: it would draw the channel as text. Turn the flag on for one server first.
 
 ## Not in this PR
 
-Comments on songs, publishing a song publicly, server-side mixdown, a native
-client UI (the web one is `docs/JAM_WEB.md`), audit-log actions for moderator deletes (the audit action list is typed on the
+Comments on songs, publishing a song publicly, server-side mixdown, audit-log actions for moderator deletes (the audit action list is typed on the
 client, so adding `jam.*` is a client change too), hiding a blocked author's
 tracks from the person who blocked them, a server-side signal for a new song in a jam nobody has open (the web client polls, `docs/JAM_WEB.md`), and
 a place for a person's tracks in the account data export.
+
+The web client is `docs/JAM_WEB.md`. Both phones now have a native client for the
+private jam (iOS #1572, #1594, #1604; Android #1578, #1605; the code is
+`ios/pqp/Sources/Jam/` and `android/.../jam/`, and `docs/IOS.md` and
+`docs/ANDROID.md` describe them): the wall, the song view, recording an audio
+part, voting, and putting a take in or out of the mix. What the phones still lack,
+as the code has it: editing a song's title, artist or cover; adjusting a take's
+gain, offset or trim; recording with the camera (iOS has it behind `jam_phone_video`, `docs/JAM_PHONE_VIDEO.md`; Android not yet);
+sharing a song to chat (Android can send its link through the system share sheet);
+song search; reporting a part; and anything public (publishing, consent, the
+public site). Android opens a jam song's link (`/app/server/.../song/...`); iOS
+does not yet, and a change adding that is in progress.
 The two-API proof of the frames is `server/src/api/jam-two-process.test.ts`; the
 rest of the behaviour is `server/src/api/jam.test.ts`, run against a fake object
 store the real `lib/s3.ts` signs for.

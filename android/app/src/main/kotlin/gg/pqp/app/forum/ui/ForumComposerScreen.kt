@@ -92,11 +92,13 @@ import gg.pqp.app.forum.ForumLimits
 import gg.pqp.app.forum.ForumList
 import gg.pqp.app.forum.ForumPostSummary
 import gg.pqp.app.forum.ForumPrefs
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.components.pqpTopBarColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
 import gg.pqp.app.ui.theme.TabularFigures
+import gg.pqp.app.ui.theme.lookTokens
 import kotlinx.coroutines.delay
 
 /**
@@ -168,11 +170,12 @@ fun ForumComposerScreen(
                             .padding(end = Spacing.sm)
                             .heightIn(min = 40.dp)
                             .testTag("forum.composer.publish"),
+                        colors = pqpButtonColors(),
                     ) {
                         if (state.publishing) {
                             CircularProgressIndicator(
                                 strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary,
+                                color = lookTokens.onAccentFill,
                                 modifier = Modifier.size(14.dp),
                             )
                             Spacer(Modifier.width(6.dp))

@@ -334,6 +334,7 @@
     <string name="voice_participants">%1$d na chamada</string>
     <string name="voice_peer_unreachable">Não foi possível alcançar todo mundo na chamada</string>
     <string name="voice_notification_sharing">Compartilhando tua tela</string>
+    <string name="voice_notification_mic_paused">Microfone pausado até tu abrir o app</string>
     <string name="voice_share_screen">Compartilhar tela</string>
     <string name="voice_stop_sharing">Parar de compartilhar</string>
     <string name="voice_share_hint_audio">Com o som do jogo</string>
@@ -348,8 +349,10 @@
     <string name="voice_camera_of">Câmera de %1$s</string>
     <string name="voice_camera_someone">Alguém</string>
     <string name="voice_camera_close">Fechar</string>
-    <string name="voice_speaker_on">Viva-voz</string>
-    <string name="voice_speaker_off">Fone</string>
+    <string name="voice_route_speaker">Viva-voz</string>
+    <string name="voice_route_earpiece">No ouvido</string>
+    <string name="voice_route_wired">Fone com fio</string>
+    <string name="voice_route_bluetooth">Fone Bluetooth</string>
     <string name="voice_server_muted_you">Um moderador te mutou</string>
     <string name="voice_open_settings">Configurações do app</string>
     <string name="voice_server_muted_peer">Um moderador mutou %1$s</string>
@@ -389,6 +392,11 @@
     <string name="you_title">Tu</string>
     <string name="you_backend">Servidor</string>
     <string name="you_version">Versão</string>
+    <string name="appearance_title">Aparência</string>
+    <string name="appearance_classic">Clássico</string>
+    <string name="appearance_pqp">pqp (novo)</string>
+    <string name="appearance_hint">Muda o pqp em todos os teus aparelhos.</string>
+    <string name="appearance_failed">Não deu pra salvar. Tenta de novo.</string>
     <string name="you_voice_title">Voz</string>
     <string name="you_blocked_users">Pessoas bloqueadas</string>
 
@@ -434,6 +442,7 @@
 
     <!-- Conversas -->
     <string name="dms_title">Mensagens</string>
+    <string name="dms_missed_call">📞 Chamada perdida</string>
     <string name="dms_empty">Nenhuma conversa ainda. Começa uma e ela aparece aqui.</string>
     <string name="dms_new">Nova mensagem</string>
     <string name="dms_no_messages">Sem mensagens ainda</string>
@@ -465,7 +474,7 @@
     <string name="friends_tab_all">Todos</string>
     <string name="friends_tab_pending">Pendentes</string>
     <string name="friends_add">Adicionar amigo</string>
-    <string name="friends_add_hint">Busque pelo identificador completo, como nome#1234.</string>
+    <string name="friends_add_hint">Busca pelo identificador completo, como nome#1234.</string>
     <string name="friends_add_action">Adicionar</string>
     <string name="friends_empty_online">Ninguém por aqui. Teus amigos aparecem aqui quando ficarem online.</string>
     <string name="friends_empty_all">Nenhum amigo ainda. Adiciona alguém pelo identificador completo, como nome#1234.</string>
@@ -480,11 +489,11 @@
     <string name="friends_block">Bloquear</string>
     <string name="friends_more">Mais</string>
     <string name="friends_remove_prompt">Remover %1$s?</string>
-    <string name="friends_remove_explanation">A pessoa não será avisada. Vocês podem se adicionar de novo depois.</string>
+    <string name="friends_remove_explanation">A pessoa não será avisada. Dá pra se adicionar de novo depois.</string>
     <string name="friends_block_prompt">Bloquear %1$s?</string>
     <string name="friends_block_explanation">Bloquear também encerra a amizade e esconde as mensagens da pessoa.</string>
     <string name="friends_request_sent">Pedido enviado</string>
-    <string name="friends_now_friends">Vocês são amigos</string>
+    <string name="friends_now_friends">Agora são amigos</string>
     <string name="friends_nudge_request">Alguém te enviou um pedido de amizade.</string>
 
     <!-- Status -->
@@ -758,8 +767,8 @@
     <!-- Voice notes -->
     <string name="voice_note_record">Segura para gravar uma mensagem de voz</string>
     <string name="voice_note_hint">Segura o microfone para gravar. Solta para enviar.</string>
-    <string name="voice_note_slide_cancel">Deslize para cancelar</string>
-    <string name="voice_note_lock_hint">Deslize para cima para travar</string>
+    <string name="voice_note_slide_cancel">Desliza para cancelar</string>
+    <string name="voice_note_lock_hint">Desliza para cima para travar</string>
     <string name="voice_note_locked">Travado. Tu pode soltar o dedo.</string>
     <string name="voice_note_paused">Pausado</string>
     <string name="voice_note_discard">Descartar mensagem de voz</string>
@@ -1775,6 +1784,11 @@
     <string name="jam_rec_ms_earlier">%d ms mais cedo</string>
     <string name="jam_rec_ms_later">%d ms mais tarde</string>
     <string name="jam_rec_hold_hint">Segura o botão pra ir mais rápido.</string>
+    <string name="jam_seek_label">Posição na música</string>
+    <string name="jam_listen_hint">Só pra ti ouvir. Não muda a música. Segura o alto-falante pra ouvir só uma faixa.</string>
+    <string name="jam_hear_only">Ouvir só %s</string>
+    <string name="jam_hear_all">Ouvir todo mundo de novo</string>
+    <string name="jam_rec_starts_at_zero">A gravação sempre começa do começo da música.</string>
     <string name="jam_rec_nudge_reset">Voltar ao automático</string>
     <string name="jam_rec_nudge_keep">Usar esse ajuste nas próximas</string>
     <string name="jam_rec_silent_title">Essa gravação está sem som</string>
@@ -1812,6 +1826,67 @@
     <string name="jam_rec_leave_keep">Guardar pra depois</string>
     <string name="jam_rec_leave_stay">Ficar</string>
     <string name="jam_rec_discard">Descartar</string>
+
+    <!-- Editar a música e ajustar uma gravação -->
+    <string name="jam_edit_open">Editar música</string>
+    <string name="jam_edit_title">Editar música</string>
+    <string name="jam_edit_save">Salvar</string>
+    <string name="jam_edit_saving">Salvando</string>
+    <string name="jam_edit_preview_label">Como aparece na lista</string>
+    <string name="jam_edit_artist">Artista</string>
+    <string name="jam_edit_artist_placeholder">Vazio se a música é tua</string>
+    <string name="jam_edit_add_photo">Colocar uma foto</string>
+    <string name="jam_edit_change_photo">Trocar a foto</string>
+    <string name="jam_edit_remove_photo">Remover a foto</string>
+    <string name="jam_edit_sending">Enviando a foto</string>
+    <string name="jam_edit_ready">Foto pronta</string>
+    <string name="jam_edit_ready_hint">Só vale depois de salvar.</string>
+    <string name="jam_edit_removed_hint">Só sai depois de salvar.</string>
+    <string name="jam_edit_photo_failed">A foto não subiu. Escolhe ela de novo.</string>
+    <string name="jam_edit_photo_unreadable">Esse celular não conseguiu abrir essa imagem. Tenta outra.</string>
+    <string name="jam_edit_photo_type">Escolhe uma imagem JPG, PNG ou WebP.</string>
+    <string name="jam_edit_photo_small">Essa foto é pequena demais (%1$d x %2$d). Escolhe uma com pelo menos %3$d px de lado.</string>
+    <string name="jam_edit_photo_too_large">Essa foto ficou grande demais pra mandar (o limite é 4 MB). Escolhe outra.</string>
+    <string name="jam_edit_denied">Tu não pode editar essa música.</string>
+    <string name="jam_edit_discard_title">Descartar as mudanças?</string>
+    <string name="jam_edit_discard_body">Tu mexeu nessa música e não salvou.</string>
+    <string name="jam_edit_keep_editing">Continuar editando</string>
+    <string name="jam_edit_discard">Descartar</string>
+    <string name="jam_edit_title_invisible">Esse nome não tem nada pra ler. Usa letras ou números.</string>
+    <string name="jam_edit_artist_invisible">Esse artista não tem nada pra ler. Usa letras ou números, ou deixa vazio.</string>
+    <string name="jam_edit_title_max">O nome pode ter no máximo %d letras.</string>
+    <string name="jam_err_off">Gravar tá pausado neste servidor.</string>
+    <string name="jam_err_storage_off">Esse servidor ainda não guarda gravações.</string>
+    <string name="jam_err_rate_limited">Calma, é muita coisa de uma vez. Tenta de novo daqui a pouco.</string>
+    <string name="jam_err_network">Sem conexão. Confere a internet e tenta de novo.</string>
+    <string name="jam_err_gone">Essa música não existe mais.</string>
+    <string name="jam_err_invalid">Tem texto aí sem nada pra ler: o nome da música ou o artista. Volta e arruma.</string>
+    <string name="jam_err_other">Não deu certo. Tenta de novo.</string>
+    <string name="jam_adjust_denied">Só quem gravou a parte pode ajustar ela.</string>
+    <string name="jam_adjust_invalid">Esses cortes não cabem na gravação. Mexe neles e tenta de novo.</string>
+    <string name="jam_adjust_open">Ajustar minha gravação</string>
+    <string name="jam_adjust_title">Ajustando tua gravação de %1$s</string>
+    <string name="jam_adjust_note">Só vale pra todo mundo depois de Salvar.</string>
+    <string name="jam_adjust_save">Salvar</string>
+    <string name="jam_adjust_back">Voltar ao guardado</string>
+    <string name="jam_adjust_busy">Salvando</string>
+    <string name="jam_adjust_discard_body">Tu mexeu nessa gravação e não salvou.</string>
+    <string name="jam_adjust_reset_note">Os números guardados mudaram, então tuas mudanças recomeçaram a partir deles.</string>
+    <string name="jam_clip_hint">Arrasta as pontas pra cortar. Arrasta o meio pra mover.</string>
+    <string name="jam_clip_zoom">Quanto mostrar</string>
+    <string name="jam_clip_zoom_whole">Inteira</string>
+    <string name="jam_clip_zoom_close">Só o começo</string>
+    <string name="jam_clip_song_start">início</string>
+    <string name="jam_clip_band">a banda</string>
+    <string name="jam_clip_your_take">tua gravação</string>
+    <string name="jam_clip_move">Mover a gravação no tempo</string>
+    <string name="jam_clip_cut_start">Cortar o começo</string>
+    <string name="jam_clip_cut_end">Cortar o final</string>
+    <string name="jam_clip_cut_value">%s s cortados</string>
+    <string name="jam_clip_everybody">Pra todo mundo ouvir assim</string>
+    <string name="jam_clip_volume">Volume da gravação</string>
+    <string name="jam_clip_volume_normal">normal</string>
+    <string name="jam_clip_saved_volume">volume %s</string>
 
     <!-- Atividades: o que acontece dentro de um canal (docs/APPS.md). -->
     <string name="activities_title">Atividades</string>
@@ -1928,4 +2003,98 @@
     <string name="activities_ended_channel_gone">O canal foi apagado.</string>
     <string name="activities_ended_disabled">O pqp desligou esta atividade. Tua conversa continua aqui.</string>
     <string name="activities_ended_plain">Terminou.</string>
+
+    <!-- Jam: parts that wait for the starter's answer, and the sender's "tua parte entrou". The web's words
+         (jam.public.card.*, jam.public.requests.*, jam.public.answered.*). -->
+    <plurals name="jam_notice_take">
+        <item quantity="one">Chegou uma parte de %1$s em \"%2$s\".</item>
+        <item quantity="other">%3$d partes esperando tua resposta em \"%2$s\" (%1$s).</item>
+    </plurals>
+    <plurals name="jam_notice_accepted">
+        <item quantity="one">Tua parte de %1$s entrou em \"%2$s\".</item>
+        <item quantity="other">%3$d partes tuas entraram em \"%2$s\".</item>
+    </plurals>
+    <plurals name="jam_notice_refused">
+        <item quantity="one">Tua parte de %1$s em \"%2$s\" não entrou.</item>
+        <item quantity="other">%3$d partes tuas em \"%2$s\" não entraram.</item>
+    </plurals>
+    <string name="jam_notice_other_instrument">outro instrumento</string>
+    <string name="jam_notice_reply">Ver e responder</string>
+    <string name="jam_notice_open">Ver a música</string>
+    <string name="jam_notice_close">Fechar</string>
+    <plurals name="jam_notice_more">
+        <item quantity="one">Mais %d esperando depois dessa.</item>
+        <item quantity="other">Mais %d esperando depois dessa.</item>
+    </plurals>
+    <string name="jam_notice_toast_take">Chegou uma parte em \"%1$s\".</string>
+    <string name="jam_notice_toast_admitted">Uma parte nova entrou sozinha em \"%1$s\".</string>
+    <string name="jam_notice_toast_see">Ver</string>
+    <string name="jam_open_gone">Essa música não existe mais, ou não é dessa Jam.</string>
+    <string name="jam_open_failed">Não deu pra abrir essa música.</string>
+
+    <plurals name="jam_requests_banner">
+        <item quantity="one">%d parte esperando tua resposta</item>
+        <item quantity="other">%d partes esperando tua resposta</item>
+    </plurals>
+    <plurals name="jam_requests_count">
+        <item quantity="one">%d esperando</item>
+        <item quantity="other">%d esperando</item>
+    </plurals>
+    <string name="jam_requests_hint">Visitantes mandaram essas partes. Elas só entram na mix quando tu aceitar.</string>
+    <string name="jam_requests_hint_auto">Visitantes mandaram essas partes. Elas entram sozinhas quando a revisão da plataforma terminar, ou tu aceita agora.</string>
+    <string name="jam_requests_listen">Ouvir com a banda</string>
+    <string name="jam_requests_stop">Parar</string>
+    <string name="jam_requests_accept">Aceitar</string>
+    <string name="jam_requests_decline">Recusar</string>
+    <string name="jam_requests_decline_title">Recusar a parte de %1$s de %2$s?</string>
+    <string name="jam_requests_decline_body">A gravação é apagada. Ela nunca entrou na música.</string>
+    <string name="jam_requests_failed_accept">Não deu pra aceitar essa parte. Ela continua esperando por ti.</string>
+    <string name="jam_requests_failed_decline">Não deu pra recusar essa parte. Ela continua esperando por ti.</string>
+    <string name="jam_requests_failed_undo">Não deu pra tirar de volta. Ela continua na música.</string>
+    <string name="jam_answer_accepted">%1$s: a parte de %2$s entrou na música. Já aparece pra quem abre ela, no site e no app.</string>
+    <string name="jam_answer_undo">Desfazer</string>
+    <string name="jam_answer_undone">Voltou pra fila. A parte de %2$s de %1$s continua esperando tua resposta.</string>
+    <string name="jam_answer_refused">Parte recusada. A parte de %2$s de %1$s não entra na música, e %1$s recebe o aviso.</string>
+    <string name="jam_answer_close">Fechar</string>
+    <string name="jam_answer_anonymous">Alguém</string>
+
+    <plurals name="jam_waiting_strip">
+        <item quantity="one">%d parte esperando tua resposta.</item>
+        <item quantity="other">%d partes esperando tua resposta.</item>
+    </plurals>
+    <string name="jam_waiting_see">Ver</string>
+    <string name="jam_inbox_title">Pedidos de visitantes</string>
+    <string name="jam_inbox_hint">Gravações de visitantes que querem entrar nas tuas músicas públicas. Abre a música pra ouvir com a banda e decidir.</string>
+    <string name="jam_inbox_open">Ouvir</string>
+
+    <!-- Jam: what a shared song says (the web's jam.invite.text.*), always with the song's public link. -->
+    <plurals name="jam_share_needs">
+        <item quantity="one">%1$s: falta %2$s nessa. Grava a tua parte:</item>
+        <item quantity="other">%1$s: faltam %2$s nessa. Grava a tua parte:</item>
+    </plurals>
+    <string name="jam_share_open">%1$s: jam aberta pra quem quiser. Entra e grava a tua parte:</string>
+    <string name="jam_share_listen">%1$s: dá uma ouvida nessa jam:</string>
+    <plurals name="jam_share_sent_needs">
+        <item quantity="one">%1$s: mandei a minha parte de %3$s, ela entra quando quem começou aceitar. Ainda falta %2$s. Grava a tua parte:</item>
+        <item quantity="other">%1$s: mandei a minha parte de %3$s, ela entra quando quem começou aceitar. Ainda faltam %2$s. Grava a tua parte:</item>
+    </plurals>
+    <string name="jam_share_sent_open">%1$s: mandei a minha parte de %2$s, ela entra quando quem começou aceitar. Jam aberta pra quem quiser, entra e grava a tua parte:</string>
+    <string name="jam_share_sent_listen">%1$s: mandei a minha parte de %2$s, ela entra quando quem começou aceitar. Dá uma ouvida nessa jam:</string>
+
+    <!-- Spoken labels of the waiting-part buttons: the instrument and the sender, so three parts are not three identical buttons. -->
+    <string name="jam_requests_listen_for">Ouvir com a banda a parte de %1$s de %2$s</string>
+    <string name="jam_requests_stop_for">Parar de ouvir a parte de %1$s de %2$s</string>
+    <string name="jam_requests_accept_for">Aceitar a parte de %1$s de %2$s</string>
+    <string name="jam_requests_decline_for">Recusar a parte de %1$s de %2$s</string>
+
+    <!-- Jam: searching a wall (title and artist, accent-blind, from two letters), the same on both phones. -->
+    <string name="jam_search_label">Buscar músicas</string>
+    <string name="jam_search_hint">Nome ou artista</string>
+    <string name="jam_search_clear">Limpar a busca</string>
+    <string name="jam_search_min">Escreve pelo menos 2 letras.</string>
+    <string name="jam_search_searching">Buscando</string>
+    <string name="jam_search_empty">Nenhuma música com \"%1$s\". Confere a grafia ou limpa a busca.</string>
+    <string name="jam_search_failed">A busca não deu certo, então isso não diz se a música existe. Confere a internet e tenta de novo.</string>
+    <string name="jam_requests_preparing">Preparando</string>
+    <string name="jam_requests_preparing_for">Preparando a parte de %1$s de %2$s, toca pra cancelar</string>
 </resources>

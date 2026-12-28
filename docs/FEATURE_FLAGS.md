@@ -211,6 +211,16 @@ byte. Turn it on for one server with `PUT /api/admin/flag-overrides
 interruptores; open tabs pick it up on the next keyframe (30 s), no reload. See
 `docs/WATCH_PARTY.md` §"How many people watched".
 
+Born as a flag (no old reader): `WATCH_PARTY_KEEP_RECORDING`
+(`watch_party_keep_recording`, **per server**, default off): whether a new watch
+party broadcast is kept (`hls_sessions.keep_replay`) without the host switching
+"Manter gravação" on. Read when a row is written; a broadcast keeps the value it
+started with. No client config field: the history dialog shows each broadcast's
+own value. Turn it on for one server with `PUT /api/admin/flag-overrides
+{ "key": "watch_party_keep_recording", "serverId": "…", "enabled": true }` or from
+controles → interruptores. It never changes a row already written. See
+`docs/WATCH_PARTY.md` §"Past broadcasts".
+
 Born as a flag (no old reader): `MIXED_CHANNEL_LIST` (`mixed_channel_list`,
 default off, **per server**), the channel list with categories as the only
 headers and every type mixed in one order per parent
@@ -380,6 +390,12 @@ switch for Modo 2005, the hidden look found with `/2005`. Served as `retroLook`
 on `GET /api/fun/config`; a client reads anything but `false` as on. Off, the
 look falls back to the default on the next config refresh.
 
+`PQP_LOOK` (`pqp_look`, default off, global), born as a flag: whether Aparência
+offers the new "pqp (novo)" look. Served as `pqpLook` on `GET /api/fun/config`.
+It is not a kill switch: somebody who already picked the look keeps it with the
+flag off. One browser can unlock the tile without it, with
+`localStorage.setItem("pqp:look-preview", "1")` (`docs/THEMING.md` stage 5.6).
+
 `CLIENT_FORCE_UPDATE` (`client_force_update`, default off, global), born as a flag:
 "announce this build now". A web or desktop client that is not on the latest build
 normally hears about a new build once a day, at 09:00 UTC, through a small indicator;
@@ -492,6 +508,20 @@ and the picker says sound is not available yet. Turn it off from controles →
 interruptores if the permission flow or the exclusion misbehaves; the page asks
 again before every share, so there is no reload and no desktop update.
 
+Born as a flag (no old reader): `DESKTOP_HIDDEN_VIDEO_PAUSE`
+(`desktop_hidden_video_pause`, default off, **global only**, only `true` turns
+the variable on), served by `GET /api/share/config` as
+`desktopHiddenVideoPause`. The desktop app keeps its page "visible" when
+minimised or hidden to the tray (background throttling is off so a call survives
+an API restart), so it kept receiving every camera and screen share. On, the
+client treats the shell's "minimised or hidden" like a hidden tab: remote video
+stops after the usual ten seconds and resumes at once. Audio, the person's own
+camera and share, watch party players and notifications are untouched; mesh
+calls have no pause. It does nothing in a browser or in a desktop build without
+`onWindowHiddenChange` (the shell half ships only with a desktop release).
+Flipping it off reaches an open app at its next config refresh, at most about
+ten minutes, and resumes its video.
+
 Born as a flag (no old reader): `SHARE_SOUND_PROMOTION`
 (`share_sound_promotion`, default **on**, **global only**, server only). A phone
 that can only send its share's sound on the voice server (the iOS app) says so
@@ -581,6 +611,17 @@ rejoin), by the client for the call's button and the settings tab, and by
 the upload, claim and rename routes
 (403 when off; list and delete stay open). Served as `soundboard` on
 `GET /api/voice/config?serverId=`. See `docs/SOUNDBOARD.md`.
+
+Born as a flag (no old reader): `ATTACHMENT_PIN_COPY`
+(`attachment_pin_copy`, default off, **per server**; a conversation reads the
+global value). On, a file sent in a message is copied to a key no upload URL
+was ever signed for, and the copy is what is checked and posted. A failed
+copy refuses the file, never the message. Read at the send only, so a flip
+reaches the next message and off leaves files already sent where they are.
+Watch `attachmentPin` on `GET /api/admin/metrics` (per process since it
+started: `refused` belongs at zero, `totalMs / copied` is the time added per
+file) and the `attachments.pinFailed` log line. Turn it on only once every
+API instance runs a build that has it.
 
 Born as a flag (no old reader): `VOICE_NOTE_TRANSCRIPTION`
 (`voice_note_transcription`, default off, **per server**), the text under a
@@ -892,6 +933,47 @@ nothing persists (`lib/hints.ts`), so set `localStorage["pqp:hints-persist"] =
 browser (`navigator.webdriver`, Playwright) never sees a hint at all.
 
 
+## `redesign` (global, client presentation only)
+
+The new look, built element by element (`docs/redesign/LOG.md`). Born as a
+flag, default off (`REDESIGN`, `exactTrue`), global: a look belongs to the
+person's screen, and a DM has no server to override it for. Served as
+`redesign` on `GET /api/onboarding/config` and applied by
+`client/src/lib/redesign.ts`, through the same loader as the hint switches.
+
+The flag gives the layout to every look. The person's own switch, Settings >
+Beta > Novo visual or the palette button on the rail (`pqp-redesign` on the
+device), turns it off and on again there. With the flag off that key decides
+nothing: the layout comes with the look `pqp` and the switch moves between
+`pqp` and the look before it (`docs/THEMING.md`, stage 5.6). The switch is
+named for what it does: "Layout novo" with the flag on, "Novo visual" (which
+turns on "pqp (novo)") with it off. `?redesign=1` or
+`?redesign=0` on the URL wins over everything until the page is reloaded
+without it (the design council capture uses it). On, `<html>` carries
+`data-redesign` and the `redesign:` Tailwind variant applies. Off, nothing on
+screen differs.
+
+**Who sees the switch while the flag is off.** Nobody who did not go looking:
+only somebody who already chose on this device (so they can always go back), a
+page opened with `?redesign=1`, or a browser unlocked by hand with the key the
+`pqp` look uses:
+
+```js
+localStorage.setItem("pqp:look-preview", "1")   // then reopen Settings
+```
+
+**When a flip shows.** The answer arrives after sign-in, so every load used to
+draw the old layout first and swap. Now the device keeps the last answer
+(`pqp-redesign-flag`) and the boot script draws with it, in `/app` only. A flip,
+on or off, reaches a person on their next load: if the answer arrives while the
+loading screen is up it applies there, otherwise it is kept for the load after.
+An open page never changes layout under somebody, so to undo a bad flip turn the
+flag off and reload. A device with no kept answer gets a loading screen that is
+neither layout and waits for the answer, two seconds at most.
+
+Do not turn it on until the redesign has shipped. Merging the change that adds
+it restarts the API (`restarts-api`): it touches `server/`.
+
 ## `conversations_home` and `conversations_home_phone_tabs` (global, client presentation only)
 
 Conversas, the DM redesign: conversations become a first-class place instead of
@@ -1035,6 +1117,334 @@ Turn it on from controles → interruptores, or `PUT /api/admin/flags
 { key: "jam_public", enabled: true }`. Rollback is the same with `false`.
 Pinned by `server/src/api/jam-public.test.ts` (with the flag as a row, the way
 production sets it) and `server/src/lib/flag-client-contract.test.ts`.
+
+## `jam_public_new_account_review` (global, default ON, a kill switch)
+
+The hold on new accounts in public jams (`docs/JAM_PUBLIC.md` §"New accounts").
+Today an account younger than `JAM_PUBLIC_MIN_ACCOUNT_AGE_HOURS` (default 72)
+has its first public song held for an operator, its takes on public songs held
+too, and `GET /api/jam-public/config` says `publishing: "review"`. All of that is
+one computation, `standingOf()` in `server/src/services/jam-public.ts`; this
+flag is the only thing that decides whether it may answer "young".
+
+- **Default ON, today's behaviour byte for byte.** The environment default
+  `JAM_PUBLIC_NEW_ACCOUNT_REVIEW` is on unless it says `false`, `0` or `off`, so
+  production and every self-host change nothing until a row says otherwise.
+  `JAM_PUBLIC_MIN_ACCOUNT_AGE_HOURS` still sets the hours while it is on.
+- **Off:** no account is young for public jams. A first public song and a take go
+  straight out (subject to everything else below), and the config answers
+  `open`.
+- **What it does not touch, off or on:** the report auto-hide
+  (`JAM_PUBLIC_REPORTS_TO_HIDE`), the cover and video scans, operator blocks,
+  deleted accounts, server bans, the per-day rate limits, and auto-accept's other
+  gates. Songs and takes already pending when it goes off stay pending: an
+  operator still approves them from the queue. Flipping it back on holds the next
+  first publish and the next take again; nothing already out is pulled back.
+- **Global, read per request**, nothing cached per process, so a flip is in the
+  next answer on both API containers. It does not replace `jam_public`: with
+  `jam_public` off nothing publishes at all, whatever this one says.
+
+Flip it from controles → interruptores, or `PUT /api/admin/flags
+{ key: "jam_public_new_account_review", enabled: false }`. Rollback is the same
+with `true`, or deleting the row to follow the variable again. Pinned by
+`server/src/api/jam-public.test.ts` (the flag as a row, the way production sets
+it: on, off, pending items surviving a flip, and three reports still hiding a
+song with it off) and the old-reader table in `server/src/lib/flags.test.ts`.
+
+## `jam_announcement` (global, default off, client presentation only)
+
+"A Jam abriu": a one-time corner card that tells people already on pqp that
+public jams exist, with **Ouvir uma jam** (opens the most heard public jam in
+the app and plays it; **Começar uma jam** instead when nothing is public yet)
+and **Agora não**. Behind `JAM_ANNOUNCEMENT` (only `true` turns it on), born as
+a flag. **Global**, like `jam_public`: a public jam belongs to no server.
+
+- **The second step of the launch.** `jam_public` goes on first and is watched
+  (the review queue, the reports) for a day or two; this one goes on after, with
+  the What's New post and the QG post. Rollback is its own flag, off again once
+  it has done its job.
+- **Served as** `announce` on `GET /api/jam-public/config` (signed in), which
+  answers true only while `jam_public` is on too, so the card can never point at
+  a door that is shut (`jamAnnouncementEnabled` in
+  `server/src/lib/jam-public-config.ts`). The client reads it through
+  `client/src/lib/jam-public-store.ts`.
+- **Off is nothing at all**: no card, nothing stored. On, the client draws it
+  once per browser for anybody signed in who is not in a call, a share, an app,
+  over a live party or the watch-now strip, not while the arrival strip is up and
+  not already in Jam (`client/src/lib/jam-announcement.ts`,
+  `docs/ONBOARDING.md`). Open tabs follow on the next config refresh (focus or
+  10 min).
+- **Not behind it**: the Jam door in the Communities directory
+  (`docs/ONBOARDING.md`, "Jam door"). It follows `jam_public` alone, so it stays
+  after the card is gone and after this flag is turned off.
+- Umami (hosted only): `jam_news_view`, `jam_news_click`, `jam_news_dismiss`.
+
+Turn it on from controles → interruptores, or `PUT /api/admin/flags
+{ key: "jam_announcement", enabled: true }`. Pinned by
+`server/src/api/jam-announcement-flag.test.ts` (with the flag as a row, the way
+production sets it) and `server/src/lib/flag-client-contract.test.ts`.
+
+## `jam_site_inbox` (global, default off, the site's inbox and the chrome-less Jam view)
+
+"The way back" for someone who came to jam (`docs/JAM_SITE.md`, "Your Jam on the
+site"): the `jam.pqp.gg` header badge, the line at the top of the home ("Fulana
+mandou uma parte de voz pra 'Fim de tarde'. Ouvir"), **Tuas músicas** drawn by the
+site itself, and, in the app, a Jam link that shows only the Jam (no rail, no
+Amigos, no first-run cards) to an account that was created from the site. Behind
+`JAM_SITE_INBOX` (only `true` turns it on), born as a flag. **Global**, like
+`jam_public`, which it also needs: `jamSiteInboxEnabled()` is
+`jamPublicEnabled() && isEnabled("jam_site_inbox")`, so it can never point at a
+door that is shut.
+
+- **Served as** `inbox` on `GET /api/public/jams/config` (the site) and
+  `siteInbox` plus `siteOrigin` on `GET /api/jam-public/config` (signed in).
+  `siteOrigin` is `users.jam_site_origin_at`, set once from the first-touch
+  acquisition's `site: "jam"`, and is only read with the flag on.
+- **What it adds on the server**: `POST /api/jam-site/session` (the account, 404
+  while off) mints a **read-only token** (seven days, HMAC, revocable: it carries the account's `jam_site_token_epoch`, which
+  sign-out, a block and a deletion bump), `POST /api/jam-site/signout` and `/revoke` (sign-out), and
+  `GET /api/jam-site/inbox` (that token as the Bearer, answered before the Bearer
+  resolution, not matched while off) lists what is waiting, the songs, the parts
+  sent and where each stands, and the open answers. Nothing else accepts the token.
+- **Off is exactly today**: both routes unmatched or 404, no `siteInbox`, the site
+  draws no badge and its account chip opens "Tuas músicas" in the app, no link carries
+  `site=jam`, nothing is written to `jam_site_origin_at`, the app never enters the Jam
+  view for a Jam link and never shows a holding screen for one.
+- **No email and no push** in this flag. What it would take is in the PR that
+  added it.
+
+Turn it on from controles → interruptores, or `PUT /api/admin/flags
+{ key: "jam_site_inbox", enabled: true }`. Pinned by
+`server/src/api/jam-site-inbox.test.ts` (with the flag as a row, the way production
+sets it) and `server/src/lib/flag-client-contract.test.ts`.
+
+## `jam_teaser` (global, default off, client presentation plus a list)
+
+The Jam beta list (`docs/JAM_BETA.md`): beats 1 and 2 of the launch campaign.
+A corner card "Em breve", one popup with two questions ("O que tu toca?", and
+for somebody who runs a server "Quer a Jam num servidor teu?"), the closed
+`jam.pqp.gg` page ("Falta a tua parte") and a Ctrl/Cmd+K row. Behind
+`JAM_TEASER` (only `true` turns it on), born as a flag. **Global**: the list is
+about the account, and the public site's visitor has no server.
+
+- **It does not turn Jam on for anybody.** A row is a `request` (the person owns
+  the server, or holds MANAGE_CHANNELS or MANAGE_SERVER there, and named it) or
+  an `interest` (everybody else, and an owner who chose the QG). Jam is still
+  switched on by hand, per server (`jam_channels`), and the operator reads the
+  list at `GET /api/admin/jam-beta` (the machine token).
+- **Served as** `teaser` on `GET /api/jam-public/config` (signed in) and on
+  `GET /api/public/jams/config` (the site), and as `enabled` on
+  `GET /api/jam-beta` (the caller's own row). Unlike `announce` it is NOT tied to
+  `jam_public`: the list exists to be joined before public jams open.
+- **Off is exactly today**: no card, no row in the Ctrl/Cmd+K switcher, the
+  write route answers 404, and the closed site page is "A jam ainda não abriu"
+  unchanged. Open tabs follow on the next config refresh.
+- **The card stops by itself** when the account is on the list, is in a server
+  where `jam_channels` is on, or `jam_announcement` is on (the launch card takes
+  over), and it is stamped once per account (`jamTeaserAt`, a preference).
+- Umami (hosted only): `jam_teaser_view`, `jam_teaser_click`, `jam_teaser_dismiss`.
+
+Turn it on from controles → interruptores, or `PUT /api/admin/flags
+{ key: "jam_teaser", enabled: true }`. Pinned by
+`server/src/api/jam-beta.test.ts` and `server/src/lib/flag-client-contract.test.ts`.
+## `jam_beta_notice` (per server, default off, client presentation and the owner's notice)
+
+Also the gate on telling the owner (`docs/JAM_BETA.md`, "Telling the owner"): an
+operator write of `jam_channels` or `jam_beta_notice` for a server approves that
+server's Jam beta `request` rows, and notifies them ("A Jam chegou no {servidor}":
+socket frame, push, durable card) only while this flag is on for the server. Off,
+the approval is recorded and nobody is told; turning it on later tells them. No
+second flag.
+
+"A Jam tá no {servidor}": the one-time corner card of the Jam closed beta, the
+per-server moment BEFORE the public launch (`docs/ONBOARDING.md`, row "A Jam tá
+no {servidor} (beta)"). Behind `JAM_BETA_NOTICE` (only `true` turns it on), born
+as a flag, **per server**. The operator turns it on for the few chosen servers
+beside `jam_channels`; the public launch flags (`jam_public`,
+`jam_announcement`) stay off meanwhile.
+
+- **Served as** `betaNotice` on `GET /api/jam/config?serverId=` (the config the
+  "Criar Jam" row already reads, so no new request), true only where
+  `jam_channels` is on for that server too and only for a named server
+  (`jamConfigForServer` in `server/src/lib/jam-config.ts`). A global row never
+  turns it on without a server.
+- **Off is nothing at all**: no card, nothing stored. On, a member sees it once
+  per person per browser per server: "Abrir a Jam" when a jam channel exists,
+  "Criar a Jam" (the existing confirmation) for somebody who may create one and
+  there is none, nothing for a member who cannot until a channel exists.
+- **The public launch retires it.** With `jam_announcement` on (served as
+  `announce`, only ever beside `jam_public`) this card never shows, for
+  anybody, so no person gets "A Jam tá no X" and "A Jam abriu" back to back.
+  Turn it off per server when the launch goes out.
+- Neither phone app reads `betaNotice` or draws the card.
+
+Turn it on from controles → interruptores (per server override), or `PUT
+/api/admin/flag-overrides { key: "jam_beta_notice", serverId, enabled: true }`.
+Pinned by `server/src/api/jam-beta-notice-flag.test.ts` (with rows, the way
+production sets it) and `server/src/lib/flag-client-contract.test.ts`.
+
+## `jam_funnel_events` (global, default off, restarts nothing)
+
+The Jam beta's event log (`docs/JAM_BETA.md`, "Where people stop"): the table
+`jam_funnel_events`, one row per step from "an owner was told" to "a second
+person sent a part". Behind `JAM_FUNNEL_EVENTS` (only `true` turns it on), born
+as a flag, **global**: it is about the beta as a whole and the client's first
+steps (the teaser card) have no server.
+
+- **Served as** `funnel` on `GET /api/jam-public/config` (signed in), so the
+  client sends nothing while it is off. The server checks the flag on every
+  write too.
+- **Off is nothing**: `POST /api/jam/funnel` answers 204 and drops, the four
+  server-side writers (`beta_signup`, `owner_notice_sent`, `channel_created`,
+  `part_sent`) return before touching the database, and the client never sends.
+  An open tab follows on the next config refresh.
+- **What it holds**: a step name from a fixed list, an account and a server
+  (both nullable), a few enumerated props. No free text, no content, no IP, no
+  user agent. Rows older than 90 days are deleted daily whatever the flag says.
+- **Read it** at `GET /api/admin/jam-funnel?days=14` (machine token). The read
+  works with the flag off too and says `enabled: false`.
+
+Turn it on from controles → interruptores, or `PUT /api/admin/flags
+{ key: "jam_funnel_events", enabled: true }`. Pinned by
+`server/src/api/jam-funnel.test.ts` (with the flag as a row and the cluster bus
+on) and `server/src/lib/flag-client-contract.test.ts`.
+
+## `jam_public_default_in_communities` (global, default off, restarts nothing)
+
+The start sheet's "Aparecer no jam.pqp.gg" switch for a channel song starts ON in a public
+community's channel (`docs/JAM_PUBLIC.md`, "The start sheet's switch"). Behind
+`JAM_PUBLIC_DEFAULT_IN_COMMUNITIES` (only `true` turns it on), **global**, and it rides on
+`jam_public`: with that off nothing is offered at all.
+
+- **Served as** `defaultInCommunities` on `GET /api/jam-public/config`, only ever true beside
+  `enabled`. The per-channel answer (does the sheet draw the switch here, does it start on) is
+  `GET /api/jam-public/channel-offer`; the client draws what it is told.
+- **Off is the switch drawn and starting off** wherever `jam_public` is on and the channel is one
+  @everyone can view: nobody who just presses Start publishes anything. A private channel never offers
+  it, flag or not, and no publish route accepts a song from such a channel. A song with an artist (a cover) is
+  treated exactly like an original.
+- **On** changes only the starting position, and only in a public community (an address, not
+  suspended, `COMMUNITIES_ENABLED`). The person's own last choice per server still wins, and the
+  publish keeps every rule of the ordinary path (consent, scans, new-account review, limits).
+- **Turning it off later** changes the default of the next sheet; songs already published stay.
+
+Turn it on from controles → interruptores, or `PUT /api/admin/flags
+{ key: "jam_public_default_in_communities", enabled: true }`. Pinned by
+`server/src/api/jam-public-default.test.ts` (with the flag as a row, the rule table and the
+never-publish-private rule) and `server/src/lib/flag-client-contract.test.ts`.
+
+## `jam_phone_video` (global, default off, client presentation, restarts nothing)
+
+Video from the phone's Jam studio (iOS now, Android when it lands). Behind
+`JAM_PHONE_VIDEO` (only `true` turns it on), born as a flag, **global**: it is
+about which app builds offer the choice, not one server's.
+
+- **Served as** `phoneVideo` on `GET /api/jam/config` (the answer the studio
+  already reads for `enabled` and `uploads`). Absent, from an older API, is off.
+  The phone offers the choice only when `enabled`, `uploads` and `phoneVideo` are
+  all true.
+- **What it gates**: the "Só áudio / Áudio e vídeo" control before a take, the
+  camera (asked only when video is chosen), the self-view, the video in the
+  review and the video upload with the part (`docs/JAM_PHONE_VIDEO.md`).
+- **What it does not gate**: the server. A track's video upload is the same
+  ticket, PUT and claim the web studio uses, so turning the flag off deletes
+  nothing and refuses nothing; it only takes the choice out of the app. Parts
+  already sent with a video keep playing.
+- **Off is exactly today**: the studio is audio only and never touches the
+  camera or its permission.
+
+Turn it on from controles → interruptores, or `PUT /api/admin/flags
+{ key: "jam_phone_video", enabled: true }`, after the clap test on a real device.
+Pinned by `server/src/api/jam-phone-video-flag.test.ts` (with the flag as a row,
+the way production sets it) and `server/src/lib/flag-client-contract.test.ts`.
+
+## `jam_take_notices` (global, default ON, a kill switch)
+
+Notices about parts sent to public jams (`docs/JAM_PUBLIC.md` §"Telling the
+starter"): the starter hears that a stranger's part is waiting (a card in the app,
+a live frame, a push for a closed phone), and the sender hears when it is accepted
+or refused. A burst on one song is one item with a count. Behind
+`JAM_TAKE_NOTICES`, on unless it says `false`, `0` or `off`.
+
+- **Why on by default:** strictly additive. A card in the corner the person can
+  dismiss, a frame old clients ignore (a distinct frame type), and at most one
+  push per song per half hour, which respects DND, an explicit mute, a live socket
+  and blocks. It answers the launch test's N1; leaving it dark would ship the
+  bug it fixes.
+- **Off:** nothing is written to `jam_take_notices`, no decision frame, no push,
+  `GET /api/jam-public/notices` answers `{ notices: [] }`, and **no live
+  `jam-public-notice` of kind `take` is sent to the starter either** (the frame
+  is the live half of the item, and an online starter used to get the toast the
+  card replaces; off now means no card, no toast and no push, with no half-state).
+  The strip does not trail the song: the web re-reads the inbox when a frame says
+  a song the viewer started changed (`jam-public-store.ts`, debounced, one read in
+  flight and at most one queued). What it
+  does NOT touch: the "N partes esperando tua
+  resposta" block on the song, the wall's row and tile pill and the Communities row
+  (they read the inbox), and the `needs` rule (a pending take no longer fills what
+  a song asks for), which are not notices.
+- **Global**, read per request on every API machine; a flip crosses the cluster bus.
+- **Rollback:** `PUT /api/admin/flags { key: "jam_take_notices", enabled: false }`
+  or controles → interruptores.
+
+Pinned by `server/src/api/jam-take-notices.test.ts` (the flag as a row, both
+states), `server/src/ws/jam-take-notices-cluster.test.ts` (two instances on the
+Postgres bus, off crossing the bus) and `server/src/api/jam-frame-coherence.test.ts`
+(two real API processes and real sockets: with the flag off no notice frame reaches
+the starter on either machine, on again it does).
+
+## `jam_audio_copy` (global, default off, restarts nothing)
+
+The Opus listening copy of jam stems (`docs/JAM_ENGINE.md` §"The listening copy"):
+the worker makes a 64 kbps Opus copy of every FLAC stem, and the places that only
+LISTEN (the public site, jam.pqp.gg, the in-app public view and a conversation's Jam card) download it
+instead of the FLAC, about a sixth of the bytes. Behind `JAM_AUDIO_COPY` (only
+`true` turns it on), born as a flag. **Global**, like `jam_public`: a public jam
+belongs to no server.
+
+- **Off is today's behaviour, byte for byte.** Nothing is enqueued when a track is
+  added, the backfill does nothing, `runnableSpeechJobKinds` leaves the kind out
+  (so even with libopus a worker never claims it and its rows wait untouched), and
+  no read carries `audioSources`: not for a copy that exists, not for anyone. The
+  flag is the only off switch; there is no second one to forget.
+- **On** does four things. A new FLAC stem queues its copy in the transaction that
+  inserts it (a lossy original queues none). The one-minute `jam-audio-copy-backfill`
+  job queues the stems that exist already, newest first and the tracks of public
+  songs first, at most `JAM_AUDIO_COPY_BACKFILL_PER_MINUTE` a pass (default 5; `0`
+  pauses the backfill and leaves new tracks queueing) and never more than ten
+  waiting or running. A worker whose ffmpeg has libopus claims one at a time, in a
+  lane of its own. And a read that serves listeners (`GET /api/public/jams/:id`,
+  and `GET /api/jam-songs/:id` for somebody who is not in the channel) adds
+  `audioSources` to a track whose copy is confirmed: the copy first, the original
+  last.
+- **The client needs no rebuild.** It chooses from the data
+  (`client/src/lib/jam-listen-copy.ts`): with no `audioSources` it loads the FLAC as
+  always. Open tabs pick the flip up on their next song read (the public song read
+  is cached 30 s at the edge).
+- **Never blocks playback.** A copy that is missing, failed, still queued, 404s or
+  will not decode falls back to the FLAC per stem; a decode failure also stops the
+  rest of that page trying copies. The studio never asks for a copy: it records
+  against, and exports from, the FLAC.
+- **Turning it off stops everything within one flag TTL** (10 s, or at once over
+  the cluster bus): the next read has no copies, the next claim skips the kind, a
+  job claimed a moment before the flip is dropped at its first step (one already
+  encoding finishes, and its copy is simply not offered), and the backfill's pass is a
+  no-op. Copies already made stay in the bucket and on their rows (deleted with
+  their track), so turning it on again does not make them twice. To pause only the
+  backfill, set `JAM_AUDIO_COPY_BACKFILL_PER_MINUTE=0` on the worker (restarts it).
+- **Watch** `jamAudioCopy` on `GET /api/admin/metrics`: `failed` belongs at 0 (every
+  one also logged `jamAudioCopy.failed` with its reason; the stem still plays from
+  its FLAC), `queue.oldestQueuedSeconds` climbing with `enabled: true` means no
+  worker with libopus is claiming, `waiting` is the backfill's progress, and
+  `bytes` is the saving over the stems that have a copy.
+
+Turn it on from controles → interruptores, or `PUT /api/admin/flags
+{ key: "jam_audio_copy", enabled: true }`, and only after the worker image that
+carries ffmpeg's libopus is deployed (the API image never makes a copy). Rollout
+steps: `docs/JAM_ENGINE.md` §"Rolling it out". Pinned by
+`server/src/api/jam-audio-copy.test.ts` (the flag as a row, both states, on a real
+Postgres), `server/src/speech/audio-copy.test.ts` (real ffmpeg) and the old-reader
+table in `server/src/lib/flags.test.ts`.
 
 ## `apps` (per server)
 
@@ -1302,3 +1712,167 @@ Turn it off from controles → interruptores, or `PUT /api/admin/flags
 the mode it loaded with; the next `/api/me` (a reload) picks the change up.
 Pinned by `server/src/api/age-gate.test.ts` (the field, pending only, and the
 switch) and `client/src/components/user/age-gate-dialog.test.tsx`.
+
+## `ws_shared_deflate` (global, default off, server only)
+
+Compress-once fan-out. A frame that goes to many sockets (a voice roster, a
+presence snapshot, a message in a busy channel) is compressed by `ws` once per
+socket today: one 92 KB roster to 1,000 sockets is 1,000 zlib runs of the same
+bytes. With the flag on, `broadcastEncoded` (`server/src/ws/fanout.ts`, the one
+helper every identical-payload fan-out goes through) compresses it once and
+writes the same bytes to every socket that negotiated `permessage-deflate`,
+and the plain frame to every socket that did not. Measured with
+`tools/ws-shared-deflate-bench` (M5 Max, 1,000 sockets): server processor per
+fan-out 324 ms to 20 ms, memory per socket 326 KB to 18 KB.
+
+Behind `WS_SHARED_DEFLATE` (default **off**, only `true` turns the variable
+on, global: the fan-out has no server). Off is byte for byte the old path: one
+`socket.send(frame, { binary: false })` per socket. On, the shared path is
+taken only for frames of at least 1 KB (the compression threshold) going to
+at least 8 sockets, and per socket only when it is provably what `ws` would
+have written: the socket negotiated `server_no_context_takeover` (every
+socket does, `WS_PER_MESSAGE_DEFLATE` has always set it) and its sender is
+idle. Anything else is that socket's ordinary `socket.send`. No negotiated
+parameter changes, so it applies to clients that are already connected, and
+flipping it needs no restart. Why it is safe, in full:
+`server/src/lib/ws-shared-deflate.ts`.
+
+Counters: `runtime.wsSharedDeflate` on `GET /api/admin/metrics`, cumulative
+since boot: `broadcasts` and `sockets` that took the path, `plainSockets`,
+`compressions`, `compressionsAvoided` and `bytesNotCompressed` (the processor
+saving), `compressMs`, `skipped.fewRecipients`, and `fallbacks` by reason
+(`senderBusy`, `contextTakeover`, `wsInternals`, `compressFailed`,
+`verifyFailed`). The last two and `wsInternals` belong at zero; `wsInternals`
+for every socket means the installed `ws` is not one of the exact versions in
+`AUDITED_WS_VERSIONS` (a patch bump counts), and the path has turned itself
+off until someone re-reads the private fields it uses and adds that version.
+
+**Backpressure counts differently with the flag on (no behaviour change, by
+design).** While `ws` compresses a frame it counts the frame's UNCOMPRESSED
+size toward `bufferedAmount` (and queues anything behind it at uncompressed
+size too); a shared frame is written at once and counts at its COMPRESSED
+size, roughly a sixth for a roster. So for a slow socket `bufferedAmount`
+grows more slowly, `SEND_BACKPRESSURE_BYTES` (1 MB) is crossed later, and the
+low-value frames that rule drops (typing, presence and roster snapshots) are
+dropped for that socket less often: it is sent more of them before it is
+judged slow. Messages are never dropped either way. The number now measures
+bytes really waiting on the socket, not bytes waiting on zlib; nothing was
+retuned to compensate, so if slow clients start to hold more memory with the
+flag on, this is where to look.
+
+**Before flipping it on in production:**
+
+1. One rehearsal with the flag on: the `seat-churn` rehearsal in
+   `tools/watch-party-load` (on staging) or `tools/reconnect-herd-harness`
+   (local, two real APIs). Watch on `GET /api/admin/metrics`:
+   - `runtime.eventLoop` p99, which must not move against a run with the
+     flag off (the one compression per broadcast runs on the event loop);
+   - `runtime.wsSharedDeflate.compressMs / compressions`, the cost of one
+     compression plus its check (about 0.75 ms for a 92 KB roster on the
+     bench machine);
+   - the fallback counters `verifyFailed`, `compressFailed` and `wsInternals`
+     at 0, and `senderBusy` small next to `sockets`.
+2. A real iPhone (iOS `URLSessionWebSocketTask`) and a real Android phone
+   (OkHttp) on staging, in a server large enough for rosters and presence to
+   take the shared path (8 or more sockets on one frame), confirming both keep
+   decoding: rosters, presence and messages render, and the socket does not
+   reconnect. Chromium is the only engine verified so far
+   (`tools/ws-shared-deflate-bench/browser-decode.mts`).
+
+Then flip it on from controles → interruptores outside a live watch party,
+and off again the same way if any of those counters move. Pinned by `server/src/lib/ws-shared-deflate.test.ts`
+(real servers and clients, byte equality with `ws`'s own output, a receiver
+that keeps its window, interleaving, backpressure, 600 sockets) and
+`server/src/ws/shared-deflate-product.test.ts` (the chat fan-out over real
+compressed sockets).
+
+## `presence_lean_fanout` (global, default off, server only)
+
+Channel presence sends what changed, and nothing when nothing did. Off is the
+behaviour before it existed. No client change and no new capability: the frames
+are the ones every shipped client already reads. Behind `PRESENCE_LEAN_FANOUT`
+(only `true` turns the variable on). The contract is `docs/PRESENCE.md`.
+
+**Turning it on:** first check that both API instances run a build that has the
+flag (a build without it is detected and sent whole lists, so this is about
+getting the saving, not about safety). Flip it from controles → interruptores
+outside a live watch party. On `GET /api/admin/metrics`, per instance:
+
+- `presence.cluster.changes` climbs and `presence.cluster.wholeLists` nearly
+  stops;
+- `presence.cluster.resyncs` stays near zero. A steady climb means the bus is
+  losing frames;
+- `presence.snapshots` slows to roughly one per person opening a channel, plus
+  the clients that never declared `presence-delta`.
+
+Off again the same way, no restart. Pinned by
+`server/src/ws/presence-lean-fanout.test.ts`.
+
+## `rust_server_settings` and `rust_server_settings_shadow` (per server, default off, read by Rust)
+
+The two switches of a group of routes that is moving to the Rust server
+(`docs/plans/RUST_BACKEND.md`). This group is three reads of a server's
+settings: cargos, invites and bans. Node never reads these flags; they are in
+`FEATURE_FLAGS` because that is what the dashboard can write.
+
+They do something only while the `api-rust` container runs and Caddy sends these
+routes to it. Then, per server:
+
+| `rust_server_settings` | `..._shadow` | Who answers |
+|---|---|---|
+| off | off | Node. Rust says so at once and Caddy asks Node |
+| off | on | Node, through Rust; Rust works out its own answer afterwards and counts whether it was the same |
+| on | either | Rust. What it cannot answer for certain (an account it does not know, its own failure) it still hands to Node |
+
+A flip arrives over the bus within milliseconds, or within
+`FEATURE_FLAGS_TTL_MS` without it. Counters, on the Rust server's own metrics
+listener: `pqp_forwarded_total{route,reason}`, `pqp_shadow_total{route,result}`
+(`same`, `different`, `not-ours`, `skipped`), `pqp_flag_on{flag}`. A difference
+is logged as `shadow.different` with the place it was found and never the value.
+
+## `rust_config_reads` and `rust_config_reads_shadow` (global, default off, read by Rust)
+
+The same pair for the second group: `GET /api/fun/config`,
+`/api/onboarding/config` and `/api/voice/config`. The table above holds, with two
+differences:
+
+- Global only. Two of the three do not say for which server they are asked.
+- Its own Caddy rule, `rust_config_reads`, which nobody imports yet.
+
+Rust answers with the same flags as Node, so **a flag that one of these configs
+serves is defined twice**: in `server/src/lib/flags.ts` and in
+`rust/apps/pqp-server/src/config_reads.rs`. Its default, how its variable is read
+and whether it is per server have to agree, and its variable has to be passed to
+`api-rust` in `tools/api-host/compose.yaml`. The contract run fails when they do
+not.
+
+## `push_fanout_pacing` (global, default on, a kill switch)
+
+On, a fan-out to more than 20 devices (never a call) starts its sends in slices
+of a few milliseconds with the event loop free in between, keeps at most 3000
+unanswered per push service (6000 in total), gives its web pushes a 10 s timeout
+and reuses the VAPID header for up to an hour. Calls and small fan-outs are sent
+directly either way. It also covers the FCM access token: on, callers that find
+no cached token share one request. Off is the old behaviour for everything. Read once per
+fan-out, so a flip applies to the next one. `server/src/lib/push-pacer.ts`.
+
+## `audience_set_query` (global, default on)
+
+`AUDIENCE_SET_QUERY`. Who is told about a message is computed for the whole
+server in one query (`server/src/services/channel-viewers.ts`) instead of one
+`channel_viewable` call per member. Off is the rollback: the old queries, which
+are slow on large servers. It covers both callers, the channel audience and the
+audience of a channel list change. It takes effect on the next read; a cached
+audience lasts at most 3 seconds.
+
+This is access control written twice. A change to `channel_viewable`
+(`schema.sql`) has to change that query too, and
+`channel-viewers.test.ts` fails until it does.
+
+## `member_status_previous_read` (global, default off, server only)
+
+A rollback. `GET /api/servers/:serverId/members/status` reads only ids and the
+character flag; on, it reads the whole member list as it did before. Both give
+the same roster token and statuses (`member-status-route.test.ts`). Turn it on
+only if the new read misbehaves, and delete it, with the old path, once the new
+one has run in production for a while.

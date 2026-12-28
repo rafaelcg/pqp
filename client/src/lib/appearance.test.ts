@@ -38,6 +38,7 @@ describe("isAppearance", () => {
   it("accepts every look the stylesheet defines", () => {
     for (const look of [
       "signal",
+      "pqp",
       "harmony",
       "hearth",
       "night",
@@ -64,6 +65,7 @@ describe("isAppearance", () => {
     expect(appearanceForcesDark("halloween")).toBe(true);
     expect(appearanceForcesDark("christmas")).toBe(true);
     expect(appearanceForcesDark("signal")).toBe(false);
+    expect(appearanceForcesDark("pqp")).toBe(false);
     expect(appearanceForcesDark("harmony")).toBe(false);
     expect(appearanceForcesDark("hearth")).toBe(false);
     expect(appearanceForcesDark("ocean")).toBe(false);

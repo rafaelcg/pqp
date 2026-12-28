@@ -16,6 +16,19 @@ export function shouldOpenUp(anchor: Element, menuHeight: number): boolean {
   return below < menuHeight + MENU_GAP_PX && above > below;
 }
 
+/**
+ * How tall the menu may be on the side it opens to, so all of it is on screen
+ * when there is room and it scrolls only when there is not.
+ */
+export function menuRoom(anchor: Element, up: boolean): number {
+  const box = anchor.getBoundingClientRect();
+  const bounds = clippingBounds(anchor);
+  return Math.max(0, (up ? box.top - bounds.top : bounds.bottom - box.bottom) - MENU_ROOM_AIR_PX);
+}
+
+/** The redesign's 8px offset from the anchor, and 8px to the edge. */
+const MENU_ROOM_AIR_PX = 16;
+
 /** The menu's offset from its anchor, plus a little air. */
 const MENU_GAP_PX = 6;
 

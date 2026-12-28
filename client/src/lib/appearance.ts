@@ -21,6 +21,7 @@ export const DEFAULT_APPEARANCE: AppearancePreference = "signal";
 
 export const APPEARANCES = [
   "signal",
+  "pqp",
   "harmony",
   "hearth",
   "night",

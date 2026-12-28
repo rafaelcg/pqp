@@ -96,7 +96,7 @@ struct ServerHeader: View {
                 .font(Typography.display(26))
                 .foregroundStyle(Palette.paper)
                 .lineLimit(2)
-                .shadow(color: .black.opacity(bannerURL == nil ? 0 : 0.45), radius: 6, y: 1)
+                .shadow(color: Palette.bannerHalo.opacity(bannerURL == nil ? 0 : 0.45), radius: 6, y: 1)
             if isPublic {
                 PublicCommunityBadge()
             }
@@ -126,7 +126,7 @@ struct ServerActivityLine: View {
                     .padding(.leading, -6)
             }
         }
-        .font(.system(size: size, weight: .medium))
+        .font(Typography.text(size, .medium))
         .foregroundStyle(Palette.paperSubtle)
         .lineLimit(1)
     }
@@ -146,7 +146,7 @@ struct ServerCompactTitle: View {
         VStack(spacing: 1) {
             HStack(spacing: 5) {
                 Text(verbatim: name)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(Typography.text(16, .semibold))
                     .foregroundStyle(Palette.paper)
                     .lineLimit(1)
                 if isPublic {

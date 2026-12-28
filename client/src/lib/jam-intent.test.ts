@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { acquisitionFromLocation, peekAcquisition, rememberAcquisitionFromLocation } from "./acquisition";
 import {
   JAM_ATTRIBUTION_TTL_MS,
@@ -6,7 +6,9 @@ import {
   currentJamAttribution,
   jamAttributionFromSearch,
   jamAttributionQuery,
+  setJamSiteMarker,
   jamIntentFromSearch,
+  jamBetaIntentHref,
   jamMainHref,
   rememberJamAttribution,
   jamIntentHref,
@@ -52,6 +54,21 @@ describe("the URL", () => {
       trackId: null,
     });
     expect(jamIntentFromSearch("?jam=new")).toEqual({ kind: "new" });
+  });
+
+  it("\"my songs\" is an intent of its own, the one the site's account chip hands over (round 3, N-3)", () => {
+    expect(jamIntentFromSearch("?jam=mine")).toEqual({ kind: "mine" });
+    expect(jamIntentFromSearch("?jam=MINE&ref=jam")).toEqual({ kind: "mine" });
+    expect(jamIntentHref({ kind: "mine" })).toBe("/app?jam=mine&ref=jam");
+    expect(jamReturnPath({ kind: "mine" })).toBe("/jam");
+    const storage = new Map<string, string>();
+    const store = {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => void storage.set(key, value),
+      removeItem: (key: string) => void storage.delete(key),
+    };
+    stashJamIntent(store, { kind: "mine" }, 1000);
+    expect(peekJamIntent(store, 1000)).toEqual({ kind: "mine" });
   });
 
   it("carries a like and a report, and the part a report names", () => {
@@ -264,5 +281,24 @@ describe("attribution through the hand-over", () => {
     expect(jamMainHref("/app", "https://pqp.gg", null)).toBe("https://pqp.gg/app?ref=jam");
     expect(jamMainHref("/c/ensaio", "https://pqp.gg", { ref: "clip-ana" })).toBe("https://pqp.gg/c/ensaio?ref=clip-ana");
     expect(jamMainHref("/", "", null)).toBe("/?ref=jam");
+  });
+});
+
+describe("the Jam site marker (`site=jam`)", () => {
+  afterEach(() => setJamSiteMarker(false));
+
+  it("is not on any link while jam_site_inbox is off: every link is exactly what it was", () => {
+    expect(jamAttributionQuery(null)).toBe("ref=jam");
+    expect(jamIntentHref({ kind: "mine" }, "https://pqp.gg")).toBe("https://pqp.gg/app?jam=mine&ref=jam");
+    expect(jamMainHref("/app", "https://pqp.gg", null)).toBe("https://pqp.gg/app?ref=jam");
+    expect(jamBetaIntentHref("https://pqp.gg", null)).not.toContain("site=");
+  });
+
+  it("is on every link, last, once the site's config says the flag is on", () => {
+    setJamSiteMarker(true);
+    expect(jamAttributionQuery(null)).toBe("ref=jam&site=jam");
+    expect(jamAttributionQuery({ ref: "clip-ana", utm_source: "x" })).toBe("ref=clip-ana&utm_source=x&site=jam");
+    expect(jamIntentHref({ kind: "mine" }, "https://pqp.gg")).toBe("https://pqp.gg/app?jam=mine&ref=jam&site=jam");
+    expect(jamMainHref("/app", "https://pqp.gg", null)).toBe("https://pqp.gg/app?ref=jam&site=jam");
   });
 });

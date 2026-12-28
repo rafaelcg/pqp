@@ -294,7 +294,9 @@ The rule now is the iOS client's: **hue is derived from a stable djb2 hash of a
 seed; saturation and value are fixed at 0.55 / 0.82.** Every monogram in the app
 is therefore a bright colour of the same weight with `InkDeep` initials on it,
 so a list reads as one designed set. The same person is the same colour on every
-screen, between launches, and on iOS when the seed is the same id.
+screen and between launches. It is NOT the iOS colour, as this once said: today's
+look keeps 32 bits of the hash and iOS keeps 64. The new look uses `personColor`,
+which is iOS's own.
 
 djb2 rather than `String.hashCode` because `hashCode` clusters on short similar
 strings, and a server list of near-identical names came out three shades of one
@@ -611,3 +613,73 @@ It could not be isolated further because the debug cleartext exemption is
 `localhost`-only, so the tunnel cannot be taken out of the picture without
 editing `network_security_config.xml`. Worth ten minutes from whoever next has
 a physical device on the same network.
+
+---
+
+## The new pqp look
+
+A second look beside the one this document describes. It is a look, not a
+layout: every screen, gesture and row stays where it was. What it means and
+where its colours come from is `docs/THEMING.md`, stage 5.6. The web's
+`[data-appearance="pqp"]` blocks in `client/src/index.css` are the source of
+truth, and `PqpNovo` in `ui/theme/AppLook.kt` holds them converted to sRGB with
+the CSS name beside each one. A change there is a change here.
+
+**Who sees it.** The look is on the account: `preferences.appearance === "pqp"`.
+Any other value, including one this build has never heard of, is today's look.
+Tu → Aparência offers the choice only while `GET /api/fun/config` says
+`pqpLook: true`, or to an account that already has the look. Leaving it gives
+back the look the account had before, because the web has more of them than
+this app. The server sends no frame when a preference changes, so a look picked
+on the web arrives when the app comes to the front. All of it is in
+`gg.pqp.app.look`.
+
+**Light and dark** follow the phone in both looks. There is no in-app switch.
+
+**How a screen gets it.** Three things, in this order:
+
+1. `MaterialTheme` as always. Most screens need nothing else.
+2. `lookTokens` for a decision a Material role cannot carry: the fill of a
+   button (in light the accent ROLE is a dark green, for text, while a button
+   stays lime), the yellow of a mention, the shape of a badge. Each token's
+   value in today's look is the expression the screen used to spell out, and
+   `LookTokensTest` pins them.
+3. `LookFrame { }` around a list of places or people, a bar or the call strip:
+   the green columns. Use `LookPage { }` around a menu or a sheet opened from inside
+   one, which goes back to the page's colours. In today's look both are the
+   page's own scheme.
+
+**Rules.** Green is the frame, never the page. A mention and a running app are
+yellow. Danger, and "Sem som" beside a running share, are the coral. The lime
+is for what can be pressed or is on. `LookTokensTest` measures every text pair
+at 4.5:1, in both brightnesses, on the ground it is drawn on, and the speaking
+ring and the switch at 3:1.
+
+**A filled button is lime with dark ink, in both brightnesses.** Material's
+`Button` takes `primary`, which in light is the dark green made for text, so
+every filled `Button` passes `colors = pqpButtonColors()`, and a hand-drawn one
+(a play disc, a FAB, a vote) uses `lookTokens.accentFill` and `onAccentFill`.
+Text buttons and links keep `primary`. The story editor and the watch party
+screens have not been moved yet.
+
+**In a call.** Somebody speaking has the ring and their name in the accent. A
+camera tile puts the name on a small plate, because no single ink reads over
+every picture, and the tile of whoever speaks takes the ring. "Transmitindo sem
+som" is a filled coral tag that waits a second and a half, since the phone's
+sound joins after the picture. A ringing call is a card in the page's colours
+hanging under the clock, with the web's breathing ring round the caller.
+
+**A person with no picture** has their own colour, the one iOS gives them:
+`personColor(userId)`, dark ink on it. A server stays on the neutral plate
+(`Avatar(place = true)`), so always pass the user id as `seed` for a person and
+`place = true` for a server.
+
+**A switch** is `PqpSwitch`, never Material's `Switch`: lime with a dark knob
+when on, and an edge that can be seen when off.
+
+**At a large font** the bottom bar stops growing at 150%, sooner on a
+narrow phone, and the tabs of Amigos
+become as wide as their words and scroll.
+
+**A group with no picture** shows two faces with one initial each, the front one
+ringed in the ground's colour, so neither letter is cut.

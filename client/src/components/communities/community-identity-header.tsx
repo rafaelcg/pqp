@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { resolveUploadedImageUrl } from "@/lib/avatar";
 import { heroHue, heroTintStyle, initialsFor } from "@/lib/hero-tint";
 import { useTranslation } from "@/lib/i18n";
+import { useRedesign } from "@/lib/redesign";
 import { cn } from "@/lib/utils";
 
 export type CommunityIdentityDraft = {
@@ -105,6 +106,7 @@ export function CommunityIdentityHeader({
   bannerEnd?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const redesign = useRedesign();
   const editing = Boolean(edit);
   const poster = layout === "poster" || editing;
   const hue = heroHue(server.communitySlug ?? server.name);
@@ -163,7 +165,7 @@ export function CommunityIdentityHeader({
             decoding="async"
           />
         ) : (
-          <HeroMosaic hue={hue} />
+          <HeroMosaic hue={hue} mark={redesign ? "balloon" : "text"} />
         )}
         <span
           aria-hidden
@@ -274,7 +276,8 @@ export function CommunityIdentityHeader({
           </div>
           {showTurnOn && (
             <Button
-              className="cta-lift h-11 w-full shrink-0 rounded-full sm:w-auto"
+              size="lg"
+              className="cta-lift w-full shrink-0 rounded-full sm:w-auto"
               onClick={onOpenServerSettings}
               data-identity-turn-on
             >

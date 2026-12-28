@@ -9,6 +9,7 @@ import SwiftUI
 /// ticks, and the button at the bottom makes the group. The search still
 /// takes a full `name#0000`, for somebody who is not on any of these lists.
 struct NovaConversaView: View {
+    @Environment(\.appLook) private var appLook
     @Environment(SessionStore.self) private var session
     @Environment(\.dismiss) private var dismiss
 
@@ -195,9 +196,9 @@ struct NovaConversaView: View {
     private func section(_ title: LocalizedStringKey, people: [PublicUser], status: [String: String]) -> some View {
         if !people.isEmpty {
             Text(title)
-                .font(Typography.label)
-                .tracking(1.2)
-                .textCase(.uppercase)
+                .font(Typography.section)
+                .tracking(appLook == .pqp ? 0 : 1.2)
+                .textCase(appLook == .pqp ? nil : .uppercase)
                 .foregroundStyle(Palette.paperMuted)
                 .padding(.top, 16)
                 .padding(.bottom, 4)

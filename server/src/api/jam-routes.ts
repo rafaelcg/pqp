@@ -20,6 +20,7 @@ import { HttpError, readJsonBody } from "../lib/http.js";
 import { jamChannelsEnabled, jamConfigForServer, JAM_CHANNELS_OFF } from "../lib/jam-config.js";
 import { jamPublicEnabled, JAM_PUBLIC_OFF } from "../lib/jam-public-config.js";
 import { Created, NoContent } from "../lib/route-results.js";
+import { noteJamFunnel } from "../services/jam-funnel.js";
 import type { Router } from "../lib/router.js";
 import {
   addableInstruments,
@@ -30,6 +31,7 @@ import {
   deleteJamSong,
   deleteJamTrack,
   getJamSongRow,
+  getJamSongAndTrack,
   getJamSongSummary,
   getJamSongSummaryPublicView,
   getJamTrack,
@@ -57,6 +59,7 @@ import {
   noteStarterMixDecision,
   setJamTakeAdmissionAnnouncer,
 } from "../services/jam-public.js";
+import { describeTakeForDecision, recordTakeDecision } from "../services/jam-take-notices.js";
 import { computeMemberPermissions } from "../services/permissions.js";
 import { findTimeoutForChannel, timeoutMessage } from "../services/sanctions.js";
 import { getChannel } from "../services/servers.js";
@@ -512,6 +515,12 @@ export function registerJamRoutes(router: Router): void {
     if (access.kind === "public" && !request.publicConsent) {
       throw new HttpError(400, JAM_PUBLIC_ERRORS.consentRequired);
     }
+    // "No, only on the server" is a channel member's answer about a part that is theirs to keep in the
+    // server. A visitor has no server to keep it in: their part exists to be public, so they say yes or
+    // audio only, or they do not send it.
+    if (access.kind === "public" && request.publicConsent === "no") {
+      throw new HttpError(400, JAM_PUBLIC_ERRORS.consentRequired);
+    }
     // A take on a published song counts toward the daily public take limit.
     // Only asked while the flag is on: with it off nothing is public, and a
     // channel's track adds pay no extra lookup. (A take added to a published
@@ -530,23 +539,9 @@ export function registerJamRoutes(router: Router): void {
       request,
       forceOutOfMix: outside,
     });
-    if (!result.created) {
-      // A retry of a claim whose public row the first request did not get to
-      // write (it is idempotent, so a row already there is left alone).
-      if (published) {
-        await noteJamTrackAdded({
-          song,
-          trackId: result.track.id,
-          userId: user.id,
-          outside,
-          publicConsent: request.publicConsent,
-        });
-      }
-      return {
-        track: result.track,
-        song: await summaryForCaller(access, song, user.id, result.song),
-      };
-    }
+    // A retry of a claim whose public row the first request did not get to
+    // write (it is idempotent, so a row already there is left alone), or the
+    // first request itself.
     if (published) {
       await noteJamTrackAdded({
         song,
@@ -556,16 +551,51 @@ export function registerJamRoutes(router: Router): void {
         publicConsent: request.publicConsent,
       });
     }
+    // What the room and the sender are handed is read AFTER the track's public
+    // row is written. `result.song` was read before it, when an outside take
+    // still looked like a part of the band: the summary leaves a waiting outside
+    // take out of `instruments` and `missingInstruments`, and only the public
+    // row says "outside". Same function the reads call, read after the same
+    // write, so a frame and the next read cannot disagree. The track comes from
+    // the SAME snapshot (auto-accept may have put it in the mix inside that very
+    // call, and a change of the mix between two reads would pair them wrongly).
+    // Only an outside take on a published song can differ from `result`: for
+    // anybody else the public row changes nothing the summary or the track
+    // says, so those adds pay no extra read.
+    let { song: summary, track } = result;
+    if (published && outside) {
+      const settled = await getJamSongAndTrack(song.id, result.track.id);
+      if (!settled) {
+        throw new HttpError(404, JAM_NOT_FOUND);
+      }
+      ({ song: summary, track } = settled);
+    }
+    // The funnel's "part sent" (flag `jam_funnel_events`; never throws). Only a part that
+    // was made now: a retry of a claim that already made its track is not a second part.
+    if (result.created) {
+      await noteJamFunnel({
+        userId: user.id,
+        serverId: song.server_id,
+        name: "part_sent",
+        props: {
+          part: summary.trackCount <= 1 ? "first" : "later",
+          by: isSongAuthor(song, user.id) ? "starter" : "other",
+          instrument: request.instrument,
+        },
+      });
+    }
+    // Announced for a retry too: a frame is applied by id and is idempotent, and
+    // the retry may be the first request whose post-write read succeeded (the
+    // one before it committed the take and then failed), so no other viewer has
+    // heard of the take yet.
     announceIn(song.channel_id, (channelId) => ({
       type: "jam-track-added",
       channelId,
-      song: result.song,
-      track: result.track,
+      song: summary,
+      track,
     }));
-    return new Created({
-      track: result.track,
-      song: await summaryForCaller(access, song, user.id, result.song),
-    });
+    const body = { track, song: await summaryForCaller(access, song, user.id, summary) };
+    return result.created ? new Created(body) : body;
   });
 
   // Edit a track, field by field (jam.ts header): the track's author owns
@@ -604,11 +634,21 @@ export function registerJamRoutes(router: Router): void {
     // The starter's own hand on the mix is written in the same transaction as
     // the change, so auto-accept can never act on a take they decided about.
     const starterDecided = patch.inMix !== undefined && track.song_author_id === user.id;
+    // The starter putting an outside take in the mix is the answer its sender
+    // is waiting for. Read BEFORE the change (afterwards it is no longer a
+    // take that waits); null for anything that is not that.
+    const answered =
+      starterDecided && patch.inMix === true && !track.in_mix && track.author_id !== user.id
+        ? await describeTakeForDecision(track.id)
+        : null;
     const updated = await updateJamTrack(
       track,
       patch,
       starterDecided ? (client) => noteStarterMixDecision(track.id, client) : undefined,
     );
+    if (answered) {
+      void recordTakeDecision(answered, "accepted");
+    }
     announceIn(song.channel_id, (channelId) => ({
       type: "jam-track-updated",
       channelId,
@@ -653,9 +693,21 @@ export function registerJamRoutes(router: Router): void {
     // `jam-track-deleted` would carry the now author-only summary to everybody,
     // and the phones, which have no such rule, would keep an empty tile), and the
     // author's own wall reads the song again the next time it asks.
+    // The starter declining an outside take is the answer its sender is waiting
+    // for; read before the delete, after which it is no longer a waiting take.
+    const declined =
+      track.song_author_id === user.id && track.author_id !== user.id && !track.in_mix
+        ? await describeTakeForDecision(track.id)
+        : null;
     const gone = await deleteJamTrack(track, {
       dropEmptySong: track.song_author_id === user.id || isModerator,
+      // Remembered for "Tuas músicas" in the same transaction as the delete, whatever the notices flag
+      // says: a notice is a nudge, this is what the sender can look up later.
+      declined: track.song_author_id === user.id && track.author_id !== user.id && !track.in_mix,
     });
+    if (declined) {
+      void recordTakeDecision(declined, "refused");
+    }
     if (gone?.songDeleted || gone?.song?.trackCount === 0) {
       announceIn(track.channel_id, (channelId) => ({
         type: "jam-song-deleted",

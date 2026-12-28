@@ -55,3 +55,34 @@ export function cannotRecordReason(input: {
   }
   return null;
 }
+
+/**
+ * The instrument the person said they play when they joined the beta list ("O que
+ * tu toca?", `jam_beta_signups.instruments`, read from `GET /api/jam-beta`), as the
+ * studio's first choice in "O que tu vai tocar?". They can still change it, and no
+ * new question is asked: it is the answer they already gave.
+ *
+ *  - `listen` ("não toco, quero ouvir"), an empty answer and no answer at all are
+ *    nothing: the studio's own default stands (`fallback`).
+ *  - Never an instrument the viewer may not add here (`addable`).
+ *  - When the song is asking for something (`needed`), an instrument the person
+ *    plays that it asks for wins over the one they listed first.
+ *
+ * Their answers come in the order the list stores them (guitar, bass, drums, vocals,
+ * keys, other: `normalizeJamBetaInstruments`), so "first" is that order, not the
+ * order they tapped.
+ */
+export function preselectInstrument(input: {
+  played: readonly string[] | null | undefined;
+  addable: readonly JamInstrument[];
+  fallback: JamInstrument;
+  needed?: readonly JamInstrument[];
+}): JamInstrument {
+  const allowed = new Set<string>(input.addable);
+  const known = new Set<string>(JAM_INSTRUMENT_ORDER);
+  const mine = (input.played ?? []).filter(
+    (one): one is JamInstrument => known.has(one) && allowed.has(one),
+  );
+  const needed = new Set<string>(input.needed ?? []);
+  return mine.find((one) => needed.has(one)) ?? mine[0] ?? input.fallback;
+}

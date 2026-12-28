@@ -154,7 +154,7 @@ interface PageCopy {
   image?: LocalizedText;
   /**
    * Size and alt text of `image`, for a card drawn at the product card's own
-   * 1200 x 630 (`client/scripts/og-image/`). Without it a custom card says
+   * 1200 x 630 (`client/og/share.html`). Without it a custom card says
    * nothing about its size, which is right for `/vem`'s art.
    */
   imageMeta?: { width: number; height: number; alt: LocalizedText };
@@ -178,7 +178,7 @@ const WATCH_PARTY_COPY: PageCopy = {
       es: "Watch party en pqp | Miren juntos con todo el servidor",
     },
   description: {
-      "pt-BR": "Compartilhe a tela e deixe centenas de pessoas assistirem no navegador, com baixa latência, a sua câmera no palco e o chat do lado. Entre na lista do acesso antecipado.",
+      "pt-BR": "Compartilha a tela e deixa centenas de pessoas assistirem no navegador, com baixa latência, a tua câmera no palco e o chat do lado. Entra na lista do acesso antecipado.",
       en: "Share your screen and let hundreds watch in the browser, with low latency, your camera on stage and the chat beside it. Join the early access waitlist.",
       es: "Comparte tu pantalla y deja que cientos miren en el navegador, con baja latencia, tu cámara en el escenario y el chat al lado. Entra a la lista de acceso anticipado.",
     },
@@ -190,18 +190,18 @@ const WATCH_PARTY_COPY: PageCopy = {
  * Brazilian streamer uses too, so the English one is the address; the
  * Portuguese one exists for whoever types it. Duplicates of
  * `streamersPage.seo.*`, pinned by `marketing-meta.test.ts`. The card is the
- * product card's template with its own words (`scripts/og-image/`).
+ * product card's template with its own words and capture (`og/share.html`).
  */
 const STREAMERS_COPY: PageCopy = {
   canonicalPath: "/streamers",
   title: {
-    "pt-BR": "pqp pra streamers | Sua comunidade assistindo junto",
+    "pt-BR": "pqp pra streamers | Tua comunidade assistindo junto",
     en: "pqp for streamers | Your community watching together",
     es: "pqp para streamers | Tu comunidad viendo junta",
   },
   description: {
     "pt-BR":
-      "Compartilhe a tela numa sala do pqp e a sua comunidade assiste no navegador, sem instalar nada e sem o teto de 50 pessoas. A reação continua na sua live. Peça acesso.",
+      "Compartilha a tela numa sala do pqp e a tua comunidade assiste no navegador, sem instalar nada e sem o teto de 50 pessoas. A reação continua na tua live. Pede acesso.",
     en: "Share your screen in a pqp room and your community watches in the browser, with nothing to install and no 50-person cap. Your reaction stays on your stream. Ask for access.",
     es: "Comparte tu pantalla en una sala de pqp y tu comunidad la ve en el navegador, sin instalar nada y sin el tope de 50 personas. Tu reacción sigue en tu stream. Pide acceso.",
   },
@@ -214,7 +214,7 @@ const STREAMERS_COPY: PageCopy = {
     width: 1200,
     height: 630,
     alt: {
-      "pt-BR": "pqp pra streamers: sua comunidade assistindo junto, no navegador",
+      "pt-BR": "pqp pra streamers: tua comunidade assistindo junto, no navegador",
       en: "pqp for streamers: your community watching together, in the browser",
       es: "pqp para streamers: tu comunidad viendo junta, en el navegador",
     },
@@ -247,7 +247,7 @@ const PAGE_COPY: Record<MarketingPage, PageCopy> = {
   "/": {
     canonicalPath: "/",
     title: {
-      "pt-BR": "pqp: voz, tela e chat pra sua galera, código aberto",
+      "pt-BR": "pqp: voz, tela e chat pra tua galera, código aberto",
       en: "pqp: voice, screen share and chat, open source",
       es: "pqp: voz, pantalla compartida y chat, código abierto",
     },
@@ -391,13 +391,13 @@ const PAGE_COPY: Record<MarketingPage, PageCopy> = {
   "/vem": {
     canonicalPath: "/vem",
     title: {
-      "pt-BR": "Vem pra pqp: traz a galera e a estrutura do seu Discord em dois minutos",
+      "pt-BR": "Vem pra pqp: traz a galera e a estrutura do teu Discord em dois minutos",
       en: "Come to pqp: bring your crew and your Discord layout in two minutes",
       es: "Ven a pqp: trae a tu banda y la estructura de tu Discord en dos minutos",
     },
     description: {
       "pt-BR":
-        "Cola o link do template do seu Discord e a sala nasce igual no pqp: categorias, canais, cargos. Voz, tela com som e chat no navegador. De graça, código aberto, servidores de voz em São Paulo, Miami e Londres.",
+        "Cola o link do template do teu Discord e a sala nasce igual no pqp: categorias, canais, cargos. Voz, tela com som e chat no navegador. De graça, código aberto, servidores de voz em São Paulo, Miami e Londres.",
       en: "Paste your Discord template link and your server's layout shows up on pqp: categories, channels, roles. Voice, screen share with sound and chat in the browser. Free, open source, voice servers in São Paulo, Miami and London.",
       es: "Pega el link de la plantilla de tu Discord y tu servidor aparece igualito en pqp: categorías, canales, roles. Voz, pantalla compartida con sonido y chat en el navegador. Gratis, de código abierto, con servidores de voz en São Paulo, Miami y Londres.",
     },
@@ -416,9 +416,9 @@ const PAGE_COPY: Record<MarketingPage, PageCopy> = {
     },
     description: {
       "pt-BR":
-        "Acesso antecipado ao pqp no iPhone. Voz, texto e as telas que o pessoal compartilha, direto do bolso. Vagas pelo TestFlight, de graça e em beta aberto.",
-      en: "Early access to pqp on iPhone. Voice, text, and the screens other people are sharing, from your pocket. Spots via TestFlight, free and in open beta.",
-      es: "Acceso anticipado a pqp en iPhone. Voz, texto y las pantallas que comparte la gente, desde tu bolsillo. Lugares por TestFlight, gratis y en beta abierta.",
+        "pqp no iPhone, em beta aberto pelo TestFlight. Voz, texto e as telas que o pessoal compartilha, direto do bolso. De graça.",
+      en: "pqp on iPhone, in open beta on TestFlight. Voice, text, and the screens other people are sharing, from your pocket. Free.",
+      es: "pqp en iPhone, en beta abierta por TestFlight. Voz, texto y las pantallas que comparte la gente, desde tu bolsillo. Gratis.",
     },
   },
   "/android": {
@@ -452,13 +452,13 @@ const PAGE_COPY: Record<MarketingPage, PageCopy> = {
   "/garanta": {
     canonicalPath: "/garanta",
     title: {
-      "pt-BR": "Garanta seu @ no pqp",
+      "pt-BR": "Garante teu @ no pqp",
       en: "Claim your @ on pqp",
       es: "Asegura tu @ en pqp",
     },
     description: {
       "pt-BR":
-        "pqp.gg/@você, um nome só, quem chegar primeiro leva. De graça, e é seu.",
+        "pqp.gg/@tu, um nome só, quem chegar primeiro leva. De graça, e é teu.",
       en: "pqp.gg/@you, one name, first come, first served. Free, and yours.",
       es: "pqp.gg/@tú, un solo nombre, el primero que llega se lo queda. Gratis, y tuyo.",
     },
@@ -466,13 +466,13 @@ const PAGE_COPY: Record<MarketingPage, PageCopy> = {
   "/claim": {
     canonicalPath: "/garanta",
     title: {
-      "pt-BR": "Garanta seu @ no pqp",
+      "pt-BR": "Garante teu @ no pqp",
       en: "Claim your @ on pqp",
       es: "Asegura tu @ en pqp",
     },
     description: {
       "pt-BR":
-        "pqp.gg/@você, um nome só, quem chegar primeiro leva. De graça, e é seu.",
+        "pqp.gg/@tu, um nome só, quem chegar primeiro leva. De graça, e é teu.",
       en: "pqp.gg/@you, one name, first come, first served. Free, and yours.",
       es: "pqp.gg/@tú, un solo nombre, el primero que llega se lo queda. Gratis, y tuyo.",
     },
@@ -552,7 +552,7 @@ export const LANDING_FAQ: Record<
     {
       question: "E meus amigos que não saem do Discord?",
       answer:
-        "Não precisam sair. Dá pra usar os dois ao mesmo tempo, e o Discord continua igual. Você manda o link do convite no grupo, e quem clicar cria a conta em um minuto e entra pelo navegador, sem instalar nada.",
+        "Não precisam sair. Dá pra usar os dois ao mesmo tempo, e o Discord continua igual. Tu manda o link do convite no grupo, e quem clicar cria a conta em um minuto e entra pelo navegador, sem instalar nada.",
     },
     {
       question: "Perco o histórico?",
@@ -577,12 +577,12 @@ export const LANDING_FAQ: Record<
     {
       question: "O que o pqp coleta e onde ficam meus dados?",
       answer:
-        "O pqp.gg hospedado usa análise de visitas sem cookies (Umami e Cloudflare Web Analytics), relatório de erros (Grafana Faro) e a tag do Google Ads, que usa cookies. Essa tag conta cadastros e informa as visualizações de página ao Google, que pode usar isso para remarketing. No pqp.gg, os dados ficam no nosso banco em São Paulo, com backups na América do Norte. Você exporta os seus quando quiser e apaga a conta de dentro do app.",
+        "O pqp.gg hospedado usa análise de visitas sem cookies (Umami e Cloudflare Web Analytics), relatório de erros (Grafana Faro) e a tag do Google Ads, que usa cookies. Essa tag conta cadastros e informa as visualizações de página ao Google, que pode usar isso para remarketing. No pqp.gg, os dados ficam no nosso banco em São Paulo, com backups na América do Norte. Tu exporta os teus quando quiser e apaga a conta de dentro do app.",
     },
     {
       question: "E se o pqp acabar?",
       answer:
-        "O código é aberto, sob a AGPL, e está público no GitHub. Você pode exportar seus dados e rodar uma cópia do pqp na sua máquina.",
+        "O código é aberto, sob a AGPL, e está público no GitHub. Tu pode exportar teus dados e rodar uma cópia do pqp na tua máquina.",
     },
   ],
   en: [
@@ -680,7 +680,7 @@ export const LANDING_BOT_FAQ: Record<
       "home.faq.bot.a.replies":
         "Só se quem cuida do servidor criar um bot, e só nos canais onde ele foi colocado. Quando alguém chama, ele lê as mensagens recentes daquele canal. Isso pode incluir imagens e, se a transcrição estiver ligada e quem gravou tiver permitido, mensagens de voz. Canal que o cargo dele não vê fica de fora. Quem processa é a Anthropic (Claude), e nada disso treina modelos.",
       "home.faq.bot.a.actions":
-        "Só se quem cuida do servidor criar um bot, e só nos canais onde ele foi colocado. Quando alguém chama, ele lê as mensagens recentes daquele canal. Isso pode incluir imagens e, se a transcrição estiver ligada e quem gravou tiver permitido, mensagens de voz. Se você pedir, ele também lê outros canais que você e ele podem ver. Canal que o cargo dele não vê fica de fora. Quem processa é a Anthropic (Claude), e nada disso treina modelos.",
+        "Só se quem cuida do servidor criar um bot, e só nos canais onde ele foi colocado. Quando alguém chama, ele lê as mensagens recentes daquele canal. Isso pode incluir imagens e, se a transcrição estiver ligada e quem gravou tiver permitido, mensagens de voz. Se tu pedir, ele também lê outros canais que tu e ele podem ver. Canal que o cargo dele não vê fica de fora. Quem processa é a Anthropic (Claude), e nada disso treina modelos.",
       "home.faq.bot.a.gradual": "Ele é novo, está em beta e chega servidor por servidor.",
       "home.faq.bot.a.everyone": "Ele é novo e está em beta.",
     },
@@ -755,7 +755,7 @@ export const VS_DISCORD_FAQ: Record<
     {
       question: "Como compartilho a tela com som?",
       answer:
-        "No Chrome ou no Edge, compartilha uma aba e marca a opção de compartilhar o áudio da aba. No Windows a tela inteira também leva o som. Tela inteira no Mac, Firefox e Safari não levam som: é limite do navegador.",
+        "No Chrome ou no Edge, compartilha uma aba e marca a opção de compartilhar o áudio da aba. No Windows a tela inteira também leva o som. No navegador do Mac a tela inteira vai sem som, e no Firefox e no Safari também. O app de desktop manda o som do computador no Windows 11, no macOS 14.2 ou mais novo e no Linux.",
     },
     {
       question: "O pqp é grátis mesmo? Qual é a pegadinha?",
@@ -777,7 +777,7 @@ export const VS_DISCORD_FAQ: Record<
     {
       question: "How do I share a screen with sound?",
       answer:
-        "In Chrome or Edge, share a tab and tick the option to share the tab's audio. On Windows a whole screen carries sound too. A whole screen on a Mac, Firefox and Safari do not carry sound: that is a browser limit.",
+        "In Chrome or Edge, share a tab and tick the option to share the tab's audio. On Windows a whole screen carries sound too. In the browser, a whole screen on a Mac has no sound, and neither do Firefox and Safari. The desktop app sends the computer's sound on Windows 11, macOS 14.2 or newer and Linux.",
     },
     {
       question: "Is pqp really free? What's the catch?",
@@ -799,7 +799,7 @@ export const VS_DISCORD_FAQ: Record<
     {
       question: "¿Cómo comparto la pantalla con sonido?",
       answer:
-        "En Chrome o Edge, comparte una pestaña y activa la opción de compartir el audio de la pestaña. En Windows la pantalla completa también lleva el sonido. La pantalla completa en Mac, Firefox y Safari no llevan sonido: es un límite del navegador.",
+        "En Chrome o Edge, comparte una pestaña y activa la opción de compartir el audio de la pestaña. En Windows la pantalla completa también lleva el sonido. En el navegador, la pantalla completa en Mac va sin sonido, y en Firefox y Safari también. La app de escritorio manda el sonido de la computadora en Windows 11, macOS 14.2 o más nuevo y Linux.",
     },
     {
       question: "¿pqp de verdad es gratis? ¿Cuál es el truco?",
@@ -823,7 +823,7 @@ export const TELA_FAQ: Record<
     {
       question: "O som do que eu compartilho vai junto?",
       answer:
-        "Vai no Chrome e no Edge: ao compartilhar uma aba, marca a opção de compartilhar o áudio. No Windows a tela inteira também leva o som. Tela inteira no Mac, Firefox e Safari não levam som, é limite do navegador.",
+        "Vai no Chrome e no Edge: ao compartilhar uma aba, marca a opção de compartilhar o áudio. No Windows a tela inteira também leva o som. No navegador do Mac a tela inteira vai sem som, e no Firefox e no Safari também. O app de desktop manda o som do computador no Windows 11, no macOS 14.2 ou mais novo e no Linux.",
     },
     {
       question: "Precisa baixar alguma coisa?",
@@ -833,7 +833,7 @@ export const TELA_FAQ: Record<
     {
       question: "Quantas pessoas podem compartilhar tela numa sala?",
       answer:
-        "Duas ao mesmo tempo nas salas menores e quatro nas grandes, lado a lado, e cada uma com o seu botão de tela cheia. Na voz cabe a galera toda: já rodou watch party com mais de cem pessoas na mesma sala.",
+        "Numa call direta, duas ao mesmo tempo. No servidor de voz, pra onde vão as salas maiores, não tem número fixo. Cada tela tem o seu botão de tela cheia. Na voz cabe a galera toda: já rodou watch party com mais de cem pessoas na mesma sala.",
     },
     {
       question: "É de graça?",
@@ -846,7 +846,7 @@ export const TELA_FAQ: Record<
         "O app de Android já está na Google Play, em pqp.gg/android. No iPhone, pelo TestFlight em pqp.gg/beta. O navegador continua funcionando nos dois.",
     },
     {
-      question: "O que vocês guardam sobre mim?",
+      question: "O que o pqp guarda sobre mim?",
       answer:
         "Menos do que tu imagina, e tudo está listado em linguagem simples na política de privacidade em pqp.gg/privacy. O pqp.gg hospedado usa analytics sem cookie (Umami e Cloudflare Web Analytics), relatório de erros (Grafana Faro) e a tag do Google Ads, que conta cadastros e informa as visualizações de página ao Google, que pode usar isso para remarketing.",
     },
@@ -855,7 +855,7 @@ export const TELA_FAQ: Record<
     {
       question: "Does the sound of what I share go along?",
       answer:
-        "It does in Chrome and Edge: when you share a tab, tick the option to share the audio. On Windows a whole screen carries sound too. A whole screen on a Mac, Firefox and Safari do not carry sound, which is a browser limit.",
+        "It does in Chrome and Edge: when you share a tab, tick the option to share the audio. On Windows a whole screen carries sound too. In the browser, a whole screen on a Mac has no sound, and neither do Firefox and Safari. The desktop app sends the computer's sound on Windows 11, macOS 14.2 or newer and Linux.",
     },
     {
       question: "Do I need to download anything?",
@@ -865,7 +865,7 @@ export const TELA_FAQ: Record<
     {
       question: "How many people can share a screen in one room?",
       answer:
-        "Two at the same time in smaller rooms and four in big ones, side by side, and each one has its own fullscreen button. Voice holds the whole room: one has already run a watch party with more than a hundred people in it.",
+        "Two at the same time in a direct call. On the voice server, where bigger rooms go, there is no fixed number. Each screen has its own fullscreen button. Voice holds the whole room: one has already run a watch party with more than a hundred people in it.",
     },
     {
       question: "Is it free?",
@@ -887,7 +887,7 @@ export const TELA_FAQ: Record<
     {
       question: "¿Se escucha el sonido de lo que comparto?",
       answer:
-        "Sí, en Chrome o en Edge: cuando compartes una pestaña, activa la opción de compartir el audio. En Windows la pantalla completa también lleva el sonido. La pantalla completa en Mac, Firefox y Safari no llevan sonido, es un límite del navegador.",
+        "Sí, en Chrome o en Edge: cuando compartes una pestaña, activa la opción de compartir el audio. En Windows la pantalla completa también lleva el sonido. En el navegador, la pantalla completa en Mac va sin sonido, y en Firefox y Safari también. La app de escritorio manda el sonido de la computadora en Windows 11, macOS 14.2 o más nuevo y Linux.",
     },
     {
       question: "¿Tengo que descargar algo?",
@@ -897,7 +897,7 @@ export const TELA_FAQ: Record<
     {
       question: "¿Cuántas personas pueden compartir pantalla en una sala?",
       answer:
-        "Dos al mismo tiempo en las salas más chicas y cuatro en las grandes, lado a lado, y cada una con su propio botón de pantalla completa. En la voz cabe toda la sala: ya hubo una watch party con más de cien personas.",
+        "En una llamada directa, dos al mismo tiempo. En el servidor de voz, adonde van las salas más grandes, no hay un número fijo. Cada pantalla tiene su botón de pantalla completa. En la voz cabe toda la sala: ya hubo una watch party con más de cien personas.",
     },
     {
       question: "¿Es gratis?",
@@ -936,7 +936,7 @@ export const COMPARE_FAQ: Record<
     {
       question: "Qual dessas alternativas compartilha a tela com som?",
       answer:
-        "O pqp leva o som da aba no Chrome e no Edge, e o da tela inteira no Windows. O Stoat tem a opção Compartilhar áudio. O TeamSpeak 6 tem ajuste de áudio no compartilhamento, que está em beta. Os huddles do Slack deixam levar o áudio do sistema no desktop. Do Discord não conseguimos verificar: a central de ajuda não abriu pra gente em 16 de outubro de 2026.",
+        "O pqp leva o som da aba no Chrome e no Edge, e o da tela inteira no Windows; o app de desktop também manda o som do computador no macOS 14.2 ou mais novo e no Linux. O Stoat tem a opção Compartilhar áudio. O TeamSpeak 6 tem ajuste de áudio no compartilhamento, que está em beta. Os huddles do Slack deixam levar o áudio do sistema no desktop. Do Discord não conseguimos verificar: a central de ajuda não abriu pra gente em 16 de outubro de 2026.",
     },
     {
       question: "Alguma importa o layout de um servidor do Discord?",
@@ -958,7 +958,7 @@ export const COMPARE_FAQ: Record<
     {
       question: "Which of these alternatives shares the screen with sound?",
       answer:
-        "pqp carries tab sound in Chrome and Edge, and whole-screen sound on Windows. Stoat has a Share Audio option. TeamSpeak 6 has an audio setting in its sharing, which is in beta. Slack huddles let you share system audio on desktop. For Discord we could not verify: its help center would not open for us on 16 October 2026.",
+        "pqp carries tab sound in Chrome and Edge, and whole-screen sound on Windows; its desktop app also sends the computer's sound on macOS 14.2 or newer and Linux. Stoat has a Share Audio option. TeamSpeak 6 has an audio setting in its sharing, which is in beta. Slack huddles let you share system audio on desktop. For Discord we could not verify: its help center would not open for us on 16 October 2026.",
     },
     {
       question: "Does any of them import a Discord server's layout?",
@@ -980,7 +980,7 @@ export const COMPARE_FAQ: Record<
     {
       question: "¿Cuál de estas alternativas comparte la pantalla con sonido?",
       answer:
-        "pqp lleva el sonido de la pestaña en Chrome y Edge, y el de la pantalla completa en Windows. Stoat tiene la opción Compartir audio. TeamSpeak 6 tiene un ajuste de audio al compartir, que está en beta. Los huddles de Slack permiten llevar el audio del sistema en el escritorio. De Discord no pudimos verificar: su centro de ayuda no nos abrió el 16 de octubre de 2026.",
+        "pqp lleva el sonido de la pestaña en Chrome y Edge, y el de la pantalla completa en Windows; su app de escritorio también manda el sonido de la computadora en macOS 14.2 o más nuevo y Linux. Stoat tiene la opción Compartir audio. TeamSpeak 6 tiene un ajuste de audio al compartir, que está en beta. Los huddles de Slack permiten llevar el audio del sistema en el escritorio. De Discord no pudimos verificar: su centro de ayuda no nos abrió el 16 de octubre de 2026.",
     },
     {
       question: "¿Alguna importa el layout de un servidor de Discord?",
@@ -1013,7 +1013,7 @@ export const VEM_FAQ: Record<
     {
       question: "Isso é seguro?",
       answer:
-        "É um site: não instala nada. Chamada em DM e em servidor pequeno é direta entre as pessoas; em servidor maior ela passa por um servidor de voz nosso, em São Paulo, Miami ou Londres, o mais perto de onde está a maioria do pessoal daquele servidor. A sua conta mora no nosso servidor em São Paulo. Você apaga a conta de dentro do app e exporta os seus dados quando quiser. Bloqueio, denúncia e automod existem. O código é público se você quiser olhar, e não precisa ler pra usar. O pqp é pra maiores de 18.",
+        "É um site: não instala nada. Chamada em DM é direta entre as pessoas, e call pequena em servidor pequeno também. O resto passa por um servidor de voz nosso, em São Paulo, Miami ou Londres, o mais perto de onde está a maioria do pessoal daquele servidor. A tua conta mora no nosso servidor em São Paulo. Tu apaga a conta de dentro do app e exporta os teus dados quando quiser. Bloqueio, denúncia e automod existem. O código é público se tu quiser olhar, e não precisa ler pra usar. O pqp é pra maiores de 18.",
     },
     {
       question: "É de graça mesmo? Qual é a pegadinha?",
@@ -1023,17 +1023,17 @@ export const VEM_FAQ: Record<
     {
       question: "E os bots?",
       answer:
-        "Webhook de entrada compatível com o do Discord (o que posta lá, posta aqui), webhook de saída pra quem quer automatizar, e comandos nativos: /roll, /flip, /draw, /poll, fila de música. Loja de bots ainda não tem. Se o seu servidor vive de bot, é a coisa mais honesta que a gente pode te dizer.",
+        "Webhook de entrada compatível com o do Discord (o que posta lá, posta aqui), webhook de saída pra quem quer automatizar, e comandos nativos: /roll, /flip, /draw, /poll, fila de música. Loja de bots ainda não tem. Se o teu servidor vive de bot, é a coisa mais honesta que a gente pode te dizer.",
     },
     {
       question: "E as minhas mensagens?",
       answer:
-        "Ficam no Discord. O template não carrega mensagem, e o pqp não pede login na sua conta de lá. O que nasce aqui é a estrutura; a conversa começa do zero, com a galera que chegar. As mensagens do pqp são suas: busca, exporta, apaga.",
+        "Ficam no Discord. O template não carrega mensagem, e o pqp não pede login na tua conta de lá. O que nasce aqui é a estrutura; a conversa começa do zero, com a galera que chegar. As mensagens do pqp são tuas: busca, exporta, apaga.",
     },
     {
       question: "Preciso instalar alguma coisa?",
       answer:
-        "Não. Funciona no navegador, no computador e no celular. Tem app de desktop pra Mac, Windows e Linux, o app de Android na Google Play, e um beta de iPhone pelo TestFlight, se você preferir.",
+        "Não. Funciona no navegador, no computador e no celular. Tem app de desktop pra Mac, Windows e Linux, o app de Android na Google Play, e um beta de iPhone pelo TestFlight, se tu preferir.",
     },
     {
       question: "Quantas pessoas cabem numa call?",
@@ -1043,7 +1043,7 @@ export const VEM_FAQ: Record<
     {
       question: "E se eu quiser voltar?",
       answer:
-        "Volta. O Discord não mudou em nada. E a sua comunidade do pqp exporta quando você quiser.",
+        "Volta. O Discord não mudou em nada. E a tua comunidade do pqp exporta quando tu quiser.",
     },
   ],
   en: [
@@ -1055,7 +1055,7 @@ export const VEM_FAQ: Record<
     {
       question: "Is it safe?",
       answer:
-        "It is a website: nothing to install. Calls in DMs and small servers go direct between people; bigger servers relay through a voice server we run, in São Paulo, Miami or London, whichever is closest to where most of that server's people are. Your account lives on our server in São Paulo. You delete your account from inside the app and export your data whenever you want. Blocking, reports and automod exist. The code is public if you want to look, and you don't need to read it to use it. pqp is for adults, 18 and over.",
+        "It is a website: nothing to install. DM calls go direct between people, and so do small calls in small servers. The rest go through a voice server we run, in São Paulo, Miami or London, whichever is closest to where most of that server's people are. Your account lives on our server in São Paulo. You delete your account from inside the app and export your data whenever you want. Blocking, reports and automod exist. The code is public if you want to look, and you don't need to read it to use it. pqp is for adults, 18 and over.",
     },
     {
       question: "Is it really free? What's the catch?",
@@ -1097,7 +1097,7 @@ export const VEM_FAQ: Record<
     {
       question: "¿Es seguro?",
       answer:
-        "Es un sitio web: no instalas nada. Las llamadas de mensajes directos y de servidores chicos son directas entre las personas; en los servidores más grandes pasan por un servidor de voz nuestro, en São Paulo, Miami o Londres, el más cercano a donde está la mayoría de la gente de ese servidor. Tu cuenta vive en nuestro servidor en São Paulo. Borras tu cuenta desde la app y exportas tus datos cuando quieras. Hay bloqueo, reportes y automod. El código es público si quieres echarle un ojo, y no necesitas leerlo para usarlo. pqp es para mayores de 18.",
+        "Es un sitio web: no instalas nada. Las llamadas de mensajes directos son directas entre las personas, y las llamadas chicas de servidores chicos también. El resto pasa por un servidor de voz nuestro, en São Paulo, Miami o Londres, el más cercano a donde está la mayoría de la gente de ese servidor. Tu cuenta vive en nuestro servidor en São Paulo. Borras tu cuenta desde la app y exportas tus datos cuando quieras. Hay bloqueo, reportes y automod. El código es público si quieres echarle un ojo, y no necesitas leerlo para usarlo. pqp es para mayores de 18.",
     },
     {
       question: "¿De verdad es gratis? ¿Cuál es el truco?",
@@ -1148,17 +1148,17 @@ export const STREAMERS_FAQ: Record<
     {
       question: "O que eu posso mostrar?",
       answer:
-        "O que você tem direito de mostrar. Quem apresenta é responsável pelo que compartilha, como está nos termos de uso.",
+        "O que tu tem direito de mostrar. Quem apresenta é responsável pelo que compartilha, como está nos termos de uso.",
     },
     {
       question: "Como o que eu vou mostrar entra na sessão?",
       answer:
-        "Pelo compartilhamento de tela, como numa call. No Chrome ou no Edge, compartilha uma aba e marca a opção de compartilhar o áudio da aba, que é o que leva o som pra quem assiste. No Mac, só a aba leva o som.",
+        "Pelo compartilhamento de tela, como numa call. No Chrome ou no Edge, compartilha uma aba e marca a opção de compartilhar o áudio da aba, que é o que leva o som pra quem assiste. No navegador do Mac, só a aba leva o som; o app de desktop também manda o som do computador no macOS 14.2 ou mais novo.",
     },
     {
       question: "Faço live na Twitch ao mesmo tempo. Como acerto o OBS?",
       answer:
-        "A imagem no pqp chega uns segundos depois do que você vê, e a sua live também tem atraso. Pra sua reação não chegar antes da cena, coloca um atraso no OBS, em Configurações, Avançado, Atraso da transmissão. Começa com uns 9 segundos e pede pra alguém da moderação olhar a live e a sala lado a lado nos primeiros minutos. Esse atraso só muda com o OBS fora do ar. Se quiser a sala do pqp na cena, adiciona a janela do navegador como Captura de janela.",
+        "A imagem no pqp chega uns segundos depois do que tu vê, e a tua live também tem atraso. Pra tua reação não chegar antes da cena, coloca um atraso no OBS, em Configurações, Avançado, Atraso da transmissão. Começa com uns 9 segundos e pede pra alguém da moderação olhar a live e a sala lado a lado nos primeiros minutos. Esse atraso só muda com o OBS fora do ar. Se quiser a sala do pqp na cena, adiciona a janela do navegador como Captura de janela.",
     },
     {
       question: "Quanta gente aguenta?",
@@ -1178,7 +1178,7 @@ export const STREAMERS_FAQ: Record<
     {
       question: "Como eu peço ajuda?",
       answer:
-        "Manda um e-mail pra contato@pqp.gg. Respondemos por lá, e se for a sua primeira sessão dá pra combinar um ensaio antes.",
+        "Manda um e-mail pra contato@pqp.gg. Respondemos por lá, e se for a tua primeira sessão dá pra combinar um ensaio antes.",
     },
   ],
   en: [
@@ -1190,7 +1190,7 @@ export const STREAMERS_FAQ: Record<
     {
       question: "How does what I show get into the session?",
       answer:
-        "Through screen sharing, the same as in a call. In Chrome or Edge, share a tab and tick the option to share the tab's audio, which is what carries the sound to the people watching. On a Mac, only a tab carries sound.",
+        "Through screen sharing, the same as in a call. In Chrome or Edge, share a tab and tick the option to share the tab's audio, which is what carries the sound to the people watching. In a Mac browser only a tab carries sound; the desktop app also sends the computer's sound on macOS 14.2 or newer.",
     },
     {
       question: "I stream on Twitch at the same time. How do I set up OBS?",
@@ -1227,7 +1227,7 @@ export const STREAMERS_FAQ: Record<
     {
       question: "¿Cómo entra a la sesión lo que voy a mostrar?",
       answer:
-        "Con compartir pantalla, igual que en una llamada. En Chrome o en Edge, comparte una pestaña y activa la opción de compartir el audio de la pestaña, que es lo que lleva el sonido a quien mira. En Mac, solo la pestaña lleva el sonido.",
+        "Con compartir pantalla, igual que en una llamada. En Chrome o en Edge, comparte una pestaña y activa la opción de compartir el audio de la pestaña, que es lo que lleva el sonido a quien mira. En el navegador de Mac, solo la pestaña lleva el sonido; la app de escritorio también manda el sonido de la computadora en macOS 14.2 o más nuevo.",
     },
     {
       question: "Hago stream en Twitch al mismo tiempo. ¿Cómo configuro OBS?",
@@ -1424,7 +1424,7 @@ function jsonLdFor(page: MarketingPage, locale: MarketingLocale): string {
  * is redrawn.
  */
 const PRODUCT_CARD_ALT: LocalizedText = {
-  "pt-BR": "pqp: voz, tela compartilhada e chat pra sua galera",
+  "pt-BR": "pqp: voz, tela compartilhada e chat pra tua galera",
   en: "pqp: voice, screen share and chat for your crew",
   es: "pqp: voz, pantalla compartida y chat para tu gente",
 };

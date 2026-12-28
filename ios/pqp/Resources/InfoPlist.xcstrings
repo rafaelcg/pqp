@@ -1,0 +1,23 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "comment" : "Camera permission prompt. Jam asks only when the person picks audio and video.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pqp uses your camera for video calls, to shoot stories and, only when you choose video, to record the video of your part of a song in Jam."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O pqp usa a câmera nas chamadas de vídeo, nas stories e, só quando tu escolhe vídeo, pra gravar o vídeo da tua parte numa música da Jam."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

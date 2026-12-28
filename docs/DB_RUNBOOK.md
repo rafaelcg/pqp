@@ -442,6 +442,18 @@ Measured with `tools/reconnect-herd-harness/run.mts` (two real APIs, the product
 
 ("herd shaping only" still has the DDL's `lock_timeout`, which is why it has no deadlock. Two earlier "before" runs of the same build logged 14 and 0 deadlocks; the queue and the lost seats are the constant.) At 150 sockets, closer to an ordinary evening, the before run touched 22 of 22 with a queue of 45 and a longest wait of 17 ms, and the after run peaked at 19 of 22 with a queue of 6 and 8 ms: a burst that touches the ceiling for an instant is normal, which is why the card now reads the wait.
 
+**A pool that fills in ordinary minutes, with short waits, is a fan-out (2026-12-24).** One process with 81 sockets read 32 of 32 busy with 30 to 33 waiting, p95 wait 1 ms and nothing over a second. `tools/pool-burst-harness/run.mts` runs each kind of ordinary traffic alone and names the code holding the connections. The one that fills the pool on its own was `GET /api/servers/:id/permissions`, which every client reads on opening a server and all of them read again on every `permissions-update`: it resolved each channel separately, all at once, 4 queries per channel. A server with 64 channels meant 264 checkouts and 64 at the same instant, so the queue it leaves is the number of visible channels minus the pool. It is now four statements in sequence whatever the channel count. Same script, 81 sockets, 64 channels, pool of 32, 1 ms of latency:
+
+| | before: checkouts / queue | after: checkouts / queue |
+|---|---|---|
+| one permissions read | 264 / 32 | 9 / 0 |
+| one person opens the server | 271 / 32 | 16 / 0 |
+| ten people open it at once | 2,700 / 608 | 150 / 21 |
+| one cargo edit, 81 clients re-read | 21,372 / 5,153 | 716 / 50 |
+| mixed minute | 25,786 / 5,154 | 2,070 / 122 |
+
+The operator metrics read is not what fills it: 92 checkouts with a cold cache and 23 at once, 17 and 8 with a warm one. That is still most of a pool of 32 for an instant, so do not add unbounded blocks to `getAdminMetrics`.
+
 Why not more, smaller replicas: every replica brings its own pool (25 backends each with the extras), its own per-process sweeps and heartbeats, and one more boot per deploy; the DDL locks were on the shared database, so they stalled every replica at once however many there were; and with the box at 3% CPU there was nothing to spread. Why not a bigger pool: more connections would have queued on the same locks, and a 2 vCPU database does not run 44 queries at once any faster than 22.
 
 **The managed pooler (PgBouncer, transaction mode): no, for now.** The budget is at 58 of 197, so it would solve a problem this deployment does not have, and it would break things it does rely on: `LISTEN`/`NOTIFY` for `CLUSTER_BUS` and the webhook poller (a session feature; those would have to stay on direct connections anyway), session `SET` (boot DDL lifts `statement_timeout` for its session; the boot advisory lock is session-level), and the pool's per-connection `statement_timeout` startup parameter, which PgBouncer refuses in transaction mode unless told to ignore it, silently dropping the bound `PG_QUERY_TIMEOUT_MS` exists to set. It also adds a network hop to every query, which is time each pooled connection is held. Revisit if replicas or worker processes ever push `numbackends` toward ~150.

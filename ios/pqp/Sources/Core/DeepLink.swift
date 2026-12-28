@@ -38,6 +38,25 @@ enum DeepLinkTarget: Equatable, Sendable {
     /// the jump link a forwarded message's card opens (`forwardMessagePath` in
     /// `packages/shared/src/forward.ts`). The channel opens on the message.
     case message(serverId: String, channelId: String, messageId: String)
+    /// A jam song, `/app/server/<sid>/channel/<jamChannelId>/song/<songId>`:
+    /// what "Copiar link" on a song hands out on every client (`jamSongRoutePath`
+    /// in `client/src/lib/app-route.ts`, `DeepLinkTarget.JamSong` on Android).
+    /// The jam channel's wall opens with the song on top of it.
+    case jamSong(serverId: String, channelId: String, songId: String)
+    /// A jam song named by its id alone, `/app/jam/<songId>`: what the take
+    /// notice push opens (`sendJamTakePush` in `server/src/services/push.ts`) and
+    /// the web's route for a PUBLIC jam (`parsePublicJamPath`). The path carries
+    /// no server and no channel, so the shell asks the API where the song lives
+    /// (`GET /api/jam-songs/:id` answers its channel and server) and lands it as
+    /// a `jamSong`; a song this account cannot read in a channel (a public jam
+    /// of somebody else's, which the phone has no view for) ends in a sentence.
+    /// `/app/jam/new` and `/app/jam/mine` are web screens and are not this.
+    case publicJam(songId: String)
+    /// A jam link the app cannot open: not an id (`/app/jam/not-a-uuid`), the
+    /// bare `/app/jam`, or the web's own screens (`/app/jam/new`, `/mine`). It is
+    /// not a destination, but it is not silence either: the shell says so with the
+    /// "Can't open that link" alert.
+    case jamLinkUnsupported
 }
 
 /// Turns links and notification paths into `DeepLinkTarget`s, and nothing else.
@@ -102,6 +121,15 @@ enum DeepLink {
             guard !serverId.isEmpty, !postId.isEmpty else { return nil }
             return .bauPost(serverId: serverId.lowercased(), postId: postId.lowercased())
 
+        case 1 where segments[0] == "jam":
+            return .jamLinkUnsupported
+
+        case 2 where segments[0] == "jam":
+            // Only a real id is a song: `new` and `mine` are the web's own
+            // screens, and anything else is not a song.
+            let songId = segments[1].lowercased()
+            return isUuid(songId) ? .publicJam(songId: songId) : .jamLinkUnsupported
+
         case 6 where segments[0] == "server" && segments[2] == "channel" && segments[4] == "post":
             let serverId = segments[1]
             let forumId = segments[3]
@@ -115,6 +143,13 @@ enum DeepLink {
             let messageId = segments[5]
             guard !serverId.isEmpty, !channelId.isEmpty, !messageId.isEmpty else { return nil }
             return .message(serverId: serverId, channelId: channelId, messageId: messageId)
+
+        case 6 where segments[0] == "server" && segments[2] == "channel" && segments[4] == "song":
+            let serverId = segments[1]
+            let channelId = segments[3]
+            let songId = segments[5]
+            guard !serverId.isEmpty, !channelId.isEmpty, !songId.isEmpty else { return nil }
+            return .jamSong(serverId: serverId, channelId: channelId, songId: songId)
 
         case 4 where segments[0] == "server" && segments[2] == "channel":
             let serverId = segments[1]
@@ -184,6 +219,14 @@ enum DeepLink {
 
     private static func decode(_ segment: String) -> String? {
         segment.removingPercentEncoding ?? segment
+    }
+
+    /// The shape `parsePublicJamPath` accepts (`client/src/lib/jam-public-links.ts`).
+    static func isUuid(_ text: String) -> Bool {
+        text.range(
+            of: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            options: [.regularExpression, .caseInsensitive]
+        ) != nil
     }
 
     private static func isUsableCode(_ code: String) -> Bool {

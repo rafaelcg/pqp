@@ -28,6 +28,7 @@ import {
   createRemoteVideoDelivery,
   type DeliveryPublication,
 } from "./remote-video-delivery";
+import { watchShellWindowHidden } from "./shell-window-hidden";
 import {
   isInPictureInPicture,
   watchPictureInPicture,
@@ -813,13 +814,20 @@ export async function connectLiveKit({
    */
   const audioDelivery = createRemoteAudioDelivery();
 
+  // The desktop app's page stays "visible" when minimised or hidden, so the
+  // shell's word counts too. Video delivery only; nothing else reads it.
+  let shellHidden = false;
   function onVisibilityChange() {
-    delivery.setTabHidden(document.visibilityState === "hidden");
+    delivery.setTabHidden(document.visibilityState === "hidden" || shellHidden);
   }
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", onVisibilityChange);
     onVisibilityChange();
   }
+  const stopWatchingShellWindow = watchShellWindowHidden((hidden) => {
+    shellHidden = hidden;
+    onVisibilityChange();
+  });
 
   /**
    * Every element the library measures for adaptive streaming, so a change in
@@ -3321,6 +3329,7 @@ export async function connectLiveKit({
 
     async disconnect() {
       unregisterStats();
+      stopWatchingShellWindow();
       delivery.dispose();
       audioDelivery.dispose();
       stopWatchingFullscreen();

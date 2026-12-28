@@ -52,6 +52,7 @@ import gg.pqp.app.core.Landing
 import gg.pqp.app.core.SessionStore
 import gg.pqp.app.onboarding.InviteRef
 import gg.pqp.app.onboarding.taggedInviteUrl
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Spacing
 import kotlinx.coroutines.delay
@@ -211,6 +212,7 @@ fun ArrivalBanner(
                                 modifier = Modifier
                                     .heightIn(min = 44.dp)
                                     .semantics { liveRegion = LiveRegionMode.Polite },
+                                colors = pqpButtonColors(),
                             ) {
                                 CopyGlyph(copied = copied)
                                 Spacer(Modifier.width(Spacing.xs + 2.dp))

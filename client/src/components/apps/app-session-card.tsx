@@ -89,6 +89,14 @@ export const AppSessionCard = memo(function AppSessionCard({
           : inside
             ? "border-accent bg-surface-1"
             : "border-border bg-surface-1",
+        // The card tokens under the redesign; ended keeps its dashed edge.
+        "redesign:p-4",
+        !ended && "redesign:[--app-face-cut:var(--card-bg-solid)]",
+        // Being in it is said by the words and the button, not by a lime edge:
+        // the icon is yellow while the app runs and nothing else changes.
+        ended
+          ? "redesign:border-[color:var(--app-card-edge)]"
+          : "redesign:border-[color:var(--card-border)] redesign:bg-[color:var(--card-bg)]",
         fresh && "app-card-in",
         settling && "app-card-settle",
       )}
@@ -118,18 +126,22 @@ function subtitleText(
   switch (subtitle.kind) {
     case "started":
       if (subtitle.minutes < 1) {
-        return t("apps.card.startedNow", { name: subtitle.name });
+        return subtitle.mine
+          ? t("apps.card.startedNowYou")
+          : t("apps.card.startedNow", { name: subtitle.name });
       }
       if (subtitle.minutes < 60) {
-        return t("apps.card.startedMinutes", {
-          name: subtitle.name,
-          count: subtitle.minutes,
-        });
+        const count = subtitle.minutes;
+        return subtitle.mine
+          ? t("apps.card.startedMinutesYou", { count })
+          : t("apps.card.startedMinutes", { name: subtitle.name, count });
       }
-      return t("apps.card.startedHours", {
-        name: subtitle.name,
-        count: Math.floor(subtitle.minutes / 60),
-      });
+      {
+        const count = Math.floor(subtitle.minutes / 60);
+        return subtitle.mine
+          ? t("apps.card.startedHoursYou", { count })
+          : t("apps.card.startedHours", { name: subtitle.name, count });
+      }
     case "inside":
       return t(subtitle.spectating ? "apps.card.insideWatching" : "apps.card.insideYou");
     case "reconnecting":
@@ -209,10 +221,10 @@ function CardHead({ model }: { model: CardModel }) {
     model.kind === "live" ? subtitleText(model.subtitle, t) : endedLine(model, t);
   return (
     <div className="flex items-center gap-3">
-      <AppIconTile icon={model.app.icon} dimmed={ended} />
+      <AppIconTile icon={model.app.icon} dimmed={ended} running={!ended} className="redesign:sm:h-11 redesign:sm:w-11" />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <p className="min-w-0 truncate font-display text-sm font-bold leading-5 text-text">
+          <p className={cn("min-w-0 truncate font-display text-sm font-bold leading-5 text-text redesign:text-base", ended && "redesign:text-text-secondary")}>
             {cardTitle(model, t)}
           </p>
           {ended && model.disabled ? (
@@ -222,7 +234,7 @@ function CardHead({ model }: { model: CardModel }) {
         <p
           className={cn(
             "text-xs leading-4 text-text-tertiary",
-            ended ? "line-clamp-2" : "truncate",
+            ended ? "line-clamp-2" : "truncate redesign:text-text-secondary",
           )}
           data-testid="app-card-subtitle"
         >
@@ -290,6 +302,7 @@ export function Avatars({
           className={cn(
             "h-6 w-6 ring-2",
             ended ? "ring-surface-0" : "ring-surface-1",
+            "redesign:ring-[color:var(--app-face-cut)]",
             known && !known.has(person.userId) && "app-avatar-in",
           )}
           fallbackClassName="bg-surface-3 text-[10px] font-semibold text-text"
@@ -301,7 +314,7 @@ export function Avatars({
           name={person.displayName}
           avatarUrl={person.avatarUrl}
           rounded="full"
-          className="app-avatar-out h-6 w-6 ring-2 ring-surface-1"
+          className="app-avatar-out h-6 w-6 ring-2 ring-surface-1 redesign:ring-[color:var(--app-face-cut)]"
           fallbackClassName="bg-surface-3 text-[10px] font-semibold text-text"
         />
       ))}
@@ -310,6 +323,7 @@ export function Avatars({
           className={cn(
             "z-[1] flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[10px] font-semibold text-text-secondary ring-2",
             ended ? "bg-surface-2 ring-surface-0" : "bg-surface-2 ring-surface-1",
+            "redesign:ring-[color:var(--app-face-cut)]",
           )}
         >
           +{more}
@@ -319,7 +333,7 @@ export function Avatars({
   );
 }
 
-function Spinner() {
+function AppSpinner() {
   return (
     <>
       <LoaderCircle aria-hidden className="h-4 w-4 animate-spin motion-reduce:hidden" />
@@ -374,7 +388,7 @@ function LiveBody({
         <div className="flex min-w-0 items-center gap-2">
           {showCountBadge ? (
             <Badge variant="warning">
-              <Spinner />
+              <AppSpinner />
               {t("apps.card.reconnecting")}
             </Badge>
           ) : (
@@ -394,7 +408,7 @@ function LiveBody({
           )}
         </div>
         {inside ? (
-          <div className="flex w-full gap-2 sm:w-auto">
+          <div className="flex w-full gap-2 sm:w-auto redesign:max-w-full redesign:flex-wrap">
             {model.phase === "reconnecting" ? null : (
               <Button
                 variant="ghost"
@@ -423,7 +437,16 @@ function LiveBody({
         ) : model.full && !model.canWatch ? null : (
           <Button
             variant={model.full || failed ? "secondary" : "default"}
-            className={cn("h-11 w-full sm:h-9 sm:w-auto", BUSY_LOOK)}
+            className={cn(
+              "h-11 w-full sm:h-9 sm:w-auto",
+              BUSY_LOOK,
+              // A wrapped button keeps the right edge; while joining the
+              // label stays legible and only the fill dims.
+              "redesign:sm:ml-auto",
+              !model.full &&
+                !failed &&
+                "redesign:aria-disabled:opacity-100 redesign:aria-disabled:bg-accent redesign:aria-disabled:cursor-progress",
+            )}
             aria-busy={joining || undefined}
             aria-disabled={joining || undefined}
             onClick={() => {
@@ -434,7 +457,7 @@ function LiveBody({
           >
             {joining ? (
               <>
-                <Spinner />
+                <AppSpinner />
                 {t("apps.card.joining")}
               </>
             ) : failed ? (
@@ -479,10 +502,12 @@ function EndedBody({ model }: { model: EndedCardModel }) {
     <div className="flex items-center gap-2">
       <Avatars people={model.people} more={model.more} ended />
       <span className="text-xs leading-4 text-text-tertiary">
-        {t("apps.card.startedBy", {
-          name: model.starterName,
-          time: formatTime(model.startedAt),
-        })}
+        {model.startedByViewer
+          ? t("apps.card.startedByYou", { time: formatTime(model.startedAt) })
+          : t("apps.card.startedBy", {
+              name: model.starterName,
+              time: formatTime(model.startedAt),
+            })}
       </span>
     </div>
   );
@@ -555,12 +580,14 @@ function Announcer({ model }: { model: CardModel }) {
 }
 
 /** The line above a card, in the log's own voice: "bia começou um app". */
-export function AppSessionSystemLine({ name }: { name: string }) {
+export function AppSessionSystemLine({ name, mine = false }: { name: string; mine?: boolean }) {
   const { t } = useTranslation();
   return (
     <p className="flex items-center gap-1.5 text-[13px] leading-5 text-text-tertiary">
       <Gamepad2 aria-hidden className="h-3.5 w-3.5 shrink-0" />
-      <span className="min-w-0 truncate">{t("apps.card.systemLine", { name })}</span>
+      <span className="min-w-0 truncate">
+        {mine ? t("apps.card.systemLineYou") : t("apps.card.systemLine", { name })}
+      </span>
     </p>
   );
 }

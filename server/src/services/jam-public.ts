@@ -14,6 +14,7 @@ import {
   type AdminUnpublishJamRequest,
   type CreatePublicJamRequest,
   type JamInstrument,
+  type JamPublicMyPart,
   type JamPublication,
   type JamPublicationPart,
   type JamPublicationStatus,
@@ -21,6 +22,7 @@ import {
   type JamPublicConsentRequest,
   type JamPublicInboxItem,
   type JamPublicLikeResponse,
+  type JamPublicChannelOffer,
   type JamPublicMeConfig,
   type JamPublicReportResponse,
   type JamPublicSongForViewer,
@@ -39,8 +41,18 @@ import type { PoolClient } from "pg";
 import { getPool } from "../db.js";
 import { sharedRateLimit } from "../lib/cluster-rate-limit.js";
 import { HttpError } from "../lib/http.js";
-import { jamPublicEnabled, jamPublicLimits } from "../lib/jam-public-config.js";
+import {
+  jamAnnouncementEnabled,
+  jamSiteInboxEnabled,
+  jamFunnelEnabled,
+  jamTeaserEnabled,
+  jamPublicEnabled,
+  jamPublicLimits,
+  jamPublicNewAccountReviewOn,
+  jamPublicDefaultInCommunitiesOn,
+} from "../lib/jam-public-config.js";
 import { isStorageConfigured } from "../lib/s3.js";
+import { notBlockedSql } from "./blocks.js";
 import { isCommunitiesEnabled } from "./communities.js";
 import { isContentScanConfigured } from "./content-scan.js";
 import {
@@ -54,9 +66,20 @@ import {
   reducePeaks,
   type JamSongRow,
 } from "./jam.js";
+import { jamAudioCopyEnabled } from "./jam-audio-copy.js";
 import { jamPublicMediaExpiresAt, jamPublicMediaUrl } from "./jam-public-media.js";
 import { notifyJamPublic } from "./jam-public-notify.js";
 import {
+  jamTakeNoticeCounters,
+  jamTakeNoticeTableMetrics,
+  recordTakeDecision,
+  recordTakeForStarter,
+  resetJamTakeNoticeCountersForTests,
+  sweepJamTakeNotices,
+  type TakeDecisionTarget,
+} from "./jam-take-notices.js";
+import {
+  everyoneSeesChannelSql,
   LISTED_SONG_SQL,
   PUBLIC_COVER_KEY_SQL,
   PUBLIC_SONG_SQL,
@@ -103,27 +126,31 @@ const counters = {
   songsQueuedForReview: 0,
   rateLimited: { songs: 0, takes: 0, likes: 0, reports: 0 },
   /** Refusals of the public routes' address buckets (`jam-public-routes.ts`). */
-  addressRefused: { config: 0, list: 0, song: 0, play: 0 },
+  addressRefused: { config: 0, list: 0, song: 0, play: 0, cover: 0 },
 };
 
 export function noteJamPublicAddressRefusal(kind: keyof typeof counters.addressRefused): void {
   counters.addressRefused[kind] += 1;
 }
 
-export function jamPublicCounters(): typeof counters {
+export function jamPublicCounters(): typeof counters & { takeNotices: ReturnType<typeof jamTakeNoticeCounters> } {
   return {
     ...counters,
     rateLimited: { ...counters.rateLimited },
     addressRefused: { ...counters.addressRefused },
+    // The notices about takes (`jam-take-notices.ts`): items written, folded,
+    // pushed, answered. Per process like every counter here.
+    takeNotices: jamTakeNoticeCounters(),
   };
 }
 
 export function resetJamPublicCountersForTests(): void {
+  resetJamTakeNoticeCountersForTests();
   for (const key of Object.keys(counters) as Array<keyof typeof counters>) {
     if (key === "rateLimited") {
       counters.rateLimited = { songs: 0, takes: 0, likes: 0, reports: 0 };
     } else if (key === "addressRefused") {
-      counters.addressRefused = { config: 0, list: 0, song: 0, play: 0 };
+      counters.addressRefused = { config: 0, list: 0, song: 0, play: 0, cover: 0 };
     } else {
       (counters as Record<string, unknown>)[key] = 0;
     }
@@ -147,7 +174,10 @@ export function requireJamPublicOn(): void {
 interface Standing {
   /** Blocked by an operator, account being deleted, or banned from the origin server. */
   blocked: boolean;
-  /** Younger than `JAM_PUBLIC_MIN_ACCOUNT_AGE_HOURS`. */
+  /**
+   * Younger than `JAM_PUBLIC_MIN_ACCOUNT_AGE_HOURS` while the runtime flag
+   * `jam_public_new_account_review` is on. Flag off: never young.
+   */
   young: boolean;
   /** Has had a public jam approved by an operator. */
   approved: boolean;
@@ -165,7 +195,7 @@ async function standingOf(
     banned: boolean;
     approved: boolean;
   }>(
-    `SELECT u.created_at > NOW() - make_interval(hours => $3) AS young,
+    `SELECT ($4::boolean AND u.created_at > NOW() - make_interval(hours => $3)) AS young,
             u.deletion_started_at IS NOT NULL AS deleting,
             EXISTS (SELECT 1 FROM jam_public_blocks b WHERE b.user_id = u.id) AS blocked,
             ($2::uuid IS NOT NULL AND EXISTS (
@@ -173,7 +203,7 @@ async function standingOf(
             EXISTS (SELECT 1 FROM jam_public_songs p
                      WHERE p.published_by = u.id AND p.review_state = 'approved') AS approved
        FROM users u WHERE u.id = $1`,
-    [userId, originServerId, jamPublicLimits.minAccountAgeHours()],
+    [userId, originServerId, jamPublicLimits.minAccountAgeHours(), jamPublicNewAccountReviewOn()],
   );
   const row = result.rows[0];
   if (!row) {
@@ -190,11 +220,93 @@ async function standingOf(
 export async function jamPublicConfigFor(userId: string): Promise<JamPublicMeConfig> {
   const enabled = jamPublicEnabled();
   const standing = await standingOf(userId, null);
+  const siteInbox = jamSiteInboxEnabled();
   return {
     enabled,
     publishing: standing.blocked ? "blocked" : standing.young ? "review" : "open",
     uploads: isStorageConfigured(),
+    announce: jamAnnouncementEnabled(),
+    teaser: jamTeaserEnabled(),
+    siteInbox,
+    // Asked only with the flag on: nothing about where an account came from is read otherwise.
+    siteOrigin: siteInbox ? await cameFromJamSite(userId) : false,
+    funnel: jamFunnelEnabled(),
+    defaultInCommunities: enabled && jamPublicDefaultInCommunitiesOn(),
   };
+}
+
+/**
+ * `GET /api/jam-public/channel-offer`: does the start sheet of a channel song draw "Aparecer no
+ * jam.pqp.gg" here, and does it start on (`JamPublicChannelOffer`). Computed from the rows on every
+ * call, the one place the rule lives; the client only draws what it is told.
+ *
+ * OFFERED needs the flag, an account that may publish, and a channel @everyone can view (the
+ * channel's own `is_private` flag AND the @everyone role's VIEW through the channel's overwrite,
+ * the same `everyoneCanView` the signed-out live preview uses): a channel members-only by role
+ * never offers it, in a community or anywhere else. DEFAULT ON adds the runtime flag
+ * `jam_public_default_in_communities` and a server that is a public community: `is_community` with
+ * an address, not suspended, communities on (the rule `origin_slug` uses to link `/c/<slug>`).
+ */
+export async function jamPublicChannelOffer(
+  channelId: string,
+  userId: string,
+): Promise<JamPublicChannelOffer> {
+  const none = { offered: false, defaultOn: false, showOriginDefault: false };
+  if (!jamPublicEnabled()) {
+    return none;
+  }
+  const serverId = await publishableChannelServer(channelId);
+  if (serverId === null) {
+    return none;
+  }
+  if ((await standingOf(userId, serverId)).blocked) {
+    return none;
+  }
+  const publicCommunity = await serverIsPublicCommunity(serverId);
+  return {
+    offered: true,
+    defaultOn: jamPublicDefaultInCommunitiesOn() && publicCommunity,
+    showOriginDefault: publicCommunity,
+  };
+}
+
+/**
+ * The server id of a channel the open web may carry a song from (`everyoneSeesChannelSql`), or null
+ * for a channel that is not one (private, hidden from @everyone, in a server @everyone cannot see,
+ * gone). The ONE gate of the offer and of every publish.
+ */
+async function publishableChannelServer(channelId: string): Promise<string | null> {
+  const result = await getPool().query<{ server_id: string }>(
+    `SELECT c.server_id FROM channels c WHERE c.id = $1 AND ${everyoneSeesChannelSql("c.id")}`,
+    [channelId],
+  );
+  return result.rows[0]?.server_id ?? null;
+}
+
+/**
+ * A server that is a public community: `is_community` with an address, not suspended, communities on
+ * (the rule `origin_slug` uses to link `/c/<slug>`). Only there is its name printed on a public song by
+ * default; a private friend group's name is not.
+ */
+async function serverIsPublicCommunity(serverId: string): Promise<boolean> {
+  if (!isCommunitiesEnabled()) {
+    return false;
+  }
+  const result = await getPool().query<{ ok: boolean }>(
+    `SELECT (is_community AND NOT is_community_suspended AND community_slug IS NOT NULL AND community_slug <> '') AS ok
+       FROM servers WHERE id = $1`,
+    [serverId],
+  );
+  return result.rows[0]?.ok === true;
+}
+
+/** Was this account created from the Jam site (`users.jam_site_origin_at`, set once from the first-touch acquisition)? */
+async function cameFromJamSite(userId: string): Promise<boolean> {
+  const result = await getPool().query<{ site: boolean }>(
+    `SELECT (jam_site_origin_at IS NOT NULL) AS site FROM users WHERE id = $1`,
+    [userId],
+  );
+  return result.rows[0]?.site === true;
 }
 
 /**
@@ -341,6 +453,10 @@ async function publishInternal(input: {
   userId: string;
   showOrigin?: boolean;
   checkLimit: boolean;
+  /** The start sheet's switch asked for this: also never a channel @everyone cannot view. */
+  fromStart?: boolean;
+  /** The starter's answer for their own parts, stored with the publication (default `yes`). */
+  starterConsent?: "yes" | "audio_only";
 }): Promise<void> {
   const { song, userId } = input;
   const standing = await standingOf(userId, song.server_id);
@@ -350,6 +466,18 @@ async function publishInternal(input: {
   const existing = await getPublicationRow(song.id);
   if (existing?.removed_at) {
     throw new HttpError(409, JAM_PUBLIC_ERRORS.removed);
+  }
+  // EVERY path that makes a channel song public or lists it again comes through here: a channel
+  // @everyone cannot view (private, hidden by an overwrite of its own or its category's, in a server
+  // @everyone cannot reach) never publishes, whoever asks and however. `fromStart` only says which
+  // sheet asked.
+  let showOriginDefault = true;
+  if (song.channel_id) {
+    const serverId = await publishableChannelServer(song.channel_id);
+    if (serverId === null) {
+      throw new HttpError(403, JAM_PUBLIC_ERRORS.privateChannel);
+    }
+    showOriginDefault = await serverIsPublicCommunity(serverId);
   }
   if (!existing && input.checkLimit) {
     await assertUnderSongLimit(userId);
@@ -372,9 +500,22 @@ async function publishInternal(input: {
     if ((locked.rowCount ?? 0) === 0) {
       throw new HttpError(404, JAM_NOT_FOUND);
     }
+    // The channel is asked again HERE, in the transaction that writes the publication, and its row is held
+    // (FOR SHARE) until the commit: a privacy flip waits for this publication and then finds it to close, and an
+    // overwrite or role change that lands in the gap is closed by the sweep within a minute. The check above is
+    // the friendly refusal; this one is the one that cannot lose a race.
+    if (song.channel_id) {
+      const stillOpen = await client.query(
+        `SELECT 1 FROM channels c WHERE c.id = $1 AND ${everyoneSeesChannelSql("c.id")} FOR SHARE OF c`,
+        [song.channel_id],
+      );
+      if ((stillOpen.rowCount ?? 0) === 0) {
+        throw new HttpError(403, JAM_PUBLIC_ERRORS.privateChannel);
+      }
+    }
     const upserted = await client.query(
       `INSERT INTO jam_public_songs (song_id, published_by, show_origin, review_state)
-       VALUES ($1, $2, COALESCE($3, TRUE), $4)
+       VALUES ($1, $2, COALESCE($3, $5::boolean), $4)
        ON CONFLICT (song_id) DO UPDATE
          SET unpublished_at = NULL,
              unpublish_reason = NULL,
@@ -382,16 +523,21 @@ async function publishInternal(input: {
                                   THEN jam_public_songs.published_at ELSE NOW() END,
              show_origin = COALESCE($3, jam_public_songs.show_origin)
          WHERE jam_public_songs.removed_at IS NULL`,
-      [song.id, userId, input.showOrigin ?? null, review],
+      [song.id, userId, input.showOrigin ?? null, review, showOriginDefault],
     );
     if ((upserted.rowCount ?? 0) === 0) {
       // Removed by an operator between the read above and this write.
       throw new HttpError(409, JAM_PUBLIC_ERRORS.removed);
     }
     await client.query(
-      `INSERT INTO jam_public_consents (song_id, user_id, choice) VALUES ($1, $2, 'yes')
-       ON CONFLICT (song_id, user_id) DO NOTHING`,
-      [song.id, userId],
+      // A choice the caller SAID (the start sheet's picture switch) replaces an earlier answer, so a retry of
+      // a publish that committed with `yes` and then failed cannot leave the picture public after the
+      // starter turned it off; with none supplied the existing answer stays, a first publish being `yes`.
+      `INSERT INTO jam_public_consents (song_id, user_id, choice) VALUES ($1, $2, $3)
+       ON CONFLICT (song_id, user_id) DO UPDATE
+         SET choice = EXCLUDED.choice, decided_at = NOW()
+         WHERE $4::boolean`,
+      [song.id, userId, input.starterConsent ?? "yes", input.starterConsent !== undefined],
     );
     await client.query(
       `INSERT INTO jam_public_tracks
@@ -442,6 +588,8 @@ export async function publishJamSong(input: {
   song: JamSongRow;
   userId: string;
   showOrigin?: boolean;
+  fromStart?: boolean;
+  starterConsent?: "yes" | "audio_only";
 }): Promise<JamPublication> {
   await publishInternal({ ...input, checkLimit: true });
   return requirePublication(input.song.id);
@@ -629,7 +777,7 @@ export async function noteJamTrackAdded(input: {
   trackId: string;
   userId: string;
   outside: boolean;
-  publicConsent?: "yes" | "audio_only";
+  publicConsent?: JamPublicConsent;
 }): Promise<void> {
   const { song, trackId, userId } = input;
   try {
@@ -692,12 +840,30 @@ export async function noteJamTrackAdded(input: {
         ? await admitAutoAcceptedTakes({ songId: song.id })
         : [];
       if (!admitted.includes(trackId)) {
-        notifyJamPublic(song.author_id, {
-          kind: "take",
+        const instrument = await instrumentOfTrack(trackId);
+        // The durable item first: the frame below makes the starter's app read
+        // it, so it has to be there when it asks.
+        const itemWritten = await recordTakeForStarter({
+          starterId: song.author_id,
+          takerId: userId,
           songId: song.id,
           title: song.title,
-          trackId,
+          instrument,
+          serverId: song.server_id,
+          channelId: song.channel_id,
         });
+        // The frame is the live half of the item: no item (the notices are off, or the starter
+        // blocked this person), no frame. The take is in the starter's inbox either way, which
+        // is what the waiting strip and the song's block read.
+        if (itemWritten) {
+          notifyJamPublic(song.author_id, {
+            kind: "take",
+            songId: song.id,
+            title: song.title,
+            trackId,
+            instrument,
+          });
+        }
       }
     }
   } catch (error) {
@@ -706,6 +872,37 @@ export async function noteJamTrackAdded(input: {
       error instanceof Error ? error.message : error,
     );
   }
+}
+
+/** Best-effort: a failed read says `other` and the notice still goes, without the instrument. */
+async function instrumentOfTrack(trackId: string): Promise<JamInstrument> {
+  try {
+    const result = await getPool().query<{ instrument: string }>(
+      `SELECT instrument FROM jam_tracks WHERE id = $1`,
+      [trackId],
+    );
+    return instrumentOf(result.rows[0]?.instrument ?? "other");
+  } catch {
+    return "other";
+  }
+}
+
+/** Decision notices in flight at once. */
+export const DECISION_NOTICE_CONCURRENCY = 4;
+
+/** Tell each late-admitted take's sender, a few at a time. Never throws. */
+export async function announceDecisionsInPool(
+  targets: readonly TakeDecisionTarget[],
+  concurrency: number = DECISION_NOTICE_CONCURRENCY,
+): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < targets.length) {
+      const target = targets[next++]!;
+      await recordTakeDecision(target, "accepted").catch(() => undefined);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, worker));
 }
 
 // ----------------------------------------------------------- auto-accept
@@ -772,8 +969,13 @@ export async function admitAutoAcceptedTakes(scope: { songId?: string } = {}): P
       track_id: string;
       song_id: string;
       channel_id: string | null;
+      server_id: string | null;
       author_id: string | null;
       title: string;
+      sender_id: string;
+      instrument: string;
+      late: boolean;
+      starter_blocked_sender: boolean;
     }>(
       `WITH due AS (
          SELECT pt.track_id
@@ -824,13 +1026,23 @@ export async function admitAutoAcceptedTakes(scope: { songId?: string } = {}): P
          SELECT 'auto-admit', m.song_id, m.track_id, 'system' FROM mixed m
          RETURNING id
        )
-       SELECT m.track_id, m.song_id, s.channel_id, s.author_id, s.title
-         FROM mixed m JOIN jam_songs s ON s.id = m.song_id`,
+       SELECT m.track_id, m.song_id, s.channel_id, s.server_id, s.author_id, s.title,
+              mt.author_id AS sender_id, mt.instrument,
+              -- Well after it was sent: the sender is told it went in. A take
+              -- admitted inside its own request needs no card (they are looking at it).
+              (mt.created_at < NOW() - INTERVAL '30 seconds') AS late,
+              -- The starter blocked the sender: the take goes in all the same (their standing
+              -- yes), but it is not a nudge to them (blocks.ts, notBlockedSql).
+              NOT ${notBlockedSql("s.author_id", "mt.author_id")} AS starter_blocked_sender
+         FROM mixed m
+         JOIN jam_songs s ON s.id = m.song_id
+         JOIN jam_tracks mt ON mt.id = m.track_id`,
       [scope.songId ?? null],
     );
+    const late: TakeDecisionTarget[] = [];
     for (const row of result.rows) {
       counters.takesAutoAdmitted += 1;
-      if (row.author_id) {
+      if (row.author_id && !row.starter_blocked_sender) {
         notifyJamPublic(row.author_id, {
           kind: "take",
           songId: row.song_id,
@@ -839,6 +1051,23 @@ export async function admitAutoAcceptedTakes(scope: { songId?: string } = {}): P
           admitted: true,
         });
       }
+      if (row.late && row.author_id) {
+        // Auto-accept is the starter's standing yes: the sender hears when it lands.
+        late.push({
+          senderId: row.sender_id,
+          starterId: row.author_id,
+          songId: row.song_id,
+          title: row.title,
+          instrument: instrumentOf(row.instrument),
+          serverId: row.server_id,
+          channelId: row.channel_id,
+        });
+      }
+    }
+    if (late.length > 0) {
+      // A sweep can admit up to 200 takes and each notice is a block check and an upsert:
+      // a small pool, never all at once (and never awaited by the admission itself).
+      void announceDecisionsInPool(late);
     }
     const announce = admissionAnnouncer;
     if (announce) {
@@ -1043,9 +1272,13 @@ const PUBLIC_SONG_SELECT = `
        LIMIT 1
     ) prev ON TRUE
     LEFT JOIN LATERAL (
+      -- A take still waiting for the starter is a request, not a part: it does
+      -- not fill what the song asks for (same rule as the summary in jam.ts).
       SELECT COALESCE(array_agg(DISTINCT t.instrument), '{}') AS instruments
         FROM jam_tracks t
+        LEFT JOIN jam_public_tracks wpt ON wpt.track_id = t.id
        WHERE t.song_id = s.id AND t.deleted_at IS NULL
+         AND NOT (COALESCE(wpt.outside, FALSE) AND NOT t.in_mix)
     ) live ON TRUE`;
 
 function instrumentOf(value: string): JamInstrument {
@@ -1080,6 +1313,7 @@ function mapPublicSong(row: PublicSongRow, nowMs: number): PublicJamSong {
       row.join_mode === "wanted"
         ? sortedInstruments(row.wanted_instruments.filter((one) => !present.has(one)))
         : [],
+    joinMode: row.join_mode === "closed" || row.join_mode === "wanted" ? row.join_mode : "open",
     plays: Number(row.plays_count),
     autoAcceptOutside: row.auto_accept_outside === true,
     likes: row.likes_count,
@@ -1132,7 +1366,9 @@ export async function listPublicJams(query: PublicJamListQuery): Promise<PublicJ
     where.push(
       `s.join_mode = 'wanted' AND $${params.length}::text = ANY(s.wanted_instruments)
        AND NOT EXISTS (SELECT 1 FROM jam_tracks nt
+                        LEFT JOIN jam_public_tracks nwpt ON nwpt.track_id = nt.id
                         WHERE nt.song_id = s.id AND nt.deleted_at IS NULL
+                          AND NOT (COALESCE(nwpt.outside, FALSE) AND NOT nt.in_mix)
                           AND nt.instrument = $${params.length}::text)`,
     );
   }
@@ -1188,6 +1424,11 @@ interface PublicTrackRow {
   peaks: number[];
   audio_key: string;
   audio_content_type: string;
+  audio_bytes: string;
+  /** The worker's Opus listening copy (null until made); offered only with `jam_audio_copy` on. */
+  audio_listen_key: string | null;
+  audio_listen_content_type: string | null;
+  audio_listen_bytes: string | null;
   video_key: string | null;
   video_content_type: string | null;
   video_bytes: string | null;
@@ -1232,6 +1473,80 @@ function publicVideoSources(
   return sources.filter((source) => source.url !== "");
 }
 
+/**
+ * The files a public listener may play a stem from, best first: the Opus
+ * listening copy once its type is set (the job's last write) and the runtime
+ * flag `jam_audio_copy` is on, then the original. Undefined (the field is left
+ * out of the read) otherwise, so the flag off reads byte for byte as before.
+ * Same rule as `audioSourcesOf` in `jam.ts`, with the public media URL.
+ */
+function publicAudioSources(
+  track: Pick<
+    PublicTrackRow,
+    | "audio_key"
+    | "audio_content_type"
+    | "audio_bytes"
+    | "audio_listen_key"
+    | "audio_listen_content_type"
+    | "audio_listen_bytes"
+  >,
+  nowMs: number,
+): Array<{ url: string; contentType: string; codec?: string; bytes: number }> | undefined {
+  if (!jamAudioCopyEnabled() || !track.audio_listen_key || !track.audio_listen_content_type) {
+    return undefined;
+  }
+  const copy = jamPublicMediaUrl(track.audio_listen_key, nowMs);
+  const original = jamPublicMediaUrl(track.audio_key, nowMs);
+  if (copy === "" || original === "") {
+    return undefined;
+  }
+  return [
+    {
+      url: copy,
+      contentType: track.audio_listen_content_type,
+      codec: "opus",
+      bytes: track.audio_listen_bytes === null ? 0 : Number(track.audio_listen_bytes),
+    },
+    { url: original, contentType: track.audio_content_type, bytes: Number(track.audio_bytes) },
+  ];
+}
+
+/**
+ * The cover of a PUBLIC song, for `GET /api/public/jams/:songId/cover`, or null
+ * for everything else: an unknown id, a song that is not public (unpublished,
+ * hidden, taken down, in review, a blocked or leaving starter, a banned one),
+ * one with no public part, one with no cover, one whose cover has not passed the
+ * scanner, or storage that is not configured. The caller cannot tell those
+ * apart and neither can the person asking.
+ *
+ * It is the SAME rule `getPublicJam` applies (`PUBLIC_SONG_SQL` plus a public
+ * part, and `PUBLIC_COVER_KEY_SQL` for the picture), written once in
+ * `jam-public-sql.ts`, so the song page and its card cannot disagree about what
+ * is public. `signedUrl` is only what the route redirects to when it will not
+ * serve the bytes itself (over the size cap, or not an inert image type).
+ */
+export async function getPublicJamCover(
+  songId: string,
+): Promise<{ key: string; signedUrl: string } | null> {
+  if (!isStorageConfigured()) {
+    return null;
+  }
+  const result = await getPool().query<{ cover_key: string | null }>(
+    `SELECT ${PUBLIC_COVER_KEY_SQL} AS cover_key
+       FROM jam_public_songs p
+       JOIN jam_songs s ON s.id = p.song_id
+       JOIN users su ON su.id = s.author_id
+      WHERE s.id = $1 AND ${LISTED_SONG_SQL}`,
+    [songId],
+  );
+  const key = result.rows[0]?.cover_key;
+  if (!key) {
+    return null;
+  }
+  const signedUrl = jamPublicMediaUrl(key, Date.now());
+  return signedUrl ? { key, signedUrl } : null;
+}
+
 /** `GET /api/public/jams/:songId`, or null for anything that is not listed. */
 export async function getPublicJam(songId: string): Promise<PublicJamSongDetail | null> {
   const songs = await getPool().query<PublicSongRow>(
@@ -1245,6 +1560,8 @@ export async function getPublicJam(songId: string): Promise<PublicJamSongDetail 
   const tracks = await getPool().query<PublicTrackRow>(
     `SELECT t.id, t.instrument, t.label, t.offset_ms, t.trim_start_ms, t.trim_end_ms,
             t.duration_ms, t.gain, t.peaks, t.audio_key, t.audio_content_type,
+            t.audio_bytes::text AS audio_bytes, t.audio_listen_key, t.audio_listen_content_type,
+            t.audio_listen_bytes::text AS audio_listen_bytes,
             t.video_key, t.video_content_type, t.video_bytes::text AS video_bytes,
             t.video_mp4_key, t.video_mp4_content_type, t.video_mp4_bytes::text AS video_mp4_bytes,
             ${publicVideoSql("t")} AS video_public,
@@ -1261,6 +1578,7 @@ export async function getPublicJam(songId: string): Promise<PublicJamSongDetail 
     tracks: tracks.rows.map((track): PublicJamTrack => {
       const videoSources = track.video_public ? publicVideoSources(track, nowMs) : [];
       const best = videoSources[0] ?? null;
+      const audioSources = publicAudioSources(track, nowMs);
       return {
       id: track.id,
       instrument: instrumentOf(track.instrument),
@@ -1274,6 +1592,7 @@ export async function getPublicJam(songId: string): Promise<PublicJamSongDetail 
       peaks: track.peaks,
       audioUrl: jamPublicMediaUrl(track.audio_key, nowMs),
       audioContentType: track.audio_content_type,
+      ...(audioSources ? { audioSources } : {}),
       videoUrl: best ? best.url : null,
       videoContentType: best ? best.contentType : null,
       videoSources,
@@ -1475,6 +1794,54 @@ export async function jamPublicInboxFor(userId: string): Promise<JamPublicInboxI
     }),
   );
   return items.filter((item): item is JamPublicInboxItem => item !== null);
+}
+
+/**
+ * The parts the caller sent to other people's public songs and where each stands
+ * (`jamPublicMyPartsResponseSchema`). Read from the rows themselves, not from the
+ * notices: the notices are what was said, these are what is true, and they are
+ * kept for a different time (a notice is spent when it is tapped).
+ */
+export async function myPublicParts(userId: string): Promise<JamPublicMyPart[]> {
+  const result = await getPool().query<{
+    track_id: string;
+    song_id: string;
+    title: string;
+    instrument: string;
+    in_mix: boolean;
+    deleted_at: Date | null;
+    declined_at: Date | null;
+    created_at: Date;
+    starter_name: string | null;
+  }>(
+    `SELECT t.id AS track_id, s.id AS song_id, s.title, t.instrument, t.in_mix, t.deleted_at,
+            pt.declined_at, t.created_at, su.display_name AS starter_name
+       FROM jam_public_tracks pt
+       JOIN jam_tracks t ON t.id = pt.track_id
+       JOIN jam_songs s ON s.id = pt.song_id AND s.deleted_at IS NULL
+       JOIN jam_public_songs p ON p.song_id = s.id
+            AND p.removed_at IS NULL AND p.unpublished_at IS NULL
+       LEFT JOIN users su ON su.id = s.author_id
+      WHERE pt.author_id = $1 AND pt.outside AND pt.removed_at IS NULL
+        AND s.author_id IS DISTINCT FROM $1
+        AND (t.deleted_at IS NULL
+             OR (pt.declined_at IS NOT NULL AND pt.declined_at > NOW() - INTERVAL '30 days'))
+      ORDER BY GREATEST(t.created_at, COALESCE(pt.declined_at, t.created_at)) DESC, t.id
+      LIMIT 100`,
+    [userId],
+  );
+  return result.rows.map((row) => ({
+    trackId: row.track_id,
+    songId: row.song_id,
+    title: row.title,
+    instrument: (JAM_INSTRUMENTS as readonly string[]).includes(row.instrument)
+      ? (row.instrument as JamInstrument)
+      : "other",
+    state: row.deleted_at !== null ? "refused" : row.in_mix ? "in" : "waiting",
+    startedBy: row.starter_name,
+    sentAt: row.created_at.toISOString(),
+    answeredAt: row.declined_at ? row.declined_at.toISOString() : null,
+  }));
 }
 
 /** The caller's published songs, newest first. */
@@ -2131,6 +2498,8 @@ export async function adminBlockJamPublisher(
          ON CONFLICT (user_id) DO UPDATE SET reason = EXCLUDED.reason, blocked_at = NOW()`,
         [body.userId, body.reason ?? null, "userId" in actor ? actor.userId : null],
       );
+      // A blocked publisher's Jam site token ends with the block (`users.jam_site_token_epoch`).
+      await client.query(`UPDATE users SET jam_site_token_epoch = jam_site_token_epoch + 1 WHERE id = $1`, [body.userId]);
     } else {
       await client.query(`DELETE FROM jam_public_blocks WHERE user_id = $1`, [body.userId]);
     }
@@ -2155,6 +2524,80 @@ export async function adminBlockJamPublisher(
  *    current hour).
  *  - outside takes that auto-accept can now admit are admitted (`admitAutoAcceptedTakes`).
  */
+/** What the starter is told when their public song is closed because its channel stopped being open to everybody. */
+export const CHANNEL_CLOSED_REASON = "o canal deixou de ser aberto a todos";
+
+/**
+ * Close the publication of every channel song whose channel is no longer one @everyone can view
+ * (`everyoneSeesChannelSql`): it became private, an overwrite hid it, its category was hidden, or
+ * @everyone lost VIEW_CHANNEL in the server. The public reads already stopped serving it (the same
+ * fragment is in `PUBLIC_SONG_SQL`), so this only makes the state say so: `unpublished_at` set with a
+ * reason, an audit row by the system, and the starter told (`jam-public-notice`, kind `unpublished`,
+ * with the reason). It can come back only by the starter's own publish, which is refused for as long
+ * as the channel stays closed. `channelId` narrows it to one channel (the hooks on a privacy flip and
+ * an overwrite change call it at that moment); without it, it is the minute sweep's backstop for every
+ * change that has no hook (a role edit, a category change).
+ */
+export async function unpublishJamSongsOfClosedChannels(channelId?: string): Promise<number> {
+  const result = await getPool().query<{ id: string; title: string; author_id: string | null }>(
+    `SELECT s.id, s.title, s.author_id
+       FROM jam_public_songs p
+       JOIN jam_songs s ON s.id = p.song_id
+      WHERE p.unpublished_at IS NULL AND p.removed_at IS NULL
+        AND s.channel_id IS NOT NULL AND s.deleted_at IS NULL
+        AND ($1::uuid IS NULL OR s.channel_id = $1::uuid)
+        AND NOT ${everyoneSeesChannelSql("s.channel_id")}
+      ORDER BY p.published_at
+      LIMIT 100`,
+    [channelId ?? null],
+  );
+  if (result.rows.length === 0) {
+    return 0;
+  }
+  // One transaction for the whole batch: the update, then one audit row per song written in the same
+  // statement shape, and only then the notices. A song another process closed meanwhile is not in RETURNING.
+  const closedIds = await withTransaction(async (client) => {
+    const update = await client.query<{ song_id: string }>(
+      `UPDATE jam_public_songs SET unpublished_at = NOW(), unpublish_reason = $2
+        WHERE song_id = ANY($1::uuid[]) AND unpublished_at IS NULL
+        RETURNING song_id`,
+      [result.rows.map((song) => song.id), CHANNEL_CLOSED_REASON],
+    );
+    const ids = update.rows.map((row) => row.song_id);
+    if (ids.length > 0) {
+      await client.query(
+        `INSERT INTO jam_public_audit (action, song_id, track_id, user_id, actor_id, actor_kind, reason)
+         SELECT 'unpublish', id, NULL, NULL, NULL, 'system', 'channel_closed' FROM unnest($1::uuid[]) AS id`,
+        [ids],
+      );
+    }
+    return new Set(ids);
+  });
+  let closed = 0;
+  for (const song of result.rows) {
+    if (!closedIds.has(song.id)) {
+      continue;
+    }
+    closed += 1;
+    counters.unpublished += 1;
+    if (song.author_id) {
+      // A notice is a nudge, never the record (`jam-public-notice`): the durable state is the publication itself,
+      // `unpublished` with its reason, which the starter's song view reads. One that fails must not strand the rest.
+      try {
+        notifyJamPublic(song.author_id, {
+          kind: "unpublished",
+          songId: song.id,
+          title: song.title,
+          reason: CHANNEL_CLOSED_REASON,
+        });
+      } catch (error) {
+        console.error("[jam-public] unpublished notice failed:", error);
+      }
+    }
+  }
+  return closed;
+}
+
 export async function sweepJamPublic(): Promise<{ orphans: number; playMarks: number; admitted: number }> {
   const orphans = await getPool().query<{ id: string }>(
     `SELECT id FROM jam_songs
@@ -2175,6 +2618,8 @@ export async function sweepJamPublic(): Promise<{ orphans: number; playMarks: nu
   // a hook of its own (a block lifted, a scan that finished on another
   // process, a restart in the middle of an admission).
   const admitted = (await admitAutoAcceptedTakes()).length;
+  await unpublishJamSongsOfClosedChannels().catch(() => undefined);
+  await sweepJamTakeNotices().catch(() => undefined);
   return { orphans: deleted, playMarks: marks.rowCount ?? 0, admitted };
 }
 
@@ -2189,6 +2634,8 @@ export interface JamPublicTableMetrics {
   removed: number;
   plays: number;
   likes: number;
+  /** Take notices nobody has answered yet (`jam_take_notices`), all three kinds. */
+  takeNoticesOpen: number;
   scans: {
     covers: Record<string, number>;
     videos: Record<string, number>;
@@ -2198,7 +2645,7 @@ export interface JamPublicTableMetrics {
 
 /** The table half of the dashboard's `jamPublic` block. A handful of COUNTs on small tables. */
 export async function jamPublicTableMetrics(): Promise<JamPublicTableMetrics> {
-  const [songs, tracks, covers, videos, quarantine] = await Promise.all([
+  const [songs, tracks, covers, videos, quarantine, noticeTable] = await Promise.all([
     getPool().query<{
       published: number;
       review: number;
@@ -2229,6 +2676,7 @@ export async function jamPublicTableMetrics(): Promise<JamPublicTableMetrics> {
         WHERE video_scan_status <> 'none' GROUP BY video_scan_status`,
     ),
     getPool().query<{ count: number }>(`SELECT COUNT(*)::int AS count FROM jam_public_quarantine`),
+    jamTakeNoticeTableMetrics(),
   ]);
   const head = songs.rows[0];
   const byStatus = (rows: Array<{ status: string; count: number }>) =>
@@ -2241,6 +2689,7 @@ export async function jamPublicTableMetrics(): Promise<JamPublicTableMetrics> {
     removed: head?.removed ?? 0,
     plays: Number(head?.plays ?? 0),
     likes: Number(head?.likes ?? 0),
+    takeNoticesOpen: noticeTable.open,
     scans: {
       covers: byStatus(covers.rows),
       videos: byStatus(videos.rows),

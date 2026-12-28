@@ -1,4 +1,4 @@
-import webPush from "web-push";
+import { getVapidHeaders, sendNotification } from "web-push";
 import { z } from "zod";
 import type { ChannelKind, UserPreferences } from "@pqp/shared";
 import { getPool } from "../db.js";
@@ -6,6 +6,8 @@ import { getPreferences, mergePreferences } from "./preferences.js";
 import {
   buildCommunityHomePostPushCopy,
   buildConversationPushCopy,
+  buildJamTakePushCopy,
+  type JamTakePushKind,
   buildStreamStartedPushCopy,
   resolvePushLocale,
   resolveStreamAlertLocale,
@@ -15,6 +17,11 @@ import {
 import { hasAttentiveSocket, hasClusterSocket } from "../ws/status.js";
 import { isEnabled } from "../lib/flags.js";
 import { logEvent } from "../lib/log.js";
+import {
+  createPushPacer,
+  SMALL_FANOUT_SIZE,
+  type PushSend,
+} from "../lib/push-pacer.js";
 import { notePush } from "./push-metrics.js";
 import {
   notePushAttentionPassed,
@@ -486,6 +493,8 @@ export interface PushDeliveryOptions {
   ttlSeconds: number;
   /** RFC 8030 Urgency — whether a dozing device should wake for this. */
   urgency: "normal" | "high";
+  /** Set on the sends of a large fan-out, the only ones the pacer handles. */
+  paced?: true;
 }
 
 /**
@@ -533,8 +542,51 @@ const CALL_DELIVERY: PushDeliveryOptions = {
   urgency: "high",
 };
 
+/**
+ * The same bound APNs and FCM have. web-push has none by default, and a paced
+ * send holds a slot until it settles.
+ */
+const WEB_PUSH_TIMEOUT_MS = 10_000;
+
+/** How long one signed VAPID header is reused. The token itself lasts 12h. */
+export const VAPID_HEADER_REUSE_MS = 60 * 60 * 1000;
+
+const vapidHeaders = new Map<string, { value: string; mintedAtMs: number }>();
+
+function vapidCacheKey(endpoint: string, config: VapidConfig): string {
+  return [new URL(endpoint).origin, config.subject, config.publicKey].join(" ");
+}
+
+/**
+ * The VAPID `Authorization` header for one push service. It names the origin and
+ * nothing about the subscription, so a large fan-out signs it once per origin
+ * instead of once per send.
+ */
+function vapidAuthorization(endpoint: string, config: VapidConfig): string {
+  const audience = new URL(endpoint).origin;
+  const key = vapidCacheKey(endpoint, config);
+  const cached = vapidHeaders.get(key);
+  const now = Date.now();
+  if (cached && now - cached.mintedAtMs < VAPID_HEADER_REUSE_MS) {
+    return cached.value;
+  }
+  const value = getVapidHeaders(
+    audience,
+    config.subject,
+    config.publicKey,
+    config.privateKey,
+    "aes128gcm",
+  ).Authorization;
+  // Real push services are a handful of hosts. The bound is for the rest.
+  if (vapidHeaders.size >= 100) {
+    vapidHeaders.clear();
+  }
+  vapidHeaders.set(key, { value, mintedAtMs: now });
+  return value;
+}
+
 const realSender: PushSender = async (subscription, payload, config, delivery) => {
-  await webPush.sendNotification(
+  await sendNotification(
     {
       endpoint: subscription.endpoint,
       keys: { p256dh: subscription.p256dh, auth: subscription.auth },
@@ -545,11 +597,20 @@ const realSender: PushSender = async (subscription, payload, config, delivery) =
       urgency: delivery.urgency,
       // Per call rather than `setVapidDetails` at module scope, so nothing
       // global is mutated and a test can never see another test's keys.
-      vapidDetails: {
-        subject: config.subject,
-        publicKey: config.publicKey,
-        privateKey: config.privateKey,
-      },
+      ...(delivery.paced
+        ? {
+            headers: {
+              Authorization: vapidAuthorization(subscription.endpoint, config),
+            },
+            timeout: WEB_PUSH_TIMEOUT_MS,
+          }
+        : {
+            vapidDetails: {
+              subject: config.subject,
+              publicKey: config.publicKey,
+              privateKey: config.privateKey,
+            },
+          }),
     },
   );
 };
@@ -1227,23 +1288,53 @@ async function deliverToUsers(
   }
 
   beforeSend?.();
-  await Promise.all(
-    subscriptions.rows.map(async (subscription) => {
+  // Only a large fan-out is paced. A call, or a person's few devices, starts at
+  // once and counts towards no ceiling.
+  const paced =
+    delivery.urgency !== "high" &&
+    subscriptions.rows.length > SMALL_FANOUT_SIZE &&
+    isEnabled("push_fanout_pacing");
+  const options: PushDeliveryOptions = paced
+    ? { ...delivery, paced: true }
+    : delivery;
+  const sends: PushSend[] = subscriptions.rows.map((subscription) => ({
+    origin: pushServiceOf(subscription),
+    send: async () => {
       const payload = payloadFor(subscription.user_id);
       if (!payload) {
         return;
       }
       if (subscription.platform === "apns") {
-        await deliverApns(subscription, payload, transports.apns, delivery);
+        await deliverApns(subscription, payload, transports.apns, options);
         return;
       }
       if (subscription.platform === "fcm") {
-        await deliverFcm(subscription, payload, transports.fcm, delivery);
+        await deliverFcm(subscription, payload, transports.fcm, options);
         return;
       }
-      await deliverWebPush(subscription, payload, transports.vapid, delivery);
-    }),
-  );
+      await deliverWebPush(subscription, payload, transports.vapid, options);
+    },
+  }));
+  if (!paced) {
+    await Promise.all(sends.map((entry) => entry.send()));
+    return;
+  }
+  await pacer.run(sends);
+}
+
+/** One queue for every large fan-out: see `lib/push-pacer.ts`. */
+const pacer = createPushPacer();
+
+/** Which vendor a row's send waits on. */
+function pushServiceOf(subscription: StoredPushSubscription): string {
+  if (subscription.platform !== "web" || !subscription.endpoint) {
+    return subscription.platform;
+  }
+  try {
+    return new URL(subscription.endpoint).origin;
+  } catch {
+    return "web";
+  }
 }
 
 /** Whether the leg this row needs is configured, mirroring each leg's own guard. */
@@ -1296,6 +1387,10 @@ async function deliverWebPush(
     notePush("web", "sent");
   } catch (error) {
     const statusCode = (error as { statusCode?: number }).statusCode;
+    // A header the push service refused must not be reused for an hour.
+    if (delivery.paced && (statusCode === 401 || statusCode === 403)) {
+      vapidHeaders.delete(vapidCacheKey(endpoint, config));
+    }
     // 404/410 is the vendor saying this subscription no longer exists —
     // the user cleared site data, or the browser rotated it. Pruning on
     // this signal is the only garbage collection these rows get.
@@ -1802,7 +1897,7 @@ export interface WatchPartyWaitlistApprovedPush {
 }
 
 const WAITLIST_APPROVED_BODY: Record<PushLocale, string> = {
-  "pt-BR": "Watch party liberada! Já dá pra criar a sua.",
+  "pt-BR": "Watch party liberada! Já dá pra criar a tua.",
   en: "Watch parties are on. You can start one now.",
 };
 
@@ -1861,6 +1956,193 @@ export function pushWatchPartyWaitlistApproved(
       error,
     );
   });
+}
+
+// ------------------------------------------------------------ Jam beta approval
+
+/**
+ * "A Jam chegou no {servidor}": the operator switched Jam on for a server the
+ * person asked it for (`services/jam-beta-approval.ts`). Fixed copy in the
+ * recipient's language (the push locales are pt-BR and en; the in-app card also
+ * speaks es). A tap opens the server through the same path the waitlist's push
+ * uses, so no phone build needs to learn anything: the card the app draws on
+ * boot is the "Criar a Jam" step. One per server per person (`tag`).
+ */
+export interface JamBetaApprovedPush {
+  userIds: readonly string[];
+  serverId: string;
+  serverName: string;
+}
+
+const JAM_BETA_APPROVED_TITLE: Record<PushLocale, (server: string) => string> = {
+  "pt-BR": (server) => `A Jam chegou no ${server}`,
+  en: (server) => `Jam is on in ${server}`,
+};
+
+const JAM_BETA_APPROVED_BODY: Record<PushLocale, string> = {
+  "pt-BR": "Tu pediu, a gente ligou. Cria o canal da Jam e grava a primeira parte.",
+  en: "You asked, we switched it on. Create the Jam channel and record the first part.",
+};
+
+export function buildJamBetaApprovedPayload(
+  event: JamBetaApprovedPush,
+  locale: PushLocale,
+): PushPayload {
+  return {
+    title: JAM_BETA_APPROVED_TITLE[locale](truncateLabel(event.serverName)),
+    body: JAM_BETA_APPROVED_BODY[locale],
+    path: `/app/server/${event.serverId}`,
+    tag: `jam-beta-approved:${event.serverId}`,
+  };
+}
+
+/** Fire-and-forget, same contract as `pushWatchPartyWaitlistApproved`. */
+export function pushJamBetaApproved(event: JamBetaApprovedPush): void {
+  if (!isAnyPushEnabled() || event.userIds.length === 0) {
+    return;
+  }
+  void (async () => {
+    const transports = readTransports();
+    if (!transports) {
+      return;
+    }
+    const preferenceRows = await getPool().query<{
+      user_id: string;
+      settings: { locale?: unknown } | null;
+    }>(
+      `SELECT user_id, settings FROM user_preferences
+        WHERE user_id = ANY($1::uuid[])`,
+      [event.userIds],
+    );
+    const locales = new Map(
+      preferenceRows.rows.map((row) => [row.user_id, resolvePushLocale(row.settings?.locale)]),
+    );
+    await deliverToUsers(
+      event.userIds,
+      (userId) =>
+        buildJamBetaApprovedPayload(event, locales.get(userId) ?? resolvePushLocale(undefined)),
+      transports,
+      SESSION_REMINDER_DELIVERY,
+      "waitlist",
+    );
+  })().catch((error: unknown) => {
+    console.error(`[push] jam beta approval fan-out failed for server ${event.serverId}:`, error);
+  });
+}
+
+// ------------------------------------------------------------ Jam take notice
+
+/**
+ * A take waiting for the starter, or the starter's answer to the person who
+ * sent it (`services/jam-take-notices.ts`, runtime flag `jam_take_notices`).
+ * WHO is told, and that a block or a repeat was already refused, is decided
+ * there. Narrowed here by what only a push can see: nobody with a live socket
+ * in the cluster (the card and the frame are that notice), a stored DND, and
+ * an explicit mute.
+ */
+export interface JamTakePushEvent {
+  userId: string;
+  kind: JamTakePushKind;
+  songId: string;
+  title: string;
+  count: number;
+  instrument: string | null;
+  /** The song's channel and server, when it has them; a standalone song has neither. */
+  serverId: string | null;
+  channelId: string | null;
+}
+
+/**
+ * The level a jam take notice reads. Not `resolvePushLevel`: it is about the
+ * person's own song or part, a "you specifically" event like a reply, so the
+ * account-wide `mentions` default that `desktop_notify_default_on` writes must
+ * not silence it. Only an explicit `none` does: on the song's channel, on its
+ * server, or the account's own `default`.
+ */
+export function resolveJamPushLevel(
+  settings: UserPreferences | null,
+  serverId: string | null,
+  channelId: string | null,
+): "all" | "none" {
+  const notifications = settings?.notifications;
+  if (channelId && notifications?.channels?.[channelId] === "none") {
+    return "none";
+  }
+  if (serverId && notifications?.servers?.[serverId] === "none") {
+    return "none";
+  }
+  return notifications?.default === "none" ? "none" : "all";
+}
+
+export function buildJamTakePayload(
+  event: Pick<JamTakePushEvent, "kind" | "songId" | "title" | "count" | "instrument">,
+  locale: StreamAlertLocale,
+): PushPayload {
+  const copy = buildJamTakePushCopy({
+    locale,
+    kind: event.kind,
+    title: truncateLabel(event.title),
+    count: event.count,
+    instrument: event.instrument,
+  });
+  return {
+    title: copy.title,
+    body: copy.body,
+    // The web client opens the song inside the app (`parsePublicJamPath`).
+    path: `/app/jam/${event.songId}`,
+    // One live notification per song and kind: a second one replaces the first.
+    tag: `jam-take:${event.songId}:${event.kind}`,
+  };
+}
+
+/** The awaitable pipeline: true when it tried a device, false when a rule refused. */
+export async function sendJamTakePush(event: JamTakePushEvent): Promise<boolean> {
+  const transports = readTransports();
+  if (!transports) {
+    return false;
+  }
+  const skipContext: PushSkipContext = event.serverId ? { serverId: event.serverId } : {};
+  if (splitOnLiveSocket([event.userId], "jam", skipContext).length === 0) {
+    return false;
+  }
+  const preferenceRows = await getPool().query<PreferenceRow>(
+    `SELECT user_id, settings FROM user_preferences WHERE user_id = $1`,
+    [event.userId],
+  );
+  const preferences = new Map<string, UserPreferences>(
+    preferenceRows.rows.map((row) => [row.user_id, row.settings]),
+  );
+  if (withoutDnd([event.userId], preferences, "jam", skipContext).length === 0) {
+    return false;
+  }
+  const settings = preferences.get(event.userId) ?? null;
+  if (resolveJamPushLevel(settings, event.serverId, event.channelId) === "none") {
+    notePushSkipped("jam", "muted", event.userId, skipContext);
+    return false;
+  }
+  const payload = buildJamTakePayload(
+    event,
+    resolveStreamAlertLocale((settings as { locale?: unknown } | null)?.locale),
+  );
+  await deliverToUsers([event.userId], () => payload, transports, MESSAGE_DELIVERY, "jam", skipContext);
+  return true;
+}
+
+/** Fire-and-forget, the contract of every `push*` entry point. */
+export function pushJamTake(
+  event: JamTakePushEvent,
+  onDone?: (tried: boolean) => void,
+  onFailed?: () => void,
+): void {
+  if (!isAnyPushEnabled()) {
+    return;
+  }
+  void sendJamTakePush(event)
+    .then((tried) => onDone?.(tried))
+    .catch((error: unknown) => {
+      console.error(`[push] jam take fan-out failed for song ${event.songId}:`, error);
+      onFailed?.();
+    });
 }
 
 // ------------------------------------------------------------ Baú new post

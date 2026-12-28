@@ -815,8 +815,30 @@ struct NotificationPreferences: Codable, Hashable, Sendable {
     var channels: [String: String]?
 }
 
+/// `preferences.appearance`, whatever it holds. The web adds looks over time
+/// and this app paints one of them, so a value it has never heard of, or one
+/// that is not even a string, must read as "not mine" and never fail the
+/// `GET /api/me` it arrived in.
+struct AppearancePreference: Codable, Hashable, Sendable {
+    let value: String?
+
+    init(_ value: String?) { self.value = value }
+
+    init(from decoder: Decoder) throws {
+        value = try? decoder.singleValueContainer().decode(String.self)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(value)
+    }
+}
+
 struct UserPreferences: Codable, Hashable, Sendable {
+    /// `"system" | "light" | "dark"`. Followed only under the new look.
     var theme: String?
+    /// Which look the account chose. See `AppLook`.
+    var appearance: AppearancePreference?
     var muteOnJoin: Bool?
     var inputVolume: Double?
     var outputVolume: Double?

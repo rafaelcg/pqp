@@ -76,7 +76,11 @@
 		# reconnect-jitter window clients already tolerate (CLAUDE.md
 		# pitfall #11).
 		health_uri /health
-		health_interval 5s
+		# Must stay below DRAIN_SETTLE_MS (2 s, server/src/lib/drain.ts): the API
+		# starts closing connections that long after /health turns 503. At 5s
+		# Caddy could still be sending there, and a write is never retried, so
+		# it became a 502 on a rolling deploy.
+		health_interval 1s
 		health_timeout 3s
 		# Belt-and-braces passive check: if a request to the upstream Caddy
 		# picked still fails (a crash landing inside the active-check gap),
@@ -87,6 +91,13 @@
 		# just drops and reconnects per the drain contract below.
 		lb_try_duration 5s
 		flush_interval -1
+		# Must stay below Node's keepAliveTimeout (5 s, its default; the API
+		# sets none). Caddy's own default is 2 minutes, so on a quiet API it
+		# could reuse a connection in the instant Node was closing it: "read:
+		# connection reset by peer", a 502 for a POST or PATCH.
+		transport http {
+			keepalive 3s
+		}
 
 		# THE VIEWER ADDRESS IS NOT SET HERE. `header_up X-Forwarded-For
 		# {client_ip}` hands the API the address Caddy resolved for the viewer
@@ -103,7 +114,7 @@
 		# connection's remote address). Only the server-level setting counts.
 		header_up X-Forwarded-For {client_ip}
 
-		# Let a `caddy reload` (every deploy, pqp-deploy.sh) drain open
+		# Let a `caddy reload` that changes the config drain open
 		# WebSockets instead of cutting them: without this, Caddy closes
 		# every open `/ws` connection the instant the new config swaps in.
 		# 30s covers the client's own reconnect-jitter window (CLAUDE.md
@@ -112,6 +123,144 @@
 		# first applies it still closes sockets, so do that one outside a
 		# party (tools/api-host/README.md "Apply").
 		stream_close_delay 30s
+	}
+}
+
+# ROUTES THAT ARE MOVING TO THE RUST SERVER (docs/plans/RUST_BACKEND.md).
+#
+# INERT AS SHIPPED. A snippet nobody imports is nothing. The site block below
+# imports `rust/*.caddy`, a directory that does not exist on the box until an
+# operator makes it, and the one line in the one file there is
+# `import rust_server_settings`. docs/plans/RUST_STEP_1_RUNBOOK.md has the
+# commands. Taking the file away and reloading is the way back.
+#
+# Only these exact reads. `/ws`, every write and everything else never get here.
+#
+# If the Rust server is down, not healthy, silent for five seconds or dies
+# before it has answered, the error route asks Node, with exactly the proxying
+# every other request gets, and the person sees Node's answer. That is safe
+# because these are reads. A write must never be sent through here: asking Node
+# again could do it twice.
+#
+# Rust answers well within the five seconds or says at once who should
+# (`X-Pqp-Next`, never delivered to anybody):
+#   node   Caddy asks Node, once and for as long as it takes, as for any other
+#          request. A slow Node is not cut off at five seconds.
+#   again  Rust has to talk to Node itself, to compare the answers in shadow or
+#          to hold back a queue. Asked a second time, with no bound on Node.
+# Every way to Node from here is `import upstreams`, so its `keepalive 3s` and
+# `health_interval 1s` hold here too. Rust keeps its own connections to Node for
+# 3 s and looks at /health every second, for the same reasons (forward.rs). The
+# connections from Caddy to Rust need no `keepalive`: Rust never closes an idle
+# one while it is healthy.
+#
+# `X-Pqp-Proxy` tells Rust which of its two turns this is. Without it Rust does
+# all the forwarding itself, inside the five seconds.
+(rust_server_settings) {
+	@rust_server_settings {
+		method GET
+		path_regexp ^/api/servers/[^/]+/(roles|invites|bans)$
+	}
+	handle @rust_server_settings {
+		reverse_proxy api-rust:3001 {
+			health_uri /health
+			# Below Rust's two seconds between /health turning red and its
+			# connections closing, as for Node above.
+			health_interval 1s
+			health_timeout 2s
+			# Three failures in ten seconds and it is left alone for as long,
+			# without waiting for the next health check.
+			fail_duration 10s
+			max_fails 3
+			flush_interval -1
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Pqp-Proxy first
+			transport http {
+				dial_timeout 1s
+				response_header_timeout 5s
+			}
+			@node header X-Pqp-Next node
+			handle_response @node {
+				vars node_was_asked yes
+				import upstreams
+			}
+			@again header X-Pqp-Next again
+			handle_response @again {
+				reverse_proxy api-rust:3001 {
+					flush_interval -1
+					header_up X-Forwarded-For {client_ip}
+					header_up X-Pqp-Proxy again
+					transport http {
+						dial_timeout 1s
+					}
+				}
+			}
+		}
+	}
+	handle_errors {
+		@rust_server_settings_failed {
+			not vars node_was_asked yes
+			method GET
+			path_regexp ^/api/servers/[^/]+/(roles|invites|bans)$
+		}
+		handle @rust_server_settings_failed {
+			import upstreams
+		}
+	}
+}
+
+# The second group: the three configs every app asks for when it opens
+# (docs/plans/RUST_STEP_3.md, batch 1). As inert as the first, imported by a line
+# of its own (`import rust_config_reads`), and apart from it so that one can be
+# taken back without touching the other. The proxying is the first group's, line
+# by line, reasons included: change both or neither (a check in
+# test-pqp-deploy.sh compares them).
+(rust_config_reads) {
+	@rust_config_reads {
+		method GET
+		path_regexp ^/api/(fun|onboarding|voice)/config$
+	}
+	handle @rust_config_reads {
+		reverse_proxy api-rust:3001 {
+			health_uri /health
+			health_interval 1s
+			health_timeout 2s
+			fail_duration 10s
+			max_fails 3
+			flush_interval -1
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Pqp-Proxy first
+			transport http {
+				dial_timeout 1s
+				response_header_timeout 5s
+			}
+			@node header X-Pqp-Next node
+			handle_response @node {
+				vars node_was_asked yes
+				import upstreams
+			}
+			@again header X-Pqp-Next again
+			handle_response @again {
+				reverse_proxy api-rust:3001 {
+					flush_interval -1
+					header_up X-Forwarded-For {client_ip}
+					header_up X-Pqp-Proxy again
+					transport http {
+						dial_timeout 1s
+					}
+				}
+			}
+		}
+	}
+	handle_errors {
+		@rust_config_reads_failed {
+			not vars node_was_asked yes
+			method GET
+			path_regexp ^/api/(fun|onboarding|voice)/config$
+		}
+		handle @rust_config_reads_failed {
+			import upstreams
+		}
 	}
 }
 
@@ -162,6 +311,9 @@ api.pqp.gg {
 	# in production (fell through to the SPA catch-all); do not re-add one.
 	# See tools/monitoring/pqp-api-metrics-exporter.py's module docstring
 	# and docs/MONITORING.md.
+
+	# Nothing, until an operator puts files there. See (rust_server_settings).
+	import rust/*.caddy
 
 	handle {
 		import upstreams

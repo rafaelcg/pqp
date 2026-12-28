@@ -39,6 +39,8 @@ export interface AppJoinSheetProps {
   app: { name: string; icon: string; notice: string | null };
   /** Who started it. */
   starterName: string;
+  /** The viewer started it. */
+  startedByViewer?: boolean;
   /** "3 dentro, cabem 4" as the card says it. */
   countLine: string | null;
   /** The viewer, to show how they appear. */
@@ -71,7 +73,7 @@ const FAILURE_KEY: Record<JoinFailure, MessageKey> = {
   unavailable: "apps.join.failedUnavailable",
 };
 
-function Spinner() {
+function AppSpinner() {
   return (
     <LoaderCircle
       aria-hidden
@@ -102,7 +104,12 @@ export function AppJoinSheet(props: AppJoinSheetProps) {
         ? (props.endedLine ?? t("apps.join.endedPlain", { app: app.name }))
         : face === "disabled"
           ? t("apps.join.disabledBody", { app: app.name })
-          : [t("apps.join.startedBy", { name: props.starterName }), props.countLine]
+          : [
+              props.startedByViewer
+                ? t("apps.join.startedByYou")
+                : t("apps.join.startedBy", { name: props.starterName }),
+              props.countLine,
+            ]
               .filter(Boolean)
               .join(" ");
 
@@ -149,7 +156,7 @@ export function AppJoinSheet(props: AppJoinSheetProps) {
                   className="max-sm:h-12"
                   onClick={props.onEnter}
                 >
-                  {entering ? <Spinner /> : null}
+                  {entering ? <AppSpinner /> : null}
                   {entering
                     ? t("apps.join.entering")
                     : face === "failed"
@@ -199,7 +206,7 @@ export function AppJoinSheet(props: AppJoinSheetProps) {
           ) : null}
 
           <div className="flex items-center gap-3">
-            <AppIconTile icon={app.icon} className="h-11 w-11 sm:h-11 sm:w-11" />
+            <AppIconTile icon={app.icon} running className="h-11 w-11 sm:h-11 sm:w-11" />
             <div className="min-w-0">
               <p className="text-xs text-text-tertiary">{t("apps.join.youAppearAs")}</p>
               <div className="mt-0.5 flex items-center gap-2">

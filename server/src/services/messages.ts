@@ -30,7 +30,14 @@ import {
 } from "@pqp/shared";
 import { randomInt } from "node:crypto";
 import type { PoolClient } from "pg";
-import { getPool, type DbMessage, type DbUser } from "../db.js";
+import {
+  DatabaseUnavailableError,
+  getPool,
+  isDatabaseUnreachableError,
+  isPoisoningQueryError,
+  type DbMessage,
+  type DbUser,
+} from "../db.js";
 import { coalesce, invalidate as invalidateReadCache } from "../lib/read-cache.js";
 import { deleteObject } from "../lib/s3.js";
 import {
@@ -688,6 +695,30 @@ export type CreateMessageResult = HydratedMessage & {
   mentionedUserIds?: string[];
 };
 
+/**
+ * The database went away when this message was, or may already be, stored: its
+ * COMMIT got no answer, or its nonce is taken and the row could not be read
+ * back. Never a `DatabaseUnavailableError`, because that one is reported as
+ * "nothing was sent, try again", and a phone tries again with a new nonce.
+ */
+export class MessageOutcomeUnknownError extends Error {
+  constructor(cause: unknown) {
+    super("message may already be stored", { cause });
+    this.name = "MessageOutcomeUnknownError";
+  }
+}
+
+/** How far `insertMessage` got, for the caller that has to explain a failure. */
+interface InsertProgress {
+  nonceAlreadyStored: boolean;
+  commitIssued: boolean;
+}
+
+/**
+ * When the database cannot be reached this throws one of two errors, and the
+ * difference is a promise: `DatabaseUnavailableError` means nothing was
+ * stored, `MessageOutcomeUnknownError` means it was or may have been.
+ */
 export async function createMessage(
   channelId: string,
   author: DbUser,
@@ -703,25 +734,33 @@ export async function createMessage(
   if (interactive?.chance && interactive.poll) {
     return null;
   }
-  let nonceAlreadyStored = false;
-  const created = await insertMessage(
-    channelId,
-    author,
-    body,
-    replyToId,
-    attachmentIds,
-    mentions,
-    interactive,
-    nonce ?? null,
-    () => {
-      nonceAlreadyStored = true;
-    },
-    storyId ?? null,
-  );
-  if (created || !nonceAlreadyStored || !nonce) {
-    return created;
+  const progress: InsertProgress = { nonceAlreadyStored: false, commitIssued: false };
+  try {
+    const created = await insertMessage(
+      channelId,
+      author,
+      body,
+      replyToId,
+      attachmentIds,
+      mentions,
+      interactive,
+      nonce ?? null,
+      progress,
+      storyId ?? null,
+    );
+    if (created || !progress.nonceAlreadyStored || !nonce) {
+      return created;
+    }
+    return await findMessageByNonce(channelId, author.id, nonce);
+  } catch (error) {
+    if (!isDatabaseUnreachableError(error)) {
+      throw error;
+    }
+    if (progress.commitIssued || progress.nonceAlreadyStored) {
+      throw new MessageOutcomeUnknownError(error);
+    }
+    throw error instanceof DatabaseUnavailableError ? error : new DatabaseUnavailableError();
   }
-  return findMessageByNonce(channelId, author.id, nonce);
 }
 
 async function insertMessage(
@@ -733,7 +772,7 @@ async function insertMessage(
   mentions: MentionWrite | undefined,
   interactive: MessageInteractive | undefined,
   nonce: string | null,
-  onNonceConflict: () => void,
+  progress: InsertProgress,
   storyId: string | null,
 ): Promise<CreateMessageResult | null> {
   let storedBody = clampChatNewlines(body);
@@ -809,6 +848,7 @@ async function insertMessage(
   const authorName = nickRow.rows[0]?.nickname || author.display_name;
 
   const client = await getPool().connect();
+  let destroyClient = false;
   try {
     await client.query("BEGIN");
 
@@ -856,8 +896,8 @@ async function insertMessage(
       // (an offline queue replayed after a reload). Nothing else in this
       // transaction happened, so roll back; the first row is looked up once
       // the connection is back in the pool.
+      progress.nonceAlreadyStored = true;
       await client.query("ROLLBACK");
-      onNonceConflict();
       return null;
     }
 
@@ -897,12 +937,15 @@ async function insertMessage(
       mentions,
     );
 
+    // Before the COMMIT, on this connection: a read after it that failed would
+    // report a stored message as one that never was.
+    const polls = interactive?.poll
+      ? await listPollsForMessages([message.id], author.id, client)
+      : new Map<string, Poll>();
+
+    progress.commitIssued = true;
     await client.query("COMMIT");
     invalidateLatestMessages(channelId);
-
-    const polls = interactive?.poll
-      ? await listPollsForMessages([message.id], author.id)
-      : new Map<string, Poll>();
 
     return {
       ...message,
@@ -922,10 +965,17 @@ async function insertMessage(
       mentionedUserIds,
     };
   } catch (error) {
-    await client.query("ROLLBACK");
+    // On a connection that stopped answering, a ROLLBACK only waits out a
+    // second timeout before the sender hears anything. Destroy it instead:
+    // Postgres rolls back when it closes.
+    destroyClient =
+      error instanceof DatabaseUnavailableError || isPoisoningQueryError(error) !== null;
+    if (!destroyClient) {
+      await client.query("ROLLBACK");
+    }
     throw error;
   } finally {
-    client.release();
+    client.release(destroyClient);
   }
 }
 
@@ -949,7 +999,15 @@ export async function findMessageByNonce(
     [channelId, authorId, nonce],
   );
   const id = existing.rows[0]?.id;
-  const hydrated = id ? await getHydratedMessage(id) : null;
+  if (!id) {
+    return null;
+  }
+  let hydrated: HydratedMessage | null;
+  try {
+    hydrated = await getHydratedMessage(id);
+  } catch (error) {
+    throw isDatabaseUnreachableError(error) ? new MessageOutcomeUnknownError(error) : error;
+  }
   return hydrated ? { ...hydrated, duplicate: true } : null;
 }
 

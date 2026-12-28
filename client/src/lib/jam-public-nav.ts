@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { JamIntent } from "@/lib/jam-intent";
-import { NEW_PUBLIC_JAM_PATH, publicJamAppPath } from "@/lib/jam-public-links";
+import { MINE_PUBLIC_JAM_PATH, NEW_PUBLIC_JAM_PATH, publicJamAppPath } from "@/lib/jam-public-links";
 
 /**
  * Asking the app to open a public jam: the arrival intent from jam.pqp.gg
@@ -14,7 +14,7 @@ import { NEW_PUBLIC_JAM_PATH, publicJamAppPath } from "@/lib/jam-public-links";
  */
 
 export interface PublicJamRequest {
-  /** `new` starts a standalone public jam. */
+  /** `new` starts a standalone public jam, `mine` opens "Tuas músicas". */
   target: string;
   intent: JamIntent | null;
   /** Moves on every request, so asking twice for the same song still opens it. */
@@ -34,18 +34,54 @@ function emit(): void {
 /** Open a public jam in the app. */
 export function openPublicJam(intent: JamIntent): void {
   nonce += 1;
-  current = { target: intent.kind === "new" ? "new" : intent.songId, intent, nonce };
+  current = {
+    target: intent.kind === "new" ? "new" : intent.kind === "mine" ? "mine" : intent.songId,
+    intent,
+    nonce,
+  };
   emit();
 }
 
-/** Open a public jam from somewhere that has only its id. */
+/**
+ * Open a public jam from somewhere that has only its id. NEVER starts the
+ * music: opening a song shows it ready, and sound begins on the person's own
+ * tap on play (user test round 2, m8: it started by itself, at volume, on a
+ * song the person had not chosen to hear).
+ */
 export function openPublicJamById(songId: string): void {
   openPublicJam({ kind: "song", songId, record: false, instrument: null });
 }
 
+// The three things a door into public jams offers. Every door says them the same
+// way, so there is one place that does them.
+
+/** "Ouvir": the song, waiting for play. */
+export function listenToPublicJam(songId: string): void {
+  openPublicJamById(songId);
+}
+
+/** "Gravar minha parte": the song, with the studio opening on the instrument it asks for. */
+export function recordOnPublicJam(songId: string): void {
+  openPublicJam({ kind: "song", songId, record: true, instrument: null });
+}
+
+/** "Começar a minha": the sheet that starts a new public song. */
+export function startPublicJam(): void {
+  openPublicJam({ kind: "new" });
+}
+
+/** "Tuas músicas": the songs I started and the parts I sent, each with its state. */
+export function openMyJams(): void {
+  openPublicJam({ kind: "mine" });
+}
+
 /** The address a request opens. */
 export function publicJamRequestPath(request: PublicJamRequest): string {
-  return request.target === "new" ? NEW_PUBLIC_JAM_PATH : publicJamAppPath(request.target);
+  return request.target === "new"
+    ? NEW_PUBLIC_JAM_PATH
+    : request.target === "mine"
+      ? MINE_PUBLIC_JAM_PATH
+      : publicJamAppPath(request.target);
 }
 
 /** The intent for `target` once, then nothing: the view that acts on it calls this. */

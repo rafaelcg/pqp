@@ -68,6 +68,8 @@ import {
   deleteAccountSchema,
   deleteConfirmationMatches,
   executeWebhookSchema,
+  WEBHOOK_EMPTY_MESSAGE,
+  WEBHOOK_EMPTY_MESSAGE_CODE,
   expectedDeleteConfirmation,
   formatUserTag,
   createOutgoingWebhookSchema,
@@ -208,11 +210,13 @@ import {
 } from "../voice/backends.js";
 import { liveHlsConfigForServer } from "../voice/hls-egress.js";
 import { setRequestedHlsMode } from "../voice/hls-remux.js";
+import { cleanDeletedBroadcast } from "../voice/hls-cleanup.js";
 import {
   buildReplayMasterPlaylist,
   buildReplaySignedPlaylist,
   buildWatchPartyDownloadPlan,
   checkWatchPartyReplayAccess,
+  deleteWatchPartyBroadcast,
   isWatchPartyDownloadKind,
   listWatchPartyHistory,
   setWatchPartyKeepReplay,
@@ -232,7 +236,7 @@ import {
   resolveHlsPlaylistViewer,
   resolveHlsSessionId,
 } from "../voice/hls-playlist-proxy.js";
-import { isHlsAccessRevoked } from "../voice/hls-revocation.js";
+import { isHlsTokenRefused } from "../voice/hls-revocation-store.js";
 import {
   recordHlsLatencySample,
   recordHlsTelemetryBatchAccepted,
@@ -292,6 +296,7 @@ import {
   getRoomTransport,
   getVoicePeer,
   isRoomPinnedLocally,
+  isVoiceSeatRetired,
   leaveVoiceByResumeToken,
   notifyVoiceModeration,
   listVoiceRaisedHandUserIds,
@@ -379,6 +384,15 @@ import {
 } from "./live-preview-routes.js";
 import { registerAppRoutes } from "./app-routes.js";
 import { registerJamRoutes } from "./jam-routes.js";
+import { registerJamBetaRoutes, resetJamBetaRateLimits } from "./jam-beta-routes.js";
+import { OPERATOR_JAM_BETA_PATH, listJamBetaForOperator } from "../services/jam-beta.js";
+import { registerJamFunnelRoutes, resetJamFunnelRateLimits } from "./jam-funnel-routes.js";
+import {
+  OPERATOR_JAM_FUNNEL_PATH,
+  jamFunnelQuery,
+  jamFunnelReport,
+  noteJamFunnel,
+} from "../services/jam-funnel.js";
 import {
   ADMIN_JAM_PUBLIC_BLOCK_PATH,
   ADMIN_JAM_PUBLIC_QUEUE_PATH,
@@ -393,9 +407,11 @@ import {
   adminJamPublicSongs,
   adminJamPublicUnpublish,
   handleJamPublicPublicRoute,
+  handleJamSiteInboxRoute,
   registerJamPublicRoutes,
   resetJamPublicRateLimits,
 } from "./jam-public-routes.js";
+import { unpublishJamSongsOfClosedChannels } from "../services/jam-public.js";
 import { JAM_CHANNELS_OFF, jamChannelsEnabled } from "../lib/jam-config.js";
 import {
   handleBauPaymentsWebhook,
@@ -700,7 +716,7 @@ import {
   getEmbedCacheState,
   getEmbedImageUrl,
 } from "../services/embeds.js";
-import { safeFetch } from "../lib/safe-fetch.js";
+import { readEmbedImage } from "../services/embed-images.js";
 import {
   createInvite,
   deleteInvite,
@@ -949,7 +965,7 @@ import {
   findUserIdByHandle,
   getPublicProfileByHandle,
 } from "../services/profiles.js";
-import { decodeSearchCursor, searchMessages } from "../services/search.js";
+import { decodeSearchCursor, parseSearchFilters, searchMessages } from "../services/search.js";
 // --- threads ---
 import { SIDEBAR_THREADS_PER_CHANNEL } from "@pqp/shared";
 import {
@@ -985,12 +1001,14 @@ import {
   invalidateMemberListsForUser,
   isServerMember,
   leaveServer,
+  listServerMemberPresence,
   listServerMembers,
   listUnread,
   markChannelRead,
   resolveMemberName,
   searchUsersByPrefix,
   setMemberNickname,
+  sortAsMemberList,
   toPublicUser,
   updateMemberRole,
   updateProfile,
@@ -1523,6 +1541,8 @@ export function resetApiRateLimits(): void {
   reportLimiter.reset();
   reportRevealLimiter.reset();
   watchPartyWaitlistLimiter.reset();
+  resetJamBetaRateLimits();
+  resetJamFunnelRateLimits();
   // Declared in the depoimentos section at the foot of this file. Safe to name
   // here: this function only ever runs after module evaluation, so the `const`
   // is out of its temporal dead zone by the time a test calls it.
@@ -1718,10 +1738,11 @@ async function requireServerChannel(channelId: string) {
 
 /**
  * `requireServerChannel` for a route that reads or writes something a
- * channel's members see (a webhook's name and URL, a delivery target). A
- * manager whose view of the channel is denied gets the same 404 a channel they
- * cannot see gets everywhere else, so a deny overwrite is not undone by
- * MANAGE_CHANNELS, and the answer does not say the channel exists.
+ * channel's members see (its settings, who may enter, a webhook's name and
+ * URL, a delivery target). A manager whose view of the channel is denied gets
+ * the same 404 a channel they cannot see gets everywhere else, so a deny
+ * overwrite is not undone by MANAGE_CHANNELS, and the answer does not say the
+ * channel exists.
  */
 async function requireVisibleServerChannel(channelId: string, userId: string) {
   const channel = await requireServerChannel(channelId);
@@ -1757,6 +1778,10 @@ registerJamRoutes(router);
 // (`jam-public-routes.ts`), behind the global `jam_public` flag. The public
 // `/api/public/jams*` routes are answered in `handleApi`, before any of this.
 registerJamPublicRoutes(router);
+// The Jam beta list (`jam-beta-routes.ts`), behind the global `jam_teaser` flag.
+registerJamBetaRoutes(router);
+// The Jam beta's funnel (`jam-funnel-routes.ts`), behind the global `jam_funnel_events` flag.
+registerJamFunnelRoutes(router);
 registerBauPaymentsRoutes(router);
 // The owner's switches for the apps the operator released (`app-owner-routes.ts`).
 registerAppOwnerRoutes(router);
@@ -3105,6 +3130,22 @@ const ADMIN_MACHINE_ROUTES: {
     path: ADMIN_APP_SESSION_END_PATH,
     run: async (req) => adminEndSession(req, { kind: "dashboard" }),
   },
+  // The Jam beta list (`docs/JAM_BETA.md`): one read, who is on it and what
+  // they play, by kind, instrument and door, with the server and its size
+  // beside each request. Read-only: nothing here switches Jam on.
+  {
+    method: "GET",
+    path: OPERATOR_JAM_BETA_PATH,
+    run: async () => listJamBetaForOperator(),
+  },
+  // Where the Jam beta stops (`docs/JAM_BETA.md`, "Where people stop"): counts
+  // per step per day, people per step, each server's way from "told" to "a
+  // second person's part", and the headline. Counts and server names only.
+  {
+    method: "GET",
+    path: OPERATOR_JAM_FUNNEL_PATH,
+    run: async (_req, query) => jamFunnelReport(jamFunnelQuery(query)),
+  },
   // Public jams (`jam-public-routes.ts`, docs/JAM_PUBLIC.md): the list and
   // the review queue (they name people, like the feedback queue), and four
   // writes: take a song down, approve or reject a queued item, take one part
@@ -3728,7 +3769,7 @@ async function hlsPlaylistResponse(
   };
   if (tokenIssuedAt === null) {
     await requireChannelAccess(channelId, userId);
-  } else if (isHlsAccessRevoked(userId, channelId, tokenIssuedAt)) {
+  } else if (await isHlsTokenRefused({ userId, channelId, tokenIssuedAt, preview })) {
     // A ban, a kick or a role losing VIEW since the token was minted. A
     // memory lookup, not a query: this runs on every playlist fetch.
     throw new NotFound("Channel not found");
@@ -3984,6 +4025,47 @@ router.post("/api/watch-party/waitlist/approvals/ack", async ({ req, user }) => 
   return { ok: true };
 });
 
+/**
+ * The rules `join-voice-room` applies at the door, asked again for a media
+ * token. The seat was granted at some point in the past (a resume token lives
+ * for hours), and the media server only ever consults the token it is shown,
+ * so what has changed since then has to be read here.
+ *
+ * `resumedPeerId` is the peer id when the resume token was the proof; the
+ * other two proofs are themselves a seat that is still held.
+ *
+ * Returns the member's bits in the channel (undefined in a conversation), so
+ * the grant is built from the same read.
+ */
+async function requireVoiceEntry(
+  channel: Awaited<ReturnType<typeof requireChannel>>,
+  userId: string,
+  resumedPeerId: string | null,
+): Promise<bigint | undefined> {
+  if (resumedPeerId && (await isVoiceSeatRetired(resumedPeerId, channel.id))) {
+    throw new Forbidden("Unknown or mismatched voice peer");
+  }
+  if (channel.kind !== "server" || !channel.server_id) {
+    if (await isDmSendBlocked(channel.id, userId)) {
+      throw new Forbidden("You cannot join this call");
+    }
+    return undefined;
+  }
+  const timeout = await findTimeoutForChannel(userId, channel.id);
+  if (timeout) {
+    throw new Forbidden(timeoutMessage(timeout));
+  }
+  const permissions = await computeMemberPermissions(
+    channel.server_id,
+    userId,
+    channel,
+  );
+  if (!hasPermission(permissions, Permission.CONNECT)) {
+    throw new Forbidden("You cannot join this call");
+  }
+  return permissions;
+}
+
 router.post("/api/voice/token", async ({ req, user }) => {
   if (!isLiveKitConfigured()) {
     throw new HttpError(503, "SFU backend not configured");
@@ -4050,8 +4132,18 @@ router.post("/api/voice/token", async ({ req, user }) => {
   // thrown.
   let publish: { canSpeak: boolean; canStream: boolean; canShowFace: boolean };
   try {
-    publish = await resolveVoicePublish(channel, body.voiceChannelId, user.id);
+    const permissions = await requireVoiceEntry(
+      channel,
+      user.id,
+      proven ? body.peerId : null,
+    );
+    publish = await resolveVoicePublish(channel, body.voiceChannelId, user.id, {
+      permissions,
+    });
   } catch (error) {
+    if (error instanceof HttpError) {
+      throw error;
+    }
     console.error("[voice] could not resolve the publish grant:", error);
     throw new HttpError(
       503,
@@ -7553,6 +7645,10 @@ router.get("/api/onboarding/config", async () => ({
   // default, read by `client/src/lib/hint-config.ts`.
   hintDiet: isEnabled("hint_diet"),
   hintBudget: isEnabled("hint_budget"),
+  // The new look's default for people who never chose (`redesign`, global,
+  // off by default), read by `client/src/lib/redesign.ts` through the same
+  // loader as the hint switches.
+  redesign: isEnabled("redesign"),
 }));
 
 /**
@@ -7569,6 +7665,8 @@ router.get("/api/fun/config", async () => ({
   // Modo 2005's kill switch (`retro_look`, default on). A client reads
   // anything but `false` as on.
   retroLook: isEnabled("retro_look"),
+  // Whether Aparência offers the new "pqp" look (`pqp_look`, default off).
+  pqpLook: isEnabled("pqp_look"),
 }));
 
 /**
@@ -8304,6 +8402,10 @@ router.post(
     if (channel.is_private) {
       await addChannelMember(channel.id, user.id);
     }
+    // The Jam funnel's "channel created" (flag `jam_funnel_events`; never throws).
+    if (body.type === "jam") {
+      await noteJamFunnel({ userId: user.id, serverId: serverId!, name: "channel_created" });
+    }
     // After the creator's own access row, so a private channel's audience
     // already holds them, and before the audit write, so a failed audit
     // cannot cost the members a change that has already committed.
@@ -8330,7 +8432,7 @@ router.post(
 router.get(
   "/api/channels/:channelId/voice-transport",
   async ({ user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -8344,7 +8446,7 @@ router.get(
 );
 
 router.patch("/api/channels/:channelId", async ({ req, user }, { channelId }) => {
-  const channel = await requireServerChannel(channelId!);
+  const channel = await requireVisibleServerChannel(channelId!, user.id);
   await requirePermission(
     channel.server_id,
     user.id,
@@ -8377,9 +8479,20 @@ router.patch("/api/channels/:channelId", async ({ req, user }, { channelId }) =>
     imageUrl: body.imageUrl,
     slowmodeSeconds: body.slowmodeSeconds,
     voiceTransport: body.voiceTransport,
+    // Whoever closes a channel keeps the view they had a moment ago, as the
+    // creator of a private channel does. Otherwise a manager who is not on
+    // the list shuts themself out with this very request, and can neither
+    // add anybody nor open it again.
+    ...(privacyChanged && body.isPrivate ? { keepViewFor: user.id } : {}),
   });
   if (!updated) {
     throw new NotFound("Channel not found");
+  }
+  if (privacyChanged) {
+    // A song public from this channel stops being public at the moment the channel closes.
+    await unpublishJamSongsOfClosedChannels(channelId!).catch((error) => {
+      console.error("[api] closing public jams of a closed channel failed:", error);
+    });
   }
 
   // `channel` (read for the authorization check above) already carries the
@@ -8451,7 +8564,7 @@ router.patch("/api/channels/:channelId", async ({ req, user }, { channelId }) =>
 });
 
 router.delete("/api/channels/:channelId", async ({ user }, { channelId }) => {
-  const channel = await requireServerChannel(channelId!);
+  const channel = await requireVisibleServerChannel(channelId!, user.id);
   await requirePermission(
     channel.server_id,
     user.id,
@@ -8494,7 +8607,7 @@ router.delete("/api/channels/:channelId", async ({ user }, { channelId }) => {
 router.patch(
   "/api/channels/:channelId/move",
   async ({ req, user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -8543,7 +8656,7 @@ router.patch(
 router.get(
   "/api/channels/:channelId/members",
   async ({ user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -8556,7 +8669,7 @@ router.get(
 router.post(
   "/api/channels/:channelId/members",
   async ({ req, user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -8576,7 +8689,7 @@ router.post(
 router.delete(
   "/api/channels/:channelId/members/:userId",
   async ({ user }, { channelId, userId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -8852,6 +8965,9 @@ const handleWatchPartyGuestsAction: RouteHandler = async (
       user.id,
       hostSide ? "manageGuests" : "view",
     );
+    if (body.action !== "leave" && body.action !== "withdraw") {
+      await requireNotTimedOutInParty(user.id, row.channel_id);
+    }
     const options = watchPartyOptionsOf(row);
 
     if (hostSide) {
@@ -9077,6 +9193,14 @@ async function requireWatchParty(
     return { ...loaded, role };
   } catch (error) {
     mapWatchPartyError(error);
+  }
+}
+
+/** For the party routes `TIMEOUT_EXEMPT_SUFFIXES` leaves to judge themselves. */
+async function requireNotTimedOutInParty(userId: string, channelId: string): Promise<void> {
+  const timeout = await findTimeoutForChannel(userId, channelId);
+  if (timeout) {
+    throw new Forbidden(timeoutMessage(timeout));
   }
 }
 
@@ -9345,6 +9469,9 @@ router.post(
     // parties here", not "may this person stop THIS party, in THIS state",
     // because the second question has no good answer for a party that is over.
     const loaded = await loadWatchPartyForActor(sessionId!, user.id);
+    if (body.state !== "ended" && body.state !== "cancelled") {
+      await requireNotTimedOutInParty(user.id, loaded.row.channel_id);
+    }
     if (
       isWatchPartyTerminal(loaded.row.status) &&
       (body.state === "ended" || body.state === "cancelled")
@@ -9564,6 +9691,46 @@ router.patch(
   },
 );
 
+/**
+ * "Apagar gravação": the whole broadcast, for everybody, for good. Same
+ * access as the rest of this surface. 404 for a broadcast that does not exist
+ * (or was already deleted), 409 while any row of it is still on air.
+ *
+ * The answer does not wait for storage. `deleteWatchPartyBroadcast` stamps
+ * every row (that alone closes every door, see `hls-history.ts`) and writes
+ * the audit row in one transaction; the objects are removed afterwards, here
+ * in the background and by the retention sweep as the backstop, so a bucket
+ * that is slow or down never makes the delete fail or hang.
+ */
+router.delete(
+  "/api/channels/:channelId/watch-party/history/:sessionAt",
+  async ({ user }, { channelId, sessionAt }) => {
+    const channel = await requireServerChannel(channelId!);
+    await requireWatchPartyHistoryAccess(channel, user.id);
+    const startedAtMs = parseWatchPartyHistorySessionAt(sessionAt);
+    const result = await deleteWatchPartyBroadcast(channelId!, startedAtMs, {
+      serverId: channel.server_id,
+      actorId: user.id,
+    });
+    if (result.status === "not-found") {
+      throw new NotFound("Broadcast not found");
+    }
+    if (result.status === "live") {
+      throw new HttpError(409, "This broadcast is still live");
+    }
+    void cleanDeletedBroadcast(channelId!, startedAtMs).catch((error: unknown) => {
+      logEvent("voice.hlsBroadcastDeleteCleanupFailed", {
+        channelId,
+        startedAt: startedAtMs,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
+    return {
+      broadcasts: await listWatchPartyHistory(channelId!, HISTORY_PAGE_MAX),
+    };
+  },
+);
+
 router.get(
   "/api/channels/:channelId/watch-party/history/:sessionAt/replay",
   async ({ user }, { channelId, sessionAt }) => {
@@ -9678,7 +9845,11 @@ async function prepareWatchPartyDownload(input: {
   if (input.tokenIssuedAt === null) {
     await requireWatchPartyHistoryAccess(channel, input.userId);
   } else if (
-    isHlsAccessRevoked(input.userId, input.channelId, input.tokenIssuedAt)
+    await isHlsTokenRefused({
+      userId: input.userId,
+      channelId: input.channelId,
+      tokenIssuedAt: input.tokenIssuedAt,
+    })
   ) {
     throw new NotFound("Channel not found");
   }
@@ -9954,7 +10125,7 @@ async function hlsReplayResponse(
   if (tokenIssuedAt === null) {
     const channel = await requireServerChannel(channelId);
     await requireWatchPartyHistoryAccess(channel, userId);
-  } else if (isHlsAccessRevoked(userId, channelId, tokenIssuedAt)) {
+  } else if (await isHlsTokenRefused({ userId, channelId, tokenIssuedAt })) {
     throw new NotFound("Channel not found");
   }
   const parsedStartedAt = Number(startedAt);
@@ -10293,7 +10464,7 @@ router.get(
   "/api/servers/:serverId/outgoing-webhooks",
   async ({ user }, { serverId }) => {
     await requirePermission(serverId!, user.id, Permission.MANAGE_WEBHOOKS);
-    return { webhooks: await listOutgoingWebhooks(serverId!) };
+    return { webhooks: await listOutgoingWebhooks(serverId!, user.id) };
   },
 );
 
@@ -10378,7 +10549,7 @@ router.post(
       user.id,
       Permission.MANAGE_WEBHOOKS,
     );
-    const webhook = await rotateOutgoingWebhookSecret(id!);
+    const webhook = await rotateOutgoingWebhookSecret(id!, user.id);
     if (!webhook) {
       throw new NotFound("Webhook not found");
     }
@@ -10707,7 +10878,7 @@ router.delete("/api/messages/:messageId", async ({ user }, { messageId }) => {
   if (!existing) {
     throw new NotFound("Message not found");
   }
-  await requireChannelAccess(existing.channel_id, user.id);
+  const channelRow = await requireChannelAccess(existing.channel_id, user.id);
 
   // Authors delete their own; moderators delete anyone's. A conversation has no
   // server and therefore no moderators, so `server_id` being null is not a
@@ -10739,6 +10910,13 @@ router.delete("/api/messages/:messageId", async ({ user }, { messageId }) => {
     channelId: existing.channel_id,
     messageId: messageId!,
   });
+  // A forum post's card (reply count, the opening preview, the accepted
+  // answer) is read from the messages, and a deletion is no bump: without a
+  // fresh summary an open forum keeps showing the reply and the preview it
+  // just lost until somebody reloads. Best effort, never the answer.
+  if (channelRow.type === "thread") {
+    refreshForumPostSummary(existing.channel_id);
+  }
   // Only a moderator acting on someone else's message is worth a trace — an
   // author deleting their own is not a moderation action, and the body itself
   // is deliberately not recorded: it is already gone, and copying deleted
@@ -10848,15 +11026,18 @@ router.post(
  * letting an author pin their own post unilaterally.
  */
 async function requirePinAccess(
-  existing: { server_id: string | null },
+  existing: { server_id: string | null; channel_id: string },
   userId: string,
 ): Promise<void> {
+  // For this channel, not for the server: a per-channel deny refuses a pin
+  // the same way it refuses a delete.
   if (
     existing.server_id &&
     !(await memberHasPermission(
       existing.server_id,
       userId,
       Permission.MANAGE_MESSAGES,
+      existing.channel_id,
     ))
   ) {
     throw new Forbidden("Only owners and admins can pin messages");
@@ -11101,6 +11282,7 @@ import {
   announceForumConfig,
   announceForumPostRemoved,
   announceForumPostUpdate,
+  refreshForumPostSummary,
 } from "../ws/chat.js";
 
 /** A forum the caller can see. 404 for anything else, like any channel miss. */
@@ -11210,13 +11392,6 @@ router.patch("/api/forum-posts/:postId", async ({ req, user }, { postId }) => {
   const body = updateForumPostSchema.parse(await readJsonBody(req));
   const { perms, isStaff } = await forumPerms(post.server_id, user.id, post.forum_id);
   const isAuthor = post.author_id !== null && post.author_id === user.id;
-
-  // `/api/forum-posts/...` names no server, so the timeout gate in
-  // `handleApi` cannot see it; editing a post is participation.
-  const timeout = await findTimeoutForChannel(user.id, post.forum_id);
-  if (timeout) {
-    throw new Forbidden(timeoutMessage(timeout));
-  }
 
   const authorFields =
     body.title !== undefined ||
@@ -11575,6 +11750,7 @@ router.get("/api/servers/:serverId/search", async (ctx, { serverId }) => {
     query.data,
     limit,
     cursor ?? undefined,
+    parseSearchFilters(url.searchParams),
   );
 });
 
@@ -11689,13 +11865,16 @@ router.get(
   "/api/servers/:serverId/members/status",
   async ({ user }, { serverId }) => {
     await requireServerMember(serverId!, user.id);
-    const members = await listServerMembers(serverId!);
+    const { members, ordered } = await listServerMemberPresence(serverId!);
     const resolved = await resolveMemberStatuses(serverId!, members);
+    let ids = [...resolved.keys()].filter((id) => resolved.get(id) !== "offline");
+    // The keys of `statuses` are written in member list order.
+    if (!ordered && ids.length > 1) {
+      ids = await sortAsMemberList(serverId!, ids);
+    }
     const statuses: Record<string, UserStatus> = {};
-    for (const [id, status] of resolved) {
-      if (status !== "offline") {
-        statuses[id] = status;
-      }
+    for (const id of ids) {
+      statuses[id] = resolved.get(id)!;
     }
     return { roster: rosterToken(members), count: members.length, statuses };
   },
@@ -11706,11 +11885,7 @@ router.get(
   async ({ user }, { serverId }) => {
     await requireServerMember(serverId!, user.id);
     const channels = await listChannels(serverId!, user.id);
-    return getPermissionsSnapshot(
-      serverId!,
-      user.id,
-      channels.map((channel) => channel.id),
-    );
+    return getPermissionsSnapshot(serverId!, user.id, channels);
   },
 );
 
@@ -11920,6 +12095,11 @@ router.delete(
  * resweep at all. Finishing the delete first makes that ordering impossible.
  */
 async function evictViewersOutsideAudience(channelId: string): Promise<void> {
+  // The audience just changed: a public jam of this channel that @everyone can no longer see is closed now
+  // (best effort, the public reads already stopped serving it and the minute sweep is the backstop).
+  void unpublishJamSongsOfClosedChannels(channelId).catch((error) => {
+    console.error("[api] closing public jams of a closed channel failed:", error);
+  });
   await cancelPrivateVoiceResweep(channelId);
   const audience = await getChannelAudience(channelId);
   if (!audience) {
@@ -11966,10 +12146,40 @@ function pingChannels(
   });
 }
 
+/**
+ * An actor may only change bits they hold, and taking a rule away is a change
+ * like writing one. Asked of what moves between the stored row and the new
+ * one, so a rule somebody higher wrote can neither be dropped by a delete nor
+ * by a write that leaves it out, and saving a row with that rule untouched
+ * still works.
+ */
+async function requireOverwriteBits(
+  channelId: string,
+  actorPerms: bigint,
+  targetType: "role" | "member",
+  targetId: string,
+  next: { allow: bigint; deny: bigint },
+): Promise<void> {
+  if (hasPermission(actorPerms, Permission.ADMINISTRATOR)) {
+    return;
+  }
+  const stored = (await listChannelOverwrites(channelId)).find(
+    (row) =>
+      row.targetType === targetType &&
+      row.targetId.toLowerCase() === targetId.toLowerCase(),
+  );
+  const changed =
+    (next.allow ^ parsePermissions(stored?.allow ?? "0")) |
+    (next.deny ^ parsePermissions(stored?.deny ?? "0"));
+  if ((changed & ~actorPerms) !== 0n) {
+    throw new Forbidden("You can only overwrite permissions you have");
+  }
+}
+
 router.get(
   "/api/channels/:channelId/overwrites",
   async ({ user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -11982,7 +12192,7 @@ router.get(
 router.put(
   "/api/channels/:channelId/overwrites",
   async ({ req, user }, { channelId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -11995,12 +12205,13 @@ router.put(
     );
     let allow = parsePermissions(body.allow);
     let deny = parsePermissions(body.deny);
-    if (
-      (actorPerms & Permission.ADMINISTRATOR) !== Permission.ADMINISTRATOR &&
-      ((allow & ~actorPerms) !== 0n || (deny & ~actorPerms) !== 0n)
-    ) {
-      throw new Forbidden("You can only overwrite permissions you have");
-    }
+    await requireOverwriteBits(
+      channelId!,
+      actorPerms,
+      body.targetType,
+      body.targetId,
+      { allow, deny },
+    );
     const everyoneId = await getEveryoneRoleId(channel.server_id);
     if (body.targetType === "role" && body.targetId === everyoneId) {
       const coerced = coerceEveryoneViewOverwrite(
@@ -12052,7 +12263,7 @@ router.put(
 router.delete(
   "/api/channels/:channelId/overwrites/:targetType/:targetId",
   async ({ user }, { channelId, targetType, targetId }) => {
-    const channel = await requireServerChannel(channelId!);
+    const channel = await requireVisibleServerChannel(channelId!, user.id);
     await requirePermission(
       channel.server_id,
       user.id,
@@ -12061,6 +12272,13 @@ router.delete(
     if (targetType !== "role" && targetType !== "member") {
       throw new HttpError(400, "Invalid overwrite target");
     }
+    await requireOverwriteBits(
+      channelId!,
+      await computeMemberPermissions(channel.server_id, user.id),
+      targetType,
+      targetId!,
+      { allow: 0n, deny: 0n },
+    );
     await deleteChannelOverwrite(
       channelId!,
       channel.server_id,
@@ -14402,6 +14620,11 @@ router.get("/api/invites/:code", async ({ user }, { code }) => {
 // ---------------------------------------------------------------- dispatch
 
 const WRITE_METHODS = new Set(["POST", "PATCH", "DELETE"]);
+/**
+ * The methods a time-out holds back. PUT is here and not above: the settings
+ * screens send short bursts of it, which the write bucket is not sized for.
+ */
+const TIMEOUT_GATED_METHODS = new Set([...WRITE_METHODS, "PUT"]);
 
 const EMBED_IMAGE_PATH = /^\/api\/embeds\/([0-9a-f]{64})\/image$/;
 
@@ -14425,27 +14648,21 @@ async function serveEmbedImage(
     sendError(res, 404, "Not found", req);
     return;
   }
-  try {
-    const response = await safeFetch(imageUrl, { accept: "image/*" });
-    const contentType = (response.headers["content-type"] ?? "")
-      .split(";")[0]!
-      .trim();
-    if (
-      response.statusCode < 200 ||
-      response.statusCode >= 300 ||
-      !contentType.startsWith("image/")
-    ) {
-      sendError(res, 404, "Not found", req);
-      return;
-    }
-    res.writeHead(200, {
-      "content-type": contentType,
-      "cache-control": "public, max-age=86400",
-    });
-    res.end(response.body);
-  } catch {
+  const image = await readEmbedImage(imageUrl);
+  if (!image) {
     sendError(res, 404, "Not found", req);
+    return;
   }
+  // Somebody else's bytes on our origin: an `<img>` draws them, and opening
+  // the address on its own must not run anything (an SVG is a document).
+  res.writeHead(200, {
+    ...SECURITY_HEADERS,
+    "content-type": image.contentType,
+    "content-security-policy":
+      "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+    "cache-control": "public, max-age=86400",
+  });
+  res.end(image.body);
 }
 
 const BOT_FACE_PATH = /^\/api\/bot-faces\/([a-z]+)\/([a-z]+)\.png$/;
@@ -15245,7 +15462,25 @@ async function handleWebhookExecute(
   let body;
   try {
     body = executeWebhookSchema.parse(await readJsonBody(req));
-  } catch {
+  } catch (error) {
+    // A message with nothing to show is its own refusal, in Discord's words
+    // and code: on a forum it used to surface as a missing `thread_name`.
+    if (
+      error instanceof z.ZodError &&
+      error.issues.some((issue) => issue.message === WEBHOOK_EMPTY_MESSAGE)
+    ) {
+      sendJson(
+        res,
+        400,
+        {
+          error: WEBHOOK_EMPTY_MESSAGE,
+          message: WEBHOOK_EMPTY_MESSAGE,
+          code: WEBHOOK_EMPTY_MESSAGE_CODE,
+        },
+        req,
+      );
+      return;
+    }
     sendError(res, 400, "Invalid webhook payload", req);
     return;
   }
@@ -15485,6 +15720,13 @@ export async function handleApi(
     return;
   }
 
+  // The Jam site's inbox read (`jam_site_inbox`): its own scoped token, not a
+  // Clerk session, so it is answered here and never reaches the Bearer
+  // resolution below. Not matched while the flag is off.
+  if (await handleJamSiteInboxRoute(req, res, pathname)) {
+    return;
+  }
+
   // The signed-out live preview's listing and start routes. Not matched at
   // all while `live_preview` is off everywhere (see `live-preview-routes.ts`).
   if (await handleLivePreviewRoute(req, res, pathname)) {
@@ -15549,7 +15791,10 @@ export async function handleApi(
     }
     const query = new URL(req.url ?? "/", "http://localhost").searchParams;
     try {
-      sendJson(res, 200, await machineRoute.run(req, query), req);
+      const answer = await runWithRoute(`${machineRoute.method} ${machineRoute.path}`, () =>
+        machineRoute.run(req, query),
+      );
+      sendJson(res, 200, answer, req);
     } catch (error) {
       if (error instanceof DatabaseUnavailableError) {
         sendDatabaseUnavailable(res, req);
@@ -15717,7 +15962,7 @@ export async function handleApi(
   // also how a timed-out member keeps the ability to report the fight they are
   // in. `findTimeoutForRequest` owns both rules — see the comment on
   // `TIMEOUT_EXEMPT_SUFFIXES` for the two writes that stay open.
-  if (WRITE_METHODS.has(method)) {
+  if (TIMEOUT_GATED_METHODS.has(method)) {
     // Same reasoning as the `resolveAuthSession` call above: a gate that
     // runs ahead of every route, labelled as what it is rather than folded
     // into "other".

@@ -236,13 +236,35 @@ test("a member's sidebar speaking ring lights again after a moderator moves them
     );
     await expect(rowInB).toBeVisible({ timeout: 20_000 });
 
-    await rowInB.dragTo(
-      page.locator(`[data-channel-id="${shared.channelAId}"]`).first(),
-    );
+    // `rowInB` appears the instant the drag lands, painted optimistically,
+    // while the move's HTTP request is still in flight. The app refuses to
+    // start another drag of the same person until that request settles
+    // (`pendingMoveUserIds`: the row's `data-voice-occupant-draggable` is
+    // "false" until then, and a drop on a pending person is dropped
+    // silently), and the row remounts when the guest's real roster entry
+    // replaces the guess (`key={person.peerId}`), which cancels a drag that
+    // is in progress. Dragging straight away therefore loses on a slow
+    // runner (CI run 49169325326, twice in a row: the server saw no second
+    // move at all). Wait for the row to be draggable, and retry a drag the
+    // remount swallowed. Everything after the drag is unchanged.
     const rowBackInA = page.locator(
       `[data-voice-occupant-channel="${shared.channelAId}"][data-voice-occupant="${shared.guestId}"]:not([aria-hidden="true"])`,
     );
-    await expect(rowBackInA).toBeVisible({ timeout: 20_000 });
+    await expect(async () => {
+      if (await rowBackInA.isVisible()) {
+        return;
+      }
+      await expect(rowInB).toHaveAttribute(
+        "data-voice-occupant-draggable",
+        "true",
+        { timeout: 5_000 },
+      );
+      await rowInB.dragTo(
+        page.locator(`[data-channel-id="${shared.channelAId}"]`).first(),
+        { timeout: 5_000 },
+      );
+      await expect(rowBackInA).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 25_000 });
 
     // Bob never left the call and his mic never stopped — the fix under
     // test. Without it this stays dark: the sidebar keeps reading his

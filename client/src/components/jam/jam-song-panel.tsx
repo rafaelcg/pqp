@@ -1,11 +1,12 @@
 import type { JamFrame, JamInstrument, JamSongSummary, JamTrack, JamVoteResponse } from "@pqp/shared";
-import { ArrowLeft, Camera, ChevronDown, Link2, Lock, LockOpen, Mic, MoreHorizontal, Pencil, Send, Trash2, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useJamModeMenuItems } from "@/lib/jam-mode-menu";
+import { ArrowLeft, Camera, Check, ChevronDown, Lock, LockOpen, Mic, MoreHorizontal, Pause, Pencil, Play, Plus, Send, Share2, Trash2, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { ContextMenuItemDef } from "@/components/ui/context-menu";
 import { Menu } from "@/components/ui/menu";
-import { useJamPlayback } from "@/hooks/use-jam-playback";
+import { useJamPlayback, type JamLaneMix } from "@/hooks/use-jam-playback";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
 import {
   deleteJamSong,
@@ -17,9 +18,14 @@ import {
 } from "@/lib/jam-api";
 import type { BandLane } from "@/lib/jam-clip";
 import { bandFitsBelowStage, readBandOpen, writeBandOpen } from "@/lib/jam-band-pref";
+import { trackJamFunnel } from "@/lib/jam-funnel";
+import { JamListenHint, useListenHint } from "@/lib/jam-listen-controls";
+import { laneOf, onlyThis } from "@/lib/jam-listen-mix";
+import { JamSeekSurface } from "@/lib/jam-seek-surface";
+import { holdJamSong } from "@/lib/jam-hint-context";
 import { JAM_INSTRUMENT_LOOK } from "@/lib/jam-instruments";
 import { cannotRecordReason, pickInstrument } from "@/lib/jam-record";
-import { dropInboxTake } from "@/lib/jam-public-store";
+import { dropInboxTake, refreshJamPublicWaiting } from "@/lib/jam-public-store";
 import { notePublicPlay } from "@/lib/jam-public-api";
 import { oneAtATime, switchTakeIn } from "@/lib/jam-mix";
 import {
@@ -34,6 +40,8 @@ import {
 import type { JamDetail } from "@/lib/jam-state";
 import { competingInstruments, formatClock, orderTracks, songNeed, songTimeline } from "@/lib/jam-wall";
 import { cn } from "@/lib/utils";
+import { bidiClean, isolate } from "@/lib/bidi";
+import { UserText } from "./user-text";
 import { ContributorStack, Equalizer } from "./jam-art";
 import { useBarCount } from "./jam-bars";
 import { JamArtwork } from "./jam-artwork";
@@ -41,8 +49,10 @@ import { useJamCover, type JamCoverState } from "./jam-cover";
 import { JamEditSheet } from "./jam-edit-sheet";
 import { JamSharePicker } from "./jam-share-picker";
 import { useJamPublicPanel } from "./jam-public-panel";
+import { JamAnswerNotice, type JamAnswer } from "./jam-answer-notice";
 import { JamPublicRequests } from "./jam-public-parts";
 import { JamLaneFrame, JamLaneIdentity, JAM_BAND_BOX } from "./jam-lane-frame";
+import { JamPositionBar } from "./jam-position-bar";
 import { JamStage } from "./jam-stage";
 import { TrackAdjust } from "./jam-track-adjust";
 import { JamTrackRow } from "./jam-track-row";
@@ -67,12 +77,20 @@ export interface JamSongPanelProps {
   uploads: boolean;
   /** Open the studio over this song on this instrument; `chosen` when the person picked it. */
   onRecord: (instrument: JamInstrument, chosen?: boolean) => void;
+  /**
+   * "Regravar" in the menu of the viewer's own latest part: the studio over this song on that instrument,
+   * where the review offers to swap the old recording for the new one. Without it the item is not drawn.
+   */
+  onRetake?: (instrument: JamInstrument) => void;
   onClose: () => void;
   /** The song started or stopped playing (the wall's tile dances). */
   onPlayingChange?: (playing: boolean) => void;
   /** The take to drop into its lane with an entrance (the one just posted). */
   freshTrackId?: string | null;
-  /** Start playing as soon as the stems are in. */
+  /**
+   * Start playing as soon as the stems are in: only for the round play button on the song's own tile
+   * (that tap IS this song's play). Opening a song never plays it, so it is off unless a caller says so.
+   */
   autoplay?: boolean;
   /** Each change is the wall's round button pressed on this song while it is open: play, or pause. */
   playNonce?: number;
@@ -83,6 +101,16 @@ export interface JamSongPanelProps {
   publicView?: boolean;
   /** Told when the song's auto-accept switch is known or changes (a public view hands it to its studio). */
   onAutoAcceptChange?: (on: boolean) => void;
+  /**
+   * A closed public song takes no part from anybody but its starter: with this,
+   * the dock offers "Começar a minha" instead of a dead end (user test round 2, N2).
+   */
+  onStartOwn?: () => void;
+  /**
+   * A Jam notice for the song's view (`lib/jam-notice-placement.ts`), drawn at the top of the body, so it
+   * scrolls away with the page: it never sits over play, record or share and never moves the header.
+   */
+  noticeSlot?: ReactNode;
   /** The server this song's channel belongs to, for the publish sheet. Null outside a channel. */
   originName?: string | null;
 }
@@ -95,21 +123,44 @@ export function JamSongPanel({
   enabled,
   uploads,
   onRecord,
+  onRetake,
   onClose,
   onPlayingChange,
   freshTrackId,
-  autoplay = true,
+  autoplay = false,
   playNonce = 0,
   publicView = false,
   onAutoAcceptChange,
+  onStartOwn,
+  noticeSlot = null,
   originName = null,
 }: JamSongPanelProps) {
   const { t } = useTranslation();
   const tracks = useMemo(() => orderTracks(detail?.tracks ?? []), [detail?.tracks]);
+  // A play is counted only when this person started it here: their own press, or the round play button
+  // that opened the song for them (`autoplay`). Never because the engine happened to be playing.
+  const personStarted = useRef(autoplay);
+  const markPersonStarted = () => {
+    personStarted.current = true;
+  };
   const playback = useJamPlayback(song.id, tracks, {
     autoplay,
     onPlayError: () => setError(t("jam.studio.playError")),
+    onPersonPlay: markPersonStarted,
+    viewerId,
   });
+  // Mute and solo are the listener's own; the first press says so, once per device.
+  const listenHint = useListenHint();
+  const setLane = (trackId: string, patch: Partial<JamLaneMix>) => {
+    playback.setLane(trackId, patch);
+    if (patch.muted !== undefined || patch.solo !== undefined) {
+      listenHint.note();
+      if (patch.muted === true || patch.solo === true) {
+        trackJamFunnel("track_muted");
+      }
+    }
+  };
+  const scrubbed = () => trackJamFunnel("scrubbed");
   const [error, setError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<JamTrack | null>(null);
   const [confirmSong, setConfirmSong] = useState(false);
@@ -144,7 +195,7 @@ export function JamSongPanel({
   // A public jam counts a play the first time it is heard in this view.
   const playCounted = useRef(false);
   useEffect(() => {
-    if (publicView && playing && !playCounted.current) {
+    if (publicView && playing && personStarted.current && !playCounted.current) {
       playCounted.current = true;
       void notePublicPlay(song.id);
     }
@@ -166,6 +217,9 @@ export function JamSongPanel({
       toggleRef.current();
     }
   }, [playNonce]);
+
+  // A song is open: the app's notices keep off its transport (`lib/jam-notice-placement.ts`).
+  useEffect(() => holdJamSong(), []);
 
   // Opening a song puts the keyboard in it: focus lands on the song's name, so
   // Tab goes through the song and Escape closes it. (Not stolen back later: this
@@ -202,6 +256,24 @@ export function JamSongPanel({
   const [requestBusy, setRequestBusy] = useState<string | null>(null);
   /** The delete being confirmed is the starter declining an outside request. */
   const [declining, setDeclining] = useState(false);
+  /** What the starter's last answer did, said where they gave it (`jam-answer-notice.tsx`). */
+  const [answered, setAnswered] = useState<JamAnswer | null>(null);
+  /** "Desfazer" after Aceitar: the part goes back to the queue (the same take, taken out of the mix again). */
+  function undoAccept(answer: JamAnswer) {
+    setRequestBusy(answer.trackId);
+    void serial(() =>
+      guard(async () => {
+        const reply = await updateJamTrack(answer.trackId, { inMix: false });
+        writeFrame({ type: "jam-track-updated", channelId, song: reply.song, track: reply.track });
+        // The undo happened: say so first. The reads below only bring the lists up to date (the inbox is what
+        // lists a waiting part, and the sender's "entrou" item goes with the part, round 3, N-5) and are a
+        // best effort with their own retry, so a failed one cannot make a done undo look undone.
+        setAnswered({ ...answer, kind: "undone" });
+        refreshJamPublicWaiting();
+        pub.refreshPublication();
+      }),
+    ).finally(() => setRequestBusy(null));
+  }
   const first = pickInstrument(song, addable, mine);
   const missingSlots =
     need.kind === "missing" ? need.instruments.filter((instrument) => !tracks.some((one) => one.instrument === instrument)) : [];
@@ -262,13 +334,12 @@ export function JamSongPanel({
   };
   // A tile is "only this": it solos its track, and pressing the one that is the only one soloed clears it.
   const soloFromStage = (trackId: string) => {
-    const onlyThis = playback.lanes[trackId]?.solo === true && !tracks.some((other) => other.id !== trackId && playback.lanes[other.id]?.solo === true);
-    for (const other of tracks) {
-      const soloed = playback.lanes[other.id]?.solo === true;
-      if (other.id === trackId) {
-        playback.setLane(other.id, { solo: !onlyThis });
-      } else if (soloed) {
-        playback.setLane(other.id, { solo: false });
+    const ids = tracks.map((track) => track.id);
+    const next = onlyThis(playback.lanes, ids, trackId);
+    for (const id of ids) {
+      const solo = laneOf(next, id).solo;
+      if (laneOf(playback.lanes, id).solo !== solo) {
+        setLane(id, { solo });
       }
     }
   };
@@ -280,7 +351,7 @@ export function JamSongPanel({
       durationMs={durationMs}
       onToggle={playback.toggle}
       onSeek={playback.seek}
-      title={song.title}
+      title={bidiClean(song.title)}
       scrubber={false}
       className="sm:flex-col sm:gap-1"
     />
@@ -318,7 +389,7 @@ export function JamSongPanel({
   // A song with nothing in it yet is its author's alone, so a link to it would lead nowhere.
   const canShare = !isEmpty && song.trackCount > 0;
   // In a public view the share button copies the address anybody can open; a chat card needs a channel.
-  const shareAction = pub.copyLink ?? (() => setSharing(true));
+  const shareAction = pub.share ?? (() => setSharing(true));
   const manageItems: ContextMenuItemDef[] =
     canManage && enabled
       ? [
@@ -339,22 +410,39 @@ export function JamSongPanel({
           { id: "delete", label: t("jam.song.delete"), icon: Trash2, danger: true, onSelect: () => setConfirmSong(true) },
         ]
       : [];
+  const accountItems = useJamModeMenuItems();
   const songMenu: ContextMenuItemDef[] = [
     ...(canShare && !publicView ? [{ id: "share", label: t("jam.share.title"), icon: Send, onSelect: () => setSharing(true) }] : []),
     ...pub.menuItems,
     ...((canShare || pub.menuItems.length > 0) && manageItems.length > 0 ? [{ id: "share-sep", label: "", separator: true }] : []),
     ...manageItems,
+    ...(accountItems.length > 0
+      ? [{ id: "account-sep", label: "", separator: true } as ContextMenuItemDef, ...accountItems]
+      : []),
   ];
 
   // An outside take is a request: the button says so, and a line under it says who decides.
   const outsideRecord = publicView && viewer?.isAuthor !== true && song.channelId === null;
+  // Somebody who already has a part on this song is adding ANOTHER one: the button says so, so it is not
+  // mistaken for the wall's "new song".
+  const addsAnother = !outsideRecord && !publicView && mine.length > 0;
   const recordLabel = outsideRecord
     ? t("jam.public.outside.sendPart")
     : isEmpty
     ? t("jam.song.recordFirst")
     : first && need.kind === "missing" && need.instruments.includes(first)
       ? t(`jam.song.recordAs.${first}` as MessageKey)
-      : t("jam.song.record");
+      : addsAnother
+        ? t("jam.song.recordAnother")
+        : t("jam.song.record");
+  // The lane that offers "Regravar": the viewer's latest part, while it is in the mix and they may record
+  // that instrument again (the server's addable list is the rule, not a guess here). Only the starter or a moderator can swap the old
+  // recording out (`takeToReplace`); anybody else's new take goes in as another version, which is not a retake.
+  const latestMine = [...mine].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1) ?? null;
+  const retakeTrackId =
+    onRetake && !publicView && canManage && reason === null && latestMine && latestMine.inMix && addable.includes(latestMine.instrument)
+      ? latestMine.id
+      : null;
   // The take about to be deleted is the song's last one, and the person may delete
   // the song (its author or a moderator: the server's rule): then deleting the take
   // deletes the song, and the confirm says so.
@@ -364,6 +452,9 @@ export function JamSongPanel({
   // the header is one calm row, and the words ("Send to chat", "Edit song") are the tooltip and the menu's.
   const iconButton =
     "grid h-9 w-9 shrink-0 place-items-center rounded-full text-text-secondary outline-none pointer-coarse:h-11 pointer-coarse:w-11 transition-[background-color,color] duration-[var(--duration-fast)] hover:bg-surface-2 hover:text-text focus-visible:ring-2 focus-visible:ring-focus-ring active:scale-[0.96] motion-reduce:transition-none";
+  // The public share is the one action that brings people in, so it reads as a button and not as one more icon.
+  const shareButton =
+    "inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-full bg-surface-2 text-sm font-bold text-text outline-none max-sm:w-9 sm:px-3.5 pointer-coarse:h-11 pointer-coarse:max-sm:w-11 transition-[background-color,color] duration-[var(--duration-fast)] hover:bg-surface-3 focus-visible:ring-2 focus-visible:ring-focus-ring active:scale-[0.96] motion-reduce:transition-none";
   const editPill = canEdit ? (
     <button
       type="button"
@@ -377,7 +468,9 @@ export function JamSongPanel({
     </button>
   ) : null;
 
-  const shareLabel = pub.copyLink ? t("jam.public.menu.copyLink") : t("jam.share.title");
+  const dockSecondary =
+    "flex h-10 min-w-0 flex-1 items-center justify-center gap-2 truncate rounded-full bg-surface-2 px-3 text-sm font-bold text-text outline-none ring-1 ring-inset ring-border transition-[background-color,transform] duration-[var(--duration-fast)] hover:bg-surface-3 focus-visible:ring-2 focus-visible:ring-focus-ring pointer-coarse:h-11 motion-safe:active:scale-[0.98] motion-reduce:transition-none disabled:opacity-60";
+  const shareLabel = pub.share ? t("jam.invite.share") : t("jam.share.title");
   const sharePill = canShare ? (
     <button
       type="button"
@@ -385,14 +478,21 @@ export function JamSongPanel({
       onClick={shareAction}
       aria-label={shareLabel}
       title={shareLabel}
-      className={iconButton}
+      className={pub.share ? shareButton : iconButton}
     >
-      {pub.copyLink ? <Link2 className="h-[18px] w-[18px]" aria-hidden /> : <Send className="h-[18px] w-[18px]" aria-hidden />}
+      {pub.share ? (
+        <>
+          <Share2 className="h-[18px] w-[18px]" aria-hidden />
+          <span className="max-sm:sr-only">{t("jam.invite.share")}</span>
+        </>
+      ) : (
+        <Send className="h-[18px] w-[18px]" aria-hidden />
+      )}
     </button>
   ) : null;
 
   return (
-    <section aria-label={song.title} data-jam-song={song.id} className="flex h-full min-h-0 flex-col bg-surface-1">
+    <section aria-label={bidiClean(song.title)} data-jam-song={song.id} className="flex h-full min-h-0 flex-col bg-surface-1">
       <header
         data-jam-header={stageOn ? "compact" : "full"}
         className={cn(
@@ -419,14 +519,14 @@ export function JamSongPanel({
               "[@media(max-height:32rem)]:text-xl",
             )}
           >
-            {song.title}
+            <UserText>{song.title}</UserText>
           </h2>
           {/* with a stage the band is the lanes below, so the header does not repeat it: the key line stays whole */}
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-semibold text-text-secondary">
             {!stageOn && <ContributorStack people={song.contributors} total={song.contributorCount} size="sm" ringClassName="ring-border-strong" />}
             <span className={cn("min-w-0", !stageOn && "basis-full sm:basis-auto")}>
-              {song.artist ?? t("jam.original")}
-              <span className="max-sm:hidden"> · {viewer?.isAuthor ? t("jam.song.startedByYou") : t("jam.song.startedBy", { name: song.authorName ?? t("jam.tile.anonymous") })}</span>
+              {song.artist ? <UserText>{song.artist}</UserText> : t("jam.original")}
+              <span className="max-sm:hidden"> · {viewer?.isAuthor ? t("jam.song.startedByYou") : t("jam.song.startedBy", { name: isolate(song.authorName ?? t("jam.tile.anonymous")) })}</span>
             </span>
           </div>
           {song.joinMode === "closed" && (
@@ -462,8 +562,59 @@ export function JamSongPanel({
         </button>
       </header>
 
+      {/* the song's position: a slim bar under the header for a thumb, a pointer and a keyboard (arrows seek five seconds) */}
+      {!isEmpty && (
+        <div className="border-b border-border">
+          <JamPositionBar clock={playback.clock} durationMs={durationMs} onSeek={playback.seek} hold={playback.hold} disabled={!detail || playback.status === "error"} />
+          <JamListenHint visible={listenHint.visible} reserve={listenHint.reserve} text={t("jam.lane.hint")} className="px-3 pb-2 sm:px-5" />
+        </div>
+      )}
+
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-5 sm:px-5">
+        {noticeSlot && <div className="-mx-3 sm:-mx-5" data-jam-notice-slot="">{noticeSlot}</div>}
         {pub.strip && <div className="-mx-3 sm:-mx-5">{pub.strip}</div>}
+        {/* Parts waiting for the starter's answer come FIRST, above the stage: finding them took a starter six minutes when they sat below it (launch test N1). */}
+        <JamPublicRequests
+          autoAccept={pub.autoAccept}
+          takes={requestTakes}
+          auditioning={playback.audition}
+          playing={playing}
+          busyId={requestBusy}
+          onListen={(track) => {
+            if (playback.audition === track.id) {
+              playback.setAudition(null);
+              return;
+            }
+            playback.setAudition(track.id);
+            if (!playing) playback.toggle();
+          }}
+          onAccept={(track) => {
+            setRequestBusy(track.id);
+            void serial(() =>
+              guard(async () => {
+                const answer = await updateJamTrack(track.id, { inMix: true });
+                writeFrame({ type: "jam-track-updated", channelId, song: answer.song, track: answer.track });
+                dropInboxTake(track.id);
+                if (playback.audition === track.id) playback.setAudition(null);
+                pub.refreshPublication();
+                setAnswered({ kind: "accepted", trackId: track.id, instrument: track.instrument, name: track.authorName ?? null });
+              }),
+            ).finally(() => setRequestBusy(null));
+          }}
+          onDecline={(track) => {
+            setDeclining(true);
+            setPendingDelete(track);
+          }}
+        />
+        {answered && (
+          <JamAnswerNotice
+            key={`${answered.trackId}:${answered.kind}`}
+            answer={answered}
+            busy={requestBusy !== null}
+            onUndo={() => undoAccept(answered)}
+            onDismiss={() => setAnswered(null)}
+          />
+        )}
         {isEmpty ? (
           <div
             data-jam-empty-song=""
@@ -495,37 +646,6 @@ export function JamSongPanel({
             playing={playing}
           />
         )}
-        <JamPublicRequests
-          autoAccept={pub.autoAccept}
-          takes={requestTakes}
-          auditioning={playback.audition}
-          playing={playing}
-          busyId={requestBusy}
-          onListen={(track) => {
-            if (playback.audition === track.id) {
-              playback.setAudition(null);
-              return;
-            }
-            playback.setAudition(track.id);
-            if (!playing) playback.toggle();
-          }}
-          onAccept={(track) => {
-            setRequestBusy(track.id);
-            void serial(() =>
-              guard(async () => {
-                const answer = await updateJamTrack(track.id, { inMix: true });
-                writeFrame({ type: "jam-track-updated", channelId, song: answer.song, track: answer.track });
-                dropInboxTake(track.id);
-                if (playback.audition === track.id) playback.setAudition(null);
-                pub.refreshPublication();
-              }),
-            ).finally(() => setRequestBusy(null));
-          }}
-          onDecline={(track) => {
-            setDeclining(true);
-            setPendingDelete(track);
-          }}
-        />
         <section className="mt-1" aria-labelledby={`band-${song.id}`}>
           <div
             className={cn(
@@ -586,7 +706,7 @@ export function JamSongPanel({
             <div className="relative" data-jam-band="" id={`band-body-${song.id}`}>
               {/* "only you hear mute, volume and only-this" is the headphones icon's tooltip in each lane, not a line of its own */}
               <div className={cn("relative", laneRoom, JAM_BAND_BOX)}>
-                <Ruler timeline={timeline} onSeek={seekFraction} />
+                <Ruler timeline={timeline} onSeek={seekFraction} hold={playback.hold} onScrubbed={scrubbed} />
                 <ul className="flex flex-col gap-1" aria-label={t("jam.song.tracks")}>
                   {tracks.filter((track) => !pub.pendingTakeIds.has(track.id)).map((track, index) => {
                     const lane = playback.lanes[track.id] ?? { muted: false, solo: false, volume: 1 };
@@ -616,6 +736,7 @@ export function JamSongPanel({
                         reserveAdjust={hasOwnTake}
                         adjusting={adjustingId === track.id}
                         onAdjust={() => setAdjustingId(track.id)}
+                        onRetake={retakeTrackId === track.id ? () => onRetake?.(track.instrument) : undefined}
                         editor={
                           adjusting && adjusting.id === track.id ? (
                             <TrackAdjust
@@ -642,7 +763,9 @@ export function JamSongPanel({
                           ) : undefined
                         }
                         onSeek={seekFraction}
-                        onLane={(patch) => playback.setLane(track.id, patch)}
+                        onLane={(patch) => setLane(track.id, patch)}
+                        hold={playback.hold}
+                        onScrubbed={scrubbed}
                         onVote={() =>
                           void guard(async () => {
                             const answer = await voteJamTrack(track.id, !votedIds.has(track.id));
@@ -688,7 +811,7 @@ export function JamSongPanel({
                       key={instrument}
                       instrument={instrument}
                       index={tracks.length + index}
-                      who={viewer?.isAuthor ? null : (song.authorName ?? t("jam.tile.anonymous"))}
+                      who={viewer?.isAuthor ? null : isolate(song.authorName ?? t("jam.tile.anonymous"))}
                       canRecord={reason === null && addable.includes(instrument)}
                       onRecord={() => onRecord(instrument, true)}
                     />
@@ -710,7 +833,17 @@ export function JamSongPanel({
 
       {/* the dock: the one thing to do */}
       <footer data-jam-dock="" hidden={adjustingId !== null} className="safe-pb flex flex-col gap-2 border-t border-border bg-surface-1 px-3 py-1.5 pointer-coarse:py-2 sm:px-5">
-        {reason === null && first ? (
+        {reason === null && first && outsideRecord && pub.viewerWaiting ? (
+          // Sent and waiting for the starter: a calm status, not a second green button that asks again.
+          <p
+            role="status"
+            data-jam-outside-waiting=""
+            className="mx-auto flex h-10 w-full items-center justify-center gap-2 rounded-full bg-surface-2 text-sm font-bold text-text-secondary ring-1 ring-inset ring-border sm:max-w-sm pointer-coarse:h-11"
+          >
+            <Check className="h-4 w-4 shrink-0" aria-hidden />
+            {t("jam.public.outside.sentStatus")}
+          </p>
+        ) : reason === null && first ? (
           <button
             type="button"
             data-jam-record-over=""
@@ -724,12 +857,48 @@ export function JamSongPanel({
         ) : (
           reason !== null &&
           detail && (
-            <p role="status" className="text-center text-sm leading-snug text-text-secondary [text-wrap:pretty]">
-              {t(`jam.song.cannot.${reason}` as MessageKey)}
-            </p>
+            <>
+              <p role="status" className="text-center text-sm leading-snug text-text-secondary [text-wrap:pretty]">
+                {t(`jam.song.cannot.${reason}` as MessageKey)}
+              </p>
+              {reason === "closed" && publicView && onStartOwn && (
+                <button
+                  type="button"
+                  data-jam-closed-start=""
+                  onClick={onStartOwn}
+                  className="group relative mx-auto flex h-10 w-full items-center justify-center gap-2 overflow-hidden rounded-full bg-accent text-sm font-extrabold text-on-accent outline-none transition-[transform,background-color] duration-[var(--duration-fast)] hover:bg-accent-hover focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 sm:max-w-sm pointer-coarse:h-11 motion-safe:active:scale-[0.99] motion-reduce:transition-none"
+                >
+                  <Mic className="h-4 w-4 shrink-0" aria-hidden />
+                  {t("jam.song.startOwn")}
+                </button>
+              )}
+            </>
           )
         )}
-        {outsideRecord && reason === null && first && (
+        {publicView && !isEmpty && detail && (
+          // The three the doors promise (Ouvir, Gravar minha parte, Começar a minha): the song opened from a
+          // door offers the same three where they apply. The play is the song's own, in words.
+          <div data-jam-dock-more="" className="mx-auto flex w-full gap-2 sm:max-w-sm">
+            <button
+              type="button"
+              data-jam-dock-listen=""
+              data-playing={playing ? "true" : "false"}
+              onClick={playback.toggle}
+              disabled={playback.status === "loading"}
+              className={dockSecondary}
+            >
+              {playing ? <Pause className="h-4 w-4 shrink-0" fill="currentColor" aria-hidden /> : <Play className="h-4 w-4 shrink-0" fill="currentColor" aria-hidden />}
+              {playing ? t("jam.song.pause") : t("jam.public.dock.listen")}
+            </button>
+            {onStartOwn && viewer?.isAuthor !== true && reason !== "closed" && (
+              <button type="button" data-jam-dock-start="" onClick={onStartOwn} className={dockSecondary}>
+                <Plus className="h-4 w-4 shrink-0" aria-hidden />
+                {t("jam.song.startOwn")}
+              </button>
+            )}
+          </div>
+        )}
+        {outsideRecord && reason === null && first && !pub.viewerWaiting && (
           <p data-jam-outside-hint="" className="text-center text-[13px] leading-snug text-text-secondary [text-wrap:pretty]">
             {pub.autoAccept ? t("jam.public.outside.sendHintAuto") : t("jam.public.outside.sendHint")}
           </p>
@@ -771,6 +940,7 @@ export function JamSongPanel({
         }}
         onConfirm={() => {
           const track = pendingDelete;
+          const wasDecline = declining;
           setPendingDelete(null);
           setDeclining(false);
           if (!track) return;
@@ -778,6 +948,14 @@ export function JamSongPanel({
           void guard(async () => {
             await deleteJamTrack(track.id);
             dropInboxTake(track.id);
+            // A part of mine that went in may have an "entrou" notice waiting: the server voids it with
+            // the part (round 3, N-5), and the read is what takes it off this screen too.
+            if (viewerId !== null && track.authorId === viewerId) {
+              refreshJamPublicWaiting();
+            }
+            if (wasDecline) {
+              setAnswered({ kind: "refused", trackId: track.id, instrument: track.instrument, name: track.authorName ?? null });
+            }
             // When it was the song's last take the server took the song with it (if nobody
             // added one meanwhile): the reads below are what say which it was, so a take that
             // arrived in between is never taken for a deleted song.
@@ -795,7 +973,7 @@ export function JamSongPanel({
       />
       <ConfirmDialog
         open={confirmSong}
-        title={t("jam.song.deleteTitle", { title: song.title })}
+        title={t("jam.song.deleteTitle", { title: isolate(song.title) })}
         description={t("jam.song.deleteBody", { count: song.trackCount, countLabel: song.trackCount })}
         confirmLabel={t("jam.song.delete")}
         cancelLabel={t("jam.keep")}
@@ -904,9 +1082,16 @@ function SongCover({
 export function Ruler({
   timeline,
   onSeek,
+  hold,
+  onScrubbed,
+  disabled = false,
 }: {
   timeline: { startMs: number; endMs: number };
   onSeek: (fraction: number) => void;
+  hold?: () => () => void;
+  onScrubbed?: () => void;
+  /** No seeking (the studio while a take is being made): a press must not even hold the sound. */
+  disabled?: boolean;
 }) {
   const length = timeline.endMs - timeline.startMs;
   // About one label per 56 px, on a round number of seconds.
@@ -920,23 +1105,17 @@ export function Ruler({
       className="grid grid-cols-1 px-1.5 pb-1 @min-[40rem]/band:grid-cols-[var(--lane-id)_minmax(0,1fr)_var(--lane-ctl)] @min-[40rem]/band:gap-x-3"
       aria-hidden="true"
     >
-      <div ref={ref} className="relative h-5 @min-[40rem]/band:col-start-2">
-        <button
-          type="button"
-          tabIndex={-1}
-          className="absolute inset-0 cursor-pointer"
-          onClick={(event) => {
-            const box = event.currentTarget.getBoundingClientRect();
-            onSeek((event.clientX - box.left) / Math.max(1, box.width));
-          }}
-        />
-        {marks.map((at) => (
-          <span key={at} className="pointer-events-none absolute bottom-0 flex flex-col items-start" style={{ left: `${(at / length) * 100}%` }}>
-            <span className="text-xs font-semibold tabular-nums text-text-secondary">{formatClock(at)}</span>
-            <span className="h-1.5 w-px bg-border-strong" />
-          </span>
-        ))}
-      </div>
+      {/* the keyboard's way is the position bar above; the ruler and the lanes take a tap or a drag */}
+      <JamSeekSurface onSeek={onSeek} hold={hold} onScrubbed={onScrubbed} disabled={disabled} data-jam-ruler="" className="relative h-5 @min-[40rem]/band:col-start-2 pointer-coarse:h-8">
+        <div ref={ref} className="absolute inset-0">
+          {marks.map((at) => (
+            <span key={at} className="pointer-events-none absolute bottom-0 flex flex-col items-start" style={{ left: `${(at / length) * 100}%` }}>
+              <span className="text-xs font-semibold tabular-nums text-text-secondary">{formatClock(at)}</span>
+              <span className="h-1.5 w-px bg-border-strong" />
+            </span>
+          ))}
+        </div>
+      </JamSeekSurface>
     </div>
   );
 }

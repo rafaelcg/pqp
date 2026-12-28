@@ -385,33 +385,82 @@ const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 
 const uuid = z.string().guid();
 
-/** One line, whitespace collapsed, trimmed, 1 to `max`, no control characters. */
+/**
+ * Bidi OVERRIDE, EMBEDDING and ISOLATE controls (U+202A to U+202E, U+2066 to
+ * U+2069). They are STRIPPED, not refused: nobody types one on purpose into a
+ * song title (the phones' keyboards do not produce them), and a client that
+ * sends one by paste gets the same text without it instead of a 400 it cannot
+ * explain. An unclosed U+202E in an artist reverses whatever a screen draws
+ * after it on the same line ("started by you" becomes "uoy yb detrats"), which
+ * is why they never reach the database from here. Right-to-left TEXT is
+ * untouched: Arabic and Hebrew letters carry their own direction, and the
+ * implicit marks (U+200E, U+200F, U+061C) and the joiners (U+200C, U+200D, which
+ * emoji sequences and Persian need) stay. Rows written before this existed may
+ * still hold the controls, so every screen also isolates what it interpolates
+ * (`client/src/lib/bidi.ts`).
+ */
+const BIDI_CONTROLS = /[‪-‮⁦-⁩]/g;
+
+/**
+ * What draws nothing: whitespace, every format character (zero-width space,
+ * joiners, marks, the soft hyphen, tags), combining marks and variation
+ * selectors on their own, the fillers that Unicode files as letters and the
+ * Braille blank. A line made only of these looks empty and is not, so it is
+ * refused the way an empty one is. One visible character anywhere is enough:
+ * this is a "something to read" test, not a character whitelist, so a ZWJ emoji
+ * family, a flag, an Arabic or Hebrew word and a Vietnamese syllable with its
+ * tone marks all pass.
+ */
+const INVISIBLE =
+  // The class mixes combining marks and format characters on purpose.
+  // eslint-disable-next-line no-misleading-character-class
+  /[\s\p{Z}\p{Cc}\p{Cf}\p{M}͏ᅟᅠ឴឵⠀ㅤﾠ︀-️\u{E0100}-\u{E01EF}]/gu;
+
+function hasVisibleText(value: string): boolean {
+  return value.replace(INVISIBLE, "") !== "";
+}
+
+/** Bidi controls out, whitespace collapsed, trimmed. */
+function cleanLine(value: string): string {
+  return value.replace(BIDI_CONTROLS, "").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * One line, bidi controls stripped, whitespace collapsed, trimmed, 1 to `max`,
+ * no control characters, and something visible to read.
+ */
 function oneLine(max: number) {
   return z
     .string()
-    .transform((value) => value.replace(/\s+/g, " ").trim())
+    .transform(cleanLine)
     .pipe(
       z
         .string()
         .min(1)
         .max(max)
-        .refine((value) => !CONTROL_CHARS.test(value), "Invalid characters"),
+        .refine((value) => !CONTROL_CHARS.test(value), "Invalid characters")
+        .refine(hasVisibleText, "Nothing to read"),
     );
 }
 
 export const jamTitleSchema = oneLine(JAM_TITLE_MAX);
 
-/** An artist or a label: one line, or null / empty meaning "none". */
+/**
+ * An artist or a label: one line, or null / empty meaning "none". Text of
+ * nothing but invisible characters is refused like a title, not read as "none":
+ * somebody pasted something, and storing it would draw a blank.
+ */
 function optionalLine(max: number) {
   return z
     .string()
     .nullable()
-    .transform((value) => (value === null ? "" : value.replace(/\s+/g, " ").trim()))
+    .transform((value) => (value === null ? "" : cleanLine(value)))
     .pipe(
       z
         .string()
         .max(max)
-        .refine((value) => !CONTROL_CHARS.test(value), "Invalid characters"),
+        .refine((value) => !CONTROL_CHARS.test(value), "Invalid characters")
+        .refine((value) => value === "" || hasVisibleText(value), "Nothing to read"),
     )
     .transform((value) => (value === "" ? null : value));
 }
@@ -500,6 +549,20 @@ export const jamConfigSchema = z.object({
    * uploaded, so a client hides "add a track" even when `enabled`.
    */
   uploads: z.boolean(),
+  /**
+   * Show the members of this server the one-time "A Jam tá no {servidor}" corner card
+   * (`jam_beta_notice`, per server, default off). Only ever true where
+   * `enabled` is. Optional so a client reading an older API sees it absent,
+   * which is off.
+   */
+  betaNotice: z.boolean().optional(),
+  /**
+   * The phone apps may offer "audio only / audio and video" before a take
+   * (`jam_phone_video`, global, default off). Optional so a client reading an
+   * older API sees it absent, which is off. Not tied to `enabled`: it only
+   * matters where a part can be recorded at all, and the client checks both.
+   */
+  phoneVideo: z.boolean().optional(),
 });
 export type JamConfig = z.infer<typeof jamConfigSchema>;
 
@@ -695,6 +758,27 @@ export const jamVideoSourceSchema = z.object({
 export type JamVideoSource = z.infer<typeof jamVideoSourceSchema>;
 
 /**
+ * One file a track's AUDIO can be LISTENED to as, best first. Only ever a
+ * LISTENING copy: a smaller lossy rendition of the recorded FLAC (Opus in Ogg,
+ * `codec: "opus"`, made by the worker, `docs/JAM_ENGINE.md` "The listening
+ * copy"). The studio never reads this list: it records against, and exports
+ * from, `audioUrl`, the original, which is also the LAST entry of any list.
+ *
+ * Absent from a read, never an empty list, unless a copy exists AND the
+ * runtime flag `jam_audio_copy` is on, so a client that knows nothing of it
+ * and a server with the flag off read exactly what they always read.
+ */
+export const jamAudioSourceSchema = z.object({
+  url: z.string(),
+  /** Bare, without `;codecs=`: `audio/ogg` for the copy, the original's own type last. */
+  contentType: z.string(),
+  /** What is inside, when the type alone does not say: `opus` for the copy, absent for the original. */
+  codec: z.string().optional(),
+  bytes: z.number().int().nonnegative(),
+});
+export type JamAudioSource = z.infer<typeof jamAudioSourceSchema>;
+
+/**
  * One track, shared by every viewer. `audioUrl` and `videoUrl` are presigned
  * GETs minted when the track was read, valid until `mediaExpiresAt` (the
  * deployment's `ATTACHMENT_URL_TTL_SECONDS`, 12 h by default); a client whose
@@ -751,11 +835,30 @@ export const jamTrackSchema = z.object({
 });
 export type JamTrack = z.infer<typeof jamTrackSchema>;
 
+/**
+ * A track as the reads that serve LISTENERS send it: `jamTrackSchema` plus the
+ * files its audio may be played from, best first. The Opus listening copy (when
+ * one is made and the runtime flag `jam_audio_copy` is on), then the original.
+ * Present only on the reads that serve listeners (the public site and the in-app
+ * public view), never on a channel's own read, and absent when there is no copy:
+ * read it as `audioSources ?? []` and fall back to `audioUrl`. See
+ * `jamAudioSourceSchema`.
+ *
+ * A SEPARATE schema on purpose: `jamTrackSchema` is the contract the phones read
+ * field by field (`JamContractTest`), and a phone that does not use a copy has no
+ * reason to carry the field. An unknown key is skipped by their decoders, so they
+ * keep playing `audioUrl`.
+ */
+export const jamListenTrackSchema = jamTrackSchema.extend({
+  audioSources: z.array(jamAudioSourceSchema).optional(),
+});
+export type JamListenTrack = z.infer<typeof jamListenTrackSchema>;
+
 /** `GET /api/jam-songs/:songId`: the deep link and the song view. */
 export const jamSongDetailResponseSchema = z.object({
   song: jamSongSummarySchema,
   /** Live tracks, oldest first: the order they were added is the stable one. */
-  tracks: z.array(jamTrackSchema),
+  tracks: z.array(jamListenTrackSchema),
   viewer: jamSongViewerSchema,
 });
 export type JamSongDetailResponse = z.infer<typeof jamSongDetailResponseSchema>;
@@ -843,7 +946,7 @@ export const addJamTrackSchema = z
      * out of the public version until they answer. Ignored on a song that is
      * not public. Additive: an older client never sends it.
      */
-    publicConsent: z.enum(["yes", "audio_only"]).optional(),
+    publicConsent: z.enum(["yes", "audio_only", "no"]).optional(),
   })
   .refine((track) => track.trimStartMs + track.trimEndMs < track.durationMs, {
     message: JAM_ERRORS.trimInvalid,

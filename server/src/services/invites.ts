@@ -96,6 +96,7 @@ export async function redeemInvite(
   options: { ref?: string | null } = {},
 ): Promise<{ serverId: string; serverName: string }> {
   const client = await getPool().connect();
+  let joined: { serverId: string; serverName: string; joinedNow: boolean };
   try {
     await client.query("BEGIN");
 
@@ -146,20 +147,10 @@ export async function redeemInvite(
     }
 
     await client.query("COMMIT");
-    if (joinedNow) {
-      invalidateServerAudience(invite.server_id, { joinedUserId: userId });
-      // The server bot's welcome, when it has one on. Not awaited: a post in a
-      // channel is no reason for the join to wait, and it never throws.
-      void import("./bots.js").then((bots) => bots.welcomeNewMember(invite.server_id, userId)).catch(() => {});
-      // Funnel step `first_join`, and AFTER the commit on purpose: the stamp is
-      // its own statement on the pool, never inside this transaction. Only a
-      // real join (a fresh membership row) counts; re-opening an invite you
-      // already used is not a join and does not stamp.
-      await recordActivationStep(userId, "first_join");
-    }
-    return {
+    joined = {
       serverId: invite.server_id,
       serverName: invite.server_name ?? "Server",
+      joinedNow,
     };
   } catch (error) {
     await client.query("ROLLBACK");
@@ -167,6 +158,21 @@ export async function redeemInvite(
   } finally {
     client.release();
   }
+
+  // After the release, never before: everything here takes its own pooled
+  // connection, and asking for one while holding the transaction's deadlocks
+  // the pool once PG_POOL_MAX first joins are in flight.
+  if (joined.joinedNow) {
+    invalidateServerAudience(joined.serverId, { joinedUserId: userId });
+    // The server bot's welcome, when it has one on. Not awaited: a post in a
+    // channel is no reason for the join to wait, and it never throws.
+    void import("./bots.js").then((bots) => bots.welcomeNewMember(joined.serverId, userId)).catch(() => {});
+    // Funnel step `first_join`, and AFTER the commit on purpose. Only a real
+    // join (a fresh membership row) counts; re-opening an invite you already
+    // used is not a join and does not stamp.
+    await recordActivationStep(userId, "first_join");
+  }
+  return { serverId: joined.serverId, serverName: joined.serverName };
 }
 
 export function mapInvite(invite: DbInvite) {

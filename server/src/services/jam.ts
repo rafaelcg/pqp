@@ -23,6 +23,8 @@ import {
   type JamJoinMode,
   type JamSongSummary,
   type JamTrack,
+  type JamAudioSource,
+  type JamListenTrack,
   type JamVideoSource,
   type JamUploadKind,
   type JamUploadTicket,
@@ -44,6 +46,7 @@ import {
   presignPut,
 } from "../lib/s3.js";
 import { attachmentUrlTtlSeconds } from "./attachments.js";
+import { enqueueJamAudioCopy, jamAudioCopyEnabled } from "./jam-audio-copy.js";
 import { publicTrackSql, publicVideoSql } from "./jam-public-sql.js";
 import { enqueueJamVideoTranscode } from "./jam-video-transcode.js";
 
@@ -134,6 +137,14 @@ export interface JamTrackRow {
   audio_key: string;
   audio_content_type: string;
   audio_bytes: string;
+  /**
+   * The worker's Opus listening copy of the stem (null until it is made; the
+   * type is set last and is what a read checks). Offered only to listeners and
+   * only with the runtime flag `jam_audio_copy` on: see `audioSourcesOf`.
+   */
+  audio_listen_key: string | null;
+  audio_listen_content_type: string | null;
+  audio_listen_bytes: string | null;
   video_key: string | null;
   video_content_type: string | null;
   video_bytes: string | null;
@@ -278,7 +289,13 @@ function summarySelect(view: JamSummaryView): string {
     LEFT JOIN jam_uploads cover ON cover.id = sc.upload_id
     LEFT JOIN LATERAL (
       SELECT COUNT(*)::int AS track_count,
-             COALESCE(array_agg(DISTINCT t.instrument), '{}') AS instruments,
+             -- What is IN the band: an outside take still waiting for the
+             -- starter (public, from outside, out of the mix) is a request,
+             -- not a part, so it does not fill what the song asks for
+             -- (missingInstruments, and every client that works the need
+             -- out from this list) and keeps the song under "Falta alguém".
+             COALESCE(array_agg(DISTINCT t.instrument)
+                        FILTER (WHERE NOT (COALESCE(wpt.outside, FALSE) AND NOT t.in_mix)), '{}') AS instruments,
              COUNT(DISTINCT t.author_id)::int AS contributor_count,
              -- Earliest to latest HEARD sample. offset_ms is the song time of the
              -- stored file's first sample and a trim hides audio without moving
@@ -288,6 +305,7 @@ function summarySelect(view: JamSummaryView): string {
                FILTER (WHERE t.in_mix) AS mix_end,
              BOOL_OR(t.video_key IS NOT NULL) AS has_video
         FROM jam_tracks t
+        LEFT JOIN jam_public_tracks wpt ON wpt.track_id = t.id
        WHERE t.song_id = s.id AND t.deleted_at IS NULL ${trackFilter}
     ) agg ON TRUE
     -- The preview waveform: the in-mix track with the most signal. The sum runs
@@ -394,6 +412,30 @@ export async function getJamSongSummary(
   return result.rows[0] ? mapSong(result.rows[0]) : null;
 }
 
+/**
+ * A song's channel summary and one of its tracks, read from ONE snapshot, so a
+ * `jam-track-added` frame (or the sender's answer) can never pair a summary from
+ * before a change of the mix with a track from after it. Null when either is gone.
+ * Reads only: no network between BEGIN and COMMIT (signing a URL is local).
+ */
+export async function getJamSongAndTrack(
+  songId: string,
+  trackId: string,
+): Promise<{ song: JamSongSummary; track: JamTrack } | null> {
+  const client = await getPool().connect();
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const [song, track] = [await getJamSongSummary(songId, client), await getJamTrack(trackId, client)];
+    await client.query("COMMIT");
+    return song && track ? { song, track } : null;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 const PUBLIC_VIEW_SUMMARY_SELECT = summarySelect("public");
 
 /**
@@ -457,9 +499,36 @@ function videoSourcesOf(row: JamTrackRow, ttl: number): JamVideoSource[] {
   return sources;
 }
 
-function mapTrack(row: TrackJoinRow): JamTrack {
+/**
+ * The files a LISTENER may play the stem from, best first: the Opus copy, then
+ * the original. Undefined (the key is absent from the read) unless the copy is
+ * confirmed AND the flag is on, so with the flag off a read is byte for byte
+ * what it was. The channel's own read never asks: the studio records against,
+ * and exports from, `audioUrl`.
+ */
+function audioSourcesOf(row: JamTrackRow, ttl: number): JamAudioSource[] | undefined {
+  if (!jamAudioCopyEnabled() || !row.audio_listen_key || !row.audio_listen_content_type) {
+    return undefined;
+  }
+  return [
+    {
+      url: signedUrl(row.audio_listen_key, ttl),
+      contentType: row.audio_listen_content_type,
+      codec: "opus",
+      bytes: row.audio_listen_bytes === null ? 0 : Number(row.audio_listen_bytes),
+    },
+    {
+      url: signedUrl(row.audio_key, ttl),
+      contentType: row.audio_content_type,
+      bytes: Number(row.audio_bytes),
+    },
+  ].filter((source) => source.url !== "");
+}
+
+function mapTrack(row: TrackJoinRow, options: { listening?: boolean } = {}): JamListenTrack {
   const ttl = attachmentUrlTtlSeconds();
   const videoSources = videoSourcesOf(row, ttl);
+  const audioSources = options.listening ? audioSourcesOf(row, ttl) : undefined;
   // `videoUrl` stays the one best file for a client that reads no list: the
   // copy when there is one, the recorded file otherwise (null for no video).
   const best = videoSources[0] ?? null;
@@ -476,6 +545,7 @@ function mapTrack(row: TrackJoinRow): JamTrack {
     audioUrl: signedUrl(row.audio_key, ttl),
     audioContentType: row.audio_content_type,
     audioBytes: Number(row.audio_bytes),
+    ...(audioSources && audioSources.length > 1 ? { audioSources } : {}),
     videoUrl: best ? best.url : null,
     videoContentType: best ? best.contentType : row.video_content_type,
     videoBytes: best ? best.bytes : row.video_bytes === null ? null : Number(row.video_bytes),
@@ -516,7 +586,7 @@ export async function listJamTracks(
       ORDER BY t.created_at, t.id`,
     [songId],
   );
-  return result.rows.map(mapTrack);
+  return result.rows.map((row) => mapTrack(row));
 }
 
 /**
@@ -554,6 +624,8 @@ export async function listJamTracksPublicView(
             video_mp4_content_type: null,
             video_mp4_bytes: null,
           },
+      // A listener of the public view: offered the Opus copy when there is one.
+      { listening: true },
     ),
   );
 }
@@ -916,7 +988,11 @@ function announceLate(songId: string, announce: (song: JamSongSummary) => void):
 }
 
 /** A cover tied to this caller already (a retried claim): nothing to do twice. */
-async function coverAlreadySet(songId: string, uploadId: string, userId: string): Promise<boolean> {
+async function coverAlreadySet(
+  songId: string,
+  uploadId: string,
+  userId: string,
+): Promise<boolean> {
   const result = await getPool().query(
     `SELECT 1 FROM jam_song_covers c JOIN jam_uploads u ON u.id = c.upload_id
       WHERE c.song_id = $1 AND c.upload_id = $2 AND u.uploader_id = $3`,
@@ -959,6 +1035,7 @@ export async function setJamCover(input: {
     throw new HttpError(422, JAM_ERRORS.uploadNotVerified);
   }
 
+  let failure: { error: unknown } | null = null;
   const client = await getPool().connect();
   let previous: { id: string; storage_key: string } | undefined;
   try {
@@ -993,6 +1070,13 @@ export async function setJamCover(input: {
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
+    failure = { error };
+  } finally {
+    client.release();
+  }
+  // After the release: both reads take their own pooled connections.
+  if (failure) {
+    const { error } = failure;
     // Two claims of one upload raced and the other one won: that is the answer.
     if (error instanceof HttpError && error.message === JAM_ERRORS.uploadUnknown) {
       if (await coverAlreadySet(song.id, uploadId, userId)) {
@@ -1000,8 +1084,6 @@ export async function setJamCover(input: {
       }
     }
     throw error;
-  } finally {
-    client.release();
   }
   discardCoverUpload(previous);
   return { song: await summaryAfterCommit(song.id, late) };
@@ -1345,6 +1427,7 @@ export async function addJamTrack(
     throw new HttpError(422, JAM_ERRORS.uploadNotVerified);
   }
 
+  let failure: { error: unknown } | null = null;
   const client = await getPool().connect();
   let trackId: string;
   try {
@@ -1441,10 +1524,21 @@ export async function addJamTrack(
     if (video) {
       await enqueueJamVideoTranscode(client, trackId);
     }
+    // The Opus listening copy of the stem, flag on and a FLAC original only: the
+    // same row-and-NOTIFY, so a track is never committed without its job.
+    await enqueueJamAudioCopy(client, trackId, audio.content_type);
     await client.query(`UPDATE jam_songs SET updated_at = NOW() WHERE id = $1`, [song.id]);
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
+    failure = { error };
+    trackId = "";
+  } finally {
+    client.release();
+  }
+  // After the release: the answer to a lost race is read through the pool.
+  if (failure) {
+    const { error } = failure;
     // Two requests for one claim raced: the second saw the first's track after
     // waiting on the song lock, hit the unique index, or found the upload
     // already claimed. Either way the first's track is the answer.
@@ -1464,8 +1558,6 @@ export async function addJamTrack(
       }
     }
     throw error;
-  } finally {
-    client.release();
   }
   // The track committed. A concurrent delete of the song may already have
   // soft-deleted it by the time it is read back: that is a 404 for this
@@ -1598,7 +1690,16 @@ export async function updateJamTrack(
  */
 export async function deleteJamTrack(
   track: JamTrackRow,
-  options: { dropEmptySong?: boolean } = {},
+  options: {
+    dropEmptySong?: boolean;
+    /**
+     * The song's starter is declining an outside take that still waits. The refusal is written
+     * in THIS transaction, with the delete: "Tuas músicas" reads `declined_at` to show a deleted
+     * take as refused, so a delete that committed without it would leave the sender with nothing
+     * to read (and nothing could write it afterwards: the take is gone).
+     */
+    declined?: boolean;
+  } = {},
 ): Promise<{ song: JamSongSummary | null; songDeleted: boolean } | null> {
   const client = await getPool().connect();
   let songDeleted = false;
@@ -1612,6 +1713,16 @@ export async function deleteJamTrack(
     if ((result.rowCount ?? 0) === 0) {
       await client.query("ROLLBACK");
       return null;
+    }
+    if (options.declined) {
+      // Re-checked inside the transaction: only a take that is still out of the mix was refused.
+      await client.query(
+        `UPDATE jam_public_tracks pt SET declined_at = NOW()
+           FROM jam_tracks t
+          WHERE pt.track_id = $1 AND t.id = pt.track_id AND pt.outside AND NOT t.in_mix
+            AND pt.declined_at IS NULL`,
+        [track.id],
+      );
     }
     if (options.dropEmptySong) {
       const left = await client.query(
@@ -1738,8 +1849,9 @@ export async function sweepJamMedia(): Promise<number> {
     audio_key: string;
     video_key: string | null;
     video_mp4_key: string | null;
+    audio_listen_key: string | null;
   }>(
-    `SELECT id, audio_key, video_key, video_mp4_key FROM jam_tracks
+    `SELECT id, audio_key, video_key, video_mp4_key, audio_listen_key FROM jam_tracks
       WHERE deleted_at IS NOT NULL AND media_purged_at IS NULL
         AND deleted_at < NOW() - INTERVAL '${PURGE_GRACE}'
       ORDER BY deleted_at LIMIT ${SWEEP_BATCH}`,
@@ -1756,6 +1868,11 @@ export async function sweepJamMedia(): Promise<number> {
       // like the recording, when a scan quarantined it).
       if (row.video_mp4_key && !(await isQuarantinedKey(row.video_mp4_key))) {
         await deleteObject(row.video_mp4_key);
+      }
+      // The Opus listening copy of the stem, named on the row since before it
+      // was PUT: a copy deletes with its track, made or half made.
+      if (row.audio_listen_key) {
+        await deleteObject(row.audio_listen_key);
       }
     } catch (error) {
       console.error(

@@ -8,10 +8,14 @@
  */
 
 import {
+  DEFAULT_APPEARANCE,
   adoptAppearancePreference,
   appearanceForcesDark,
   getAppearance,
+  getLook,
+  isRetroLookAvailable,
   isRetroLookOn,
+  normalizeAppearance,
   setAppearancePreference,
   type AppearancePreference,
 } from "@/lib/appearance";
@@ -50,7 +54,45 @@ export function takeModeBeforeNight(): ThemePreference | null {
   }
 }
 
+/**
+ * The look in use before `pqp` (novo), for the switch that goes back to it
+ * (`lib/redesign.ts`). Local to this browser, like the mode above.
+ */
+export const LOOK_BEFORE_PQP_KEY = "pqp:look-before-pqp";
+
+function rememberLookBeforePqp(): void {
+  const look = getLook();
+  if (look === "pqp") {
+    return;
+  }
+  try {
+    localStorage.setItem(LOOK_BEFORE_PQP_KEY, look);
+  } catch {
+    // Going back then lands on the default look.
+  }
+}
+
+/** What the switch goes back to: the look before, or the default. */
+export function lookBeforePqp(): AppearancePreference {
+  try {
+    const raw = localStorage.getItem(LOOK_BEFORE_PQP_KEY);
+    if (raw === "retro" && isRetroLookAvailable()) {
+      return "retro";
+    }
+    const look = normalizeAppearance(raw);
+    if (look && look !== "pqp") {
+      return look;
+    }
+  } catch {
+    // Storage blocked.
+  }
+  return DEFAULT_APPEARANCE;
+}
+
 export function chooseLook(next: AppearancePreference): void {
+  if (next === "pqp") {
+    rememberLookBeforePqp();
+  }
   const current = getAppearance();
   if (next === "retro") {
     // Modo 2005 paints over the look underneath, which keeps its mode.
@@ -92,6 +134,9 @@ export function adoptLook(
 ): void {
   const lookBefore = getAppearance();
   const modeBefore = getThemeState().preference;
+  if (appearance === "pqp") {
+    rememberLookBeforePqp();
+  }
   adoptAppearancePreference(appearance, readGeneration);
   if (
     appearanceForcesDark(getAppearance()) &&

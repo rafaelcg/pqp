@@ -21,13 +21,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.semantics.onClick
-import kotlinx.coroutines.withTimeoutOrNull
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,7 +45,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -87,15 +82,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -112,12 +109,14 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import gg.pqp.app.R
+import gg.pqp.app.jam.JamBidi
 import gg.pqp.app.jam.JamInstrument
+import gg.pqp.app.jam.JamListenMix
 import gg.pqp.app.jam.JamPeaks
+import gg.pqp.app.jam.JamScrub
 import gg.pqp.app.jam.record.CutReason
 import gg.pqp.app.jam.record.JamStudioUi
 import gg.pqp.app.jam.record.JamStudioViewModel
-import gg.pqp.app.jam.record.JamTakeEdit
 import gg.pqp.app.jam.record.MeasureMethod
 import gg.pqp.app.jam.record.PostFailure
 import gg.pqp.app.jam.record.PostStage
@@ -128,9 +127,12 @@ import gg.pqp.app.jam.record.StudioNotice
 import gg.pqp.app.jam.record.StudioPhase
 import gg.pqp.app.onboarding.ui.rememberReduceMotion
 import gg.pqp.app.ui.components.ChromeDivider
+import gg.pqp.app.ui.components.PqpSwitch
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.components.pqpTopBarColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -224,7 +226,7 @@ fun JamStudioScreen(
                                     maxLines = 1,
                                 )
                                 Text(
-                                    songTitle?.takeIf { it.isNotBlank() } ?: stringResource(R.string.jam_rec_new_song),
+                                    songTitle?.let(JamBidi::clean)?.takeIf { it.isNotBlank() } ?: stringResource(R.string.jam_rec_new_song),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -372,6 +374,7 @@ private fun StudioBottomBar(model: JamStudioViewModel, ui: JamStudioUi, onOpenSo
                         onClick = { model.send() },
                         enabled = !blocked,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("jam.studio.send"),
+                        colors = pqpButtonColors(),
                     ) {
                         Text(
                             stringResource(if (ui.silent || ui.take?.uncalibrated == true) R.string.jam_rec_send_anyway else R.string.jam_rec_send),
@@ -394,6 +397,7 @@ private fun StudioBottomBar(model: JamStudioViewModel, ui: JamStudioUi, onOpenSo
                     Button(
                         onClick = { ui.sentSongId?.let(onOpenSong) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("jam.studio.view"),
+                        colors = pqpButtonColors(),
                     ) { Text(stringResource(R.string.jam_rec_done_view), fontWeight = FontWeight.Bold) }
                 }
             }
@@ -461,6 +465,11 @@ private fun SetupBody(model: JamStudioViewModel, ui: JamStudioUi, askMic: (Strin
     val colors = MaterialTheme.colorScheme
     var measureOpen by remember { mutableStateOf(false) }
     LaunchedEffect(ui.calibration) { if (ui.calibration != null) measureOpen = false }
+    // The band's own clock: a playing preview or a finger on the lanes moves it, nothing else does.
+    val tick = rememberFrameTick(active = ui.playing || ui.scrubbing)
+    val seek = studioSeek(model, tick, ui.canScrub)
+    val canScrub by rememberUpdatedState(ui.canScrub)
+    val startsAtZero by remember { derivedStateOf { tick.value; canScrub && model.reviewPositionMs() >= 1000.0 } }
     Column(
         Modifier
             .fillMaxSize()
@@ -481,7 +490,26 @@ private fun SetupBody(model: JamStudioViewModel, ui: JamStudioUi, askMic: (Strin
                     .padding(Spacing.lg),
             )
         } else {
-            BandLanes(ui.lanes, ui.originMs, ui.durationMs, playhead = null)
+            BandLanes(
+                ui.lanes,
+                ui.originMs,
+                ui.durationMs,
+                playhead = { tick.value; if (ui.canScrub && ui.durationMs > 0) (model.reviewPositionMs() / ui.durationMs).toFloat() else null },
+                seek = seek,
+                listening = studioListening(model, ui),
+            )
+            if (ui.canScrub) {
+                StudioTransport(model, ui, tick, seek)
+                if (startsAtZero) {
+                    Text(
+                        stringResource(R.string.jam_rec_starts_at_zero),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.testTag("jam.studio.startsAtZero"),
+                    )
+                }
+            }
+            if (ui.listenHintVisible) ListenHint()
         }
 
         if (ui.block != null) {
@@ -673,6 +701,7 @@ private fun MeasureCard(model: JamStudioViewModel, ui: JamStudioUi, onDismiss: (
             onClick = { model.measure(MeasureMethod.Loopback) },
             enabled = ui.micGranted && ui.block == null,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("jam.studio.measureLoopback"),
+            colors = pqpButtonColors(),
         ) { Text(stringResource(R.string.jam_rec_measure_now), fontWeight = FontWeight.Bold) }
         Text(stringResource(R.string.jam_rec_measure_now_hint), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
         OutlinedButton(
@@ -770,7 +799,7 @@ private fun CountInRow(model: JamStudioViewModel, ui: JamStudioUi) {
                 Text(stringResource(R.string.jam_rec_count_in), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(stringResource(R.string.jam_rec_count_in_hint), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
             }
-            androidx.compose.material3.Switch(
+            PqpSwitch(
                 checked = on,
                 onCheckedChange = { model.setCountIn(if (it) 1 else 0) },
                 modifier = Modifier.testTag("jam.studio.countIn"),
@@ -822,10 +851,6 @@ private fun rememberFrameTick(active: Boolean): FrameTick {
     return tick
 }
 
-/** A hold waits this long before it repeats, so a tap stays one step, and then repeats this often. */
-private const val HOLD_DELAY_NS = 400_000_000L
-private const val REPEAT_NS = 90_000_000L
-
 @Composable
 private fun BlockCard(block: StudioBlock, askMic: (String) -> Unit, onRetry: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -852,12 +877,12 @@ private fun BlockCard(block: StudioBlock, askMic: (String) -> Unit, onRetry: () 
         )
         Text(stringResource(body), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
         if (block.retryable) {
-            Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().testTag("jam.studio.retryBlock")) {
+            Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().testTag("jam.studio.retryBlock"), colors = pqpButtonColors()) {
                 Text(stringResource(R.string.jam_retry))
             }
         }
         if (block == StudioBlock.MicDenied) {
-            Button(onClick = { askMic(Manifest.permission.RECORD_AUDIO) }, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { askMic(Manifest.permission.RECORD_AUDIO) }, modifier = Modifier.fillMaxWidth(), colors = pqpButtonColors()) {
                 Text(stringResource(R.string.jam_rec_allow_mic))
             }
             OutlinedButton(
@@ -875,9 +900,35 @@ private fun BlockCard(block: StudioBlock, askMic: (String) -> Unit, onRetry: () 
 
 // ------------------------------------------------------------------ the band's lanes
 
+/** What the speaker buttons do: the person's own mix, listening only. */
+private class LaneListening(
+    val mix: JamListenMix,
+    val mute: (String) -> Unit,
+    val solo: (String) -> Unit,
+)
+
+private fun studioListening(model: JamStudioViewModel, ui: JamStudioUi) =
+    LaneListening(ui.listen, model::toggleMute, model::toggleSolo)
+
+/** The lanes' and the bar's seek, or null when the playhead may not move (a take is being recorded). */
+private fun studioSeek(model: JamStudioViewModel, tick: FrameTick, enabled: Boolean): JamSeekHandler? {
+    if (!enabled) return null
+    return JamSeekHandler(
+        begin = model::beginScrub,
+        moveTo = { f ->
+            model.scrubTo(f.toDouble() * model.ui.value.durationMs)
+            // The finger is the clock: repaint the playhead now, even while nothing plays.
+            tick.value += 1
+        },
+        end = model::endScrub,
+        fraction = { JamScrub.fraction(model.reviewPositionMs(), model.ui.value.durationMs) },
+    )
+}
+
 /**
  * The band, one row per track, all on the same timeline. [playhead] is read in the draw phase (a fraction of the
  * timeline, or null for none), so a clock moving thirty times a second repaints the lines and recomposes nothing.
+ * [seek] makes every lane a seek surface; [listening] gives every lane its speaker button.
  */
 @Composable
 private fun BandLanes(
@@ -885,13 +936,14 @@ private fun BandLanes(
     originMs: Double,
     durationMs: Double,
     playhead: (() -> Float?)?,
-    onSeek: ((Float) -> Unit)? = null,
+    seek: JamSeekHandler? = null,
+    listening: LaneListening? = null,
     live: (@Composable () -> Unit)? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("jam.studio.lanes")) {
         lanes.forEach { lane ->
             androidx.compose.runtime.key(lane.id) {
-                LaneRow(lane, originMs, durationMs, playhead, onSeek)
+                LaneRow(lane, originMs, durationMs, playhead, seek, listening)
             }
         }
         live?.invoke()
@@ -899,7 +951,14 @@ private fun BandLanes(
 }
 
 @Composable
-private fun LaneRow(lane: StudioLane, originMs: Double, durationMs: Double, playhead: (() -> Float?)?, onSeek: ((Float) -> Unit)?) {
+private fun LaneRow(
+    lane: StudioLane,
+    originMs: Double,
+    durationMs: Double,
+    playhead: (() -> Float?)?,
+    seek: JamSeekHandler?,
+    listening: LaneListening?,
+) {
     val colors = MaterialTheme.colorScheme
     val tint = lane.instrument.color()
     val reduce = rememberReduceMotion()
@@ -911,9 +970,13 @@ private fun LaneRow(lane: StudioLane, originMs: Double, durationMs: Double, play
     LaunchedEffect(lane.id) { if (draw.value < 1f) draw.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
     var width by remember { mutableIntStateOf(0) }
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val label = stringResource(R.string.jam_track_label, lane.instrument.title(), lane.name ?: stringResource(R.string.jam_rec_you))
+    val name = lane.name?.let(JamBidi::clean) ?: stringResource(R.string.jam_rec_you)
+    val label = stringResource(R.string.jam_track_label, lane.instrument.title(), name)
+    // A lane that is muted, or pushed back by somebody else's solo, sits back: drawn dimmer, not hidden.
+    val heard = listening?.mix?.isAudible(lane.id) ?: true
+    val dim = if (heard) 1f else 0.4f
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        Box(Modifier.size(36.dp).clip(CircleShape).background(tint), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).alpha(dim).clip(CircleShape).background(tint), contentAlignment = Alignment.Center) {
             Icon(lane.instrument.icon(), contentDescription = null, tint = JamInk, modifier = Modifier.size(18.dp))
         }
         Box(
@@ -924,20 +987,7 @@ private fun LaneRow(lane: StudioLane, originMs: Double, durationMs: Double, play
                 .background(if (lane.mine) tint.copy(alpha = 0.16f) else colors.surfaceContainer)
                 .then(if (lane.mine) Modifier.border(2.dp, tint, RoundedCornerShape(12.dp)) else Modifier)
                 .onSizeChanged { width = it.width }
-                .then(
-                    if (onSeek != null) {
-                        Modifier
-                            .pointerInput(durationMs) { detectTapGestures { onSeek(it.x / width.coerceAtLeast(1)) } }
-                            .pointerInput(durationMs) {
-                                detectHorizontalDragGestures(onDragStart = { onSeek(it.x / width.coerceAtLeast(1)) }) { change, _ ->
-                                    change.consume()
-                                    onSeek(change.position.x / width.coerceAtLeast(1))
-                                }
-                            }
-                    } else {
-                        Modifier
-                    },
-                )
+                .jamSeekGestures(seek)
                 .drawWithContent {
                     drawContent()
                     val at = playhead?.invoke()
@@ -953,6 +1003,7 @@ private fun LaneRow(lane: StudioLane, originMs: Double, durationMs: Double, play
                     .padding(start = with(density) { (width * start).toDp() })
                     .width(with(density) { (width * (end - start)).toDp() })
                     .fillMaxSize()
+                    .alpha(dim)
                     .padding(top = 18.dp, bottom = 6.dp),
             ) {
                 JamWaveform(
@@ -965,14 +1016,140 @@ private fun LaneRow(lane: StudioLane, originMs: Double, durationMs: Double, play
                 )
             }
             Text(
-                text = lane.name ?: stringResource(R.string.jam_rec_you),
+                text = name,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = colors.onSurface.copy(alpha = 0.85f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 2.dp).width(96.dp),
+                modifier = Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 2.dp).width(96.dp).alpha(dim),
             )
+        }
+        if (listening != null) LaneSpeaker(lane.id, label, listening)
+    }
+}
+
+/**
+ * The speaker on a lane: a tap mutes it, a long-press hears only that lane (TalkBack gets "Ouvir só" as an action
+ * of its own). A target of 48 dp under a 36 dp disc. Solo shows as the filled disc; a lane that is quiet shows the
+ * crossed speaker. All of it is the person's own ears and nothing else.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LaneSpeaker(id: String, label: String, listening: LaneListening) {
+    val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val heard = listening.mix.isAudible(id)
+    val soloed = listening.mix.isSoloed(id)
+    val describe = stringResource(if (heard) R.string.jam_mute else R.string.jam_unmute, label)
+    val only = stringResource(if (soloed) R.string.jam_hear_all else R.string.jam_hear_only, label)
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .combinedClickable(
+                role = Role.Button,
+                onClickLabel = describe,
+                onClick = { listening.mute(id) },
+                onLongClickLabel = only,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    listening.solo(id)
+                },
+            )
+            .semantics {
+                contentDescription = describe
+                customActions = listOf(CustomAccessibilityAction(only) { listening.solo(id); true })
+            }
+            .testTag("jam.studio.speaker.$id"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(if (soloed) lookTokens.accentFill else colors.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (heard) PqpIcons.Speakerphone else PqpIcons.ServerMuted,
+                contentDescription = null,
+                tint = if (soloed) lookTokens.onAccentFill else if (heard) colors.onSurface else colors.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+/** "Só pra ti ouvir. Não muda a música.": said once, until the studio has been closed with lanes on screen. */
+@Composable
+private fun ListenHint() {
+    Text(
+        stringResource(R.string.jam_listen_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag("jam.studio.listenHint"),
+    )
+}
+
+/** The play button, the clock and the slim bar beside it: before a take and in the review. */
+@Composable
+private fun StudioTransport(model: JamStudioViewModel, ui: JamStudioUi, tick: FrameTick, seek: JamSeekHandler?) {
+    val colors = MaterialTheme.colorScheme
+    val duration = ui.durationMs
+    // The clock changes once a second: the frame ticker invalidates this derivation, only a new second recomposes it.
+    val seconds by remember { derivedStateOf { tick.value; (model.reviewPositionMs() / 1000).toInt().coerceAtLeast(0) } }
+    val clock = "${JamTime.clock(seconds * 1000.0)} / ${JamTime.clock(duration)}"
+    val playLabel = stringResource(if (ui.playing) R.string.jam_pause else R.string.jam_play)
+    val play: @Composable () -> Unit = {
+        Box(
+            Modifier
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(lookTokens.accentFill)
+                .clickable { model.togglePlay() }
+                .clearAndSetSemantics { contentDescription = playLabel; role = Role.Button }
+                .testTag("jam.studio.play"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Crossfade(ui.playing, label = "review-play") { playing ->
+                Icon(if (playing) PqpIcons.Pause else PqpIcons.Play, contentDescription = null, tint = lookTokens.onAccentFill, modifier = Modifier.size(26.dp))
+            }
+        }
+    }
+    val time: @Composable () -> Unit = {
+        Text(
+            text = clock,
+            style = MaterialTheme.typography.titleSmall,
+            fontFamily = FontFamily.Monospace,
+            softWrap = false,
+            maxLines = 1,
+            modifier = Modifier.clearAndSetSemantics { }.testTag("jam.studio.clock"),
+        )
+    }
+    val bar: @Composable (Modifier) -> Unit = { m ->
+        JamSeekBar(
+            durationMs = duration,
+            fraction = { tick.value; JamScrub.fraction(model.reviewPositionMs(), duration) },
+            positionSeconds = seconds,
+            handler = seek,
+            modifier = m,
+        )
+    }
+    if (LocalDensity.current.fontScale >= 1.3f) {
+        // Large type: the bar goes under the clock instead of being squeezed beside it.
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                play()
+                time()
+            }
+            bar(Modifier)
+        }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+            play()
+            time()
+            bar(Modifier.weight(1f))
         }
     }
 }
@@ -990,6 +1167,8 @@ private fun RecordingBody(model: JamStudioViewModel, ui: JamStudioUi) {
     val duration = ui.durationMs
     // A take longer than the band keeps its lane on screen: the timeline stretches to hold it.
     fun scaleMs() = max(max(duration, 20_000.0), model.transportMs * 1.15)
+    // Over the phone's speaker the band always plays in full while a take is made, so there is nothing to mute.
+    val listening = if (model.bandMixAppliesWhileRecording() && ui.lanes.isNotEmpty()) studioListening(model, ui) else null
 
     Column(
         Modifier.fillMaxSize().padding(horizontal = Spacing.gutter, vertical = Spacing.md),
@@ -1068,7 +1247,8 @@ private fun RecordingBody(model: JamStudioViewModel, ui: JamStudioUi) {
                 tick.value
                 if (model.transportMs < 0) null else (model.transportMs / (if (duration > 0) duration else scaleMs())).toFloat()
             },
-            live = { LiveLane(model, ui, tint, ::scaleMs) },
+            listening = listening,
+            live = { LiveLane(model, ui, tint, ::scaleMs, spacer = listening != null) },
         )
     }
 }
@@ -1112,7 +1292,7 @@ private fun MicLevel(model: JamStudioViewModel, tick: FrameTick, tint: Color) {
 
 /** Your lane while it is being made: the loudest value of every 80 ms, growing from the left. */
 @Composable
-private fun LiveLane(model: JamStudioViewModel, ui: JamStudioUi, tint: Color, scaleMs: () -> Double) {
+private fun LiveLane(model: JamStudioViewModel, ui: JamStudioUi, tint: Color, scaleMs: () -> Double, spacer: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         Box(Modifier.size(36.dp).clip(CircleShape).background(tint), contentAlignment = Alignment.Center) {
@@ -1164,6 +1344,8 @@ private fun LiveLane(model: JamStudioViewModel, ui: JamStudioUi, tint: Color, sc
                 modifier = Modifier.align(Alignment.TopStart).padding(start = 8.dp, top = 2.dp),
             )
         }
+        // The other lanes have a speaker here: this one keeps the same width so the waveforms line up.
+        if (spacer) Spacer(Modifier.size(48.dp))
     }
 }
 
@@ -1173,10 +1355,9 @@ private fun LiveLane(model: JamStudioViewModel, ui: JamStudioUi, tint: Color, sc
 private fun ReviewBody(model: JamStudioViewModel, ui: JamStudioUi) {
     val colors = MaterialTheme.colorScheme
     val take = ui.take ?: return
-    val tick = rememberFrameTick(active = ui.playing)
+    val tick = rememberFrameTick(active = ui.playing || ui.scrubbing)
     val duration = ui.durationMs
-    // The clock changes once a second: the frame ticker invalidates this derivation, only a new second recomposes it.
-    val positionText by remember { derivedStateOf { tick.value; JamTime.clock(model.reviewPositionMs()) } }
+    val seek = studioSeek(model, tick, ui.canScrub)
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.gutter, vertical = Spacing.md),
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
@@ -1207,32 +1388,11 @@ private fun ReviewBody(model: JamStudioViewModel, ui: JamStudioUi) {
                 tick.value
                 if (duration > 0) (model.reviewPositionMs() / duration).toFloat() else null
             },
-            onSeek = { f -> model.seekReview(f * duration); tick.value += 1 },
+            seek = seek,
+            listening = studioListening(model, ui),
         )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
-            val playLabel = stringResource(if (ui.playing) R.string.jam_pause else R.string.jam_play)
-            Box(
-                Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(colors.primary)
-                    .clickable { model.togglePlay() }
-                    .clearAndSetSemantics { contentDescription = playLabel; role = Role.Button }
-                    .testTag("jam.studio.play"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Crossfade(ui.playing, label = "review-play") { playing ->
-                    Icon(if (playing) PqpIcons.Pause else PqpIcons.Play, contentDescription = null, tint = colors.onPrimary, modifier = Modifier.size(26.dp))
-                }
-            }
-            Text(
-                text = "$positionText / ${JamTime.clock(duration)}",
-                style = MaterialTheme.typography.titleSmall,
-                fontFamily = FontFamily.Monospace,
-                softWrap = false,
-                maxLines = 1,
-            )
-        }
+        StudioTransport(model, ui, tick, seek)
+        if (ui.listenHintVisible) ListenHint()
 
         NudgeCard(model, ui)
         if (take.correctionMs != 0.0 && !take.uncalibrated) {
@@ -1298,7 +1458,7 @@ private fun NudgeCard(model: JamStudioViewModel, ui: JamStudioUi) {
     }
 }
 
-/** A press steps once; holding it repeats and speeds up (10, 50, then 100 ms a step), because nobody taps thirty times. */
+/** A press steps once; holding it repeats and speeds up (10, 50, then 100 ms a step): the same button the adjust editor has. */
 @Composable
 private fun NudgeButton(
     label: String,
@@ -1307,52 +1467,15 @@ private fun NudgeButton(
     model: JamStudioViewModel,
     modifier: Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val haptics = LocalHapticFeedback.current
     val current by rememberUpdatedState(model)
-    Box(
-        modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.surfaceContainerHigh)
-            .semantics(mergeDescendants = true) {
-                contentDescription = label
-                role = Role.Button
-                // TalkBack and a keyboard step once; the hold-to-repeat is for a finger.
-                onClick(label) {
-                    current.nudge(sign * JamTakeEdit.stepFor(0))
-                    true
-                }
-            }
-            .pointerInput(sign) {
-                awaitEachGesture {
-                    awaitFirstDown()
-                    current.nudge(sign * JamTakeEdit.stepFor(0))
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    val started = System.nanoTime()
-                    var next = started + HOLD_DELAY_NS
-                    while (true) {
-                        val wait = max(1L, (next - System.nanoTime()) / 1_000_000L)
-                        // Nothing arrives while the finger is still: the wait ends by itself and the step repeats.
-                        val event = withTimeoutOrNull(wait) { awaitPointerEvent() }
-                        if (event != null && event.changes.none { it.pressed }) break
-                        val now = System.nanoTime()
-                        if (now >= next) {
-                            current.nudge(sign * JamTakeEdit.stepFor((now - started) / 1_000_000L))
-                            next = now + REPEAT_NS
-                        }
-                    }
-                }
-            }
-            .padding(horizontal = Spacing.sm),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (sign < 0) Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
-            if (sign > 0) Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-        }
-    }
+    HoldNudgeButton(
+        label = label,
+        icon = icon,
+        sign = sign,
+        onStep = { current.nudge(it) },
+        modifier = modifier,
+        container = MaterialTheme.colorScheme.surfaceContainerHigh,
+    )
 }
 
 // ------------------------------------------------------------------ posting, done, leaving

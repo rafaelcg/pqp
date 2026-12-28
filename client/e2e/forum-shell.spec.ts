@@ -69,7 +69,7 @@ const COPY = {
     guidelines: "Regras do fórum",
     slowMode: "Intervalo entre posts",
     requireTag: "Exigir pelo menos uma tag",
-    deleteTag: "Excluir tag",
+    deleteTag: "Apagar tag",
     newTag: "Nome da tag nova",
     add: "Adicionar",
     nameTaken: "Já tem uma tag com esse nome.",
@@ -513,7 +513,7 @@ test.describe("forum shell", () => {
 
     // Deleting a saved tag asks first.
     const firstRow = settings.locator("[data-forum-tag-row]").first();
-    await firstRow.getByRole("button", { name: /^(Delete|Excluir) / }).click();
+    await firstRow.getByRole("button", { name: /^(Delete|Apagar) / }).click();
     const confirm = owner.page.getByRole("dialog").filter({ hasText: COPY.deleteTag });
     await expect(confirm).toBeVisible();
     await shot(owner.page, "06-delete-confirm");

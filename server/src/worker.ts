@@ -19,6 +19,7 @@ import { closeApnsSessions } from "./services/apns.js";
 import { startColdJobs, type ColdJobs } from "./jobs.js";
 import { createWorkerHealthServer } from "./worker-health.js";
 import { closeBus, INSTANCE_ID, setBusTransport } from "./lib/bus.js";
+import { waitForTrustedDatabase } from "./lib/db-tls.js";
 import { startFeatureFlags } from "./lib/flags.js";
 import { startAppCatalogLoad } from "./apps/catalog.js";
 import {
@@ -126,6 +127,8 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
     void shutdown(signal);
   });
 }
+
+await waitForTrustedDatabase();
 
 // Before the jobs: the first tick of a job that publishes must find the
 // transport installed AND connected, not race it. See BUS_READY_TIMEOUT_MS.

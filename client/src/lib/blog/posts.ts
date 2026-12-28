@@ -343,7 +343,7 @@ export const POSTS: readonly BlogPost[] = [
     slug: "codigo-aberto-e-caca-bugs",
     date: "2026-08-20",
     title: {
-      "pt-BR": "Licenca aberta de verdade, e um lugar pra reclamar",
+      "pt-BR": "Licença aberta de verdade, e um lugar pra reclamar",
       en: "A real open licence, and somewhere to complain",
     },
     summary: {
@@ -356,7 +356,7 @@ export const POSTS: readonly BlogPost[] = [
     slug: "comunidades-perfis-e-o-seu-arroba",
     date: "2026-08-08",
     title: {
-      "pt-BR": "Comunidades, perfis e um @ que e seu",
+      "pt-BR": "Comunidades, perfis e um @ que é seu",
       en: "Communities, profiles, and an @ of your own",
     },
     summary: {

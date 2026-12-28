@@ -12,6 +12,7 @@
  *                                              "report this jam", or one part of it,
  *                                              optionally already as a copyright report
  *   ?jam=new                                   "let me start a jam"
+ *   ?jam=mine                                  "show me my songs" (the signed-in chip on the site)
  *
  * TWO CARRIERS. On the hosted site the public pages live on `jam.pqp.gg` and
  * the app on `pqp.gg`: two origins, so a `localStorage` stash written by the
@@ -48,6 +49,8 @@ export type JamReportReason = "copyright";
 
 export type JamIntent =
   | { kind: "new" }
+  /** "Tuas músicas": the songs the person started and the parts they sent (`components/jam/jam-mine-view.tsx`). */
+  | { kind: "mine" }
   | {
       kind: "song";
       songId: string;
@@ -80,6 +83,9 @@ export function jamIntentFromSearch(search: string): JamIntent | null {
   if (raw === "new") {
     return { kind: "new" };
   }
+  if (raw === "mine") {
+    return { kind: "mine" };
+  }
   if (!UUID.test(raw)) {
     return null;
   }
@@ -101,6 +107,9 @@ export function jamIntentFromSearch(search: string): JamIntent | null {
 export function jamIntentQuery(intent: JamIntent): string {
   if (intent.kind === "new") {
     return "jam=new";
+  }
+  if (intent.kind === "mine") {
+    return "jam=mine";
   }
   const params = new URLSearchParams({ jam: intent.songId });
   if (intent.record) {
@@ -144,6 +153,19 @@ export interface JamAttribution {
   utm_source?: string;
   utm_medium?: string;
   utm_campaign?: string;
+}
+
+/** The marker the public site's links to the app carry while `jam_site_inbox` is on: `site=jam`. */
+export const JAM_SITE_PARAM = "site";
+export const JAM_SITE_VALUE = "jam";
+
+/**
+ * Off until the site's config says `jam_site_inbox` is on (`setJamSiteMarker`, `jam-site/use-jam-data.ts`): with the
+ * flag off the links are exactly the links they always were, and nothing about where an account came from is carried.
+ */
+let siteMarkerOn = false;
+export function setJamSiteMarker(on: boolean): void {
+  siteMarkerOn = on;
 }
 
 /** What `ref` is when the public site was opened with none: "came from jam.pqp.gg". */
@@ -193,7 +215,27 @@ export function jamAttributionQuery(attribution: JamAttribution | null): string 
       params.set(key, value);
     }
   }
+  // Every link the site hands over says so, last: `ref` is a free label (a clip's `ref=clip-ana` is a
+  // jam door too), and this is what makes an account created from here recognisable afterwards
+  // (`users.jam_site_origin_at`, `lib/acquisition.ts`).
+  if (siteMarkerOn) {
+    params.set(JAM_SITE_PARAM, JAM_SITE_VALUE);
+  }
   return params.toString();
+}
+
+/**
+ * The closed site's button (`jam.pqp.gg` while `jam_public` is off, `docs/JAM_BETA.md`):
+ * the app URL that opens the beta popup once the account exists, carrying
+ * `intent=jam-beta` and the tag of the door (`handle-intent.ts` reads both). The
+ * tag is the one the site was opened with (a clip's `?ref=clip-teaser`), else
+ * `jam-teaser`, so the list row and the account both say which door found them.
+ */
+export const JAM_BETA_SITE_REF = "jam-teaser";
+
+export function jamBetaIntentHref(origin = "", attribution: JamAttribution | null = null): string {
+  const query = jamAttributionQuery({ ...attribution, ref: attribution?.ref ?? JAM_BETA_SITE_REF });
+  return `${origin}/app?intent=jam-beta&${query}`;
 }
 
 /** A link to somewhere on the main site (not a jam intent) that keeps the attribution. */
@@ -270,6 +312,9 @@ function encode(intent: JamIntent): string {
   if (intent.kind === "new") {
     return "new";
   }
+  if (intent.kind === "mine") {
+    return "mine";
+  }
   if (!intent.record) {
     if (intent.act === "like") return `${intent.songId}:like`;
     if (intent.act === "report") {
@@ -286,6 +331,9 @@ function encode(intent: JamIntent): string {
 function decode(value: string): JamIntent | null {
   if (value === "new") {
     return { kind: "new" };
+  }
+  if (value === "mine") {
+    return { kind: "mine" };
   }
   const [songId = "", flag, extra, extra2] = value.split(":");
   if (!UUID.test(songId)) {
@@ -393,6 +441,9 @@ export function rememberJamIntentFromLocation(
 export function jamReturnPath(intent: JamIntent): string {
   if (intent.kind === "new") {
     return "/jam?from=app&jam=new";
+  }
+  if (intent.kind === "mine") {
+    return "/jam";
   }
   const params = new URLSearchParams({ from: "app" });
   if (intent.record) {

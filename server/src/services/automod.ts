@@ -21,6 +21,7 @@ import {
 } from "../lib/bus.js";
 import { isEnabled } from "../lib/flags.js";
 import { logEvent } from "../lib/log.js";
+import { getChannelAudience } from "./servers.js";
 import { logAudit } from "./audit.js";
 import { getHydratedMessage, type HydratedMessage } from "./messages.js";
 import { issueTimeout, type IssuedTimeout } from "./sanctions.js";
@@ -864,6 +865,27 @@ function describeMinutes(minutes: number): string {
 }
 
 /**
+ * May everybody who reads the alert channel read the channel the message was
+ * for? An alert is a copy of that message, so when somebody could not have
+ * read the original, the alert says who and which rule and leaves the rest
+ * out. Unknown is no.
+ */
+async function everyReaderSees(
+  alertChannelId: string,
+  sourceChannelId: string,
+): Promise<boolean> {
+  const [readers, source] = await Promise.all([
+    getChannelAudience(alertChannelId),
+    getChannelAudience(sourceChannelId),
+  ]);
+  return (
+    readers !== null &&
+    source !== null &&
+    readers.userIds.every((userId) => source.has(userId))
+  );
+}
+
+/**
  * What a hit leaves behind: an audit row always; a timeout and an alert post
  * when the rule asks for them. Best-effort and after the refusal has already
  * been sent, so a failure here never turns into a message landing. The body
@@ -963,6 +985,7 @@ export async function recordAutomodHit(
         who?.username && who.discriminator
           ? `${who.username}#${who.discriminator}`
           : (who?.display_name ?? "um membro");
+      const open = await everyReaderSees(rule.alertChannelId, input.channelId);
       const now = new Date();
       const embed = {
         title: "O AutoMod bloqueou uma mensagem",
@@ -970,12 +993,19 @@ export async function recordAutomodHit(
         fields: [
           { name: "Regra", value: AUTOMOD_KIND_LABEL[verdict.kind], inline: true },
           { name: "Membro", value: tag, inline: true },
-          { name: "Canal", value: who?.name ? `#${who.name}` : input.channelId, inline: true },
-          { name: "Pegou", value: verdict.matched.slice(0, 1024), inline: true },
+          { name: "Canal", value: !open ? "canal privado" : who?.name ? `#${who.name}` : input.channelId, inline: true },
+          ...(open
+            ? [{ name: "Pegou", value: verdict.matched.slice(0, 1024), inline: true }]
+            : []),
           ...(effects.timeout
             ? [{ name: "Timeout", value: describeMinutes(rule.timeoutMinutes), inline: true }]
             : []),
-          { name: "Mensagem", value: input.body.slice(0, 1024) },
+          {
+            name: "Mensagem",
+            value: open
+              ? input.body.slice(0, 1024)
+              : "Escondida: veio de um canal que nem todo mundo aqui pode ver.",
+          },
         ],
         timestamp: now.toISOString(),
       };

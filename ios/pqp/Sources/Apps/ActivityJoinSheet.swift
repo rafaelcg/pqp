@@ -84,7 +84,7 @@ struct ActivityJoinSheet: View {
                     } label: {
                         ZStack {
                             Text(model.enterFailed ? "Try again" : "Join").opacity(model.entering ? 0 : 1)
-                            if model.entering { ProgressView().tint(Palette.inkDeep) }
+                            if model.entering { ProgressView().tint(Palette.onSignal) }
                         }
                     }
                     .buttonStyle(PrimaryButtonStyle(isEnabled: !model.entering))

@@ -16,19 +16,46 @@
  *  - The home is indexable only while the flag is on. Off, it is `noindex`.
  *  - The canonical address is always `https://jam.pqp.gg/...`, whichever mount
  *    served the page, so `/jam/m/<id>` on pqp.gg is not a second page.
- *  - The image is the cover when it is an absolute https URL (a square, so the
- *    card is `summary`), else the site's own 1200x630 card
- *    (`summary_large_image`). There is no generated card: it needs a Worker
- *    with a font and an SVG-to-PNG step (`docs/HANDLES.md`, "Not built"). A
- *    cover URL is a signed address that expires (`mediaExpiresAt`, an hour at
- *    most): an unfurler that copies the picture on its first fetch (WhatsApp, X,
- *    Slack) keeps it, one that re-fetches later may find it gone. That is the
- *    known gap (`docs/JAM_SITE.md`); a stable cover address is a server change.
+ *  - The image is the song's cover only when the API says it has a public one
+ *    (`coverUrl` is non-null: public song, cover passed the scanner), and then
+ *    it is OUR address for it, `<api>/api/public/jams/<id>/cover`, never the
+ *    signed URL the JSON carries for the page's own player. A signed URL
+ *    expires within the hour (`mediaExpiresAt`), so an unfurl that WhatsApp, X
+ *    or Discord cached and re-reads later would be broken; the route serves the
+ *    current object from our origin, cacheable, 404 for anything not public
+ *    (server `jam-public-routes.ts`, the Baú cover's pattern, PR 1260). The cover
+ *    is a square, so its card is `summary`, and its size is not known here so
+ *    none is stated (a wrong one is worse than none).
+ *  - Everything else (a song with no cover yet, which until the scanner runs is
+ *    every song; the home; a page that is not public) gets the jam site's own
+ *    1200x630 card, `client/public/images/og-jam.png` (pt-BR) and `og-jam-en.png`
+ *    (English, which Spanish readers get), drawn by
+ *    `client/scripts/og-image/jam-template.html`. It carries the true size,
+ *    type and an `alt`, and is `summary_large_image`. It names no song, so it
+ *    reveals nothing about a page that is not public.
+ *  - No signed URL may reach a tag. `renderJamHead` never reads `coverUrl` as an
+ *    address, only as "there is a cover", and a test fails on any `X-Amz` or
+ *    `sig=` in a head.
+ *
+ *  - THE PAGE'S LANGUAGE AND THE CARD'S ARE TWO THINGS. `pqp:locale` and
+ *    `<html lang>` carry the negotiated language, Spanish included: the client
+ *    trusts `pqp:locale` before `navigator.languages` (`fromServedDocument`), so
+ *    writing `en` for a Mexican browser, as this once did, rendered the whole
+ *    site in English. The card (title, description, picture, `og:locale`) has
+ *    no Spanish catalogue and stays English for those readers (`cardLocaleOf`).
+ *  - Text a person typed (title, artist, who played, who started it) is stripped of
+ *    bidi override, embedding and isolate controls before it reaches a tag. The
+ *    server strips them from new input (`cleanLine` in `@pqp/shared`), but a song
+ *    stored before PR 1710 may still hold a right-to-left override, and the edge
+ *    writes the head from what the API returns. A `<title>` cannot hold an
+ *    isolate in any way a tab or an unfurler honours, so it is stripped, not
+ *    isolated. The character list is `lib/bidi.ts`'s, not a copy of it.
  *
  * DELIBERATELY DEPENDENCY-FREE, like `community-meta.ts`: wrangler bundles the
- * middleware outside the pnpm workspace.
+ * middleware outside the pnpm workspace (`./bidi` has no imports either).
  */
 
+import { bidiClean } from "./bidi";
 import { escapeHtml, MANAGED_TAGS } from "./community-meta";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -88,11 +115,41 @@ export interface JamSongMeta {
   startedBy: { name: string; handle: string | null };
 }
 
-export interface JamMetaOptions {
-  locale: "pt-BR" | "en";
-  /** The address of the site's own card picture, absolute. */
-  fallbackImage: string;
+/** The languages the site speaks. The card's words come in two of them (`cardLocaleOf`). */
+export type JamLocale = "pt-BR" | "en" | "es";
+
+/**
+ * The language of the card's words and picture. They exist in Portuguese and
+ * English only, so a Spanish reader's unfurl is the English card while the PAGE
+ * (`pqp:locale`, `<html lang>`) is Spanish.
+ */
+export function cardLocaleOf(locale: JamLocale): "pt-BR" | "en" {
+  return locale === "pt-BR" ? "pt-BR" : "en";
 }
+
+export interface JamMetaOptions {
+  /** The page's language, which the client trusts over the browser's. The card's words follow `cardLocaleOf`. */
+  locale: JamLocale;
+  /** The origin the page was served from, for the site's own card pictures (`/images/og-jam*.png`). */
+  siteOrigin: string;
+  /** The API's origin, for a song's cover address. Null: no cover is offered, the card is. */
+  apiOrigin: string | null;
+}
+
+/** The size the jam card is drawn at (`client/scripts/og-image/jam-template.html`). */
+export const JAM_CARD_WIDTH = 1200;
+export const JAM_CARD_HEIGHT = 630;
+
+/** The jam card in a language: `og-jam.png` for Portuguese, `og-jam-en.png` for English. */
+export function jamCardImagePath(locale: "pt-BR" | "en"): string {
+  return locale === "pt-BR" ? "/images/og-jam.png" : "/images/og-jam-en.png";
+}
+
+/** What the card's picture says, for `og:image:alt`. Words, not a filename. */
+const CARD_ALT = {
+  "pt-BR": "pqp jam: um mosaico de instrumentos e a frase Toca junto.",
+  en: "pqp jam: a mosaic of instruments and the words Play along.",
+} as const;
 
 const NAMES: Record<"pt-BR" | "en", Record<string, string>> = {
   "pt-BR": { guitar: "guitarra", bass: "baixo", drums: "bateria", vocals: "voz", keys: "teclado", other: "outro instrumento" },
@@ -107,8 +164,27 @@ function list(items: string[], locale: "pt-BR" | "en"): string {
 
 const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
+/**
+ * The song as the head may say it: every piece of text a person typed with its
+ * bidi controls dropped. A name that was only controls ends up empty and falls
+ * out of the lists below like any other empty one.
+ */
+export function cleanJamSong(song: JamSongMeta): JamSongMeta {
+  return {
+    ...song,
+    title: bidiClean(song.title).trim(),
+    artist: song.artist === null ? null : bidiClean(song.artist).trim() || null,
+    parts: song.parts.map((part) => ({ ...part, person: { name: bidiClean(part.person.name) } })),
+    startedBy: {
+      name: bidiClean(song.startedBy.name),
+      handle: song.startedBy.handle === null ? null : bidiClean(song.startedBy.handle) || null,
+    },
+  };
+}
+
 /** The card's words for a song. No em dashes, `tu` in Portuguese. */
-export function jamSongCardText(song: JamSongMeta, locale: "pt-BR" | "en"): { title: string; description: string } {
+export function jamSongCardText(input: JamSongMeta, locale: "pt-BR" | "en"): { title: string; description: string } {
+  const song = cleanJamSong(input);
   const names = NAMES[locale];
   const people = [...new Set(song.parts.map((part) => part.person.name.trim()).filter(Boolean))];
   const needs = song.needs.map((instrument) => names[instrument] ?? names.other!);
@@ -116,7 +192,8 @@ export function jamSongCardText(song: JamSongMeta, locale: "pt-BR" | "en"): { ti
   const played =
     people.length > 0
       ? locale === "pt-BR"
-        ? `${list(people, locale)} tocaram.`
+        ? // "tocou" for one person, "tocaram" for more: the verb agrees with the list.
+          `${list(people, locale)} ${people.length === 1 ? "tocou" : "tocaram"}.`
         : `Played by ${list(people, locale)}.`
       : locale === "pt-BR"
         ? `Começada por ${by}.`
@@ -128,7 +205,7 @@ export function jamSongCardText(song: JamSongMeta, locale: "pt-BR" | "en"): { ti
         : ` Needs ${list(needs, locale)}: record your part.`
       : "";
   return {
-    title: clip(`${song.title} · pqp jam`, 90),
+    title: song.title === "" ? "pqp jam" : clip(`${song.title} · pqp jam`, 90),
     description: clip(`${played}${missing}`, 200),
   };
 }
@@ -144,21 +221,39 @@ const HOME_TEXT = {
   },
 } as const;
 
-function imageOf(coverUrl: string | null, fallback: string): { url: string; isCover: boolean } {
-  return coverUrl && coverUrl.startsWith("https://") ? { url: coverUrl, isCover: true } : { url: fallback, isCover: false };
+/** The stable address a song's cover is served from, or null when the page has no cover to offer. */
+export function jamCoverAddress(apiOrigin: string | null, songId: string): string | null {
+  return apiOrigin ? `${apiOrigin.replace(/\/+$/, "")}/api/public/jams/${songId}/cover` : null;
+}
+
+interface CardImage {
+  url: string;
+  alt: string;
+  /** Set for the site's own card, whose size and type are ours to state. */
+  card: boolean;
+}
+
+function cardImage(options: JamMetaOptions): CardImage {
+  const card = cardLocaleOf(options.locale);
+  return {
+    url: `${options.siteOrigin}${jamCardImagePath(card)}`,
+    alt: CARD_ALT[card],
+    card: true,
+  };
 }
 
 interface Card {
   title: string;
   description: string;
   url: string;
-  image: { url: string; isCover: boolean };
+  image: CardImage;
   noindex: boolean;
   jsonLd?: object;
 }
 
-function renderHead(card: Card, locale: "pt-BR" | "en"): string {
-  const e = escapeHtml;
+function renderHead(card: Card, locale: JamLocale): string {
+  // Last line of defence: whatever reaches a tag has no bidi control in it.
+  const e = (value: string) => escapeHtml(bidiClean(value));
   const lines = [
     `<title>${e(card.title)}</title>`,
     `<meta name="description" content="${e(card.description)}" />`,
@@ -172,11 +267,21 @@ function renderHead(card: Card, locale: "pt-BR" | "en"): string {
     ...(card.noindex ? [] : [`<meta property="og:url" content="${e(card.url)}" />`]),
     `<meta property="og:title" content="${e(card.title)}" />`,
     `<meta property="og:description" content="${e(card.description)}" />`,
+    `<meta property="og:locale" content="${cardLocaleOf(locale) === "pt-BR" ? "pt_BR" : "en_US"}" />`,
     `<meta property="og:image" content="${e(card.image.url)}" />`,
-    `<meta name="twitter:card" content="${card.image.isCover ? "summary" : "summary_large_image"}" />`,
+    ...(card.image.card
+      ? [
+          `<meta property="og:image:type" content="image/png" />`,
+          `<meta property="og:image:width" content="${JAM_CARD_WIDTH}" />`,
+          `<meta property="og:image:height" content="${JAM_CARD_HEIGHT}" />`,
+        ]
+      : []),
+    `<meta property="og:image:alt" content="${e(card.image.alt)}" />`,
+    `<meta name="twitter:card" content="${card.image.card ? "summary_large_image" : "summary"}" />`,
     `<meta name="twitter:title" content="${e(card.title)}" />`,
     `<meta name="twitter:description" content="${e(card.description)}" />`,
     `<meta name="twitter:image" content="${e(card.image.url)}" />`,
+    `<meta name="twitter:image:alt" content="${e(card.image.alt)}" />`,
   ];
   if (card.jsonLd) {
     // `</script>` inside a JSON string would close the block early.
@@ -190,13 +295,20 @@ export function renderJamHead(
   input: { target: JamTarget; song: JamSongMeta | null; enabled: boolean },
   options: JamMetaOptions,
 ): { head: string; noindex: boolean } {
-  const { target, song, enabled } = input;
-  const generic = HOME_TEXT[options.locale];
+  const { target, enabled } = input;
+  const song = input.song ? cleanJamSong(input.song) : null;
+  const cardLocale = cardLocaleOf(options.locale);
+  const generic = HOME_TEXT[cardLocale];
   const canonical =
     target.kind === "song" ? `https://jam.pqp.gg/m/${target.songId}` : "https://jam.pqp.gg/";
   if (target.kind === "song" && song && enabled) {
-    const text = jamSongCardText(song, options.locale);
-    const image = imageOf(song.coverUrl, options.fallbackImage);
+    const text = jamSongCardText(song, cardLocale);
+    // `coverUrl` says only THAT the song has a public cover. The address in the
+    // tag is ours and stable; the signed URL in it never leaves this function.
+    const cover = song.coverUrl ? jamCoverAddress(options.apiOrigin, target.songId) : null;
+    const image: CardImage = cover
+      ? { url: cover, alt: song.title, card: false }
+      : cardImage(options);
     const card: Card = {
       ...text,
       url: canonical,
@@ -219,7 +331,7 @@ export function renderJamHead(
     title: generic.title,
     description: generic.description,
     url: canonical,
-    image: { url: options.fallbackImage, isCover: false },
+    image: cardImage(options),
     noindex: !indexable,
   };
   return { head: renderHead(card, options.locale), noindex: !indexable };
@@ -235,7 +347,8 @@ export function injectJamHead(
     return { html, noindex: false };
   }
   const { head, noindex } = renderJamHead(input, options);
-  const stripped = html.replace(MANAGED_TAGS, "");
+  // The shell ships `lang="en"`; the document says the language it is written in.
+  const stripped = html.replace(MANAGED_TAGS, "").replace('<html lang="en">', `<html lang="${options.locale}">`);
   const insertAt = stripped.indexOf("<head>") + "<head>".length;
   return {
     html: stripped.slice(0, insertAt) + "\n    " + head + stripped.slice(insertAt),

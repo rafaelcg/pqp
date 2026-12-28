@@ -27,9 +27,12 @@ const { upsertUser } = await import("./users.js");
 const { createServer, createChannel } = await import("./servers.js");
 const { createMessage } = await import("./messages.js");
 const { createThreadForMessage } = await import("./threads.js");
-const { computeMemberPermissions, computeMemberPermissionsForChannels } = await import(
-  "./permissions.js"
-);
+const {
+  computeMemberPermissions,
+  computeMemberPermissionsForChannels,
+  getPermissionsSnapshot,
+  readPermissionsVersion,
+} = await import("./permissions.js");
 
 describeDb("computeMemberPermissionsForChannels", () => {
   beforeAll(async () => {
@@ -123,6 +126,42 @@ describeDb("computeMemberPermissionsForChannels", () => {
       for (const ref of refs) {
         const single = await computeMemberPermissions(server.id, person.id, ref.id);
         expect(bulk.get(ref.id), `${person.id} in ${ref.id}`).toBe(single);
+      }
+    }
+
+    // `GET /api/servers/:id/permissions` is the same answer, serialised, and its
+    // cost must not depend on how many channels there are: one connection at a
+    // time, four checkouts. It was one connection per channel, all at once.
+    const version = await readPermissionsVersion(server.id);
+    for (const person of [owner, admin, plain, vip, denied, stranger]) {
+      let held = 0;
+      let peak = 0;
+      let checkouts = 0;
+      const onAcquire = () => {
+        checkouts += 1;
+        held += 1;
+        peak = Math.max(peak, held);
+      };
+      const onRelease = () => {
+        held -= 1;
+      };
+      pool.on("acquire", onAcquire);
+      pool.on("release", onRelease);
+      const snapshot = await getPermissionsSnapshot(server.id, person.id, refs);
+      pool.off("acquire", onAcquire);
+      pool.off("release", onRelease);
+      expect(peak).toBe(1);
+      expect(checkouts).toBeLessThanOrEqual(4);
+
+      expect(snapshot.version).toBe(version);
+      expect(snapshot.server).toBe(
+        serializePermissions(await computeMemberPermissions(server.id, person.id)),
+      );
+      expect(Object.keys(snapshot.channels)).toHaveLength(refs.length);
+      for (const ref of refs) {
+        expect(snapshot.channels[ref.id], `${person.id} in ${ref.id}`).toBe(
+          serializePermissions(await computeMemberPermissions(server.id, person.id, ref.id)),
+        );
       }
     }
 

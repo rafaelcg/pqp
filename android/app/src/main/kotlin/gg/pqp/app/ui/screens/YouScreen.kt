@@ -169,6 +169,9 @@ fun YouScreen(
             StatusRow(session)
 
             Spacer(Modifier.height(Spacing.lg))
+            (androidx.compose.ui.platform.LocalContext.current.applicationContext as? gg.pqp.app.PqpApplication)?.let { app ->
+                gg.pqp.app.look.AppearanceSection(session, app.look)
+            }
             PushSettingsSection(
                 Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.md),
             )

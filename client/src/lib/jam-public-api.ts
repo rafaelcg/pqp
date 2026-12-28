@@ -1,12 +1,16 @@
 import {
   JAM_PUBLIC_ERRORS,
   type CreatePublicJamRequest,
+  type JamPublicChannelOffer,
   type JamPublicConsent,
   type JamPublicConsentsResponse,
   type JamPublicInboxResponse,
   type JamPublicLikeResponse,
   type JamPublicMeConfig,
+  type JamPublicMineResponse,
+  type JamPublicMyPartsResponse,
   type JamPublicReportResponse,
+  type JamTakeNoticesResponse,
   type JamPublicSongCreated,
   type JamPublicSongForViewer,
   type JamPublicationResponse,
@@ -32,6 +36,10 @@ function json(method: string, body?: unknown): RequestInit {
 
 /** The signed-in account's view of the flag, and what it may do. */
 export const fetchJamPublicMe = () => apiFetch<JamPublicMeConfig>("/api/jam-public/config");
+
+/** Does the start sheet of a channel song draw "Aparecer no jam.pqp.gg" in this channel, and does it start on (the server's rule). */
+export const fetchJamPublicChannelOffer = (channelId: string) =>
+  apiFetch<JamPublicChannelOffer>(`/api/jam-public/channel-offer?channelId=${encodeURIComponent(channelId)}`);
 
 export function publicJamListPath(query: PublicJamListQuery = {}): string {
   const params = new URLSearchParams();
@@ -75,13 +83,35 @@ export const fetchJamPublicConsents = () =>
 
 export const fetchJamPublicInbox = () => apiFetch<JamPublicInboxResponse>("/api/jam-public/inbox");
 
+/** "Tuas músicas", first half: the public songs I started, newest first. */
+export const fetchJamPublicMine = () => apiFetch<JamPublicMineResponse>("/api/jam-public/mine");
+
+/** "Tuas músicas", second half: the parts I sent to other people's songs, and how each was answered. */
+export const fetchJamPublicMyParts = () => apiFetch<JamPublicMyPartsResponse>("/api/jam-public/my-parts");
+
+/** The open take notices: parts waiting for this account's answer, and the starter's answers to its own. */
+export const fetchJamTakeNotices = () => apiFetch<JamTakeNoticesResponse>("/api/jam-public/notices");
+
+export const ackJamTakeNotice = (id: string) =>
+  apiFetch<{ ok: true }>("/api/jam-public/notices/ack", json("POST", { id }));
+
 export const fetchJamPublication = (songId: string) =>
   apiFetch<JamPublicationResponse>(`/api/jam-songs/${songId}/public`);
 
-export const publishJamSong = (songId: string, showOrigin?: boolean) =>
+export const publishJamSong = (
+  songId: string,
+  showOrigin?: boolean,
+  options: { fromStart?: boolean; consent?: "yes" | "audio_only" } = {},
+) =>
   apiFetch<JamPublicationResponse>(
     `/api/jam-songs/${songId}/public`,
-    json("PUT", showOrigin === undefined ? {} : { showOrigin }),
+    json("PUT", {
+      ...(showOrigin === undefined ? {} : { showOrigin }),
+      // The start sheet's switch: the server also refuses a channel @everyone cannot view.
+      ...(options.fromStart ? { fromStart: true } : {}),
+      // The starter's picture choice, stored in the same transaction as the publication.
+      ...(options.consent ? { consent: options.consent } : {}),
+    }),
   );
 
 export const setJamShowOrigin = (songId: string, showOrigin: boolean) =>
@@ -107,6 +137,7 @@ export type JamPublicErrorKind =
   | "removed"
   | "rateLimited"
   | "notStarter"
+  | "privateChannel"
   | "network"
   | "gone"
   | "other";
@@ -124,6 +155,8 @@ export function jamPublicErrorKind(error: unknown): JamPublicErrorKind {
         return "rateLimited";
       case JAM_PUBLIC_ERRORS.notStarter:
         return "notStarter";
+      case JAM_PUBLIC_ERRORS.privateChannel:
+        return "privateChannel";
       default:
         break;
     }

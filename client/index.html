@@ -22,7 +22,7 @@
     <meta property="og:image" content="https://pqp.gg/images/og-image.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="pqp: Voz. Texto. Watch party. Um palco de watch party ao vivo e uma call de voz, em código aberto." />
+    <meta property="og:image:alt" content="pqp: Voz. Texto. Tela. Uma call com a tela compartilhada no palco, em código aberto." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="pqp: voice, screen share and chat, open source" />
     <meta
@@ -30,7 +30,7 @@
       content="Voice, screen share and chat in the browser. Free, open source, and a watch party of 100+ people already ran on it. Make a community, send the link."
     />
     <meta name="twitter:image" content="https://pqp.gg/images/og-image.jpg" />
-    <meta name="twitter:image:alt" content="pqp: Voz. Texto. Watch party. Um palco de watch party ao vivo e uma call de voz, em código aberto." />
+    <meta name="twitter:image:alt" content="pqp: Voz. Texto. Tela. Uma call com a tela compartilhada no palco, em código aberto." />
     <!-- Matches the manifest's background/theme so the standalone splash and
          the status bar do not flash a different colour on launch. -->
     <meta name="theme-color" content="#090e12" />
@@ -94,6 +94,7 @@
           storedAppearance === "guild" || storedAppearance === "accord"
             ? "harmony"
             : [
+                  "pqp",
                   "harmony",
                   "hearth",
                   "night",
@@ -164,6 +165,33 @@
         }
       } catch {
         // Storage or matchMedia blocked, the stylesheet defaults to dark.
+      }
+    </script>
+    <!--
+      The redesign toggle (client/src/lib/redesign.ts), before the first paint
+      for the same reason as the theme above. `?redesign=1|0` wins, then the
+      look: "pqp" always has the redesign (the script above has already set
+      it), and nothing stored can part the two. Then the runtime flag, in /app only:
+      the API answers too late for a first paint, so this is its last answer on
+      this device (`pqp-redesign-flag`), unless the person turned it off here.
+    -->
+    <script>
+      try {
+        const param = new URLSearchParams(location.search).get("redesign");
+        const on =
+          param === "1" || param === "on"
+            ? true
+            : param === "0" || param === "off"
+              ? false
+              : document.documentElement.dataset.appearance === "pqp" ||
+                (/^\/app(\/|$)/.test(location.pathname) &&
+                  localStorage.getItem("pqp-redesign-flag") === "1" &&
+                  localStorage.getItem("pqp-redesign") !== "off");
+        if (on) {
+          document.documentElement.dataset.redesign = "";
+        }
+      } catch {
+        // Storage blocked: the app applies it after boot.
       }
     </script>
     <!--

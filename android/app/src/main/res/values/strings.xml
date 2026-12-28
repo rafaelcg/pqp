@@ -348,6 +348,7 @@
     <string name="voice_participants">%1$d in this call</string>
     <string name="voice_peer_unreachable">Cannot reach everyone in this call</string>
     <string name="voice_notification_sharing">Sharing your screen</string>
+    <string name="voice_notification_mic_paused">Microphone paused until you open the app</string>
     <string name="voice_share_screen">Share screen</string>
     <string name="voice_stop_sharing">Stop sharing</string>
     <string name="voice_share_hint_audio">With the game\'s sound</string>
@@ -362,8 +363,11 @@
     <string name="voice_camera_of">%1$s\'s camera</string>
     <string name="voice_camera_someone">Someone</string>
     <string name="voice_camera_close">Close</string>
-    <string name="voice_speaker_on">Speaker</string>
-    <string name="voice_speaker_off">Earpiece</string>
+    <!-- The call bar's route button: where the call's sound is right now. -->
+    <string name="voice_route_speaker">Speaker</string>
+    <string name="voice_route_earpiece">Earpiece</string>
+    <string name="voice_route_wired">Wired headset</string>
+    <string name="voice_route_bluetooth">Bluetooth headset</string>
     <string name="voice_server_muted_you">A moderator muted you</string>
     <string name="voice_open_settings">App settings</string>
     <string name="voice_server_muted_peer">%1$s was muted by a moderator</string>
@@ -403,6 +407,11 @@
     <string name="you_title">You</string>
     <string name="you_backend">Server</string>
     <string name="you_version">Version</string>
+    <string name="appearance_title">Appearance</string>
+    <string name="appearance_classic">Classic</string>
+    <string name="appearance_pqp">pqp (new)</string>
+    <string name="appearance_hint">Changes pqp on all your devices.</string>
+    <string name="appearance_failed">Couldn\'t save. Try again.</string>
     <string name="you_voice_title">Voice</string>
     <string name="you_blocked_users">Blocked users</string>
 
@@ -448,6 +457,7 @@
 
     <!-- Conversations -->
     <string name="dms_title">Messages</string>
+    <string name="dms_missed_call">📞 Missed call</string>
     <string name="dms_empty">No conversations yet. Start one and it shows up here.</string>
     <string name="dms_new">New message</string>
     <string name="dms_no_messages">No messages yet</string>
@@ -1784,6 +1794,11 @@
     <string name="jam_rec_ms_earlier">%d ms earlier</string>
     <string name="jam_rec_ms_later">%d ms later</string>
     <string name="jam_rec_hold_hint">Hold the button to go faster.</string>
+    <string name="jam_seek_label">Position in the song</string>
+    <string name="jam_listen_hint">Only you hear this. It does not change the song. Press and hold the speaker to hear one track alone.</string>
+    <string name="jam_hear_only">Hear only %s</string>
+    <string name="jam_hear_all">Hear everyone again</string>
+    <string name="jam_rec_starts_at_zero">Recording always starts from the beginning of the song.</string>
     <string name="jam_rec_nudge_reset">Back to automatic</string>
     <string name="jam_rec_nudge_keep">Use this for my next recordings</string>
     <string name="jam_rec_silent_title">This recording has no sound</string>
@@ -1821,6 +1836,67 @@
     <string name="jam_rec_leave_keep">Keep for later</string>
     <string name="jam_rec_leave_stay">Stay</string>
     <string name="jam_rec_discard">Discard</string>
+
+    <!-- Edit a song and adjust a take -->
+    <string name="jam_edit_open">Edit song</string>
+    <string name="jam_edit_title">Edit song</string>
+    <string name="jam_edit_save">Save</string>
+    <string name="jam_edit_saving">Saving</string>
+    <string name="jam_edit_preview_label">How it shows in the list</string>
+    <string name="jam_edit_artist">Artist</string>
+    <string name="jam_edit_artist_placeholder">Leave empty if it is yours</string>
+    <string name="jam_edit_add_photo">Add a photo</string>
+    <string name="jam_edit_change_photo">Change photo</string>
+    <string name="jam_edit_remove_photo">Remove photo</string>
+    <string name="jam_edit_sending">Sending the photo</string>
+    <string name="jam_edit_ready">Photo ready</string>
+    <string name="jam_edit_ready_hint">It only counts once you save.</string>
+    <string name="jam_edit_removed_hint">It only goes away once you save.</string>
+    <string name="jam_edit_photo_failed">The photo did not go up. Pick it again.</string>
+    <string name="jam_edit_photo_unreadable">This phone cannot open that image. Try another one.</string>
+    <string name="jam_edit_photo_type">Pick a JPG, PNG or WebP image.</string>
+    <string name="jam_edit_photo_small">That photo is too small (%1$d x %2$d). Pick one at least %3$d px on each side.</string>
+    <string name="jam_edit_photo_too_large">That photo came out too large to send (the limit is 4 MB). Pick another one.</string>
+    <string name="jam_edit_denied">You cannot edit this song.</string>
+    <string name="jam_edit_discard_title">Discard your changes?</string>
+    <string name="jam_edit_discard_body">You changed this song and have not saved.</string>
+    <string name="jam_edit_keep_editing">Keep editing</string>
+    <string name="jam_edit_discard">Discard</string>
+    <string name="jam_edit_title_invisible">That name has nothing to read. Use letters or numbers.</string>
+    <string name="jam_edit_artist_invisible">That artist has nothing to read. Use letters or numbers, or leave it empty.</string>
+    <string name="jam_edit_title_max">The name can be %d characters at most.</string>
+    <string name="jam_err_off">Recording is paused on this server.</string>
+    <string name="jam_err_storage_off">This server cannot store recordings yet.</string>
+    <string name="jam_err_rate_limited">Easy, that is a lot at once. Try again in a moment.</string>
+    <string name="jam_err_network">No connection. Check your internet and try again.</string>
+    <string name="jam_err_gone">That song is gone.</string>
+    <string name="jam_err_invalid">Some of the text has nothing to read: the song\'s name or the artist. Go back and fix it.</string>
+    <string name="jam_err_other">That did not work. Try again.</string>
+    <string name="jam_adjust_denied">Only whoever recorded a take can adjust it.</string>
+    <string name="jam_adjust_invalid">Those cuts do not fit the recording. Move them and try again.</string>
+    <string name="jam_adjust_open">Adjust my recording</string>
+    <string name="jam_adjust_title">Adjusting your %1$s recording</string>
+    <string name="jam_adjust_note">Nothing changes for everyone until you press Save.</string>
+    <string name="jam_adjust_save">Save</string>
+    <string name="jam_adjust_back">Back to saved</string>
+    <string name="jam_adjust_busy">Saving</string>
+    <string name="jam_adjust_discard_body">You changed this recording and have not saved.</string>
+    <string name="jam_adjust_reset_note">The saved numbers moved, so your changes started again from them.</string>
+    <string name="jam_clip_hint">Drag the ends to trim. Drag the middle to move it.</string>
+    <string name="jam_clip_zoom">How much to show</string>
+    <string name="jam_clip_zoom_whole">Whole song</string>
+    <string name="jam_clip_zoom_close">Just the start</string>
+    <string name="jam_clip_song_start">start</string>
+    <string name="jam_clip_band">the band</string>
+    <string name="jam_clip_your_take">your recording</string>
+    <string name="jam_clip_move">Move the recording in time</string>
+    <string name="jam_clip_cut_start">Cut the start</string>
+    <string name="jam_clip_cut_end">Cut the end</string>
+    <string name="jam_clip_cut_value">%s s cut</string>
+    <string name="jam_clip_everybody">Everybody hears it like this</string>
+    <string name="jam_clip_volume">Recording volume</string>
+    <string name="jam_clip_volume_normal">normal</string>
+    <string name="jam_clip_saved_volume">volume %s</string>
 
     <!-- Activities: what happens inside a channel (docs/APPS.md). Product word is "activity", the platform says "app". -->
     <string name="activities_title">Activities</string>
@@ -1942,4 +2018,98 @@
     <string name="activities_ended_channel_gone">The channel was deleted.</string>
     <string name="activities_ended_disabled">pqp turned this activity off. Your conversation is still here.</string>
     <string name="activities_ended_plain">It ended.</string>
+
+    <!-- Jam: parts that wait for the starter's answer, and the sender's "your part is in". The web's words
+         (jam.public.card.*, jam.public.requests.*, jam.public.answered.*). -->
+    <plurals name="jam_notice_take">
+        <item quantity="one">A %1$s part arrived in \"%2$s\".</item>
+        <item quantity="other">%3$d parts are waiting for your answer in \"%2$s\" (%1$s).</item>
+    </plurals>
+    <plurals name="jam_notice_accepted">
+        <item quantity="one">Your %1$s part is in \"%2$s\".</item>
+        <item quantity="other">%3$d of your parts are in \"%2$s\".</item>
+    </plurals>
+    <plurals name="jam_notice_refused">
+        <item quantity="one">Your %1$s part in \"%2$s\" did not make it in.</item>
+        <item quantity="other">%3$d of your parts in \"%2$s\" did not make it in.</item>
+    </plurals>
+    <string name="jam_notice_other_instrument">another instrument</string>
+    <string name="jam_notice_reply">See and answer</string>
+    <string name="jam_notice_open">Open the song</string>
+    <string name="jam_notice_close">Close</string>
+    <plurals name="jam_notice_more">
+        <item quantity="one">%d more after this one.</item>
+        <item quantity="other">%d more after this one.</item>
+    </plurals>
+    <string name="jam_notice_toast_take">A new part arrived in \"%1$s\".</string>
+    <string name="jam_notice_toast_admitted">A new part joined \"%1$s\" on its own.</string>
+    <string name="jam_notice_toast_see">See</string>
+    <string name="jam_open_gone">This song no longer exists, or it is not from this jam.</string>
+    <string name="jam_open_failed">Could not open this song.</string>
+
+    <plurals name="jam_requests_banner">
+        <item quantity="one">%d part waiting for your answer</item>
+        <item quantity="other">%d parts waiting for your answer</item>
+    </plurals>
+    <plurals name="jam_requests_count">
+        <item quantity="one">%d waiting</item>
+        <item quantity="other">%d waiting</item>
+    </plurals>
+    <string name="jam_requests_hint">People outside sent these parts. They only join the mix when you accept.</string>
+    <string name="jam_requests_hint_auto">People outside sent these parts. They join the mix on their own once the platform\'s review is done, or you can accept now.</string>
+    <string name="jam_requests_listen">Listen with the band</string>
+    <string name="jam_requests_stop">Stop</string>
+    <string name="jam_requests_accept">Accept</string>
+    <string name="jam_requests_decline">Decline</string>
+    <string name="jam_requests_decline_title">Decline %2$s\'s %1$s part?</string>
+    <string name="jam_requests_decline_body">The recording is deleted. It never joined the song.</string>
+    <string name="jam_requests_failed_accept">Could not accept this part. It is still waiting for you.</string>
+    <string name="jam_requests_failed_decline">Could not decline this part. It is still waiting for you.</string>
+    <string name="jam_requests_failed_undo">Could not take it back out. It is still in the song.</string>
+    <string name="jam_answer_accepted">%1$s: the %2$s part is in the song. It already shows for anyone who opens it, on the site and in the app.</string>
+    <string name="jam_answer_undo">Undo</string>
+    <string name="jam_answer_undone">Back in the queue. %1$s\'s %2$s part is still waiting for your answer.</string>
+    <string name="jam_answer_refused">Part declined. %1$s\'s %2$s part stays out of the song, and %1$s is told.</string>
+    <string name="jam_answer_close">Close</string>
+    <string name="jam_answer_anonymous">Someone</string>
+
+    <plurals name="jam_waiting_strip">
+        <item quantity="one">%d part is waiting for your answer.</item>
+        <item quantity="other">%d parts are waiting for your answer.</item>
+    </plurals>
+    <string name="jam_waiting_see">See</string>
+    <string name="jam_inbox_title">Outside requests</string>
+    <string name="jam_inbox_hint">Recordings from people outside who want to join your public songs. Open the song to hear them with the band and decide.</string>
+    <string name="jam_inbox_open">Listen</string>
+
+    <!-- Jam: what a shared song says (the web's jam.invite.text.*), always with the song's public link. -->
+    <plurals name="jam_share_needs">
+        <item quantity="one">%1$s: it needs %2$s. Record your part:</item>
+        <item quantity="other">%1$s: it needs %2$s. Record your part:</item>
+    </plurals>
+    <string name="jam_share_open">%1$s: a jam open to anyone. Come record a part:</string>
+    <string name="jam_share_listen">%1$s: give this jam a listen:</string>
+    <plurals name="jam_share_sent_needs">
+        <item quantity="one">%1$s: I sent my %3$s part, it joins once whoever started the jam accepts it. It still needs %2$s. Record yours:</item>
+        <item quantity="other">%1$s: I sent my %3$s part, it joins once whoever started the jam accepts it. It still needs %2$s. Record yours:</item>
+    </plurals>
+    <string name="jam_share_sent_open">%1$s: I sent my %2$s part, it joins once whoever started the jam accepts it. A jam open to anyone, come record yours:</string>
+    <string name="jam_share_sent_listen">%1$s: I sent my %2$s part, it joins once whoever started the jam accepts it. Give the jam a listen:</string>
+
+    <!-- Spoken labels of the waiting-part buttons: the instrument and the sender, so three parts are not three identical buttons. -->
+    <string name="jam_requests_listen_for">Listen with the band to %2$s\'s %1$s part</string>
+    <string name="jam_requests_stop_for">Stop listening to %2$s\'s %1$s part</string>
+    <string name="jam_requests_accept_for">Accept %2$s\'s %1$s part</string>
+    <string name="jam_requests_decline_for">Decline %2$s\'s %1$s part</string>
+
+    <!-- Jam: searching a wall (title and artist, accent-blind, from two letters), the same on both phones. -->
+    <string name="jam_search_label">Search songs</string>
+    <string name="jam_search_hint">Name or artist</string>
+    <string name="jam_search_clear">Clear search</string>
+    <string name="jam_search_min">Type at least 2 letters.</string>
+    <string name="jam_search_searching">Searching</string>
+    <string name="jam_search_empty">No song matches \"%1$s\". Check the spelling or clear the search.</string>
+    <string name="jam_search_failed">The search did not go through, so this says nothing about whether the song exists. Check your connection and try again.</string>
+    <string name="jam_requests_preparing">Preparing</string>
+    <string name="jam_requests_preparing_for">Preparing %2$s\'s %1$s part, tap to cancel</string>
 </resources>

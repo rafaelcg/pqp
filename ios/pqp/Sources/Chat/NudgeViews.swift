@@ -33,7 +33,7 @@ struct NudgeLine: View {
                 .foregroundStyle(Palette.paperSubtle)
                 .lineLimit(1)
             Text(message.createdAt, format: .dateTime.hour().minute())
-                .font(.system(size: 11))
+                .font(Typography.text(11))
                 .monospacedDigit()
                 .foregroundStyle(Palette.paperMuted)
         }

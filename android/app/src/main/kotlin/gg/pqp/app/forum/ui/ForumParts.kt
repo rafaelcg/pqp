@@ -42,6 +42,7 @@ import gg.pqp.app.ui.theme.LocalIsDark
 import gg.pqp.app.ui.theme.Palette
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 
 /*
  * The small pieces every forum surface shares: the status badges, the tag
@@ -76,7 +77,7 @@ enum class BadgeKind { New, Resolved, Locked, Pinned, Feed }
 fun ForumBadge(kind: BadgeKind, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val (fill, ink, label) = when (kind) {
-        BadgeKind.New -> Triple(colors.primary, colors.onPrimary, R.string.forum_badge_new)
+        BadgeKind.New -> Triple(lookTokens.accentFill, lookTokens.onAccentFill, R.string.forum_badge_new)
         BadgeKind.Resolved -> Triple(ForumColors.successSoft(), ForumColors.success(), R.string.forum_badge_resolved)
         BadgeKind.Locked -> Triple(colors.surfaceContainerHigh, colors.onSurfaceVariant, R.string.forum_badge_locked)
         BadgeKind.Pinned -> Triple(ForumColors.accentSoft(), ForumColors.onAccentSoft(), R.string.forum_badge_pinned)

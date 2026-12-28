@@ -13,11 +13,11 @@ import type { LegalDocument } from "./document";
 export const cookiesPtBr: LegalDocument = {
   locale: "pt-BR",
   path: "/cookies",
-  title: "Aviso de cookies — pqp",
+  title: "Aviso de cookies · pqp",
   description:
     "Exatamente quais cookies, chaves de armazenamento local e caches o pqp.gg coloca no seu dispositivo, e quais terceiros o seu navegador contata.",
   heading: "Aviso de cookies",
-  updated: "29 de setembro de 2026",
+  updated: "24 de dezembro de 2026",
   sections: [
     {
       id: "intro",
@@ -106,7 +106,7 @@ export const cookiesPtBr: LegalDocument = {
     },
     {
       id: "local-storage",
-      sourceRev: "a7ebc3fb",
+      sourceRev: "c951059f",
       heading: "Armazenamento local",
       body: (
         <>
@@ -125,7 +125,7 @@ export const cookiesPtBr: LegalDocument = {
               <code>pqp-theme</code>: claro, escuro ou seguir o sistema.
             </li>
             <li>
-              <code>pqp-appearance</code>: Clássico, Harmonia, Lareira, Noite,
+              <code>pqp-appearance</code>: pqp (clássico), pqp (novo), Harmonia, Lareira, Noite,
               Halloween ou Natal. O visual escolhido, separado do claro e do
               escuro.
             </li>
@@ -467,7 +467,7 @@ export const cookiesPtBr: LegalDocument = {
     },
     {
       id: "third-parties",
-      sourceRev: "1dae8f42",
+      sourceRev: "00fc05b9",
       heading: "Terceiros que o seu navegador contata",
       body: (
         <>
@@ -481,12 +481,6 @@ export const cookiesPtBr: LegalDocument = {
             <li>
               <strong>Clerk</strong> — login e as fotos de perfil servidas de{" "}
               <code>img.clerk.com</code>.
-            </li>
-            <li>
-              <strong>Google Fonts</strong> — as fontes do site carregam de{" "}
-              <code>fonts.googleapis.com</code> e{" "}
-              <code>fonts.gstatic.com</code> em toda página, inclusive nestas
-              páginas legais.
             </li>
             <li>
               <strong>KLIPY, GIPHY e Tenor</strong> — quando um GIF aparece em

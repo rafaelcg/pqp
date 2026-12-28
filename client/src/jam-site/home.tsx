@@ -4,16 +4,19 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { jt } from "@/lib/i18n/jam-site";
 import { detectLocale } from "@/lib/locale";
 import { SongArt, SongCover } from "./art";
+import { pickFeatured, pickWantingParts } from "./featured";
+import { HowItWorks } from "./how-it-works";
+import { InboxLineCard } from "./inbox-ui";
 import { useAsk } from "./auth-sheet";
 import { useHead } from "./head";
 import { INSTRUMENT_LOOK, INSTRUMENTS, asInstrument, inkMix, type Instrument } from "./instruments";
-import { unlockAudioInGesture, warmJamEngine } from "./player";
-import { Link, navigateTo, useJamRoute } from "./router";
+import { warmJamEngine } from "./player";
+import { Link, useJamRoute } from "./router";
 import { jamPath } from "./route";
 import { CONTAINER, FromAppNotice } from "./shell";
 import { Badge } from "./tiles";
 import { button, focusRing, Skeleton } from "./ui";
-import { pickFeatured, useFeatured, useJamList, type JamTab } from "./use-jam-data";
+import { FEATURED_WINDOW, featuredOptions, useFeatured, useJamList, type JamTab } from "./use-jam-data";
 import { cn, compactCount, instrumentName, listOf, personLabel } from "./util";
 
 const TABS: readonly JamTab[] = ["top", "needs", "new", "done"];
@@ -44,7 +47,7 @@ function Meta({ song, className, stacked = false }: { song: PublicJamSong; class
         <>
           {/* on a card the likes may wrap under the plays in a narrow language, so no separator dangles */}
           {!stacked && <span aria-hidden="true">·</span>}
-          <span className="inline-flex items-center gap-1" aria-label={jt("card.likes", { count: song.likes })}>
+          <span className="inline-flex items-center gap-1" role="img" aria-label={jt("card.likes", { count: song.likes })}>
             <Heart className="h-3 w-3" aria-hidden />
             {song.likes}
           </span>
@@ -70,32 +73,34 @@ function Meta({ song, className, stacked = false }: { song: PublicJamSong; class
   );
 }
 
-/** Opens the song and starts it: the audio is unlocked inside this very click. */
+/**
+ * Opens the song. It does NOT start it: opening a song never makes a sound, and sound starts only on that
+ * song's own play button on its own page (and a play is counted only then). The home does not play in place
+ * (the song page is where the band, the parts and the controls are), so the button SAYS where it goes: the
+ * hero's is a pill with words, a card's round one has a tooltip (round 1 m5, partly open in round 3).
+ * It used to carry a "start it" wish in `history.state` after an unlocked click, which worked only once
+ * somebody had pressed play on another song in the same tab (launch screenshots, problem 1).
+ */
 function PlayButton({ song, size, label }: { song: PublicJamSong; size: "card" | "hero"; label: string }) {
   const path = useSongPath()(song);
   return (
     <Link
       href={path}
       aria-label={label}
+      title={size === "card" ? jt("home.playOpens") : undefined}
       data-jam-play={song.id}
       onPointerEnter={() => void warmJamEngine()}
       onFocus={() => void warmJamEngine()}
-      onClick={(event) => {
-        // Only ask the song page to start when the audio could be unlocked in THIS click.
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        const unlocked = unlockAudioInGesture();
-        navigateTo(path, { state: unlocked ? { autoplay: true } : null });
-      }}
       className={cn(
-        "relative z-10 grid shrink-0 place-items-center rounded-full transition-[transform,background-color] duration-[var(--duration-fast)] motion-reduce:transition-none",
+        "relative z-10 shrink-0 rounded-full transition-[transform,background-color] duration-[var(--duration-fast)] motion-reduce:transition-none",
         focusRing,
         size === "hero"
-          ? "h-16 w-16 bg-accent text-on-accent hover:scale-105 motion-reduce:hover:scale-100"
-          : "h-10 w-10 bg-surface-2 text-text ring-1 ring-inset ring-border hover:bg-accent hover:text-on-accent hover:ring-transparent pointer-coarse:h-11 pointer-coarse:w-11",
+          ? "flex h-16 items-center justify-center gap-3 whitespace-nowrap bg-accent px-6 text-base font-bold text-on-accent hover:scale-105 motion-reduce:hover:scale-100"
+          : "grid h-11 w-11 place-items-center bg-surface-2 text-text ring-1 ring-inset ring-border hover:bg-accent hover:text-on-accent hover:ring-transparent",
       )}
     >
-      <Play className={size === "hero" ? "h-7 w-7" : "h-4 w-4"} fill="currentColor" aria-hidden />
+      <Play className={size === "hero" ? "h-6 w-6" : "h-4 w-4"} fill="currentColor" aria-hidden />
+      {size === "hero" && <span data-jam-play-label="">{jt("home.listen")}</span>}
     </Link>
   );
 }
@@ -117,11 +122,11 @@ function Card({ song, skippable }: { song: PublicJamSong; skippable: boolean }) 
       </div>
       <div className="mt-3 min-w-0">
         <div className="flex items-start gap-2.5">
-          <SongCover title={song.title} coverUrl={song.coverUrl} className="mt-0.5 h-9 w-9" />
+          <SongCover song={song} className="mt-0.5 h-9 w-9" />
           <h3 className="line-clamp-2 min-w-0 flex-1 text-base font-bold leading-snug">
             <Link
               href={path}
-              className="rounded-sm outline-none after:absolute after:inset-0 after:z-0 after:rounded-[var(--radius-panel)] focus-visible:after:ring-2 focus-visible:after:ring-focus-ring"
+              className="rounded-sm py-3.5 outline-none after:absolute after:inset-0 after:z-0 after:rounded-[var(--radius-panel)] focus-visible:after:ring-2 focus-visible:after:ring-focus-ring"
             >
               {song.title}
             </Link>
@@ -170,7 +175,7 @@ function Hero({ song, status }: { song: PublicJamSong | null; status: "loading" 
       </div>
       <div className="min-w-0">
         <div className="flex items-center gap-3">
-          <SongCover title={song.title} coverUrl={song.coverUrl} className="h-12 w-12" />
+          <SongCover song={song} className="h-12 w-12" />
           <p className="text-sm font-semibold text-text-secondary">{jt("home.featured")}</p>
         </div>
         <h2 className="mt-2 break-words font-display text-[clamp(2.5rem,7vw,4.25rem)] font-extrabold leading-[0.98] tracking-[-0.025em]">
@@ -192,6 +197,67 @@ function Hero({ song, status }: { song: PublicJamSong | null; status: "loading" 
         </div>
         <Meta song={song} className="mt-6 text-sm" />
       </div>
+    </section>
+  );
+}
+
+/**
+ * Under a closed hero (a song that takes no part): a few songs that do, so a
+ * visitor who wants to record always has something to record on. Drawn only
+ * when `pickWantingParts` finds some. "Ver todas" is the Falta alguém tab.
+ */
+function WantsPart({ songs, onAll }: { songs: readonly PublicJamSong[]; onAll: () => void }) {
+  const songPath = useSongPath();
+  if (songs.length === 0) return null;
+  return (
+    <section aria-labelledby="jam-wants-title" data-jam-wants="" className="mt-6">
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="jam-wants-title" className="text-sm font-bold text-text-secondary">
+          {jt("wants.title")}
+        </h2>
+        <button
+          type="button"
+          onClick={onAll}
+          data-jam-wants-all=""
+          className={cn("min-h-11 rounded-sm px-1 text-sm font-bold text-text-secondary hover:text-text", focusRing)}
+        >
+          {jt("wants.all")}
+        </button>
+      </div>
+      <ul className="mt-2 grid gap-2 md:grid-cols-3">
+        {songs.map((song) => {
+          const first = song.needs[0] ? asInstrument(song.needs[0]) : null;
+          return (
+            <li key={song.id}>
+              <Link
+                href={songPath(song)}
+                data-jam-wants-song={song.id}
+                className={cn(
+                  "flex min-h-14 items-center gap-3 rounded-[var(--radius-panel)] border border-border bg-surface-1 p-2.5 transition-colors hover:bg-surface-2 motion-reduce:transition-none",
+                  focusRing,
+                )}
+              >
+                {first ? (
+                  <Badge instrument={first} className="h-10 w-10" />
+                ) : (
+                  <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-accent text-on-accent">
+                    <Mic className="h-[18px] w-[18px]" />
+                  </span>
+                )}
+                <span className="min-w-0">
+                  <span className="block truncate text-[15px] font-bold leading-5">{song.title}</span>
+                  <span
+                    className="block truncate text-[13px] font-semibold leading-5"
+                    style={first ? { color: inkMix(first) } : undefined}
+                  >
+                    {first ? needSentence(song.needs) : jt("wants.any")}
+                  </span>
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
@@ -290,11 +356,62 @@ function Empty({ tab, need }: { tab: JamTab; need: Instrument | null }) {
   );
 }
 
+/** The tab row's own height (a 44 px button and 4 px under it), as quiet bars. */
+function TabsSkeleton() {
+  return (
+    <div className="flex h-12 items-start gap-3">
+      <Skeleton className="mt-1.5 h-8 w-20 rounded-full" />
+      <Skeleton className="mt-1.5 h-8 w-16 rounded-full" />
+      <Skeleton className="mt-1.5 h-8 w-24 rounded-full" />
+    </div>
+  );
+}
+
+/**
+ * The home while the site asks the API whether it is on (`site.tsx`): the same
+ * frame the home draws while ITS data loads (tagline, the how-it-works strip, a
+ * hero skeleton, the tab row, eight card skeletons), so the answer swaps content
+ * in place instead of replacing a short placeholder with a tall page. The short
+ * placeholder is what moved the footer a whole screen on a phone (CLS about 0.2
+ * measured on a throttled phone, round 2).
+ */
+export function HomeBooting() {
+  return (
+    <div className={CONTAINER} aria-hidden="true" data-jam-booting="">
+      <div className="text-balance pt-6 text-[17px] font-semibold leading-6 text-text-secondary sm:text-lg lg:pt-8">{jt("home.tagline")}</div>
+      <div className="flex flex-col">
+        <div className="order-2 lg:order-1">
+          <Hero song={null} status="loading" />
+        </div>
+        <HowItWorks className="order-1 mt-5 lg:order-2 lg:mt-10" />
+      </div>
+      <div className="mt-10 sm:mt-14">
+        <TabsSkeleton />
+      </div>
+      <div className="mt-8">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-6">
+          {Array.from({ length: 8 }, (_, index) => (
+            <CardSkeleton key={index} />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function HomePage() {
   const [tab, setTab] = useState<JamTab>("top");
   const [need, setNeed] = useState<Instrument | null>(null);
   const list = useJamList(tab, need);
   const featured = useFeatured();
+  // A closed hero takes no part: point at a few songs that do (nothing when the hero takes one, or none does).
+  const wanting = useMemo(() => pickWantingParts(featured.songs, featured.song), [featured.songs, featured.song]);
+  const showWanting = () => {
+    setTab("needs");
+    setNeed(null);
+    window.requestAnimationFrame(() => document.querySelector('[data-jam-tab="needs"]')?.scrollIntoView({ block: "start" }));
+  };
+  const hasHero = featured.status === "loading" || featured.song !== null;
   const sentinel = useRef<HTMLDivElement | null>(null);
   const fromApp = useJamRoute().search.get("from") === "app";
 
@@ -339,15 +456,27 @@ export function HomePage() {
   // Waiting for the hero instead would hold usable cards behind a second request;
   // leaving nothing out would draw the hero's song as a card and pull it out a
   // moment later, shifting every card after it.
-  const heroId = tab !== "top" ? null : featured.status === "loading" ? (pickFeatured(list.songs)?.id ?? null) : (featured.song?.id ?? null);
+  const heroId = tab !== "top" ? null : featured.status === "loading" ? (pickFeatured(list.songs.slice(0, FEATURED_WINDOW), featuredOptions())?.id ?? null) : (featured.song?.id ?? null);
   const shown = useMemo(() => (heroId ? list.songs.filter((song) => song.id !== heroId) : list.songs), [heroId, list.songs]);
   const cards = useMemo(() => shown.map((song, index) => <Card key={song.id} song={song} skippable={index >= SKIPPED_AFTER} />), [shown]);
 
   return (
     <div className={CONTAINER}>
-      <h1 className="sr-only">{jt("meta.homeTitle")}</h1>
+      <h1 className="text-balance pt-6 text-[17px] font-semibold leading-6 text-text-secondary sm:text-lg lg:pt-8" data-jam-tagline="">
+        {jt("home.tagline")}
+      </h1>
       {fromApp && <FromAppNotice body={jt("fromApp.start")} />}
-      <Hero song={featured.song} status={featured.status} />
+      {/* A part somebody sent to a song of yours, or the answer to one you sent (`jam_site_inbox`): one plain line, nothing when there is none. */}
+      <InboxLineCard />
+      {/* On a phone the strip comes first: the hero's play button is a screen down, and a cold visitor should know what a jam is before it. From lg the hero sits beside its art and the strip goes under it. */}
+      {/* No song has earned the hero (`pickFeatured`): the page leads with how it works and the list, never with a weak song. */}
+      <div className="flex flex-col" data-jam-lead={hasHero ? "hero" : "how"}>
+        <div className="order-2 lg:order-1">
+          <Hero song={featured.song} status={featured.status} />
+          <WantsPart songs={wanting} onAll={showWanting} />
+        </div>
+        <HowItWorks className={cn("order-1 mt-5", hasHero && "lg:order-2 lg:mt-10")} />
+      </div>
       <div className="mt-10 sm:mt-14">
         <Tabs tab={tab} onTab={setTab} need={need} onNeed={setNeed} />
       </div>

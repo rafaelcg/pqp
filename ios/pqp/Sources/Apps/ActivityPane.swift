@@ -101,7 +101,7 @@ struct ActivityPaneView: View {
             ActivityGlyph(icon: runner.app.icon, size: 30)
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: runner.app.name())
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(Typography.text(15, .semibold))
                     .foregroundStyle(Palette.paper)
                     .lineLimit(1)
                 subtitle

@@ -53,7 +53,7 @@ export interface CardApp {
 export type CardLivePhase = "open" | "inside" | "full" | "reconnecting" | "host-left";
 
 export type CardSubtitle =
-  | { kind: "started"; name: string; minutes: number }
+  | { kind: "started"; name: string; minutes: number; mine?: boolean }
   | { kind: "inside"; spectating: boolean }
   | { kind: "reconnecting" }
   | {
@@ -112,6 +112,8 @@ export interface EndedCardModel {
    */
   resultText: string | null;
   starterName: string;
+  /** The viewer started it, so the line speaks to them ("Tu começou"). */
+  startedByViewer?: boolean;
   startedAt: string;
   people: readonly CardPerson[];
   more: number;
@@ -311,6 +313,7 @@ function endedModel(
     summary: extra.summary,
     resultText: closingLineOf(extra.summary?.result),
     starterName: starter ?? input.message.authorName,
+    startedByViewer: startedBy !== null && startedBy === input.viewerId,
     startedAt,
     people,
     more,
@@ -379,6 +382,7 @@ function liveModel(
       kind: "started",
       name: startedByName,
       minutes: wholeMinutesSince(live.startedAt, now),
+      ...(live.startedBy !== null && live.startedBy === viewerId ? { mine: true } : {}),
     };
   }
 

@@ -21,7 +21,11 @@ import {
   useLocation,
   useParams,
 } from "react-router-dom";
-import { AppLoadingShell } from "./components/layout/app-loading-shell";
+import {
+  BootShellHold,
+  BootShellHost,
+} from "./components/layout/app-loading-shell";
+import { enterRedesignScope, isRedesignScope } from "@/lib/redesign";
 import { DesktopDeepLinkBridge } from "./components/desktop-bridge";
 import { ErrorBoundary } from "./components/error-boundary";
 import { DesktopTitleBar } from "./components/layout/desktop-title-bar";
@@ -30,6 +34,7 @@ import { rememberAcquisitionFromLocation } from "./lib/acquisition";
 import {
   rememberCreateIntentFromLocation,
   rememberWaitlistIntentFromLocation,
+  rememberJamBetaIntentFromLocation,
   rememberInviteRefFromLocation,
 } from "./lib/handle-intent";
 import { browserStorage } from "./lib/arrival";
@@ -65,6 +70,7 @@ import { recoverFromChunkLoadError } from "./lib/chunk-reload";
 import { isBusyNow } from "./lib/in-call-state";
 import { ensureOsCanExcludeCallAudio } from "./lib/screen-capture-audio";
 import { installFileDropGuard } from "./lib/file-drop";
+import "./lib/pop-first";
 import { installShareAudioProbe } from "./lib/share-audio-probe";
 import { installShareHealth } from "./lib/share-health";
 import { setStaleChunkBannerVisible } from "./lib/stale-chunk-state";
@@ -290,10 +296,22 @@ function PublicBauPostRoute() {
   );
 }
 
+// The host keeps one boot shell mounted from the chunk loading below to the
+// app's own bootstrap (see `BootShellHost`), so the stages read as one screen.
 function AppRoutes({ devBypass = false }: { devBypass?: boolean }) {
-  const { t } = useTranslation();
+  // Above the Suspense boundary, so the app's own chunk loads in its layout.
+  const inApp = isRedesignScope(useLocation().pathname);
+  useLayoutEffect(() => (inApp ? enterRedesignScope() : undefined), [inApp]);
   return (
-    <Suspense fallback={<AppLoadingShell label={t("app.loading")} />}>
+    <BootShellHost>
+      <AppRouteTable devBypass={devBypass} />
+    </BootShellHost>
+  );
+}
+
+function AppRouteTable({ devBypass }: { devBypass: boolean }) {
+  return (
+    <Suspense fallback={<BootShellHold />}>
       <BuildWatcher />
       <UpdatePrompt />
       <ForcedUpdateScreen />
@@ -647,6 +665,9 @@ rememberAcquisitionFromLocation(
 // (lib/handle-intent.ts).
 rememberCreateIntentFromLocation(browserStorage(), window.location);
 rememberWaitlistIntentFromLocation(browserStorage(), window.location);
+// The Jam beta list's popup, from the closed jam.pqp.gg or a clip
+// (`?intent=jam-beta&ref=...`, lib/handle-intent.ts).
+rememberJamBetaIntentFromLocation(browserStorage(), window.location);
 rememberInviteRefFromLocation(browserStorage(), window.location);
 // And the public jam site's: `?jam=<id>&record=1` or `?jam=new` on `/app`
 // (lib/jam-intent.ts), written down before Clerk's redirect drops the query.

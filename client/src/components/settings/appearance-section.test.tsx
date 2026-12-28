@@ -15,8 +15,12 @@ import {
 import { getAccentHue, setAccentHuePreference } from "@/lib/accent";
 import { OFFER_SEASONAL_LOOKS_ALL_YEAR } from "@/lib/seasonal-looks";
 import { getAppearance, setAppearancePreference } from "@/lib/appearance";
+import { PQP_LOOK_PREVIEW_KEY } from "@/lib/pqp-look";
 import { getThemeState, setThemePreference } from "@/lib/theme";
 import { DEFAULT_CHAT_DISPLAY, getChatDisplay, setChatDisplay } from "@/lib/chat-display";
+
+/** What `GET /api/fun/config` answers; `pqpLook` is the `pqp_look` flag. */
+let funConfig: { pqpLook?: boolean } = {};
 
 // The account sync is tested in preferences.test.ts; here it only has to not
 // go out, except in the one test that wants to see a refusal reach the tab.
@@ -28,6 +32,7 @@ vi.mock("@/lib/preferences", async (importOriginal) => ({
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   updatePreferences: vi.fn(),
+  apiFetch: vi.fn(async () => funConfig),
 }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
@@ -94,6 +99,7 @@ function rowText(id: string): string {
 beforeEach(() => {
   resetSettingsRowsForTest();
   localStorage.clear();
+  funConfig = {};
   setAppearancePreference("signal");
   setThemePreference("system");
   setAccentHuePreference("default");
@@ -154,7 +160,7 @@ describe("Modo", () => {
     expect(getThemeState().preference).toBe("dark");
     expect(rowText("brightness")).toContain("your previous mode comes back");
 
-    click(radio(host!, /^Classic/));
+    click(radio(host!, /^pqp \(classic\)/));
     expect(getAppearance()).toBe("signal");
     expect(getThemeState().preference).toBe("light");
     expect(radio(group("Mode"), /Light/).getAttribute("aria-checked")).toBe("true");
@@ -178,7 +184,7 @@ describe("Modo", () => {
     expect(getThemeState().resolved).toBe("dark");
     expect(rowText("brightness")).toContain("Halloween stays dark");
 
-    click(radio(host!, /^Classic/));
+    click(radio(host!, /^pqp \(classic\)/));
     expect(getThemeState().preference).toBe("light");
   });
 
@@ -246,7 +252,7 @@ describe("Visual", () => {
   it("says what it changes and calls the first look Original", () => {
     mount();
     expect(rowText("look")).toContain("Changes the background and colors of the interface.");
-    expect(radio(host!, /^Classic/).textContent).toContain("Original");
+    expect(radio(host!, /^pqp \(classic\)/).textContent).toContain("Original");
   });
 
   it("splits the looks into pqp's own and the community palettes", () => {
@@ -256,7 +262,7 @@ describe("Visual", () => {
     const names = (name: string) =>
       [...group(name).querySelectorAll('[role="radio"]')].map((el) => el.textContent);
     expect(names("Look: pqp").map((n) => n?.replace(/Original|Dark only/, ""))).toEqual([
-      "Classic",
+      "pqp (classic)",
       "Harmony",
       "Hearth",
       "Night",
@@ -268,6 +274,40 @@ describe("Visual", () => {
     ]);
   });
 
+  describe("the new pqp look (`pqp_look`)", () => {
+    const settle = () => act(async () => {});
+    const NEW = /^pqp \(new\)/;
+
+    it("is not offered while the flag is off or the API does not send it", async () => {
+      mount();
+      await settle();
+      expect(() => radio(host!, NEW)).toThrow();
+    });
+
+    it("is offered with the flag on, and picking it applies it", async () => {
+      funConfig = { pqpLook: true };
+      mount();
+      await settle();
+      click(radio(host!, NEW));
+      expect(getAppearance()).toBe("pqp");
+      expect(document.documentElement.dataset.appearance).toBe("pqp");
+    });
+
+    it("stays offered to somebody who has it on, flag off", async () => {
+      setAppearancePreference("pqp");
+      mount();
+      await settle();
+      expect(radio(host!, NEW).getAttribute("aria-checked")).toBe("true");
+    });
+
+    it("is offered in a browser unlocked with the preview key", async () => {
+      localStorage.setItem(PQP_LOOK_PREVIEW_KEY, "1");
+      mount();
+      await settle();
+      expect(radio(host!, NEW)).toBeTruthy();
+    });
+  });
+
   it("keeps one pick across both sets", () => {
     mount();
     click(radio(group("Look: Community palettes"), "Ocean"));
@@ -275,9 +315,9 @@ describe("Visual", () => {
     expect(radio(group("Look: Community palettes"), "Ocean").getAttribute("aria-checked")).toBe(
       "true",
     );
-    expect(radio(group("Look: pqp"), /^Classic/).getAttribute("aria-checked")).toBe("false");
+    expect(radio(group("Look: pqp"), /^pqp \(classic\)/).getAttribute("aria-checked")).toBe("false");
     // The set without the pick still has one tab stop, on its first card.
-    expect(radio(group("Look: pqp"), /^Classic/).tabIndex).toBe(0);
+    expect(radio(group("Look: pqp"), /^pqp \(classic\)/).tabIndex).toBe(0);
   });
 
   it("brings the old mode back when leaving Night for a community look", () => {

@@ -3,8 +3,10 @@ import { reportReasonSchema } from "./reports.js";
 import {
   createJamSongSchema,
   jamInstrumentSchema,
+  jamJoinModeSchema,
   jamSongSummarySchema,
   jamTrackSchema,
+  jamAudioSourceSchema,
   jamVideoSourceSchema,
   JAM_PAGE_MAX,
 } from "./jam.js";
@@ -205,6 +207,7 @@ import {
  * |-----------------------------------------------|------------------------------|--------|
  * | GET    /api/jam-public/config                 |                              | `JamPublicMeConfig` |
  * | POST   /api/jam-public/songs                  | `createPublicJamSchema`      | 201 `JamPublicSongCreated`; 200 on a nonce retry |
+ * | GET    /api/jam-public/channel-offer?channelId= |                           | `JamPublicChannelOffer` (does the start sheet offer "Aparecer no jam.pqp.gg" in this channel, and is it on by default) |
  * | GET    /api/jam-public/songs/:songId          |                              | `JamPublicSongForViewer` (404 when not public) |
  * | PUT    /api/jam-public/songs/:songId/like     |                              | `JamPublicLikeResponse` |
  * | DELETE /api/jam-public/songs/:songId/like     |                              | `JamPublicLikeResponse` |
@@ -213,6 +216,7 @@ import {
  * | GET    /api/jam-public/consents               |                              | `JamPublicConsentsResponse` (pending for me) |
  * | GET    /api/jam-public/inbox                  |                              | `JamPublicInboxResponse` (the starter's outside takes) |
  * | GET    /api/jam-public/mine                   |                              | `JamPublicMineResponse` |
+ * | GET    /api/jam-public/my-parts               |                              | `JamPublicMyPartsResponse` (the parts the caller sent to other people's public songs, and how each was answered) |
  * | GET    /api/jam-songs/:songId/public          |                              | `JamPublicationResponse` (`publication: null` if never published) |
  * | PUT    /api/jam-songs/:songId/public          | `publishJamSongSchema`       | `JamPublicationResponse`; the starter only |
  * | PATCH  /api/jam-songs/:songId/public          | `updateJamPublicationSchema` | `JamPublicationResponse`; the starter only |
@@ -262,6 +266,8 @@ export const JAM_PUBLIC_ERRORS = {
   removed: "jam_public_removed",
   /** 429: a daily or per-minute limit (songs, takes, likes, reports). */
   rateLimited: "jam_public_rate_limited",
+  /** 403: a publish of a song from a channel @everyone cannot view (private, hidden by an overwrite, in a server @everyone cannot reach), by any route. */
+  privateChannel: "jam_public_channel_private",
 } as const;
 export type JamPublicErrorCode = (typeof JAM_PUBLIC_ERRORS)[keyof typeof JAM_PUBLIC_ERRORS];
 
@@ -343,6 +349,15 @@ export const publicJamSongSchema = z.object({
    * `JAM_INSTRUMENTS` order. Empty for `open` and `closed` songs.
    */
   needs: z.array(jamInstrumentSchema.catch("other")),
+  /**
+   * Who may add a part (`jam.ts`, JOIN MODES), the song's own `joinMode`.
+   * `needs` cannot say it: it is empty for `open` and for `closed` alike. A
+   * client that draws "record" must not offer it on `closed` (only the starter
+   * adds there). Additive: absent on a payload from a server older than this
+   * field, where it reads `open` (what every client assumed before), and an
+   * unknown value from a newer server reads `open` too.
+   */
+  joinMode: jamJoinModeSchema.catch("open").default("open"),
   /** Plays counted (once per song per address or account per hour). */
   plays: z.number().int().nonnegative(),
   /**
@@ -381,6 +396,14 @@ export const publicJamTrackSchema = z.object({
   audioUrl: z.string(),
   audioContentType: z.string(),
   /**
+   * The Opus listening copy first, the original last, as `JamListenTrack.audioSources`:
+   * present only when a copy is made AND the runtime flag `jam_audio_copy` is
+   * on, absent otherwise (so the flag off reads byte for byte as before). A
+   * player decodes the first one it can and falls back down the list, and the
+   * last entry is always `audioUrl`.
+   */
+  audioSources: z.array(jamAudioSourceSchema).optional(),
+  /**
    * Null unless this part's video is public. The best file for every player,
    * as `JamTrack.videoUrl`: the worker's H.264 MP4 copy once it exists, the
    * recorded file until then.
@@ -400,6 +423,18 @@ export type PublicJamTrack = z.infer<typeof publicJamTrackSchema>;
 export const publicJamConfigSchema = z.object({
   /** The runtime flag `jam_public`. The website shows nothing while it is false. */
   enabled: z.boolean(),
+  /**
+   * The Jam beta list is open (`jam_teaser`): while `enabled` is false the
+   * site shows the closed page's list state instead of "A jam ainda não abriu".
+   * Absent from an API that predates it: read it as off.
+   */
+  teaser: z.boolean().optional(),
+  /**
+   * The site may draw a signed-in person's Jam state (`jam_site_inbox`, only ever true beside
+   * `enabled`): the header badge, the line at the top of the home and "Tuas músicas" on the site
+   * itself. Absent from an API that predates it: read it as off. `docs/JAM_SITE.md`.
+   */
+  inbox: z.boolean().optional(),
 });
 export type PublicJamConfig = z.infer<typeof publicJamConfigSchema>;
 
@@ -551,8 +586,69 @@ export const jamPublicMeConfigSchema = z.object({
   publishing: z.enum(["open", "review", "blocked"]),
   /** Object storage is configured (nothing can be recorded without it). */
   uploads: z.boolean(),
+  /**
+   * The "A Jam abriu" corner card may be offered (`jam_announcement`, only ever
+   * true beside `enabled`). Absent from an API that predates it: read it as off.
+   */
+  announce: z.boolean().optional(),
+  /**
+   * The Jam beta list is open (`jam_teaser`, global, independent of `enabled`:
+   * the list exists to be joined BEFORE public jams do). Absent from an API
+   * that predates it: read it as off. `docs/JAM_BETA.md`.
+   */
+  teaser: z.boolean().optional(),
+  /**
+   * `jam_site_inbox` (only ever true beside `enabled`): the app mints the site's read-only inbox
+   * token for this account (`POST /api/jam-site/session`) and a Jam link opens the chrome-less
+   * Jam view for an account that came from the site. Absent from an API that predates it: off.
+   */
+  siteInbox: z.boolean().optional(),
+  /**
+   * This account was created from the Jam site (`users.jam_site_origin_at`, set once from the
+   * first-touch acquisition's `site: "jam"`). Only ever true beside `siteInbox`: it is what keeps
+   * the chat app's first-run surfaces off a person who came to jam.
+   */
+  siteOrigin: z.boolean().optional(),
+  /**
+   * The Jam funnel event log is on (`jam_funnel_events`, global, default off).
+   * Off, the client sends nothing. Absent from an API that predates it: read it
+   * as off. `docs/JAM_BETA.md`, "Where people stop".
+   */
+  funnel: z.boolean().optional(),
+  /**
+   * `jam_public_default_in_communities` (only ever true beside `enabled`): the start sheet's
+   * "Aparecer no jam.pqp.gg" switch comes ON in a public community's channel. Off, the switch still
+   * shows wherever `enabled` is on, but starts off. Absent from an API that predates it: off.
+   */
+  defaultInCommunities: z.boolean().optional(),
 });
 export type JamPublicMeConfig = z.infer<typeof jamPublicMeConfigSchema>;
+
+/**
+ * `GET /api/jam-public/channel-offer?channelId=`: what the start sheet of a CHANNEL song says about
+ * "Aparecer no jam.pqp.gg" (docs/JAM_PUBLIC.md, "The start sheet's switch").
+ *
+ *   offered    the switch is drawn: `jam_public` is on, the account may publish, and the channel is one
+ *              @everyone can view (never a private channel, in any server). False draws nothing at all.
+ *   defaultOn  the switch starts ON: `offered`, `jam_public_default_in_communities` on, and the channel's
+ *              server is a public community (`is_community` with an address, not suspended, communities
+ *              on). Otherwise it starts off.
+ *   showOriginDefault
+ *              what a publish that does not say shows of the server (`showOrigin`): true only for a
+ *              public community, false for a friend group, whose name is not printed on the open web
+ *              unless the starter turns it on. The sheet's switch starts there.
+ *
+ * "A channel @everyone can view" is one definition for all of it (`everyoneSeesChannelSql`): the
+ * channel is not private, @everyone holds VIEW_CHANNEL in the server and after the channel's own
+ * overwrite, and the category it sits under hides nothing from @everyone. The same rule gates every
+ * publish (403 `jam_public_channel_private`) and every public read.
+ */
+export const jamPublicChannelOfferSchema = z.object({
+  offered: z.boolean(),
+  defaultOn: z.boolean(),
+  showOriginDefault: z.boolean(),
+});
+export type JamPublicChannelOffer = z.infer<typeof jamPublicChannelOfferSchema>;
 
 // ------------------------------------------------ authenticated: writes
 
@@ -578,6 +674,18 @@ export type JamPublicSongCreated = z.infer<typeof jamPublicSongCreatedSchema>;
  */
 export const publishJamSongSchema = z.object({
   showOrigin: z.boolean().optional(),
+  /**
+   * The publish comes from the start sheet's "Aparecer no jam.pqp.gg" switch. The server then also
+   * refuses (403 `jam_public_channel_private`) a channel @everyone cannot view, which the person's
+   * own later "Publicar" from the song's sheet (this field absent) has always been free to do.
+   */
+  fromStart: z.boolean().optional(),
+  /**
+   * The starter's own answer for their parts, written in the SAME transaction that makes the song public
+   * (`yes`, the default, or `audio_only`): a starter who keeps their picture private must never have it
+   * public for the instant between a publish and a second request.
+   */
+  consent: z.enum(["yes", "audio_only"]).optional(),
 });
 export type PublishJamSongRequest = z.infer<typeof publishJamSongSchema>;
 
@@ -698,6 +806,116 @@ export const jamPublicMineResponseSchema = z.object({
 });
 export type JamPublicMineResponse = z.infer<typeof jamPublicMineResponseSchema>;
 
+/**
+ * `GET /api/jam-public/my-parts`: the parts the caller sent to OTHER people's
+ * public songs, newest first (at most 100), each with where it stands. With
+ * `/mine` (the songs they started) this is "Tuas músicas" (round 3, N-3): a
+ * returning person's one place to see what became of what they made.
+ *
+ *   waiting   sent, and the song's starter has not answered
+ *   in        the starter put it in the mix
+ *   refused   the starter declined it (kept for thirty days, so the person
+ *             can learn it without having been online that moment)
+ *
+ * A part the person deleted, or an operator removed, or a song that is gone
+ * or no longer public, is not listed.
+ */
+export const JAM_PUBLIC_PART_STATES = ["waiting", "in", "refused"] as const;
+export type JamPublicPartState = (typeof JAM_PUBLIC_PART_STATES)[number];
+
+export const jamPublicMyPartSchema = z.object({
+  trackId: uuid,
+  songId: uuid,
+  title: z.string(),
+  instrument: jamInstrumentSchema.catch("other"),
+  state: z.enum(JAM_PUBLIC_PART_STATES).catch("waiting"),
+  /** The starter's display name, for "esperando @fulano". Null when the account is gone. */
+  startedBy: z.string().nullable(),
+  /** When it was sent. */
+  sentAt: z.string(),
+  /** When it was answered (accepted or refused); null while it waits. Only refusals have it today. */
+  answeredAt: z.string().nullable().default(null),
+});
+export type JamPublicMyPart = z.infer<typeof jamPublicMyPartSchema>;
+
+export const jamPublicMyPartsResponseSchema = z.object({
+  parts: z.array(jamPublicMyPartSchema),
+});
+export type JamPublicMyPartsResponse = z.infer<typeof jamPublicMyPartsResponseSchema>;
+
+// ------------------------------------------------------- the site's inbox
+
+/**
+ * THE SITE'S INBOX (`jam_site_inbox`, `docs/JAM_SITE.md` "Your Jam on the site").
+ *
+ * The site (`jam.pqp.gg`) loads no auth, so it cannot ask the account's own routes anything. The
+ * app, which is signed in, hands it a SCOPED, READ-ONLY token instead:
+ *
+ *   POST /api/jam-site/session   (the account, Bearer)   -> { token, expiresAt }
+ *   GET  /api/jam-site/inbox     (that token as Bearer)  -> jamSiteInboxResponseSchema
+ *
+ * The token names an account and nothing else, opens exactly the one read below (a list of
+ * song titles, first names and states: no media, no write, no other route), and is seven days
+ * at most. The read is handled BEFORE the Bearer resolution, like the public routes, so a Clerk
+ * token never reaches it and this one never reaches anything else.
+ */
+export const jamSiteSessionResponseSchema = z.object({
+  token: z.string(),
+  expiresAt: z.string(),
+});
+export type JamSiteSessionResponse = z.infer<typeof jamSiteSessionResponseSchema>;
+
+/** One of the account's own songs, with parts waiting on it, from the starter's point of view. */
+export const jamSiteWaitingSchema = z.object({
+  songId: uuid,
+  title: z.string(),
+  /** Parts waiting on this song (not in the mix yet). */
+  count: z.number().int().positive(),
+  instruments: z.array(jamInstrumentSchema.catch("other")),
+  /** First name of whoever sent the newest one; null when the account is gone. */
+  from: z.string().nullable(),
+  /** When the newest one arrived. */
+  at: z.string(),
+});
+export type JamSiteWaiting = z.infer<typeof jamSiteWaitingSchema>;
+
+export const jamSiteSongSchema = z.object({
+  songId: uuid,
+  title: z.string(),
+  /** The public cover's address, or null (the site draws its generated one). */
+  coverUrl: z.string().nullable(),
+  /** Parts in the mix. */
+  parts: z.number().int().nonnegative(),
+  plays: z.number().int().nonnegative(),
+  /** `live`: the public page answers. `review`: held for an operator, no page yet. */
+  status: z.enum(["live", "review"]),
+  publishedAt: z.string(),
+});
+export type JamSiteSong = z.infer<typeof jamSiteSongSchema>;
+
+/** The starter's answer to a part the account sent, from the open `accepted` and `refused` notices. */
+export const jamSiteAnswerSchema = z.object({
+  id: uuid,
+  kind: z.enum(["accepted", "refused"]),
+  songId: uuid,
+  title: z.string(),
+  instruments: z.array(jamInstrumentSchema.catch("other")),
+  /** First name of the starter; null when the account is gone. */
+  by: z.string().nullable(),
+  at: z.string(),
+  /** False when the song went off the air: the site says so instead of linking to a page that is not there. */
+  live: z.boolean(),
+});
+export type JamSiteAnswer = z.infer<typeof jamSiteAnswerSchema>;
+
+export const jamSiteInboxResponseSchema = z.object({
+  waiting: z.array(jamSiteWaitingSchema),
+  songs: z.array(jamSiteSongSchema),
+  sent: z.array(jamPublicMyPartSchema),
+  answers: z.array(jamSiteAnswerSchema),
+});
+export type JamSiteInboxResponse = z.infer<typeof jamSiteInboxResponseSchema>;
+
 // -------------------------------------------------------------- frames
 
 /**
@@ -730,8 +948,57 @@ export const jamPublicNoticeSchema = z.object({
   reason: z.string().nullable().default(null),
   /** `take` only: auto-accept put the take in the mix, nothing waits for the starter. */
   admitted: z.boolean().default(false),
+  /** `take` only: the instrument of the take that just arrived. Additive: null from a server that predates it. */
+  instrument: jamInstrumentSchema.catch("other").nullable().default(null),
 });
 export type JamPublicNotice = z.infer<typeof jamPublicNoticeSchema>;
+
+/**
+ * TAKE NOTICES (`jam_take_notices`). The durable half of "somebody sent a part"
+ * and "the starter answered", read by `GET /api/jam-public/notices` and
+ * spent by `POST /api/jam-public/notices/ack`.
+ *
+ *   take      (to the starter) one or more outside takes wait for an answer.
+ *             ONE open item per song: a second take raises `count` and adds
+ *             its instrument instead of making another item. `count` and
+ *             `instruments` are read live, from the takes still waiting, so an
+ *             item whose takes were all answered is gone.
+ *   accepted  (to the sender) the starter put the take in the mix, or
+ *             auto-accept did well after it was sent.
+ *   refused   (to the sender) the starter declined it.
+ *
+ * Live frame for the two sender kinds: `jam-take-decision`, a distinct frame
+ * type on purpose: `jam-public-notice` reads an unknown `kind` as `consent`
+ * (`.catch`), so a tab that had not reloaded would show the sender a consent
+ * question. The starter's live nudge is the existing `jam-public-notice` with
+ * `kind: "take"`.
+ */
+export const JAM_TAKE_NOTICE_KINDS = ["take", "accepted", "refused"] as const;
+export const jamTakeNoticeSchema = z.object({
+  id: uuid,
+  kind: z.enum(JAM_TAKE_NOTICE_KINDS).catch("take"),
+  songId: uuid,
+  title: z.string(),
+  instruments: z.array(jamInstrumentSchema.catch("other")),
+  count: z.number().int().positive(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type JamTakeNotice = z.infer<typeof jamTakeNoticeSchema>;
+
+export const jamTakeNoticesResponseSchema = z.object({ notices: z.array(jamTakeNoticeSchema) });
+export type JamTakeNoticesResponse = z.infer<typeof jamTakeNoticesResponseSchema>;
+
+export const ackJamTakeNoticeSchema = z.object({ id: uuid });
+
+export const jamTakeDecisionSchema = z.object({
+  type: z.literal("jam-take-decision"),
+  decision: z.enum(["accepted", "refused"]),
+  songId: uuid,
+  title: z.string(),
+  instrument: jamInstrumentSchema.catch("other"),
+});
+export type JamTakeDecision = z.infer<typeof jamTakeDecisionSchema>;
 
 // ------------------------------------------------------------- operator
 

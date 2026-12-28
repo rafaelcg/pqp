@@ -1,0 +1,80 @@
+{
+  "scenario": "reconnect-herd",
+  "at": "2026-12-24T21:27:23.887Z",
+  "target": [
+    "http://127.0.0.1:53005",
+    "http://127.0.0.1:53012"
+  ],
+  "shards": 8,
+  "holdSeconds": 30,
+  "limit": "8000 sockets: 3414 attempts had to be retried",
+  "steps": [
+    {
+      "sockets": 8000,
+      "live": 8000,
+      "settledSeconds": 12.032,
+      "readyMs": {
+        "p50": 164,
+        "p95": 221,
+        "p99": 255,
+        "max": 269
+      },
+      "backMs": {
+        "p50": 176,
+        "p95": 3196,
+        "p99": 3978,
+        "max": 8588
+      },
+      "historyMs": {
+        "p50": 3,
+        "p95": 17,
+        "p99": 26,
+        "max": 256
+      },
+      "failures": {
+        "fail:ECONNRESET": 3304,
+        "retries": 3414,
+        "fail:EPIPE": 110,
+        "fail:history-error": 76
+      },
+      "generatorBusiestShard": 18,
+      "servers": [
+        {
+          "cpuAvg": 53,
+          "cpuMax": 117,
+          "rssMb": 1516,
+          "loopP99Ms": 16.9,
+          "loopMaxMs": 72.1,
+          "loopUtil": 51
+        },
+        {
+          "cpuAvg": 54,
+          "cpuMax": 120,
+          "rssMb": 1517,
+          "loopP99Ms": 22.5,
+          "loopMaxMs": 66.6,
+          "loopUtil": 51
+        }
+      ],
+      "postgresCpuAvg": 77,
+      "pool": {
+        "max": 22,
+        "busyMax": 15,
+        "waitingMax": 0,
+        "waitMaxMs": 125,
+        "loopP99Ms": 65.7,
+        "breaker": "closed",
+        "authQueuedPeak": 20
+      },
+      "serverLog": {
+        "errors": 0,
+        "deadlocks": 0,
+        "breaker": 0,
+        "dbTimeouts": 0
+      },
+      "generator": {
+        "cpuPercent": 117
+      }
+    }
+  ]
+}

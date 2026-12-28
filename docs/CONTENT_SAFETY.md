@@ -1232,6 +1232,8 @@ at jam.pqp.gg. Like [Communities](#communities-the-public-directory), turning it
 on changes the instance's category: it is public content, not private
 messaging. The whole model, the limits and the operator runbook are
 `docs/JAM_PUBLIC.md`; this section is what it adds to the scanning story.
+The gaps the owner accepted for launch (2026-11-20) are listed in
+`docs/JAM_PUBLIC.md` §"Launch gaps accepted (2026-11-20)".
 
 - **What is scanned before it is public.** The cover (the image scanner) and
   each part's camera video (frames sampled by ffmpeg, each through the same
@@ -1338,7 +1340,11 @@ on. This is the honest list.
    stays valid for its 15-minute TTL and an S3 PUT is an unconditional
    overwrite, so a body of *identical length* can be swapped in after the scan
    and after the claim. This predates scanning (see the note on `presignPut` in
-   `lib/s3.ts`) and scanning does not close it for chat attachments. **Baú
+   `lib/s3.ts`) and scanning does not close it for chat attachments **while
+   the runtime flag `attachment_pin_copy` is off, which is the default**. On,
+   the file is copied to a server-made key first, the copy is what is measured,
+   scanned, posted and quarantined, and the upload is deleted an hour later
+   (`pinUpload` in `services/attachments.ts`). **Baú
    images are closed**: the claim pins them to a server-made key before the
    scan (see "Where the scan runs"). A PUT through the old URL can still
    recreate the original key as a stray object no row names and nothing

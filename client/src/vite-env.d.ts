@@ -82,6 +82,7 @@ interface ImportMetaEnv {
   readonly VITE_SPONSOR_URL?: string;
   readonly VITE_PIX_KEY?: string;
   readonly VITE_PIX_BRCODE?: string;
+  readonly VITE_JAM_SITE_URL?: string;
   /**
    * Where the "Build yours" section of `/apps` sends a developer to read the
    * apps documentation. Public, optional, and absent on a self-host: empty

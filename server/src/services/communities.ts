@@ -499,6 +499,7 @@ export async function joinCommunity(
   options: { via?: JoinCommunitySource | null } = {},
 ): Promise<JoinCommunityResult> {
   const client = await getPool().connect();
+  let joined: { serverName: string; joinedNow: boolean };
   try {
     await client.query("BEGIN");
 
@@ -539,28 +540,29 @@ export async function joinCommunity(
     );
 
     await client.query("COMMIT");
-    const joinedNow = (inserted.rowCount ?? 0) > 0;
-    if (joinedNow) {
-      // Same reasoning as `joinServerBySso`: the cache is widening, so missing
-      // it costs a few silent seconds rather than a leak — and "you joined and
-      // the room went quiet" is a bad first minute.
-      invalidateServerAudience(serverId, { joinedUserId: userId });
-      // The server bot's welcome, when it has one on. Not awaited: a post in a
-      // channel is no reason for the join to wait, and it never throws.
-      void import("./bots.js").then((bots) => bots.welcomeNewMember(serverId, userId)).catch(() => {});
-      // Funnel step `first_join`, after the commit and on the pool, not inside
-      // the transaction. This is also the default-community landing path
-      // (services/default-community.ts calls joinCommunity), so a first-run
-      // placement counts as the first join too.
-      await recordActivationStep(userId, "first_join");
-    }
-    return { ok: true, serverId, serverName: server.name, joinedNow };
+    joined = { serverName: server.name, joinedNow: (inserted.rowCount ?? 0) > 0 };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
   } finally {
     client.release();
   }
+
+  // After the release: these take their own pooled connections.
+  if (joined.joinedNow) {
+    // Same reasoning as `joinServerBySso`: the cache is widening, so missing
+    // it costs a few silent seconds rather than a leak — and "you joined and
+    // the room went quiet" is a bad first minute.
+    invalidateServerAudience(serverId, { joinedUserId: userId });
+    // The server bot's welcome, when it has one on. Not awaited: a post in a
+    // channel is no reason for the join to wait, and it never throws.
+    void import("./bots.js").then((bots) => bots.welcomeNewMember(serverId, userId)).catch(() => {});
+    // Funnel step `first_join`, after the commit. This is also the
+    // default-community landing path (services/default-community.ts calls
+    // joinCommunity), so a first-run placement counts as the first join too.
+    await recordActivationStep(userId, "first_join");
+  }
+  return { ok: true, serverId, serverName: joined.serverName, joinedNow: joined.joinedNow };
 }
 
 /**

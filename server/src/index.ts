@@ -57,10 +57,12 @@ import {
   registerCompressedSocketCount,
   registerSocketCount,
   registerWsAuthStats,
+  registerWsSharedDeflateStats,
   runtimeSnapshot,
 } from "./lib/runtime.js";
 import { claimSingletonTickOrRun } from "./lib/singleton-lease.js";
 import { wsPerMessageDeflate } from "./lib/ws-compression.js";
+import { sharedDeflateStats } from "./lib/ws-shared-deflate.js";
 import {
   clientAddress,
   createRateLimiter,
@@ -85,8 +87,10 @@ import { hlsViewerCounter } from "./voice/hls-viewer-counts.js";
 import { userActivity } from "./services/user-activity.js";
 import { clientPlatforms, noteSocketClient } from "./services/client-platforms.js";
 import { userStats } from "./services/user-stats.js";
+import { startHlsRevocations } from "./voice/hls-revocation-store.js";
 import { processRole, runsColdJobs, servesTraffic } from "./lib/process-role.js";
-import { startFeatureFlags } from "./lib/flags.js";
+import { waitForTrustedDatabase } from "./lib/db-tls.js";
+import { isEnabled, startFeatureFlags } from "./lib/flags.js";
 import { startAppCatalogLoad } from "./apps/catalog.js";
 import { reportCurrentVersionsNotServed } from "./apps/served.js";
 import { startAppParticipantSweep } from "./ws/apps.js";
@@ -103,6 +107,7 @@ import {
   recordStatusSamples,
 } from "./services/status.js";
 import {
+  flushClusterPresence,
   handleWsConnection,
   HEARTBEAT_INTERVAL_MS,
   notifyCommunityHomeUpdate,
@@ -367,6 +372,10 @@ const wss = new WebSocketServer({
 // has to "people connected". A Set's `size`, read only when the dashboard asks.
 registerSocketCount(() => wss.clients.size);
 registerWsAuthStats(wsAuthAdmissionStats);
+registerWsSharedDeflateStats(() => ({
+  ...sharedDeflateStats(),
+  enabled: isEnabled("ws_shared_deflate"),
+}));
 
 // Event-loop lag for `runtime.eventLoop` on the admin metrics: a libuv timer
 // folded into 5 s slices, no per-request cost, unref'd. See lib/event-loop.ts.
@@ -723,6 +732,7 @@ function startVoiceRegistry(): (() => Promise<void>) | null {
 }
 
 let stopVoiceHeartbeat: (() => Promise<void>) | null = null;
+let stopHlsRevocations: (() => Promise<void>) | null = null;
 let stopHlsViewerCounter: (() => Promise<void>) | null = null;
 let stopUserActivity: (() => Promise<void>) | null = null;
 let stopClientPlatforms: (() => Promise<void>) | null = null;
@@ -750,6 +760,7 @@ async function main() {
     );
   }
 
+  await waitForTrustedDatabase();
   await initDb();
 
   // After initDb: the bus spills oversize frames into a table that has to
@@ -766,6 +777,11 @@ async function main() {
   // lands during boot is already a reload). A failed load is not fatal: the
   // environment answers until a later read gets through.
   await startFeatureFlags();
+
+  // Who lost a live stream while its tokens were still good. Before listen():
+  // the first playlist request may come from somebody banned a minute ago.
+  // After the bus, so an eviction elsewhere during boot is heard or read.
+  stopHlsRevocations = await startHlsRevocations();
 
   // The apps catalog (`apps/catalog.ts`): first-party apps merged INSERT-ONLY
   // into `apps` / `app_versions`. Never fatal: a load that fails (the database
@@ -953,12 +969,14 @@ async function shutdown(signal: string) {
   });
   logEvent("ws.drained", { closed, total });
   await new Promise<void>((done) => httpServer.close(() => done()));
+  flushClusterPresence();
   // The long-lived HTTP/2 connection to Apple. It is `unref`ed, so it cannot
   // hold the loop open on its own; closing it politely is still better than
   // having the process exit mid-stream on a push that was in flight.
   closeApnsSessions();
   // The last minute of viewer sightings, before the pool goes.
   await stopHlsViewerCounter?.();
+  await stopHlsRevocations?.();
   await stopUserActivity?.();
   await stopClientPlatforms?.();
   await stopUserStats?.();

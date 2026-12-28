@@ -138,12 +138,25 @@ const SHARE_CAPABILITIES = Object.freeze({
    */
   fullscreenAppState: process.platform === "win32",
   /**
+   * This binary can answer `elevationState()`: whether the shell runs
+   * elevated, which makes Windows Graphics Capture refuse every share
+   * (`lib/elevation.js`). Windows only; the page words a failed share
+   * differently when it says yes. Absent in older shells, which keep the
+   * generic message.
+   */
+  elevationState: process.platform === "win32",
+  /**
    * PQP-31: when a share fails because its loopback sound would not open, the
    * page may call `shareSilentRetryArm()` and ask again with `audio: false`.
    * This binary then reuses the surface just picked, with no second picker.
    * Absent in older shells, where a retry would open the picker again.
    */
   silentRetry: true,
+  /**
+   * `shareSilentRetryArmReason()` exists: the same arm, answering why it
+   * refused. Absent in older shells, which only answer a boolean.
+   */
+  silentRetryReason: true,
   /**
    * Every refusal of a display-media request reaches the page as the same
    * `AbortError: Invalid capture constraints` (a Cancel, a picker that never
@@ -277,6 +290,15 @@ contextBridge.exposeInMainWorld("pqpDesktop", {
   },
 
   /**
+   * `capabilities.elevationState`: is this shell running elevated? Resolves
+   * `{ elevated }`, `elevated` null when the shell cannot tell. Never
+   * `true` on a guess.
+   */
+  elevationState() {
+    return ipcRenderer.invoke("pqp:elevation-state");
+  },
+
+  /**
    * Native share audio (Windows, `capabilities.nativeShareAudio`). Can this
    * machine do it: add-on loaded, and this Windows build opened a process
    * loopback stream when asked. `{ available, reason, stage, hr, build }`.
@@ -301,6 +323,16 @@ contextBridge.exposeInMainWorld("pqpDesktop", {
    */
   shareSilentRetryArm() {
     return ipcRenderer.invoke("pqp:share-silent-retry-arm");
+  },
+
+  /**
+   * `shareSilentRetryArm()` with a reason: `"armed"`, or why not
+   * (`"no-loopback"`, `"expired"`, `"other-frame"`, `"unknown"`). Only
+   * `"no-loopback"` proves the sound was not what failed
+   * (`capabilities.silentRetryReason`).
+   */
+  shareSilentRetryArmReason() {
+    return ipcRenderer.invoke("pqp:share-silent-retry-arm-reason");
   },
 
   /**
@@ -438,6 +470,28 @@ contextBridge.exposeInMainWorld("pqpDesktop", {
    */
   linuxShareAudioDiagnostics() {
     return ipcRenderer.invoke("pqp:linux-share-audio-diagnostics");
+  },
+
+  /**
+   * Is the window minimised or hidden right now? The page cannot tell: with
+   * background throttling off it stays "visible". `lib/window-hidden.js`.
+   */
+  getWindowHidden() {
+    return ipcRenderer.invoke("pqp:get-window-hidden");
+  },
+
+  /** The same, as it changes. Returns the unsubscribe. */
+  onWindowHiddenChange(callback) {
+    if (typeof callback !== "function") {
+      return () => {};
+    }
+    const handler = (_event, hidden) => {
+      callback(hidden === true);
+    };
+    ipcRenderer.on("pqp:window-hidden", handler);
+    return () => {
+      ipcRenderer.removeListener("pqp:window-hidden", handler);
+    };
   },
 
   /** Subscribe to Cmd/Ctrl+Shift+M mute toggle from the app menu. */

@@ -47,6 +47,7 @@ import gg.pqp.app.bau.BauShare
 import gg.pqp.app.core.Backend
 import gg.pqp.app.core.ServerEmoji
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -223,7 +224,7 @@ private fun annotate(
     // `@everyone` / `@here`, which always does) gets the stronger tint web
     // calls `.pqp-mention-self`, and a mass mention alone gets the bold
     // weight web calls `.pqp-mention-mass`.
-    val mentionTint = scheme.primary
+    val tokens = lookTokens
 
     return buildAnnotatedString {
         spans.forEach { span ->
@@ -243,13 +244,13 @@ private fun annotate(
                 textDecoration = if (span.strike) TextDecoration.LineThrough else null,
                 fontFamily = if (span.code) FontFamily.Monospace else null,
                 color = when {
-                    span.mention != null -> mentionTint
+                    span.mention != null -> tokens.mention
                     span.code -> scheme.onSurfaceVariant
                     else -> androidx.compose.ui.graphics.Color.Unspecified
                 },
                 background = when {
                     span.code -> scheme.surfaceContainerHigh
-                    span.mention != null -> mentionTint.copy(alpha = if (mentionsMe) 0.26f else 0.12f)
+                    span.mention != null -> if (mentionsMe) tokens.mentionChipSelf else tokens.mentionChip
                     else -> androidx.compose.ui.graphics.Color.Unspecified
                 },
             )

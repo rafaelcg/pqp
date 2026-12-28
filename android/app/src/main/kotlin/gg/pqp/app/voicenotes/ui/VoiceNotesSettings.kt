@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +25,7 @@ import gg.pqp.app.PqpApplication
 import gg.pqp.app.R
 import gg.pqp.app.attachments.AttachmentApi
 import gg.pqp.app.core.SessionStore
+import gg.pqp.app.ui.components.PqpSwitch
 import gg.pqp.app.ui.components.SectionLabel
 import gg.pqp.app.ui.theme.Spacing
 import gg.pqp.app.voicenotes.VoiceTranscriptionPreference
@@ -104,6 +104,6 @@ private fun SwitchRow(title: String, hint: String, checked: Boolean, tag: String
             )
         }
         Spacer(Modifier.size(12.dp))
-        Switch(checked = checked, onCheckedChange = onChange)
+        PqpSwitch(checked = checked, onCheckedChange = onChange)
     }
 }

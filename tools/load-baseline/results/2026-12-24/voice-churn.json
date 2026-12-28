@@ -1,0 +1,278 @@
+{
+  "scenario": "voice-churn",
+  "at": "2026-12-24T21:31:28.466Z",
+  "target": [
+    "http://127.0.0.1:58911",
+    "http://127.0.0.1:58919"
+  ],
+  "shards": 8,
+  "holdSeconds": 20,
+  "limit": "80 joins/s: welcome p99 7915 ms",
+  "steps": [
+    {
+      "joinsPerSecond": 5,
+      "sockets": 578,
+      "seatsAtSteadyState": 40,
+      "attempted": 96,
+      "joined": 96,
+      "welcomeMs": {
+        "p50": 5,
+        "p95": 44,
+        "p99": 44,
+        "max": 44
+      },
+      "failures": {},
+      "outKBps": 1698,
+      "generatorBusiestShard": 2,
+      "servers": [
+        {
+          "cpuAvg": 3,
+          "cpuMax": 8,
+          "rssMb": 317,
+          "loopP99Ms": 5.8,
+          "loopMaxMs": 9.8,
+          "loopUtil": 4
+        },
+        {
+          "cpuAvg": 3,
+          "cpuMax": 12,
+          "rssMb": 307,
+          "loopP99Ms": 4.9,
+          "loopMaxMs": 8.6,
+          "loopUtil": 4
+        }
+      ],
+      "postgresCpuAvg": 11,
+      "pool": {
+        "max": 22,
+        "busyMax": 0,
+        "waitingMax": 0,
+        "waitMaxMs": 19,
+        "loopP99Ms": 4.8,
+        "breaker": "closed",
+        "authQueuedPeak": 16
+      },
+      "serverLog": {
+        "errors": 0,
+        "deadlocks": 0,
+        "breaker": 0,
+        "dbTimeouts": 0
+      },
+      "generator": {
+        "cpuPercent": 9
+      }
+    },
+    {
+      "joinsPerSecond": 10,
+      "sockets": 648,
+      "seatsAtSteadyState": 80,
+      "attempted": 192,
+      "joined": 192,
+      "welcomeMs": {
+        "p50": 4,
+        "p95": 190,
+        "p99": 1089,
+        "max": 1111
+      },
+      "failures": {},
+      "outKBps": 3750,
+      "generatorBusiestShard": 8,
+      "servers": [
+        {
+          "cpuAvg": 5,
+          "cpuMax": 18,
+          "rssMb": 297,
+          "loopP99Ms": 342.8,
+          "loopMaxMs": 342.8,
+          "loopUtil": 12
+        },
+        {
+          "cpuAvg": 5,
+          "cpuMax": 17,
+          "rssMb": 294,
+          "loopP99Ms": 139.8,
+          "loopMaxMs": 146.8,
+          "loopUtil": 12
+        }
+      ],
+      "postgresCpuAvg": 16,
+      "pool": {
+        "max": 22,
+        "busyMax": 15,
+        "waitingMax": 0,
+        "waitMaxMs": 83,
+        "loopP99Ms": 146.9,
+        "breaker": "closed",
+        "authQueuedPeak": 16
+      },
+      "serverLog": {
+        "errors": 0,
+        "deadlocks": 0,
+        "breaker": 0,
+        "dbTimeouts": 0
+      },
+      "generator": {
+        "cpuPercent": 14
+      }
+    },
+    {
+      "joinsPerSecond": 20,
+      "sockets": 788,
+      "seatsAtSteadyState": 160,
+      "attempted": 392,
+      "joined": 392,
+      "welcomeMs": {
+        "p50": 4,
+        "p95": 11,
+        "p99": 400,
+        "max": 494
+      },
+      "failures": {},
+      "outKBps": 9093,
+      "generatorBusiestShard": 8,
+      "servers": [
+        {
+          "cpuAvg": 8,
+          "cpuMax": 13,
+          "rssMb": 340,
+          "loopP99Ms": 96,
+          "loopMaxMs": 303.5,
+          "loopUtil": 11
+        },
+        {
+          "cpuAvg": 8,
+          "cpuMax": 15,
+          "rssMb": 338,
+          "loopP99Ms": 304,
+          "loopMaxMs": 304,
+          "loopUtil": 11
+        }
+      ],
+      "postgresCpuAvg": 25,
+      "pool": {
+        "max": 22,
+        "busyMax": 5,
+        "waitingMax": 0,
+        "waitMaxMs": 83,
+        "loopP99Ms": 115.4,
+        "breaker": "closed",
+        "authQueuedPeak": 16
+      },
+      "serverLog": {
+        "errors": 0,
+        "deadlocks": 0,
+        "breaker": 0,
+        "dbTimeouts": 0
+      },
+      "generator": {
+        "cpuPercent": 25
+      }
+    },
+    {
+      "joinsPerSecond": 40,
+      "sockets": 1068,
+      "seatsAtSteadyState": 320,
+      "attempted": 792,
+      "joined": 792,
+      "welcomeMs": {
+        "p50": 5,
+        "p95": 9,
+        "p99": 12,
+        "max": 19
+      },
+      "failures": {},
+      "outKBps": 25319,
+      "generatorBusiestShard": 14,
+      "servers": [
+        {
+          "cpuAvg": 24,
+          "cpuMax": 39,
+          "rssMb": 394,
+          "loopP99Ms": 22.3,
+          "loopMaxMs": 32.7,
+          "loopUtil": 25
+        },
+        {
+          "cpuAvg": 23,
+          "cpuMax": 38,
+          "rssMb": 408,
+          "loopP99Ms": 35.4,
+          "loopMaxMs": 37.7,
+          "loopUtil": 25
+        }
+      ],
+      "postgresCpuAvg": 43,
+      "pool": {
+        "max": 22,
+        "busyMax": 3,
+        "waitingMax": 0,
+        "waitMaxMs": 19,
+        "loopP99Ms": 115.4,
+        "breaker": "closed",
+        "authQueuedPeak": 16
+      },
+      "serverLog": {
+        "errors": 0,
+        "deadlocks": 0,
+        "breaker": 0,
+        "dbTimeouts": 0
+      },
+      "generator": {
+        "cpuPercent": 69
+      }
+    },
+    {
+      "joinsPerSecond": 80,
+      "sockets": 1628,
+      "seatsAtSteadyState": 640,
+      "attempted": 1592,
+      "joined": 1592,
+      "welcomeMs": {
+        "p50": 2017,
+        "p95": 7444,
+        "p99": 7915,
+        "max": 8618
+      },
+      "failures": {},
+      "outKBps": 80315,
+      "generatorBusiestShard": 23,
+      "servers": [
+        {
+          "cpuAvg": 51,
+          "cpuMax": 129,
+          "rssMb": 739,
+          "loopP99Ms": 378.8,
+          "loopMaxMs": 378.8,
+          "loopUtil": 85
+        },
+        {
+          "cpuAvg": 52,
+          "cpuMax": 126,
+          "rssMb": 738,
+          "loopP99Ms": 351.8,
+          "loopMaxMs": 351.8,
+          "loopUtil": 85
+        }
+      ],
+      "postgresCpuAvg": 79,
+      "pool": {
+        "max": 22,
+        "busyMax": 22,
+        "waitingMax": 26,
+        "waitMaxMs": 551,
+        "loopP99Ms": 280.7,
+        "breaker": "closed",
+        "authQueuedPeak": 16
+      },
+      "serverLog": {
+        "errors": 0,
+        "deadlocks": 0,
+        "breaker": 0,
+        "dbTimeouts": 0
+      },
+      "generator": {
+        "cpuPercent": 105
+      }
+    }
+  ]
+}

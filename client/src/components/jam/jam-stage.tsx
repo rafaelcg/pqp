@@ -208,7 +208,7 @@ export function JamStage({
                 track={track}
                 place={place}
                 mine={viewerId !== null && track.authorId === viewerId}
-                dimmed={lanes[track.id]?.muted === true || (anySolo && lanes[track.id]?.solo !== true)}
+                dimmed={lanes[track.id]?.solo === true ? false : lanes[track.id]?.muted === true || anySolo}
                 soloed={lanes[track.id]?.solo === true}
                 onSolo={() => onSolo(track.id)}
                 attachVideo={attachVideo}

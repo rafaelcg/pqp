@@ -1,4 +1,4 @@
-import type { JamInstrument, JamSongSummary } from "@pqp/shared";
+import type { JamSongSummary } from "@pqp/shared";
 import { Loader2, Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
@@ -12,9 +12,12 @@ import type { JamSongLink } from "@/lib/jam-share";
 import type { JamCardState } from "@/lib/jam-share-card";
 import { formatClock, songNeed } from "@/lib/jam-wall";
 import { cn } from "@/lib/utils";
+import { bidiClean, isolate } from "@/lib/bidi";
+import { UserText } from "./user-text";
 import { bandOrder } from "./jam-art";
 import { JamCoverPhoto, useJamCover, type JamCoverState } from "./jam-cover";
 import { useNeedLabel } from "./jam-need";
+import { JamGeneratedCover } from "@/lib/jam-generated-cover";
 
 /**
  * A Jam song pasted into chat, drawn as one quiet row under the message: its
@@ -32,8 +35,9 @@ import { useNeedLabel } from "./jam-need";
 
 const INSTRUMENT_DOT = "grid h-4 w-4 shrink-0 place-items-center rounded-full";
 
-function people(song: JamSongSummary, anonymous: string): string {
-  const names = song.contributors.length > 0 ? song.contributors.map((one) => one.name ?? anonymous) : [song.authorName ?? anonymous];
+/** The people on a song: "Gabi +2". `wrap` isolates each name for a line that is drawn; an aria-label reads the plain one. */
+function people(song: JamSongSummary, anonymous: string, wrap: (name: string) => string = (name) => name): string {
+  const names = song.contributors.length > 0 ? song.contributors.map((one) => wrap(one.name ?? anonymous)) : [wrap(song.authorName ?? anonymous)];
   const first = names[0] ?? anonymous;
   const more = Math.max(0, (song.contributorCount || names.length) - 1);
   return more > 0 ? `${first} +${more}` : first;
@@ -58,25 +62,15 @@ function useCardClock(engine: JamEngine | null): { seconds: number; durationMs: 
 }
 
 /**
- * The song's picture at card size: the cover its owner chose, else the band as flat lanes (one
- * per instrument in its colour, a dashed one for each part still missing). Flat on purpose: the
- * wall's art has a soft light in it, and a chat row has no use for one.
+ * The song's picture at card size: the cover its owner chose, else the generated one (flat shapes in
+ * the colours of its band, the same picture on every surface: `lib/jam-generated-cover.tsx`). What a
+ * song still asks for is said by the dashed dots and the words beside it, not by the picture.
  */
-function CardPicture({ song, cover, missing }: { song: JamSongSummary; cover: JamCoverState; missing: readonly JamInstrument[] }) {
+function CardPicture({ song, cover }: { song: JamSongSummary; cover: JamCoverState }) {
   if (cover.src !== null && cover.status !== "failed") {
     return <JamCoverPhoto cover={cover} eager />;
   }
-  const present = bandOrder(song.instruments);
-  return (
-    <span aria-hidden="true" data-jam-card-band="" className="absolute inset-0 flex flex-col justify-center gap-[3px] bg-surface-2 p-[7px]">
-      {present.slice(0, 5).map((instrument) => (
-        <span key={instrument} className={cn("min-h-[5px] flex-1 rounded-full", JAM_INSTRUMENT_LOOK[instrument].fill)} />
-      ))}
-      {missing.slice(0, 5 - Math.min(present.length, 5)).map((instrument) => (
-        <span key={`missing-${instrument}`} className={cn("min-h-[5px] flex-1 rounded-full border border-dashed border-current", JAM_INSTRUMENT_LOOK[instrument].ink)} />
-      ))}
-    </span>
-  );
+  return <JamGeneratedCover songId={song.id} instruments={song.instruments} />;
 }
 
 export function JamLinkCardView({ song, href, onOpen }: { song: JamSongSummary; href: string; onOpen: (event: MouseEvent<HTMLAnchorElement>) => void }) {
@@ -88,12 +82,14 @@ export function JamLinkCardView({ song, href, onOpen }: { song: JamSongSummary; 
   const need = songNeed(song);
   const present = bandOrder(song.instruments);
   const missing = need.kind === "missing" ? need.instruments : [];
-  const who = people(song, t("jam.tile.anonymous"));
+  const who = people(song, t("jam.tile.anonymous"), isolate);
+  const plainWho = people(song, t("jam.tile.anonymous"));
   const needText = missing.length > 0 ? needLabel(need) : "";
   const length = clock ? clock.durationMs : (song.mixDurationMs ?? 0);
   const timeLabel = clock ? `${formatClock(clock.seconds * 1000)} / ${formatClock(length)}` : length > 0 ? formatClock(length) : "";
   const state: JamCardPlayState = player.state;
-  const label = [song.title, song.artist ?? t("jam.original"), who, needText].filter(Boolean).join(", ");
+  // read in logical order by a screen reader, so no isolate: only the explicit controls are dropped
+  const label = bidiClean([song.title, song.artist ?? t("jam.original"), plainWho, needText].filter(Boolean).join(", "));
 
   return (
     <article
@@ -106,7 +102,7 @@ export function JamLinkCardView({ song, href, onOpen }: { song: JamSongSummary; 
       )}
     >
       <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-[var(--radius-control)] @max-[20rem]/jamcard:h-12 @max-[20rem]/jamcard:w-12">
-        <CardPicture song={song} cover={cover} missing={missing} />
+        <CardPicture song={song} cover={cover} />
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         <a
@@ -121,7 +117,11 @@ export function JamLinkCardView({ song, href, onOpen }: { song: JamSongSummary; 
         <div className="flex min-w-0 items-baseline text-[13px] leading-[18px] text-text-secondary">
           {/* a phone's card drops the artist before the people: the people are the point of a Jam */}
           <span className="min-w-0 flex-1 truncate">
-            {song.artist && <span className="@max-[20rem]/jamcard:hidden">{song.artist} · </span>}
+            {song.artist && (
+              <span className="@max-[20rem]/jamcard:hidden">
+                <UserText>{song.artist}</UserText> ·{" "}
+              </span>
+            )}
             {who}
           </span>
         </div>

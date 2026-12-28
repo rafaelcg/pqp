@@ -174,12 +174,12 @@ export const FEEDS: Record<
   "pt-BR": {
     path: "/feed.xml",
     title: "pqp: notas de versão",
-    subtitle: "O que mudou no pqp, no dia em que mudou.",
+    subtitle: "O que mudou no pqp.",
   },
   en: {
     path: "/feed.en.xml",
     title: "pqp: release notes",
-    subtitle: "What changed in pqp, on the day it changed.",
+    subtitle: "What changed in pqp.",
   },
 };
 

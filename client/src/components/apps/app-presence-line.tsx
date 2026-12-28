@@ -22,7 +22,7 @@ export function ProfileStatusLine({
   if (appLine) {
     return (
       <p
-        className="mt-1 line-clamp-2 text-center text-xs text-paper"
+        className="mt-1 line-clamp-2 text-center text-xs text-paper redesign:text-[color:var(--app-run-text)]"
         data-profile-app-presence=""
       >
         {appLine}

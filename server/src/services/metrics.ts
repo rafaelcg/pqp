@@ -136,14 +136,18 @@ import {
   dbQueryTotal,
   dbTxByPath,
 } from "../lib/db-tx-metrics.js";
+import { attachmentPinMetrics } from "./attachments.js";
 import { readCacheMetrics } from "../lib/read-cache.js";
+import { runWithRoute } from "../lib/route-context.js";
 import { userStats, type UserStatsMetrics } from "./user-stats.js";
 import { callRatingAudioHealthCounts, callRatingSummary } from "./call-ratings.js";
 import { isCommunitiesEnabled } from "./communities.js";
 import { connectionAdoption, type ConnectionAdoption } from "./connections.js";
 import { connectionFailureCounts } from "./connections-failures.js";
 import { voiceNoteMetrics, type VoiceNoteMetrics } from "./voice-note-metrics.js";
+import { jamAudioCopyMetrics, type JamAudioCopyMetrics } from "./jam-audio-copy-metrics.js";
 import { jamVideoMetrics, type JamVideoMetrics } from "./jam-video-metrics.js";
+import { jamMetrics, type JamMetrics } from "./jam-metrics.js";
 import {
   conversationMetrics,
   type ConversationMetrics,
@@ -201,7 +205,8 @@ const CACHE_TTL_MS = 30_000;
  * endpoint is cached for `CACHE_TTL_MS` and read only by an exporter and an
  * operator dashboard, so its own latency is irrelevant; pool safety is what
  * matters. 4 keeps the compute comfortably parallel without threatening the
- * pool even if both replicas race each other.
+ * pool even if both replicas race each other. The pool holds every operator
+ * read to the same width (`operatorReadGate` in `db.ts`), nested or not.
  */
 const METRICS_QUERY_CONCURRENCY = 4;
 
@@ -569,6 +574,12 @@ export interface AdminMetrics {
     bytes: number;
   };
   /**
+   * The copy made at send while `attachment_pin_copy` is on, in this process
+   * since it started: copies, files refused because the copy failed, and the
+   * time the copies took. `refused` belongs at zero.
+   */
+  attachmentPin: { copied: number; refused: number; totalMs: number; maxMs: number };
+  /**
    * What the channel-presence fan-out is doing since the last deploy: frames
    * that went out as a delta against frames that went out as a whole viewer
    * list, and how many connected sockets asked for deltas at all.
@@ -583,6 +594,12 @@ export interface AdminMetrics {
     snapshots: number;
     sockets: number;
     socketsOnDeltas: number;
+    /**
+     * What this instance told the others: whole lists, changes, and requests to
+     * hear a list again. With `presence_lean_fanout` on, `wholeLists` should be
+     * a small fraction of `changes` and `resyncs` close to zero.
+     */
+    cluster: { wholeLists: number; changes: number; resyncs: number };
   };
   /**
    * WHAT HAPPENS WHEN SOMEBODY TRIES TO BE IN A CALL. Server-truth outcome
@@ -1091,6 +1108,21 @@ export interface AdminMetrics {
    * `services/jam-video-metrics.ts`.
    */
   jamVideo: JamVideoMetrics | null;
+  /**
+   * The Opus listening copy of jam stems (the runtime flag `jam_audio_copy`):
+   * how many stems have one, how many are waiting for the worker, `failed`
+   * (which belongs at zero), the queue's age and the bytes a listener saves.
+   * Read from the database, so it is the same on every replica. Null when its
+   * read failed. Field by field in `services/jam-audio-copy-metrics.ts`.
+   */
+  jamAudioCopy: JamAudioCopyMetrics | null;
+  /**
+   * Does Jam work: songs and takes created, distinct recorders, first takes,
+   * returning recorders, public publishes and outside takes, votes. Read from
+   * the existing jam tables, so it is the same on every replica. Null when its
+   * read failed. Field by field in `services/jam-metrics.ts`.
+   */
+  jam: JamMetrics | null;
 
   // ------------------------------------------------------------ tab detail
   // Everything below backs one tab each on the operator dashboard. It is
@@ -1376,6 +1408,8 @@ async function computeAdminMetrics(): Promise<CachedMetrics> {
     voiceNotes,
     conversations,
     jamVideo,
+    jamAudioCopy,
+    jam,
   ] = await runWithConcurrencyLimit(
     [
     () => pool.query<{ total: string; last24h: string }>(
@@ -1484,6 +1518,14 @@ async function computeAdminMetrics(): Promise<CachedMetrics> {
     }),
     () => jamVideoMetrics().catch((error: unknown) => {
       console.error("[metrics] jam video metrics failed:", error);
+      return null;
+    }),
+    () => jamAudioCopyMetrics().catch((error: unknown) => {
+      console.error("[metrics] jam audio copy metrics failed:", error);
+      return null;
+    }),
+    () => jamMetrics().catch((error: unknown) => {
+      console.error("[metrics] jam metrics failed:", error);
       return null;
     }),
     ],
@@ -1845,6 +1887,7 @@ async function computeAdminMetrics(): Promise<CachedMetrics> {
     dbTx: { byPath: dbTxByPath() },
     dbQueries: { total: dbQueryTotal(), byRoute: dbQueriesByRoute() },
     readCache: readCacheMetrics(),
+    attachmentPin: attachmentPinMetrics(),
     userStats: userStats.metrics(),
     presence: getPresenceFanoutStats(),
     voice: {
@@ -1954,6 +1997,8 @@ async function computeAdminMetrics(): Promise<CachedMetrics> {
     voiceNotes,
     conversations,
     jamVideo,
+    jamAudioCopy,
+    jam,
 
     channelDetail: {
       privateText: Number(channelShape.rows[0]?.private_text ?? 0),
@@ -2146,7 +2191,9 @@ export async function getAdminMetrics(): Promise<AdminMetrics> {
     apps,
   ] = await Promise.all([
     getCachedMetrics(),
-    checkReady(),
+    // Not an operator read: `/ready` can share this very check, and its
+    // Postgres probe is timed, so it must not queue behind the reads here.
+    runWithRoute("ready", checkReady),
     readSfuStats(),
     sfuRegionsReport(),
     getSfuAdmissionSnapshot(),
@@ -2220,6 +2267,7 @@ async function jamPublicMetrics(): Promise<JamPublicMetrics> {
       removed: 0,
       plays: 0,
       likes: 0,
+      takeNoticesOpen: 0,
       scans: { covers: {}, videos: {}, quarantined: 0 },
       process: perProcess,
     };

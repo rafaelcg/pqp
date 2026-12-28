@@ -163,6 +163,21 @@ describe("loadRnnoiseBinary", () => {
 });
 
 describe("connectMicChain", () => {
+  it("cuts a suppressor that fails out of the chain and never throws on a cut that fails", () => {
+    const source = fakeNode("source");
+    const suppressor = fakeNode("rnnoise");
+    const gain = fakeNode("gain");
+    source.disconnect = () => {
+      throw new Error("InvalidAccessError");
+    };
+    connectMicChain({ source, suppressor, gain });
+
+    expect(() =>
+      suppressor.onprocessorerror?.(new Event("processorerror") as never),
+    ).not.toThrow();
+    expect(source.wiredTo).toContain("gain");
+  });
+
   it("puts the suppressor between the microphone and the gain node", () => {
     const source = fakeNode("source");
     const suppressor = fakeNode("rnnoise");
@@ -257,6 +272,37 @@ describe("connectMicChain", () => {
       expect(suppressor.edges).toEqual(["gain:0>0"]);
       expect(source.edges).toEqual(["rnnoise:0>0"]);
       expect(gate.edges).toEqual([]);
+    });
+
+    it("cuts the suppressor and the gate out and feeds the gain from the microphone when the suppressor dies", () => {
+      const source = wiredNode("source");
+      const suppressor = wiredNode("rnnoise");
+      const gate = wiredNode("gate");
+      const gain = wiredNode("gain");
+      const onSuppressorFailed = vi.fn();
+      connectMicChain({ source, suppressor, gain, gate, onSuppressorFailed });
+
+      // The first node after the microphone: when its worklet dies every node
+      // below it, the level meter included, reads silence.
+      suppressor.onprocessorerror?.(new Event("processorerror") as never);
+
+      expect(source.edges).toEqual(["gain:0>0"]);
+      expect(suppressor.edges).toEqual([]);
+      expect(gate.edges).toEqual([]);
+      expect(onSuppressorFailed).toHaveBeenCalledTimes(1);
+    });
+
+    it("still reaches the gain when the gate had already failed first", () => {
+      const source = wiredNode("source");
+      const suppressor = wiredNode("rnnoise");
+      const gate = wiredNode("gate");
+      const gain = wiredNode("gain");
+      connectMicChain({ source, suppressor, gain, gate });
+      gate.onprocessorerror?.(new Event("processorerror") as never);
+      suppressor.onprocessorerror?.(new Event("processorerror") as never);
+
+      expect(source.edges).toEqual(["gain:0>0"]);
+      expect(suppressor.edges).toEqual([]);
     });
 
     it("survives a gate that was already disconnected when it fails", () => {

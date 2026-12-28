@@ -71,7 +71,7 @@ struct WatchPartySidebarSlot: View {
                 poster(party)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: party.name)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(Typography.text(16, .semibold))
                         .foregroundStyle(Palette.paper)
                         .lineLimit(1)
                     HStack(spacing: 6) {
@@ -87,11 +87,11 @@ struct WatchPartySidebarSlot: View {
                 }
                 Spacer(minLength: 4)
                 Text("Watch")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Palette.paper)
+                    .font(Typography.text(13, .bold))
+                    .foregroundStyle(Palette.onLiveBadge)
                     .padding(.horizontal, 12)
                     .frame(height: 30)
-                    .background(Capsule().fill(Palette.danger))
+                    .background(Capsule().fill(Palette.dangerFill))
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -137,10 +137,10 @@ struct WatchPartySidebarSlot: View {
         Text("LIVE")
             .font(Typography.label)
             .tracking(0.8)
-            .foregroundStyle(Palette.paper)
+            .foregroundStyle(Palette.onLiveBadge)
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
-            .background(Palette.danger, in: RoundedRectangle(cornerRadius: 4))
+            .background(Palette.dangerFill, in: RoundedRectangle(cornerRadius: 4))
     }
 
     /// The raw number is what is drawn (an eye glyph plus a digit reads at a

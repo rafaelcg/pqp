@@ -8,6 +8,17 @@ export function usePlayerState(player: PublicPlayer): PlayerState {
 }
 
 /**
+ * The tracks the listener has muted, and nothing else of the player's state: a page that only needs this
+ * (the lanes) is not re-rendered by a download-progress tick or a play, because the list keeps its identity
+ * until a mute actually changes.
+ */
+export function usePlayerMuted(player: PublicPlayer): readonly string[] {
+  const subscribe = useCallback((listener: () => void) => player.subscribe(listener), [player]);
+  const read = useCallback(() => player.getState().muted, [player]);
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+/**
  * Call `draw` whenever the clock moves: every animation frame while the song
  * plays (a few times a second under reduced motion), and once on every change
  * of the player (a seek, a pause, a solo) while it does not. `draw` writes to

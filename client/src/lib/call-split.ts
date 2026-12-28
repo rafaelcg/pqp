@@ -61,6 +61,14 @@ export type CallStageShape = "none" | "compact" | "expanded" | "fullscreen";
 export interface CallSplitPreference {
   orientation: CallSplitOrientation;
   /**
+   * Somebody pressed the orientation toggle in an ordinary call, so
+   * `orientation` is an answer and not the default it started as. Every save
+   * writes `orientation`, chosen or not, which is why it needs saying apart.
+   * Read only by a DM call under the redesign (`"dm"`), whose default is the
+   * chat beside the picture; the old look keeps reading `orientation` alone.
+   */
+  orientationChosen: boolean;
+  /**
    * The watch party's own orientation, or NULL for "side by side, unless the
    * pane cannot": a film wants the chat beside it, an ordinary call does not,
    * and one stored choice for both would have the film night undoing the
@@ -69,6 +77,15 @@ export interface CallSplitPreference {
    * answer as it changes.
    */
   watchOrientation: CallSplitOrientation | null;
+  /**
+   * A server voice call's own orientation under the redesign (`"room"`), or
+   * NULL for "side by side, unless the pane cannot". The room is a grid of
+   * cards with the channel's chat beside it, the way Discord draws a voice
+   * channel; a DM call keeps `orientation`, which starts stacked. Null for the
+   * same reason as `watchOrientation`: a person who never chose follows the
+   * product's answer.
+   */
+  roomOrientation: CallSplitOrientation | null;
   /**
    * The stage's share of the pane's HEIGHT while stacked, 0..1, or NULL for
    * "nobody has moved it".
@@ -127,7 +144,9 @@ export interface CallSplitPreference {
 
 export const CALL_SPLIT_DEFAULT: CallSplitPreference = {
   orientation: "stacked",
+  orientationChosen: false,
   watchOrientation: null,
+  roomOrientation: null,
   stacked: null,
   side: 0.62,
   watchAudienceSide: null,
@@ -143,7 +162,14 @@ export const CALL_SPLIT_DEFAULT: CallSplitPreference = {
  * The two want different defaults and different minimums, and the kind is
  * how the same component tells them apart.
  */
-export type CallSplitKind = "call" | "watch" | "watch-audience";
+export type CallSplitKind =
+  | "call"
+  /** A server voice call you are seated in, under the redesign. */
+  | "room"
+  /** A conversation's call under the redesign. */
+  | "dm"
+  | "watch"
+  | "watch-audience";
 
 /**
  * `"watch"` and `"watch-audience"` share the same width minimums and the
@@ -158,11 +184,23 @@ function isWatchKind(kind: CallSplitKind): boolean {
 
 /** The orientation a room of this kind starts in, unless the person chose. */
 export function effectiveOrientation(
-  preference: Pick<CallSplitPreference, "orientation" | "watchOrientation">,
+  preference: Pick<
+    CallSplitPreference,
+    "orientation" | "watchOrientation" | "roomOrientation"
+  > &
+    Partial<Pick<CallSplitPreference, "orientationChosen">>,
   kind: CallSplitKind,
 ): CallSplitOrientation {
   if (isWatchKind(kind)) {
     return preference.watchOrientation ?? "side-by-side";
+  }
+  if (kind === "room") {
+    return preference.roomOrientation ?? "side-by-side";
+  }
+  if (kind === "dm") {
+    return preference.orientationChosen
+      ? preference.orientation
+      : "side-by-side";
   }
   return preference.orientation;
 }
@@ -206,6 +244,22 @@ export const MIN_CHAT_WIDTH_PX = 560;
 export const MIN_WATCH_CHAT_WIDTH_PX = 340;
 
 /**
+ * The chat beside a server voice room under the redesign (`kind: "room"`).
+ * 560 exists for the composer's toolbar, and there the composer carries no
+ * call controls (they float on the stage) and wraps its toolbar the way the
+ * watch party's does. 360 is a phone's transcript plus room for the box, and
+ * it is what lets side by side appear on a laptop with the roster open.
+ */
+export const MIN_ROOM_CHAT_WIDTH_PX = 360;
+
+/**
+ * The chat beside a conversation's call under the redesign (`kind: "dm"`).
+ * Wider than the room's: there the composer carries the call's controls, and
+ * the row of them folds onto a second line below about 400.
+ */
+export const MIN_DM_CHAT_WIDTH_PX = 400;
+
+/**
  * The divider's own thickness, counted against the pane before splitting.
  *
  * 20, up from 8. The 8px bar was a fine line and a poor control: the grip was
@@ -232,7 +286,13 @@ export function splitBounds(
   return orientation === "side-by-side"
     ? {
         minStage: MIN_STAGE_WIDTH_PX,
-        minChat: isWatchKind(kind) ? MIN_WATCH_CHAT_WIDTH_PX : MIN_CHAT_WIDTH_PX,
+        minChat: isWatchKind(kind)
+          ? MIN_WATCH_CHAT_WIDTH_PX
+          : kind === "room"
+            ? MIN_ROOM_CHAT_WIDTH_PX
+            : kind === "dm"
+              ? MIN_DM_CHAT_WIDTH_PX
+              : MIN_CHAT_WIDTH_PX,
       }
     : { minStage: MIN_STAGE_HEIGHT_PX, minChat: MIN_CHAT_HEIGHT_PX };
 }
@@ -279,6 +339,28 @@ function clamp01(value: number): number {
 export function watchAudienceDefaultSide(container: number): number {
   const usable = Math.max(1, container - CALL_SPLIT_DIVIDER_PX);
   return clamp01((usable - MIN_WATCH_CHAT_WIDTH_PX) / usable);
+}
+
+/**
+ * The side-by-side share for a call under the redesign (`"room"`, `"dm"`).
+ *
+ * Nobody has dragged: the chat takes its minimum and the picture everything
+ * else, so the default costs the picture as little as it can. `side` is
+ * written on every save, so a value still equal to the default is "never
+ * moved"; anything else is a drag, and a drag wins.
+ */
+export function redesignCallSide(
+  side: number,
+  container: number,
+  kind: "room" | "dm",
+): number {
+  if (side !== CALL_SPLIT_DEFAULT.side) {
+    return side;
+  }
+  const usable = Math.max(1, container - CALL_SPLIT_DIVIDER_PX);
+  return clamp01(
+    (usable - splitBounds("side-by-side", kind).minChat) / usable,
+  );
 }
 
 /**
@@ -343,6 +425,53 @@ export function appColumnStageTarget(
   return Math.min(picture, Math.round(container * share));
 }
 
+/** The chat under a call in a wide window: its header, two messages, its box. */
+export const CALL_CHAT_ROOM_PX = 290;
+/** A pane shorter than this gives the pictures what it has instead. */
+export const CALL_CHAT_ROOM_MIN_PANE_PX = 620;
+
+/** The last two or three messages, above the message box, on a phone. */
+export const PHONE_CALL_CHAT_LINES_PX = 140;
+
+/** What a shared screen leaves of them on a small phone: the newest message. */
+export const PHONE_SHARE_CHAT_LINE_PX = 48;
+
+/**
+ * A share across the whole width of a phone at 16:9, the row of faces under it
+ * and one line about it. At 320 px it was 110 px wide otherwise.
+ */
+export function phoneShareNeed(width: number): number {
+  return Math.round((width * 9) / 16) + 56 + 16 + 56;
+}
+
+/**
+ * An upright phone in a call with pictures, under the redesign, before anybody
+ * drags. The stage's own rule left the chat exactly its header and its message
+ * box, which there also holds the call's controls, so a message sent in the
+ * call could not be read. Here the last messages get a place first and the
+ * picture takes the rest, up to half the pane.
+ *
+ * With little room (a small phone, 200% text) the messages give way before the
+ * picture does, and neither ever pushes the controls off the screen.
+ *
+ * `shareNeed` is the height a shared screen needs to be read
+ * (`phoneShareNeed`). For that the messages give way down to one line.
+ */
+export function phoneCallStageTarget(
+  container: number,
+  chatNeed: number,
+  shareNeed = 0,
+): number {
+  const room = Math.max(0, container - CALL_SPLIT_DIVIDER_PX - chatNeed);
+  return Math.round(
+    Math.max(
+      Math.min(room, MIN_STAGE_HEIGHT_PX),
+      Math.min(room - PHONE_CALL_CHAT_LINES_PX, container / 2),
+      Math.min(room - PHONE_SHARE_CHAT_LINE_PX, shareNeed),
+    ),
+  );
+}
+
 /** Below this column height the tile's share of it shrinks (`appColumnStageTarget`). */
 export const APP_COLUMN_SHORT_PX = 600;
 
@@ -358,14 +487,22 @@ export function splitFraction(sizePx: number, container: number): number {
  * Keyboard resize. `delta` is in pixels, positive meaning "give the stage
  * more", and the result is clamped by the same rule the pointer obeys, so the
  * two paths cannot disagree about where the ends are.
+ *
+ * `bounds` MUST be the live ones the divider is drawn with (the room and
+ * watch kinds have their own chat minimum, and stacked the composer's measured
+ * height). It used to be rebuilt here from the orientation alone, which is the
+ * call's 560px chat floor: in a pane that cannot hold that floor the clamp
+ * fell back to the proportional split, and the first arrow press threw the
+ * divider to the minimum while every press after it landed on the same spot.
  */
 export function nudgeSplit(input: {
   fraction: number;
   container: number;
   orientation: CallSplitOrientation;
   deltaPx: number;
+  bounds?: SplitBounds;
 }): number {
-  const bounds = splitBounds(input.orientation);
+  const bounds = input.bounds ?? splitBounds(input.orientation);
   const current = clampSplit({
     fraction: input.fraction,
     container: input.container,
@@ -458,10 +595,22 @@ export function loadCallSplit(): CallSplitPreference {
     return {
       orientation:
         value.orientation === "side-by-side" ? "side-by-side" : "stacked",
+      // Written by a build that never said: it may be a choice, so it counts
+      // as one. A layout somebody picked is never changed under them.
+      orientationChosen:
+        typeof value.orientationChosen === "boolean"
+          ? value.orientationChosen
+          : value.orientation === "side-by-side" ||
+            value.orientation === "stacked",
       watchOrientation:
         value.watchOrientation === "side-by-side" ||
         value.watchOrientation === "stacked"
           ? value.watchOrientation
+          : null,
+      roomOrientation:
+        value.roomOrientation === "side-by-side" ||
+        value.roomOrientation === "stacked"
+          ? value.roomOrientation
           : null,
       stacked:
         typeof value.stacked === "number" && Number.isFinite(value.stacked)
@@ -479,11 +628,9 @@ export function loadCallSplit(): CallSplitPreference {
       // Anything this reader does not recognise, including a preference
       // written before the field existed, is "neither pane put away". Failing
       // towards two visible panes is the only safe direction: the opposite is
-      // somebody staring at a layout they never asked for.
-      collapsed:
-        value.collapsed === "stage" || value.collapsed === "chat"
-          ? value.collapsed
-          : "none",
+      // somebody staring at a layout they never asked for. A stored "stage"
+      // is one of those: older builds saved it, see `storedCollapsed`.
+      collapsed: storedCollapsed(value.collapsed),
     };
   } catch {
     // Denied storage, or somebody's half-written JSON. The default split is a
@@ -492,9 +639,25 @@ export function loadCallSplit(): CallSplitPreference {
   }
 }
 
+/**
+ * HIDING THE VIDEO IS FOR THE CALL IN FRONT OF YOU, never for the next one.
+ * Stored, it hid every friend's share and your own preview in every later
+ * call. It lives in memory only (`useShowVideoEachCall` ends it with the
+ * call); putting the chat away is still a layout preference.
+ */
+function storedCollapsed(value: unknown): CallSplitCollapsed {
+  return value === "chat" ? "chat" : "none";
+}
+
 export function saveCallSplit(preference: CallSplitPreference): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(preference));
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        ...preference,
+        collapsed: storedCollapsed(preference.collapsed),
+      }),
+    );
   } catch {
     // The drag still works for this session; only the memory of it is lost.
   }

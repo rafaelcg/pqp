@@ -37,6 +37,7 @@ import gg.pqp.app.R
 import gg.pqp.app.core.AuthMode
 import gg.pqp.app.core.Backend
 import gg.pqp.app.core.SessionStore
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.Spacing
 import gg.pqp.app.onboarding.InvitePreview
 import gg.pqp.app.onboarding.fetchInvitePreview
@@ -93,7 +94,7 @@ private fun InviteHeader(preview: InvitePreview, modifier: Modifier = Modifier) 
         modifier = modifier.riseIn(delayMillis = 60),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(name = preview.serverName, url = preview.iconUrl, size = 48.dp, cornerRadius = 13.dp)
+        Avatar(name = preview.serverName, url = preview.iconUrl, size = 48.dp, cornerRadius = 13.dp, place = true)
         Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f, fill = false)) {
             Text(
@@ -312,6 +313,7 @@ private fun DevSignIn(session: SessionStore, preview: InvitePreview?) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
+            colors = pqpButtonColors(),
         ) {
             Text(stringResource(R.string.sign_in_dev_action))
         }

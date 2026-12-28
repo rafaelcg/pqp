@@ -72,6 +72,82 @@ describeDb("the seats a skip vote is counted against", () => {
     expect([...seats.seatedUserIds].sort()).toEqual([ana, bia].sort());
   });
 
+  /*
+   * "Alone in the room" is the same read: a skip with no vote is allowed
+   * when the cluster's roster holds one PERSON, so it must be the cluster's
+   * roster that is asked, with the flag production sets.
+   */
+  async function skipAllowed(userId: string, seatedUserIds: string[], roomSize: number) {
+    const { musicAdvance, musicServerWriteAllowed } = await import("@pqp/shared");
+    const held = {
+      current: {
+        id: "a",
+        provider: "youtube" as const,
+        videoId: "dQw4w9WgXcQ",
+        title: "a",
+        sourceUrl: null,
+        thumbnailUrl: null,
+        durationMs: 200_000,
+        addedByUserId: "somebody-who-left",
+        addedByName: "Gone",
+      },
+      queue: [],
+      status: "playing" as const,
+      positionMs: 0,
+      atMs: 0,
+      rev: 1,
+      actorId: "p1",
+      openControls: false,
+      repeat: "off" as const,
+      skipVotes: [],
+      history: [],
+      autoplay: false,
+    };
+    return musicServerWriteAllowed(
+      held,
+      { ...musicAdvance(held), atMs: 0, rev: 2, actorId: "pw" },
+      {
+        userId,
+        canManage: false,
+        canAdd: true,
+        roomSize,
+        seatedUserIds,
+        peerId: "pw",
+        expectedPositionMs: 30_000,
+      },
+    );
+  }
+
+  it("lets the one person seated in the cluster skip with no vote", async () => {
+    process.env.VOICE_REGISTRY = "postgres";
+    const { musicRoomSeats } = await import("./voice.js");
+    const ana = randomUUID();
+    await seat(ana);
+    const seats = await musicRoomSeats(channelId);
+    expect(await skipAllowed(ana, seats.seatedUserIds, seats.roomSize)).toBe(true);
+  });
+
+  it("counts one account on two machines as one person", async () => {
+    process.env.VOICE_REGISTRY = "postgres";
+    const { musicRoomSeats } = await import("./voice.js");
+    const ana = randomUUID();
+    await seat(ana);
+    await seat(ana);
+    const seats = await musicRoomSeats(channelId);
+    expect(seats.roomSize).toBe(2);
+    expect(await skipAllowed(ana, seats.seatedUserIds, seats.roomSize)).toBe(true);
+  });
+
+  it("refuses it once a second person is seated, even on another machine's row", async () => {
+    process.env.VOICE_REGISTRY = "postgres";
+    const { musicRoomSeats } = await import("./voice.js");
+    const ana = randomUUID();
+    await seat(ana);
+    await seat(randomUUID());
+    const seats = await musicRoomSeats(channelId);
+    expect(await skipAllowed(ana, seats.seatedUserIds, seats.roomSize)).toBe(false);
+  });
+
   it("answers from this instance alone when the flag is off", async () => {
     process.env.VOICE_REGISTRY = "";
     const { musicRoomSeats } = await import("./voice.js");

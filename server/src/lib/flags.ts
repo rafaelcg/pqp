@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import { outsidePoolHold } from "./pool-hold.js";
 import { z } from "zod";
 import { getPool } from "../db.js";
 import {
@@ -190,6 +191,14 @@ export const FEATURE_FLAGS = {
     codeDefault: false,
     perServer: false,
   },
+  audience_set_query: {
+    description:
+      "Quem vê um canal é calculado numa consulta só pro servidor inteiro (desligado: a função por membro, mais lenta).",
+    env: "AUDIENCE_SET_QUERY",
+    parseEnv: onUnlessOff,
+    codeDefault: true,
+    perServer: false,
+  },
   sfu_region_scoped_calls: {
     description:
       "Moderação do SFU pergunta só à região da sala, com limite de tempo e disjuntor por região (desligado: pergunta a todas e espera 5 s).",
@@ -230,6 +239,14 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/ice-servers",
   },
+  member_status_previous_read: {
+    description:
+      "Reversão: o status da lista de membros volta a ler a lista inteira, como antes (mesma resposta, bem mais lento em servidor grande).",
+    env: "MEMBER_STATUS_PREVIOUS_READ",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
   read_cache: {
     description:
       "Cache curto de leituras repetidas no Postgres (desligado: toda leitura vai ao banco).",
@@ -252,6 +269,30 @@ export const FEATURE_FLAGS = {
     env: "WS_AUTH_ADMISSION",
     parseEnv: onUnlessOff,
     codeDefault: true,
+    perServer: false,
+  },
+  push_fanout_pacing: {
+    description:
+      "Envio de notificações em fatias, pra um envio grande não travar o servidor (desligado: tudo de uma vez, como antes).",
+    env: "PUSH_FANOUT_PACING",
+    parseEnv: onUnlessOff,
+    codeDefault: true,
+    perServer: false,
+  },
+  ws_shared_deflate: {
+    description:
+      "Compressão uma vez só por envio em massa: um roster ou mensagem grande para muitos sockets é comprimido uma vez e os mesmos bytes vão para todos (desligado: o ws comprime de novo para cada socket).",
+    env: "WS_SHARED_DEFLATE",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
+  presence_lean_fanout: {
+    description:
+      "Lista de quem está no canal: manda só o que mudou, entre as máquinas e para os apps, e nada quando nada mudou (desligado: a lista inteira vai para todos de tempos em tempos e cruza as máquinas a cada entrada).",
+    env: "PRESENCE_LEAN_FANOUT",
+    parseEnv: exactTrue,
+    codeDefault: false,
     perServer: false,
   },
   community_home: {
@@ -279,6 +320,14 @@ export const FEATURE_FLAGS = {
     codeDefault: false,
     perServer: true,
     clientVia: "channel-live and GET /api/channels/:id/live (viewers)",
+  },
+  watch_party_keep_recording: {
+    description:
+      "Guardar as gravações de watch party por padrão (desligado: a gravação é escolha de quem apresenta, em Manter gravação). Vale a partir da próxima transmissão.",
+    env: "WATCH_PARTY_KEEP_RECORDING",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: true,
   },
   community_home_vip: {
     description: "Posts VIP do Baú (só vale com o Baú ligado).",
@@ -453,6 +502,17 @@ export const FEATURE_FLAGS = {
     perServer: true,
     clientVia: "GET /api/share/config (shareGameCaptureHint)",
   },
+  desktop_hidden_video_pause: {
+    description:
+      "App desktop: com a janela minimizada ou escondida na bandeja, para de receber as câmeras e telas da call (o áudio continua), como o navegador já faz numa aba escondida. Precisa de uma versão do app que avise a página.",
+    env: "DESKTOP_HIDDEN_VIDEO_PAUSE",
+    parseEnv: exactTrue,
+    // Off: a wrong "hidden" is a frozen picture, and only macOS was measured.
+    codeDefault: false,
+    // Global: a fact about the device's window, and DM calls have no server.
+    perServer: false,
+    clientVia: "GET /api/share/config (desktopHiddenVideoPause)",
+  },
   linux_desktop_system_audio: {
     description:
       "Som do computador no compartilhamento de tela do app desktop no Linux (sem a chamada; precisa de PulseAudio ou PipeWire).",
@@ -548,6 +608,18 @@ export const FEATURE_FLAGS = {
     // already running, so it is the kill switch.
     perServer: true,
     clientVia: "GET /api/voice/config?serverId= (soundboard)",
+  },
+  attachment_pin_copy: {
+    description:
+      "Cópia do anexo no envio: a pqp copia o arquivo para um lugar onde quem enviou não consegue mais trocar, e verifica essa cópia antes de publicar (se a cópia falha, o arquivo é recusado; desligado: verifica o próprio upload, como sempre foi).",
+    env: "ATTACHMENT_PIN_COPY",
+    parseEnv: exactTrue,
+    // Off: it adds one storage round trip to every send with a file. One
+    // server first, watching `attachmentPin` on the metrics, then everybody.
+    codeDefault: false,
+    // The one reader is the send, which knows the channel's server (a
+    // conversation reads the global value).
+    perServer: true,
   },
   custom_bots: {
     description:
@@ -883,6 +955,21 @@ export const FEATURE_FLAGS = {
     perServer: true,
     clientVia: "GET /api/jam/config?serverId= (enabled)",
   },
+  jam_beta_notice: {
+    description:
+      "Aviso da beta da Jam: quem pediu a Jam pra esse servidor na lista da beta é avisado uma vez, \"A Jam chegou no {servidor}\" (cartão no app, aviso ao vivo e push), quando o jam_channels é ligado ali; salvar de novo o interruptor do servidor reenvia só pra quem ainda não foi avisado. Desligado, a aprovação fica registrada e ninguém é avisado. Fora isso é só cliente: quem é membro do servidor vê uma vez um cartão no canto, \"A Jam tá no servidor\", dizendo que o servidor está entre os primeiros a testar. Com canal jam: Abrir a Jam. Sem canal jam: Criar a Jam, só pra quem pode criar (quem não pode só vê o cartão depois que existir um canal). Só aparece com o jam_channels ligado no mesmo servidor; nunca numa call, compartilhando, numa watch party ou digitando. Com o jam_announcement ligado (o lançamento público) o cartão público é o dono do momento e este não aparece.",
+    env: "JAM_BETA_NOTICE",
+    parseEnv: exactTrue,
+    // Off: the closed beta is switched on for a few chosen servers (the
+    // override) beside `jam_channels`, and off again when the public launch
+    // takes over. Only `true`.
+    codeDefault: false,
+    // The client asks `GET /api/jam/config?serverId=` for the server it has
+    // open; the server reads it per server when an operator write approves the
+    // Jam beta list's requests (`services/jam-beta-approval.ts`).
+    perServer: true,
+    clientVia: "GET /api/jam/config?serverId= (betaNotice)",
+  },
   report_attachment_preview: {
     description:
       "Moderação: no cartão de uma denúncia, o botão Mostrar que abre, borrado e só com um clique, a imagem ou o gif da mensagem denunciada. Desligado: a lista de anexos (tipo, veredito do scanner) continua aparecendo, só o botão e a rota somem.",
@@ -951,6 +1038,18 @@ export const FEATURE_FLAGS = {
     // Read by `client/src/lib/retro-look.ts`, only in a browser that found the
     // look; a `false` paints the look underneath and hides tile and command.
     clientVia: "GET /api/fun/config (retroLook)",
+  },
+  pqp_look: {
+    description:
+      "Visual \"pqp (novo)\": mostra a opção em Configurações > Aparência. Desligado por padrão. Só decide quem VÊ a opção: quem já escolheu continua com o visual, ligado ou desligado.",
+    env: "PQP_LOOK",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    // A look belongs to a person, not a server.
+    perServer: false,
+    // Read by `client/src/lib/pqp-look.ts` when the picker opens. Anything but
+    // `true` hides the tile, an older API that lacks the field included.
+    clientVia: "GET /api/fun/config (pqpLook)",
   },
   stories: {
     description:
@@ -1120,6 +1219,20 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/onboarding/config (hintBudget)",
   },
+  redesign: {
+    description:
+      "Novo visual (só cliente): o padrão pra quem não escolheu em Configurações, Beta. Ligado, o app abre com o visual novo pra todo mundo e a chave aparece em Beta; quem desligou no próprio aparelho continua no antigo. Desligado, nada muda e a chave só aparece pra quem já escolheu ou destravou o navegador.",
+    env: "REDESIGN",
+    parseEnv: exactTrue,
+    // Off: the person's own Beta switch is how it is tried, and that switch
+    // shows only in an unlocked browser (`client/src/lib/redesign.ts`). This
+    // flag is the rollout, flipped only once every element has shipped.
+    codeDefault: false,
+    // The look belongs to the person's screen, not to a server: a DM or the
+    // friends list has no server to override it for.
+    perServer: false,
+    clientVia: "GET /api/onboarding/config (redesign)",
+  },
   apps: {
     description:
       "Apps nos canais: liga a plataforma de apps pra este servidor (o botão de apps, o cartão ao vivo na conversa e o Entrar). Desligado, nada aparece e toda rota de apps responde 404. Cada app ainda precisa ser liberado por ti, servidor a servidor.",
@@ -1232,6 +1345,164 @@ export const FEATURE_FLAGS = {
     // visitor has none either.
     perServer: false,
     clientVia: "GET /api/public/jams/config (enabled), GET /api/jam-public/config (enabled)",
+  },
+  jam_public_default_in_communities: {
+    description:
+      "Jam: o interruptor \"Aparecer no jam.pqp.gg\" da folha de começar uma música de canal vem LIGADO num servidor que é comunidade pública (endereço público, não suspensa) e num canal que o @everyone vê, e a música sobe pro jam.pqp.gg logo depois da primeira parte. Vale pra qualquer música, com ou sem artista (cover pode), e só com o jam_public ligado. Desligado, o interruptor continua aparecendo onde o jam_public está ligado, mas começa desligado em todo servidor: quem não mexe não publica nada. Quem começa a música sempre pode desligar, e a escolha fica lembrada por servidor. A publicação segue todas as regras de sempre (consentimento de cada pessoa, scanner, revisão de conta nova, limite diário).",
+    env: "JAM_PUBLIC_DEFAULT_IN_COMMUNITIES",
+    parseEnv: exactTrue,
+    // Off: it changes what a person who just presses Start ends up publishing to
+    // the open web, so it goes on when Rafael says so. Only `true`.
+    codeDefault: false,
+    // GLOBAL like `jam_public`, whose answer it rides on (the rule per server is
+    // the server's own: a public community, a channel @everyone can view).
+    perServer: false,
+    clientVia: "GET /api/jam-public/config (defaultInCommunities)",
+  },
+  jam_public_new_account_review: {
+    description:
+      "Segura a primeira música pública e as partes de uma conta nova pra revisão do operador (por padrão, conta com menos de 72 horas). Ligado é o comportamento de sempre. Desligado, nenhuma conta conta como nova pra isso: música e parte saem direto e a config diz \"open\". Denúncias, scanner de capa e vídeo, bloqueios, bans e limites não mudam. O que já está esperando revisão continua esperando.",
+    env: "JAM_PUBLIC_NEW_ACCOUNT_REVIEW",
+    parseEnv: onUnlessOff,
+    // On: today's behaviour, so a self-host and production change nothing
+    // until a row says otherwise. Only `false` / `0` / `off` turns it off.
+    codeDefault: true,
+    // GLOBAL, like `jam_public`: a standalone public jam has no server.
+    perServer: false,
+  },
+  jam_announcement: {
+    description:
+      "Aviso da Jam (só cliente): quem está logado vê uma vez um cartão no canto, \"A Jam abriu\", com Ouvir uma jam (abre e toca a jam mais ouvida dentro do app) e Agora não. Só aparece com o jam_public ligado; nunca numa call, compartilhando, numa watch party ou digitando. Liga uns dias depois do jam_public, quando a moderação já está calma.",
+    env: "JAM_ANNOUNCEMENT",
+    parseEnv: exactTrue,
+    // Off: the announcement is a second step. `jam_public` goes on first and is
+    // watched for a day or two; this one goes on when Rafael says so
+    // (docs/plans, the Jam launch plan, C3), and off again when it has done
+    // its job. Only `true`.
+    codeDefault: false,
+    // GLOBAL like `jam_public`, whose answer it rides on: a public jam has no
+    // server, so the card is not about the server on screen.
+    perServer: false,
+    clientVia: "GET /api/jam-public/config (announce)",
+  },
+  jam_teaser: {
+    description:
+      "Lista do beta da Jam (cliente e site): liga o cartão \"Em breve\" no canto do app (uma vez por conta), a pergunta \"O que tu toca?\" que entra na lista, a linha \"Entrar no beta da Jam\" no Ctrl/Cmd+K e, em jam.pqp.gg enquanto o jam_public estiver desligado, a página \"Falta a tua parte\" no lugar de \"A jam ainda não abriu\". Quem entra na lista não liga nada: a Jam continua sendo ligada na mão, servidor por servidor. O cartão para sozinho quando a conta já está na lista, quando está num servidor com a Jam ligada ou quando o jam_announcement liga. Desligado, tudo fica exatamente como antes, inclusive a página de jam.pqp.gg.",
+    env: "JAM_TEASER",
+    parseEnv: exactTrue,
+    // Off: a campaign, and a write path (a list of accounts) nobody has
+    // asked for yet. It goes on when Rafael says so. Only `true`.
+    codeDefault: false,
+    // GLOBAL: the list is about the account, not a server, and the public
+    // site's visitor has no server at all.
+    perServer: false,
+    clientVia:
+      "GET /api/jam-public/config (teaser), GET /api/public/jams/config (teaser), GET /api/jam-beta (enabled)",
+  },
+  jam_site_inbox: {
+    description:
+      "Caixa da Jam no site (jam.pqp.gg): quem está logado vê no próprio site um selo com o número de partes esperando resposta (e de partes suas aceitas ou recusadas), uma linha no topo da home (\"Fulana mandou uma parte de voz pra 'Fim de tarde'. Ouvir\") e a página Tuas músicas, no visual do site. Quem chegou pelo site e criou a conta lá nunca vê o app de chat: um link da Jam abre só a Jam, com o cartão de aceitar, e volta pro site. O app passa a entregar ao site um token só de leitura (7 dias) que abre uma única leitura, a lista de títulos, primeiros nomes e estados. Só aparece com o jam_public ligado. Desligado, o site e o app ficam exatamente como antes (o chip do site abre Tuas músicas no app).",
+    env: "JAM_SITE_INBOX",
+    parseEnv: exactTrue,
+    // Off: a new door between two origins, and a token nobody has asked for
+    // yet. It goes on when Rafael says so. Only `true`.
+    codeDefault: false,
+    // GLOBAL like `jam_public`, whose answer it rides on: the site's visitor
+    // has no server, and a standalone public jam belongs to none.
+    perServer: false,
+    clientVia:
+      "GET /api/public/jams/config (inbox), GET /api/jam-public/config (siteInbox, siteOrigin)",
+  },
+  jam_take_notices: {
+    description:
+      "Avisos de partes na Jam pública: quem começou a música é avisado (cartão no app, ao vivo se estiver online, push se o celular estiver fechado) quando um visitante manda uma parte, e quem mandou é avisado quando a parte é aceita ou recusada. Várias partes na mesma música viram um aviso só, com a contagem. Respeita DND, silenciar e bloqueios. Desligado, nada disso é escrito nem enviado; a lista de pedidos na música e o marcador no app continuam, porque leem o estado e não o aviso.",
+    env: "JAM_TAKE_NOTICES",
+    parseEnv: onUnlessOff,
+    // On: strictly additive (a card, a frame the old clients ignore, one push
+    // per song per half hour), and it answers the launch test's N1, where a
+    // starter never learned a stranger had sent a part. Only `false` / `0` /
+    // `off` turns it off. docs/JAM_PUBLIC.md, "Telling the starter".
+    codeDefault: true,
+    // GLOBAL like `jam_public`: a standalone public jam has no server.
+    perServer: false,
+  },
+  jam_audio_copy: {
+    description:
+      "Cópia de escuta das partes da Jam: o worker faz uma cópia Opus (64 kbps) de cada parte gravada em FLAC, e quem só ouve (jam.pqp.gg e a jam pública dentro do app) baixa a cópia, uns 5 a 6 vezes menor, no lugar do FLAC. O FLAC original continua sendo a fonte: o estúdio grava em cima dele e qualquer exportação sai dele. Sem cópia pronta, ou se ela falhar, a parte toca do FLAC como sempre. Ligar também começa a fazer as cópias das partes que já existem, devagar (poucas por minuto). Desligado, nada é enfileirado, o worker não pega trabalho e nenhuma leitura oferece a cópia: o comportamento de antes, byte por byte. As cópias já feitas ficam guardadas.",
+    env: "JAM_AUDIO_COPY",
+    parseEnv: exactTrue,
+    // Off: it adds a job kind, an object per track and a second file a
+    // listener may decode, and it ships dark until the worker image carrying
+    // ffmpeg's libopus is deployed and the first copies have been checked
+    // (docs/JAM_ENGINE.md, "The listening copy"). Only `true` turns it on.
+    codeDefault: false,
+    // GLOBAL like `jam_public`: a standalone public jam has no server, and the
+    // public site's visitor has none either.
+    perServer: false,
+  },
+  jam_funnel_events: {
+    description:
+      "Registro dos passos da Jam (funil da beta): liga a tabela jam_funnel_events, com o nome do passo (o aviso ao dono, o canal criado, a primeira parte, a parte de uma segunda pessoa...), o dia e no máximo uma pessoa e um servidor. Sem texto, sem conteúdo de mensagem ou de música, sem IP. O cliente só manda os passos dele enquanto isto está ligado (vem em GET /api/jam-public/config, funnel). A leitura é o GET /api/admin/jam-funnel, e linhas com mais de 90 dias são apagadas todo dia. Desligado, a rota aceita e joga fora, quem escreve do lado do servidor pula e o cliente não envia nada.",
+    env: "JAM_FUNNEL_EVENTS",
+    parseEnv: exactTrue,
+    // Off: it adds a write on the part and channel paths and a table nobody has
+    // asked to fill yet. It goes on when Rafael says so, for the beta. Only `true`.
+    codeDefault: false,
+    // GLOBAL: the funnel is about the beta as a whole, not one server's choice,
+    // and the client's steps (the teaser card) have no server at all.
+    perServer: false,
+    clientVia: "GET /api/jam-public/config (funnel)",
+  },
+  jam_phone_video: {
+    description:
+      "Vídeo da Jam no celular: liga, no estúdio do app do iPhone (e do Android quando chegar), a escolha \"Só áudio\" ou \"Áudio e vídeo\" antes de gravar, a câmera da frente, a janelinha com a tua imagem, o vídeo tocando na revisão junto com a banda e o envio do vídeo com a parte. A câmera só é pedida quando a pessoa escolhe vídeo. Só cliente: o servidor já aceita o vídeo de uma parte (é o mesmo envio do site), então desligar não apaga nada, só tira a escolha do app. Precisa de uma versão do app que leia o campo phoneVideo de GET /api/jam/config.",
+    env: "JAM_PHONE_VIDEO",
+    parseEnv: exactTrue,
+    // Off: a new capture path on a phone that has only ever been measured on a
+    // simulator without a camera. It goes on when Rafael says so, after the
+    // clap test on a real device. Only `true`.
+    codeDefault: false,
+    // GLOBAL: it is about which app builds offer the choice, not one server.
+    perServer: false,
+    clientVia: "GET /api/jam/config (phoneVideo)",
+  },
+  rust_server_settings: {
+    description:
+      "Backend novo (Rust) respondendo a leitura de cargos, convites e bans nas configurações do servidor. Desligado, o mesmo pedido é respondido pelo Node, como sempre. Só faz efeito depois que o serviço api-rust está no ar e o Caddy manda essas rotas pra ele.",
+    env: "RUST_SERVER_SETTINGS",
+    parseEnv: exactTrue,
+    // Off: the switch of docs/plans/RUST_BACKEND.md, step 2. Read by the Rust
+    // server (rust/crates/pqp-platform/src/flags.rs) and by nothing in Node:
+    // it is registered here because this file is what the dashboard can write.
+    codeDefault: false,
+    // Every route of the group names a server.
+    perServer: true,
+  },
+  rust_server_settings_shadow: {
+    description:
+      "Ensaio do backend novo (Rust) para cargos, convites e bans: quem responde é o Node, o Rust calcula a resposta dele por trás e só conta se deu igual. Ninguém vê diferença. Não vale onde o rust_server_settings está ligado.",
+    env: "RUST_SERVER_SETTINGS_SHADOW",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: true,
+  },
+  rust_config_reads: {
+    description:
+      "Backend novo (Rust) respondendo as três configurações que todo app pede ao abrir: fun/config, onboarding/config e voice/config. Desligado, o mesmo pedido é respondido pelo Node, como sempre. Só faz efeito depois que o serviço api-rust está no ar e o Caddy manda essas rotas pra ele.",
+    env: "RUST_CONFIG_READS",
+    parseEnv: exactTrue,
+    // Off: docs/plans/RUST_STEP_3.md, batch 1. Read by the Rust server only.
+    codeDefault: false,
+    // GLOBAL: fun and onboarding do not say for which server they are asked.
+    perServer: false,
+  },
+  rust_config_reads_shadow: {
+    description:
+      "Ensaio do backend novo (Rust) para fun/config, onboarding/config e voice/config: quem responde é o Node, o Rust calcula a resposta dele por trás e só conta se deu igual. Ninguém vê diferença. Não vale com o rust_config_reads ligado.",
+    env: "RUST_CONFIG_READS_SHADOW",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
   },
 } as const satisfies Record<string, FlagDefinition>;
 
@@ -1435,7 +1706,8 @@ function maybeRefresh(): void {
   if (loadedGeneration >= wantedGeneration && now - loadedAt < ttlMs()) {
     return;
   }
-  void refresh();
+  // Nobody waits on this, so it is not a second checkout for whoever asked.
+  void outsidePoolHold(refresh);
 }
 
 /**
@@ -1796,7 +2068,35 @@ export async function setServerFlagOverride(
     logEvent("flags.override", { key, serverId, enabled, actor: actor.kind });
     applied = await afterWrite(key, serverId);
   }
+  // After the commit and the reload, and whether or not the value moved: a
+  // re-save of an unchanged override is how an operator re-runs what hangs off
+  // a flag (`services/jam-beta-approval.ts`). A listener that throws fails the
+  // request, never the write (it is committed); every listener is idempotent,
+  // so the operator saves again.
+  for (const listener of serverFlagWriteListeners) {
+    await listener({ key, serverId, enabled, changed });
+  }
   return writeResult(key, applied, changed);
+}
+
+export interface ServerFlagWrite {
+  key: FlagKey;
+  serverId: string;
+  /** What the operator saved: a decision, or null for "clear the override". */
+  enabled: boolean | null;
+  /** The stored value moved. False is a re-save of what was already there. */
+  changed: boolean;
+}
+
+const serverFlagWriteListeners: Array<(write: ServerFlagWrite) => Promise<void>> = [];
+
+/**
+ * Run something after every operator write of a per-server override. Called
+ * once per write, in this process only (the machine that took the request), so
+ * what it does must be safe on two machines at once. Registered at import.
+ */
+export function onServerFlagWritten(listener: (write: ServerFlagWrite) => Promise<void>): void {
+  serverFlagWriteListeners.push(listener);
 }
 
 // ------------------------------------------------------------ operator view

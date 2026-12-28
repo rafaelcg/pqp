@@ -248,6 +248,24 @@ enum BlockRules {
         return next
     }
 
+    /// A jam's songs without the ones a blocked person started.
+    static func visible(_ songs: [JamSongSummary], blocked: Set<String>) -> [JamSongSummary] {
+        guard !blocked.isEmpty else { return songs }
+        return songs.filter { song in song.authorId.map { !blocked.contains($0) } ?? true }
+    }
+
+    /// The parts waiting for a starter's answer, without a blocked person's.
+    static func visible(_ inbox: [JamPublicInboxItem], blocked: Set<String>) -> [JamPublicInboxItem] {
+        guard !blocked.isEmpty else { return inbox }
+        return inbox.filter { !blocked.contains($0.track.authorId) }
+    }
+
+    /// One part of a song. What is IN THE MIX stays: taking it out would change
+    /// the song for the listener. A take beside the mix is hidden.
+    static func hides(_ track: JamTrack, blocked: Set<String>) -> Bool {
+        !track.inMix && blocked.contains(track.authorId)
+    }
+
     /// The list a Conversas tab or a hub draws.
     static func visible(_ list: [DmSummary], blocked: Set<String>) -> [DmSummary] {
         guard !blocked.isEmpty else { return list }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cannotRecordReason, pickInstrument } from "./jam-record";
+import { cannotRecordReason, pickInstrument, preselectInstrument } from "./jam-record";
 import { song } from "./jam-test-fixtures";
 
 describe("the instrument the studio pre-selects", () => {
@@ -47,5 +47,35 @@ describe("why there is no record button", () => {
   it("says closed for a closed song, other for anything else", () => {
     expect(cannotRecordReason({ ...base, addable: [], joinMode: "closed" })).toBe("closed");
     expect(cannotRecordReason({ ...base, addable: [], joinMode: "wanted" })).toBe("other");
+  });
+});
+
+describe("preselectInstrument: what the beta sign-up said they play", () => {
+  const all = ["guitar", "bass", "drums", "vocals", "keys", "other"] as const;
+
+  it("takes the first instrument they answered, in the list's order", () => {
+    expect(preselectInstrument({ played: ["bass", "vocals"], addable: all, fallback: "guitar" })).toBe("bass");
+    expect(preselectInstrument({ played: ["drums", "vocals"], addable: all, fallback: "guitar" })).toBe("drums");
+    expect(preselectInstrument({ played: ["other"], addable: all, fallback: "guitar" })).toBe("other");
+  });
+
+  it("listen, nothing, or an empty answer leaves today's default", () => {
+    expect(preselectInstrument({ played: ["listen"], addable: all, fallback: "guitar" })).toBe("guitar");
+    expect(preselectInstrument({ played: [], addable: all, fallback: "drums" })).toBe("drums");
+    expect(preselectInstrument({ played: null, addable: all, fallback: "keys" })).toBe("keys");
+    expect(preselectInstrument({ played: undefined, addable: all, fallback: "vocals" })).toBe("vocals");
+  });
+
+  it("never an instrument the person may not add on this song", () => {
+    expect(preselectInstrument({ played: ["guitar", "bass"], addable: ["bass", "vocals"], fallback: "vocals" })).toBe("bass");
+    expect(preselectInstrument({ played: ["guitar"], addable: ["vocals"], fallback: "vocals" })).toBe("vocals");
+  });
+
+  it("when the song asks for one they play, that one wins", () => {
+    expect(
+      preselectInstrument({ played: ["guitar", "bass"], addable: all, fallback: "guitar", needed: ["bass", "vocals"] }),
+    ).toBe("bass");
+    // Asking for something they do not play changes nothing.
+    expect(preselectInstrument({ played: ["guitar"], addable: all, fallback: "vocals", needed: ["vocals"] })).toBe("guitar");
   });
 });

@@ -17,14 +17,16 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "fixtures:wire": "node --import ./scripts/ts-register.mjs scripts/gen-proto-vectors.mjs && node --import ./scripts/ts-register.mjs scripts/gen-constraints.mjs",
+    "fixtures:wire:check": "node --import ./scripts/ts-register.mjs scripts/gen-proto-vectors.mjs --check && node --import ./scripts/ts-register.mjs scripts/gen-constraints.mjs --check"
   },
   "dependencies": {
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "ajv": "8.20.0",
-    "typescript": "^5.7.3",
-    "vitest": "^4.1.10"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
   }
 }

@@ -187,6 +187,46 @@ so settled members are not asked again by an update). Walked end to end by
 `FirstRunV2UITests` against a local server with fresh `PQP_DEV_USER` accounts;
 the rules are pinned by `OnboardingV2Tests`.
 
+## The look: today's app and the new pqp
+
+There are two looks, and the account decides which. `appearance: "pqp"` in the
+preferences on `GET /api/me` paints the new one (green lists, neutral reading
+surfaces, Onest and Parkinsans, light and dark). Every other value, a value this
+build has never heard of, and no value at all keep today's app, which is always
+dark.
+
+- **Where it lives.** `Design/Look.swift` has the look, the store and the UIKit
+  part; `Design/Theme.swift` has every colour, font and size. A screen never asks
+  which look is on: it uses `Palette`, `Typography` and `Metrics`, and each token
+  answers for the look, light or dark, and page or green frame (`.appFrame`).
+- **Fill and ink are different roles.** `Palette.signal` is lime *text*, which is
+  dark green on a light page. A lime *fill* is `signalFill` with `onSignal` on
+  it; the same goes for `dangerFill` and `onDanger`. Using `signal` as a fill
+  looks right in dark and unreadable in light.
+- **Following the account.** The look comes with the account at launch and every
+  time the app comes forward. The last one is cached, so a launch does not flash.
+- **The switch** is in Ajustes, under Aparência, only when `GET /api/fun/config`
+  says `pqpLook: true` or the account already has the look. It sends only
+  `appearance` and `theme`. A whole save of the other preferences leaves both
+  out, so it cannot undo a look picked on the web.
+- **Light, dark, system** is the account's `theme`. With no `theme`, the phone is
+  dark, where the web follows the system: the app was dark-only until now.
+- **Dark by design.** Jam, stories and the watch party stage stay dark in light
+  (`pinnedDark`, `pinnedDarkScreen`). A new screen over a film needs the same.
+- **Sheets** take their traits from the window, not from the view that opened
+  them, so `LookChrome` puts the look on the window as well.
+- **Type** scales with Dynamic Type. Rows that have a fixed height in today's app
+  grow in the new one (`lookRowHeight`).
+- **Forms.** Section titles and values on the right go in `FormQuiet` (or
+  `Section(quiet:)`), notes in `FormNote`: the system's grey is too faint on the
+  light page. Never set `foregroundStyle` on the whole form, it takes the lime
+  and the red off the buttons.
+- The fonts are in `Resources/Fonts`, both SIL OFL 1.1, with their licences.
+
+`LookTests` holds today's palette to the value and every text pair of the new one
+to 4.5:1. `danger` in dark and `success` in light are one step off the web's
+colours for that reason.
+
 ## Attachments
 
 Sending a photo is the server's three-step dance: mint a presigned PUT, send the
@@ -1093,10 +1133,18 @@ Two ways it reaches the app:
 - **Universal links.** `applinks:pqp.gg` in the entitlements (generated from
   `ios/project.yml`), plus
   `client/public/.well-known/apple-app-site-association` served by Cloudflare
-  Pages, which claims **only** `/app/invite/*` — not `/*`, which would hijack
-  every link on the site. Apple's CDN fetches that file, so a universal link
-  cannot work until it is deployed, and can be cached stale for ~24h after a
-  change.
+  Pages (`_headers`: `application/json`, five minutes), which claims **two**
+  paths: `/app/invite/*` and a jam song's `/app/server/*/channel/*/song/*`. Not
+  `/*`, which would hijack every link on the site, and not the plain
+  `/app/server/*/channel/*`: a channel can be a voice room or a watch party,
+  which the app does not open from a link (`ChannelLinkLanding.serverOnly`), and
+  a claimed link the app then drops is worse than the web opening it. Add a path
+  to that file only when the app lands on it; `apple-app-site-association.test.ts`
+  in `client/src/lib/` pins the list. Apple's CDN fetches that file, so a
+  universal link cannot work until it is deployed, and a change is cached stale
+  for about a day (a device picks it up after Apple's CDN does, and a build
+  installed before then keeps the old list until it re-checks). It is a web
+  deploy: client only, no API restart.
 - **`pqp://invite/<code>`**, registered in `Info.plist`, for everywhere universal
   links do not fire. During development this is the only one that works:
   `xcrun simctl openurl booted "pqp://invite/ABC123"`.
@@ -1335,6 +1383,107 @@ web's `--color-inst-*` tokens converted to sRGB (guitar yellow, bass blue,
 drums orange, vocals pink, keys cyan, other lilac); `JamInstrumentColorTests`
 reads `client/src/index.css` and fails when they drift.
 
+### Editing a song and adjusting a take
+
+Slice 1 of phone parity with the web's edit sheet and clip editor. Both are
+client only: they use routes the server already has, with the web's rules.
+
+**Edit a song** (`JamEditSongSheet`, `JamEditSongModel`, rules in
+`JamEditRules.swift`). A pencil in the song's header and "Editar música" in its
+menu, drawn only when `JamPermissions.canEditSong` says the viewer is the song's
+author or a moderator AND `GET /api/jam/config` says the flag is on; the server
+decides again on every write. The sheet edits the name, the artist and the
+cover, under a live tile. Save sends only what changed, in the order
+`PATCH /api/jam-songs/:id` (`artist: null` is an original; a title put back to
+what it was is not a write), then the cover, and applies each answer to the song
+as `jam-song-updated` does. The text is checked with the server's own rule
+(`JamText`, the port of `jamTitleSchema` and `jamArtistSchema`: bidi controls
+stripped, whitespace collapsed, something visible to read, UTF-16 length), so
+Save is never offered for text the server refuses. The cover follows the web's
+flow: a `PhotosPicker` photo is checked BEFORE anything is encoded (unreadable,
+under 400 px a side), centre-cropped to a 1024 px square JPEG with ImageIO (a
+48 MP original is never held whole; HEIC and the rest become JPEG), a ticket is
+minted for exactly its byte count (`POST /api/jam-songs/:id/uploads`, kind
+`cover`, the 4 MiB ceiling checked here first), the bytes `PUT` straight to
+storage with a progress ring on the tile, and `PUT /api/jam-songs/:id/cover`
+claims it only when Save is pressed, so closing the sheet leaves the old cover
+and the server sweeps the unclaimed object. Removing a cover is a `DELETE`
+(not gated by the flag on the server). Refusals are said in the web's words:
+403 `jam_channels_off` ("Recording is paused on this server."), any other 403
+("You cannot edit this song", and the song's permissions are read again because
+they were wrong), 413, 503, 429, offline. Unlike the web there is no framing
+step (the iPhone's avatar does not have one either): the crop is the centre.
+
+**Adjust a take** (`JamAdjustSheet`, `JamClipEditorView`, `JamAdjustModel`, rules
+in `JamTakeEditRules.swift`). "Adjust my recording" in the expanded lane, its
+menu and an own take under "Other takes", for the take's AUTHOR alone (the
+song's author and moderators do not nudge somebody else's take) and only with
+the flag on. The take is a clip on the song's one timeline under the band's
+waveform: drag an end to cut (the cut parts stay visible, on the quiet surface),
+drag the middle to move it, "Move earlier" / "Move later" (a tap is 10 ms, a hold
+repeats after 400 ms every 90 ms and speeds up to 50 then 100 ms), one volume
+from 0 to 200 %, "Whole song" or "Just the start" zoom. Every number is the
+web's (`jam-take-edit.ts`, `jam-clip.ts`), pinned by `JamTakeEditTests` against
+values produced by running those two files: a cut keeps 500 ms audible, a nudge
+is +/- 500 ms in whole milliseconds, gain is 0 to 2, and rounding is JavaScript's
+`Math.round` (halves go up), so a take adjusted here and on the web asks the
+server for the same thing. The offset follows the one reading of `offsetMs`
+(PR #1595): the nudge changes `offsetMs`, the file's FIRST sample; a trim hides
+audio and never moves it. Save sends `PATCH /api/jam-tracks/:id` with only the
+fields that moved.
+
+Heard at once, saved on Save. Every change goes to `JamSongModel.preview`: the
+volume reaches the one-band EQ at once, the placement goes to `JamEngine.place`
+(numbers only, the file and the player stay) and the song restarts at the same
+moment of the SONG (the transport's zero is the earliest heard sample, which a
+move can change), at most every 60 ms with a trailing apply so the last position
+is always the one heard. A take that is out of the mix is put on for this phone
+(`audition`) while its sheet is open. `JamSongModel.effective` is the one view of
+a track the engine plays (stored, or previewed), so a reload during an
+adjustment does not undo what the person is hearing, and an echo of a change this
+phone already made does not restart the song (`JamEngine.holds`).
+
+Reconciling with live frames (`JamAdjustDraft`, same rule as the web's
+`TrackAdjust`): when the STORED numbers move (the same account changed the take on
+the web, or the answer to this very save) the edits start over from them, unless
+a save is out; a frame that moves nothing an edit can change (a vote, a label)
+leaves the edits alone; a save that fails leaves them for another try. A take
+deleted under the sheet leaves nothing to adjust. A swipe down cannot throw edits
+away: the button reads "Voltar ao salvo" and says so.
+
+**What stays on screen** (`JamSheetSupport.swift`). A refused Save is pinned under
+the toolbar (`JamNoticeBar`), never at the end of a scroll view, and so is the
+one-line note that the same account changed the take on another device; the
+reason the edit sheet's Save is unavailable ("Give the song a name.") is pinned
+above the keyboard; Reset lives in the adjuster's transport; all of them are
+announced to VoiceOver when they appear. Close, "Back to saved" and a swipe down
+on a sheet with unsaved work ask "Discard your changes?" (`jamGuardDismiss`:
+SwiftUI's `interactiveDismissDisabled` refuses the swipe without telling anyone on
+iOS 27, so a pan recognizer on the sheet's navigation bar hears the attempt). The
+flag is read again when the app returns to the foreground and after a refused
+write (`JamSongModel.refreshConfig`; a failed read is "do not know", never "off").
+The song's playhead is drawn by each lane, so it is never over an expanded row's
+controls. "Other takes" rows keep identity and vote on one line and let the
+actions (Listen, Adjust, Put in the mix) flow as whole pills beneath, so no label
+breaks mid-word and the vote is one column in every row, in either language, from
+the smallest phone to the largest type.
+
+**Design.** Opaque palette colours only (the band is thin muted bars, the heard
+stretch is the instrument's colour, a cut is the raised surface with border
+coloured bars, the song's start one lime line), the song screen's own cards,
+pills and spring (`Animation.jam`), a handle that widens under a finger and a
+cover that lands with a small pop, none of it under Reduce Motion. Every target
+is 44 pt, type scales with Dynamic Type (`JamFont`), the handles and the middle
+are adjustable elements for VoiceOver (swipe up or down; 50 ms for an end, 10 ms
+for the middle) and the people's text goes through `JamBidi`.
+
+**Not verified here:** a physical device (the simulator has no real latency and
+its mic is the Mac's, so the DRAG feel, haptics and the audible result on
+AirPods are for a phone), and Android, which has neither yet.
+
+The "Not here" list below still says "trimming": that is the studio's review,
+which only nudges; a POSTED take can be cut and re-volumed from this adjuster.
+
 ### Recording a part
 
 From a song, "Gravar minha parte"; from the wall, "Gravar uma música" (a name
@@ -1409,10 +1558,206 @@ wired headphones before and after "Calibrar" and check the take against the
 band on the web; repeat with the speaker and with AirPods (expect the warning
 and a take that needs a nudge); take a call mid-take; pull the headphones mid-take.
 
+**Scrub, mute and solo in the studio** (`JamListenRules.swift`, `JamStudioLanes`).
+Before a take and in the review the lanes can be scrubbed (a tap, a sideways
+drag, or the slim bar by the clock) and every lane has a 44 pt speaker button:
+tap mutes it, long-press hears only that lane (VoiceOver: the default action and
+a named one). The take is a lane too, so the band can be muted to hear the take
+and the take to hear the band. All of it is local listening (a player node's
+volume, `JamEngine.setAudible`, and the recorder's band while recording) and
+never changes the recorded file or what is sent; the one-line "Só pra ti ouvir"
+note shows until the studio has been closed once with lanes on screen. A scrub
+while playing pauses the engine while the finger moves and goes on from where it
+lets go; recording always starts from the beginning of the song. A drag that
+starts up or down is refused at the recogniser (`JamHorizontalTouchSurface`), so
+the setup screen still scrolls from the lanes. Differences from the web studio
+(`jam-studio.tsx`): the web mutes only the band, has no solo in the studio and
+scrubs only on its ruler (its transport slider is off), and its speaker is an
+"M". The wording is the web's (`jam.lane.*`). iOS has no `es` localisation, so
+Spanish speakers get the English source.
+
+**Video from the studio** (behind the runtime flag `jam_phone_video`, served as `phoneVideo`
+on `GET /api/jam/config`; `docs/JAM_PHONE_VIDEO.md` has the numbers, the sync design and the
+device test). Before a take the person chooses "Só áudio" (default) or "Áudio e vídeo"; the
+camera is asked only for video, with a self-view, a flip button, a self-view that stays in the
+corner while recording, the picture in the review in sync with the band, "Mandar só o áudio", and
+the upload as a second ticket with `videoUploadId` on the claim (and `publicConsent` on a public
+jam). A refused permission or a camera that will not open falls back to sound with a line, and a
+picture the server refuses goes without it. Code: `JamVideoRules`, `JamVideoWriter`,
+`JamVideoCapture`. `NSCameraUsageDescription` now says Jam, and is localised in
+`Resources/InfoPlist.xcstrings`. A DEBUG launch argument, `-pqp.fakeJamCamera`, feeds the same
+pipeline from a drawn feed on the simulator, which has no camera.
+
+**A song link opens in the app.** `JamLinks.song` builds the web's own route,
+`/app/server/<server>/channel/<jam channel>/song/<song>` (shaped like the forum's
+`/post/` link), and `DeepLink` parses the same string into
+`DeepLinkTarget.jamSong`, from a `pqp://server/<s>/channel/<c>/song/<id>` URL, a
+universal link, a push `path` and a tap on a same-instance link in a message
+(`BauShare.inAppTarget`). The shell lands on the server's channel list, the jam's
+wall on top of it and the song on top of that: `HomeView.openJamSong` finds the
+jam in the server's channels, and `JamWallView` reads the song once the wall is
+up (`initialSongId`) and opens it only when it belongs to that jam
+(`JamSongLinkRules.belongs`). Android does the same (`DeepLinkTarget.JamSong`).
+A song that cannot open never leaves a blank screen: a server this account is not
+in, a jam it cannot see, a song that was deleted or that lives in another jam all
+end in the "Can't open that link" alert with a sentence
+(`JamSongLinkMessage.unavailable`), on the wall or on the server; a failed read
+says to try again.
+
+**The alert waits for the stack to stop moving.** The song read can fail faster
+than the push into the wall finishes, and an alert raised in that window is
+presented by the shell's root, which makes UIKit drop the push: the person ended
+on the channel list with the wall nowhere in the stack, or on the wall, depending
+on whether the read beat the animation. Every "could not land" sentence now goes
+through `NavigationSettle.untilIdle()` (it reads
+`UINavigationController.transitionCoordinator` twice, a beat apart, with a two
+second safety cap) before it sets `SessionStore.linkError`, so the person always
+ends on the screen the link got to, the wall, with the alert above it. A slow
+read needs no wait and behaves as it did.
+
+**A link before the person is in the app** (at the age question, or in the
+first-run wizard) is held the way an invite is, and every kind of link, the song
+among them, is replayed as soon as the shell exists: `SessionStore.requestNavigation`
+keeps the place in `navigationRequest`, and `HomeView` follows it behind the
+wizard, so one that lands is under it when it closes. Only an invite is stashed
+in `UserDefaults` (it has to survive a sign-in that leaves the app). What used
+to differ for the song was its failure: a brand-new account is in none of the
+servers a link points at, and the "not available" alert came up over "How should
+people see you?". `LinkAlertRules.isPresented` holds that alert until the wizard
+is closed and it is said over the hub; a server, channel or message link that
+cannot land is still silent, as it was.
+
+**A plain jam channel link** (`/app/server/<s>/channel/<jam>`) opens the jam's
+wall with no song on top, as the web does (`ChannelLinkLanding.jamWall`,
+`HomeView.openChannel`). A voice room or watch party link lands on the server's
+channel list instead of doing nothing; Android stops there for a jam too (its
+channel push opens text, forum and voice only), so the wall from a plain link is
+the web's and iOS's behaviour.
+
+**Universal links for songs.** The apple-app-site-association file now claims
+the song path (see "Invite links"). It cannot be proven on a simulator against a
+local host: iOS fetches the file through Apple's CDN for the real domain, so the
+check that remains is on a phone with the build installed, after the file is
+live and Apple has refreshed it: tap a song link in Messages or Notes and it
+should open the app, long-press shows "Open in pqp".
+
+**Take notices** (phone parity slice 2; the web's PR #1775, `docs/JAM_PUBLIC.md`
+"Telling the starter"). The server tells a song's STARTER when somebody outside
+sent a part, and tells the SENDER when it went in or was declined. The phone reads
+all of it from the session's `JamPublicStore` (`SessionStore.jamPublic`, fed by the
+socket for the whole session, empty and silent while `GET /api/jam-public/config`
+says public jam is off; a 404 or 403 is off, any other failure is "do not know" and
+keeps what is held):
+
+- **Wire** (`JamPublicModels.swift`, `JamPublicAPI.swift`): `GET
+  /api/jam-public/inbox` (the outside takes waiting, the state), `GET
+  /api/jam-public/notices` (the durable items, empty while `jam_take_notices` is
+  off: the flag is the server's to state, the phone has no copy of it), `POST
+  .../notices/ack`, and the two frames, `jam-public-notice` (kind `take` is the
+  starter's nudge; an unknown kind reads as `consent`, never as a take) and
+  `jam-take-decision`. Both are `RealtimeEvent.jamPublic`, decoded before the shared
+  envelope, a frame this build cannot read dropped. Every frame, a reconnect and
+  every opened wall or song only READ AGAIN; a read asked for while one is out runs
+  once more when it ends.
+- **The push path** `/app/jam/<songId>` is `DeepLinkTarget.publicJam` (a UUID only:
+  `/app/jam/new` and `/mine` are web screens). It names no server and no channel, so
+  `HomeView.openPublicJam` asks `GET /api/jam-songs/:id` where the song lives and lands
+  it as a `jamSong` (same wall, same failure rules as #1771: every failure goes through
+  `reportLinkFailure`, so it ends on the screen the link got to with the alert above
+  it, never mid-transition and never over the first-run wizard). What the phone cannot
+  open is a public jam it has no channel for (a standalone one, or another server's):
+  the sentence then says "This is a public jam, and public jams open on the web for
+  now" when `GET /api/jam-public/songs/:id` confirms it is public, and "not available"
+  otherwise (the alert is titled "Essa jam abre no site" and has "Abrir no site" next
+  to OK, which opens the public page in the in-app browser). A jam link the app cannot
+  open at all (`pqp://jam/not-a-uuid`, `/jam/`, `/jam/new`, `/jam/mine`) is
+  `DeepLinkTarget.jamLinkUnsupported`, the same alert with its own sentence. A jam link
+  does not touch the stack until it is KNOWN to land (`commitJamPlace`), so one that fails
+  while the person is inside a song leaves them on that song. **`/app/jam/*` is deliberately NOT in the apple-app-site-association
+  file**: the pattern would capture `/app/jam/new`, `/mine` and every public jam the app
+  cannot open, and a claimed link the app then drops is worse than the web opening it
+  (the song path `/app/server/*/channel/*/song/*` stays the only jam claim). The push
+  tap itself is `PushPresentation`/`requestNavigation`, so it reaches this code.
+- **The starter's answer** (`JamRequestsView`, top of the song, above the stage):
+  "N partes esperando tua resposta", the waiting parts first, each with "Ouvir com a
+  banda" (the lane audition: in place of the same instrument, the band playing),
+  "Aceitar" (`PATCH inMix: true`; says what the public sees now and offers "Desfazer"
+  for 8 seconds, which is `PATCH inMix: false` on the same take) and "Recusar" (a
+  confirmation first, then `DELETE`; no undo, the API cannot bring a take back). A
+  waiting part is a QUESTION: it is out of "Other takes", out of the chips, and does
+  not fill what the song asks for (the server stopped counting it in #1775). A refusal
+  from the server is a `JamNoticeBar` next to the buttons, on screen and announced.
+- **The wall**: a row "N partes esperando tua resposta" with "Ver" (one song opens it,
+  several ask which in a sheet) and a pill "N esperando" on each tile, both read from
+  the inbox, so they stay with `jam_take_notices` off.
+- **The card** (`JamTakeNoticeCard`): one at a time, the newest first with "Mais N
+  esperando depois dessa", no timer (it stays until it is answered, like the web's), a
+  44 pt X that spends it. It sits IN THE FLOW at the top of each hub root, below the
+  navigation bar (a `safeAreaInset`), never as an overlay: an overlay covered the server
+  rail, the "+" and, in a chat, the back button and the title, and at the largest
+  type size the whole rail. Pushed screens do not show it (it is durable, and it is
+  there when the person comes back to the hub); it is also held while a jam wall or song
+  is open. The song, not the tap, spends it: "Ver e responder" only asks for the
+  song, and `JamSongView` spends the song's notices once it has been on screen
+  (a link that fails to land leaves the card to tap again). For a song this account has
+  no channel for (a sender's, a standalone jam) the button is "Abrir no site" and opens
+  the public page in the in-app browser, which also spends the card; the probe is the
+  same `locatePublicJam` a link uses. With the notices flag off a live `take` frame the
+  server wrote no item for is a local card that is never sent back, and one kept
+  until a read that succeeded in full has judged it.
+- **Not on the phone, because public jam is not**: the sender of an outside part has no
+  channel for the song, so "Ver a música" on their "tua parte entrou" card ends in the
+  "opens on the web" sentence; a starter of a standalone public jam (no Jam channel)
+  gets the card and the sentence, and no wall to hold the marker; "Tuas músicas"
+  (`/app/jam/mine`), the studio's after-send copy about how the sender hears back, and
+  the consent card for a part of yours that went public are web only.
+
+**Opening a song after the wall's push.** A link's song is the SECOND push (the wall is
+the first) and UIKit drops a push that starts while another is sliding in, which
+showed up twice in QA as a link that left the wall with no song and no alert. The wall
+now waits for `NavigationSettle.untilIdle()` before pushing the song, waits again, and
+when `JamSongView` has not held the cards by then (it is not on top) pushes it once
+more (`JamSongOpenRule`: one retry, never more). 20 `openurl` runs after cancelling a
+search, 20 from a chat and 20 song to song inside a voice call: 60 of 60.
+
+**The starter's block, in numbers.** Past three waiting parts the block shows two and
+"Ver todas (N)" so the song stays on the first screen (a part whose answer failed is
+never folded away). A refusal is shown on the part's own row. An answer on a part that
+no longer exists (a 404) says "Essa parte não existe mais" as an answer of its own, and
+the whole song is read again so no chip, lane or "Other takes" row is left. "Recusar" asks
+by naming the part and the sender, in an alert with an explicit "Cancelar" (a
+confirmation dialog anchored to a button is a popover without one).
+
+**Share a song.** A song whose publication is `live` (`GET /api/jam-songs/:id/public`,
+read when the song opens; "do not know" is "not public") offers "Compartilhar a música"
+and "Copiar link público" in the song's menu, with the web's "chama a galera" rules
+(`JamShare`, `client/src/lib/jam-share-text.ts`): the message asks for what the song
+still misses (`jamStillNeeds`: wanted, minus in the band, minus what the SHARER sent
+that waits for the starter, which the message also says), and the link is the song's
+public page, `jam.pqp.gg/m/<id>?ref=share` on the hosted app and `<origin>/jam/m/<id>` on any
+other deployment (`JamPublicBase`, the web's `jamPublicSongLink` rule, from the app's
+configured web origin and not a host written in a screen), never an `/app/...` address. The
+share sheet gets the message and the link as ONE string, the way the web composes it
+for WhatsApp. A song that is not public keeps today's menu: "Copiar link" and "Compartilhar
+link" with the channel permalink. Not here: sharing into a chat of the same server
+("Mandar no chat") and the playable song card the web draws in a chat from that link.
+
+**Search.** The wall has a search field (`.searchable`): the server matches title and
+artist, accent- and case-blind (`GET /api/channels/:id/jam-songs?q=`), asked once two
+letters have stayed still for 180 ms, the answer for words that are no longer the words
+dropped; a failure is its OWN state (not "no song found", which says something about the jam
+that a lost connection cannot): "Não deu pra buscar agora" with "Tentar de novo", announced,
+and what was on screen stays under it. While a search is up, any song created or edited is
+asked again (debounced), so a song that newly matches appears without a keystroke. Rows
+carry the "N esperando" pill and the waiting text in their VoiceOver label, like tiles. The results are a list of rows in place of the mosaic
+(the web's palette shows 6, the wall shows a page of 25). Not here: reporting a part.
+
+**The record button** chooses its label by the width there is (`ViewThatFits`: the whole
+sentence, then "Gravar", then the icon), not by type size, so it is never cut mid-word
+at any phone width.
+
 **Not here.** Recording a camera, replacing the viewer's old take in the mix,
-trimming, comments, a song deep link (`JamLinks.song` is shaped like the forum's `/post/` link and is only as
-the web's own route, `/app/server/<server>/channel/<jam channel>/song/<song>`), Spanish (the app ships en and pt-BR
-only).
+trimming, comments, Spanish (the app ships en and pt-BR only).
 
 ## Activities (apps in a channel)
 

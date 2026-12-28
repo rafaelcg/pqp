@@ -902,6 +902,17 @@ CREATE TABLE IF NOT EXISTS message_attachments (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Uploads that were copied at send (`attachment_pin_copy`) and are to be
+-- deleted once their upload URL can no longer be used. Its own table because
+-- the attachment, its channel or its uploader may be gone by then.
+CREATE TABLE IF NOT EXISTS attachment_upload_cleanup (
+  object_key    TEXT PRIMARY KEY,
+  delete_after  TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_attachment_upload_cleanup_due
+  ON attachment_upload_cleanup (delete_after);
+
 -- The sender's order, recorded at claim time. created_at is mint order, which
 -- is not the same thing: mints are issued concurrently and an image waits on a
 -- decode before it mints, so dropping photo.png then clip.mp4 routinely mints
@@ -1106,6 +1117,8 @@ CREATE INDEX IF NOT EXISTS idx_voice_note_listens_listened
 --                    enqueues or claims it yet
 --   community_home_captions  subtitles of a Baú video, keyed by post_id (below)
 --   jam_video_transcode      the MP4 copy of a Jam camera video, keyed by
+--                            track_id (in the jam block)
+--   jam_audio_copy           the Opus listening copy of a Jam stem, keyed by
 --                            track_id (in the jam block)
 --
 -- Enqueued in the same transaction as the message that carries the note
@@ -3189,6 +3202,21 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition_at TIMESTAMPTZ;
 -- unmeasured. A duration, never a timestamp: it identifies nobody and is read
 -- only as percentiles by GET /api/admin/acquisition.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS acquisition_signup_s INTEGER;
+-- The account was created from the public Jam site (jam.pqp.gg): the first-touch acquisition
+-- said `site: "jam"` (every link the site hands over carries `site=jam`). The one durable
+-- marker for it (acquisition_ref is a free label: a clip's `ref=clip-ana` is a jam door too).
+-- Written once, by the same guarded UPDATE as the rest of the first touch; read only as a
+-- boolean on GET /api/jam-public/config (`siteOrigin`, behind the runtime flag `jam_site_inbox`),
+-- where it keeps the chat app's first-run surfaces off a person who came to jam. A timestamp
+-- and no default, so adding it rewrites nothing.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS jam_site_origin_at TIMESTAMPTZ;
+-- The generation of the Jam site's read-only inbox token (`jam_site_inbox`,
+-- services/jam-site-token.ts). A token carries the generation it was minted at and the inbox
+-- read answers only while it still equals this column, so bumping it revokes every token of
+-- the account at once: sign-out (from the app or from the site), an operator's block of the
+-- publisher, and the start of an account deletion all do. Read together with
+-- `deletion_started_at` and `jam_public_blocks`, so a missed bump is still a refusal.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS jam_site_token_epoch INTEGER NOT NULL DEFAULT 0;
 
 -- --------------------------------------------------------------- connections
 --
@@ -4575,6 +4603,24 @@ ALTER TABLE hls_sessions ADD COLUMN IF NOT EXISTS video_track_id TEXT;
 -- it — see the comment on adoptCameraEgress in hls-egress.ts.
 ALTER TABLE hls_sessions ADD COLUMN IF NOT EXISTS audio_track_id TEXT;
 
+-- Access to a live stream taken away while tokens for it were still good
+-- (`voice/hls-revocation-store.ts`): read at boot, so a restart does not hand
+-- the stream back. Times are the API's clock in milliseconds, the clock the
+-- tokens carry. `only` NULL is everyone, minus `except`. A row is deleted once
+-- every token it could catch has expired. No foreign key: adding one would
+-- lock `channels`, and a row is gone within hours anyway.
+CREATE TABLE IF NOT EXISTS hls_revocations (
+  id               BIGSERIAL PRIMARY KEY,
+  channel_id       UUID NOT NULL,
+  revoked_at_ms    BIGINT NOT NULL,
+  expires_at_ms    BIGINT NOT NULL,
+  only_user_ids    TEXT[],
+  except_user_ids  TEXT[]
+);
+
+CREATE INDEX IF NOT EXISTS idx_hls_revocations_expiry
+  ON hls_revocations (expires_at_ms);
+
 -- The boot reconcile looks a session up by the egress the media server reports.
 CREATE INDEX IF NOT EXISTS idx_hls_sessions_egress
   ON hls_sessions (egress_id)
@@ -4677,6 +4723,17 @@ ALTER TABLE hls_sessions ADD COLUMN IF NOT EXISTS stop_attempts INTEGER NOT NULL
 -- download read every run in order. NULL is the only shape a row had before:
 -- one run, the legacy names, base 0.
 ALTER TABLE hls_sessions ADD COLUMN IF NOT EXISTS runs JSONB;
+
+-- A MODERATOR DELETED THIS RECORDING (`DELETE .../watch-party/history/:sessionAt`).
+-- Stamped on EVERY row of the broadcast (every rung, the camera, the mic, an LL
+-- row) in one statement, so the history list, the replay and download doors and
+-- the availability predicate refuse it from that instant, whatever storage is
+-- doing. The retention sweep then treats the row as due at once, regardless of
+-- `keep_replay`, and removes the objects through its usual guarded path; the
+-- row stays behind as a tombstone (`cleaned_at` set too) so counters stay
+-- honest. NULL on every row written before this existed. No index: the sweep's
+-- claim query already walks `idx_hls_sessions_cleanup`.
+ALTER TABLE hls_sessions ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
 
 -- WHO IS PRESENTING, AS A PERSON (users.id), for an LL session: the peer id
 -- beside it changes on every reconnect that cannot resume, and a page reload
@@ -5310,6 +5367,80 @@ ALTER TABLE watch_party_waitlist ADD COLUMN IF NOT EXISTS source TEXT
 CREATE INDEX IF NOT EXISTS idx_watch_party_waitlist_serverless_campaign
   ON watch_party_waitlist (created_at DESC)
   WHERE server_id IS NULL AND source IS NOT NULL;
+
+-- The Jam beta list (`docs/JAM_BETA.md`, flag `jam_teaser`): one row per
+-- account, written by `POST /api/jam-beta`, read by the operator at
+-- `GET /api/admin/jam-beta`. `kind` is decided by the server from the
+-- caller's permissions: `request` names a server the person owns or manages,
+-- `interest` is everybody else. `instruments` is what the person plays, with
+-- `listen` ("não toco, quero ouvir") standing alone. A server that is deleted
+-- leaves the row, with the server gone (the answer about the person stays).
+-- `ref` is the short tag the link carried (`jam-teaser`, `clip-teaser`).
+CREATE TABLE IF NOT EXISTS jam_beta_signups (
+  user_id     UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL CHECK (kind IN ('request', 'interest')),
+  instruments TEXT[] NOT NULL
+                CHECK (cardinality(instruments) BETWEEN 1 AND 7
+                       AND instruments <@ ARRAY['guitar', 'bass', 'drums',
+                         'vocals', 'keys', 'other', 'listen']::text[]),
+  server_id   UUID REFERENCES servers(id) ON DELETE SET NULL,
+  ref         TEXT CHECK (ref ~ '^[a-z0-9_-]{1,32}$'),
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CHECK (server_id IS NULL OR kind = 'request')
+);
+
+-- "A Jam chegou no {servidor}" (`services/jam-beta-approval.ts`, docs/JAM_BETA.md
+-- "Telling the owner"). `approved_at`: an operator write left jam_channels on for
+-- the request's server. `notified_at`: the one claim that sends the notice, taken
+-- by a single UPDATE so two API machines yield one notice per row, ever; it stays
+-- NULL while `jam_beta_notice` is off for the server, so turning that on later is
+-- what tells them. `seen_at`: the person answered the durable card. All NULL for
+-- every row that exists today: nothing fires on deploy, a re-save of the override
+-- is what approves and notifies.
+ALTER TABLE jam_beta_signups ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+ALTER TABLE jam_beta_signups ADD COLUMN IF NOT EXISTS notified_at TIMESTAMPTZ;
+ALTER TABLE jam_beta_signups ADD COLUMN IF NOT EXISTS seen_at TIMESTAMPTZ;
+
+CREATE INDEX IF NOT EXISTS idx_jam_beta_signups_created
+  ON jam_beta_signups (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_jam_beta_signups_server
+  ON jam_beta_signups (server_id) WHERE server_id IS NOT NULL;
+
+-- The Jam funnel (`docs/JAM_BETA.md`, "Where people stop"; runtime flag
+-- `jam_funnel_events`, default off): one row per step of the closed beta, so the
+-- operator can see where people stop. NO FREE TEXT: `name` is one of a fixed list
+-- (`packages/shared/src/jam-funnel.ts`, validated in the service so adding a step
+-- is not a schema change; the CHECK only keeps it a short slug) and `props` holds
+-- only the enumerated keys of `jamFunnelPropsSchema`, never a title, a message, an
+-- IP or a user agent. `user_id` and `server_id` go NULL when the account or the
+-- server is deleted: the count outlives them, the person does not. `dedupe` is set
+-- only on the `*_shown` events (name, surface and UTC day) and unique per account,
+-- so a card painted fifty times is one row a day, kept by the database and not
+-- by the client. Pruned at 90 days by the daily `jam-funnel` job (`jobs.ts`).
+CREATE TABLE IF NOT EXISTS jam_funnel_events (
+  id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  user_id    UUID REFERENCES users(id) ON DELETE SET NULL,
+  server_id  UUID REFERENCES servers(id) ON DELETE SET NULL,
+  name       TEXT NOT NULL CHECK (name ~ '^[a-z_]{1,40}$'),
+  props      JSONB NOT NULL DEFAULT '{}'::jsonb
+               CHECK (jsonb_typeof(props) = 'object' AND pg_column_size(props) <= 512),
+  dedupe     TEXT CHECK (dedupe IS NULL OR length(dedupe) <= 100)
+);
+
+CREATE INDEX IF NOT EXISTS idx_jam_funnel_events_created
+  ON jam_funnel_events (created_at);
+CREATE INDEX IF NOT EXISTS idx_jam_funnel_events_name
+  ON jam_funnel_events (name, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_jam_funnel_events_dedupe
+  ON jam_funnel_events (user_id, dedupe) WHERE dedupe IS NOT NULL;
+-- The ON DELETE SET NULL probes: an account or a server delete finds its rows.
+CREATE INDEX IF NOT EXISTS idx_jam_funnel_events_user
+  ON jam_funnel_events (user_id) WHERE user_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_jam_funnel_events_server
+  ON jam_funnel_events (server_id) WHERE server_id IS NOT NULL;
 
 -- Runtime feature flags (`server/src/lib/flags.ts`, `docs/FEATURE_FLAGS.md`).
 -- A flag is only a row here once an operator has decided something about it:
@@ -7720,6 +7851,20 @@ ALTER TABLE jam_tracks ADD COLUMN IF NOT EXISTS video_mp4_key TEXT;
 ALTER TABLE jam_tracks ADD COLUMN IF NOT EXISTS video_mp4_content_type TEXT;
 ALTER TABLE jam_tracks ADD COLUMN IF NOT EXISTS video_mp4_bytes BIGINT;
 
+-- The OPUS LISTENING COPY of a stem (`speech_jobs` kind `jam_audio_copy`,
+-- services/jam-audio-copy.ts). The recorded FLAC stays the source of truth: the
+-- studio records against it and every export is made from it. The copy is only
+-- ever offered to LISTENERS (the public site and the in-app public view), and
+-- only while the runtime flag `jam_audio_copy` is on. Same shape as the MP4
+-- copy above: RESERVE (`audio_listen_key`, written before the PUT so every
+-- delete that reads keys removes a half-made object too), UPLOAD, CONFIRM
+-- (`audio_listen_content_type`, written last, is all a read looks at). All
+-- three NULL is every track that exists today and one the worker has not
+-- reached: the read then offers the original alone, exactly as before.
+ALTER TABLE jam_tracks ADD COLUMN IF NOT EXISTS audio_listen_key TEXT;
+ALTER TABLE jam_tracks ADD COLUMN IF NOT EXISTS audio_listen_content_type TEXT;
+ALTER TABLE jam_tracks ADD COLUMN IF NOT EXISTS audio_listen_bytes BIGINT;
+
 -- The worker's job for it is a `speech_jobs` row keyed by the TRACK, the same
 -- shape the Baú's captions job took for a post: the column and the kind are
 -- added here, after `jam_tracks` exists, because speech_jobs is created long
@@ -7734,12 +7879,12 @@ BEGIN
     SELECT 1 FROM pg_constraint
      WHERE conrelid = 'speech_jobs'::regclass
        AND conname = 'speech_jobs_kind_check'
-       AND pg_get_constraintdef(oid) LIKE '%jam_video_transcode%'
+       AND pg_get_constraintdef(oid) LIKE '%jam_audio_copy%'
   ) THEN
     ALTER TABLE speech_jobs DROP CONSTRAINT IF EXISTS speech_jobs_kind_check;
     ALTER TABLE speech_jobs ADD CONSTRAINT speech_jobs_kind_check CHECK (
       kind IN ('voice_note', 'voice_transcode', 'party_question', 'community_home_captions',
-               'jam_video_transcode')
+               'jam_video_transcode', 'jam_audio_copy')
     );
   END IF;
   IF NOT EXISTS (
@@ -7769,6 +7914,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_speech_jobs_kind_track
 CREATE INDEX IF NOT EXISTS idx_jam_tracks_video_pending
   ON jam_tracks (created_at DESC)
   WHERE video_key IS NOT NULL AND video_mp4_content_type IS NULL AND deleted_at IS NULL;
+
+-- The audio copy's backfill walk (`enqueueMissingJamAudioCopies`): live lossless
+-- tracks with no copy, newest first, in the order of a keyset cursor
+-- ((created_at, id) < cursor), so a pass reads only its own few rows. Small by construction (a track leaves it
+-- the moment its copy is confirmed or its job settles without one), so the scan
+-- that finds nothing to queue touches few rows however many tracks exist.
+CREATE INDEX IF NOT EXISTS idx_jam_tracks_audio_copy_pending
+  ON jam_tracks (created_at DESC, id DESC)
+  WHERE audio_content_type = 'audio/flac' AND audio_listen_content_type IS NULL
+    AND deleted_at IS NULL;
 
 -- Every track of a song, deleted or not: the cascade's key read and the
 -- ON DELETE CASCADE from jam_songs (the partial index below cannot answer
@@ -7989,6 +8144,11 @@ CREATE TABLE IF NOT EXISTS jam_public_tracks (
 );
 CREATE INDEX IF NOT EXISTS idx_jam_public_tracks_song ON jam_public_tracks (song_id);
 CREATE INDEX IF NOT EXISTS idx_jam_public_tracks_author ON jam_public_tracks (author_id);
+-- The audio copy's backfill walks the tracks of public songs first, newest published
+-- first, in the order of a keyset cursor (`enqueueMissingJamAudioCopies`).
+CREATE INDEX IF NOT EXISTS idx_jam_public_tracks_backfill
+  ON jam_public_tracks (created_at DESC, track_id DESC)
+  WHERE removed_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_jam_public_tracks_recorded
   ON jam_public_tracks (author_id, created_at) WHERE origin = 'recorded';
 CREATE INDEX IF NOT EXISTS idx_jam_public_tracks_video_pending
@@ -7998,6 +8158,10 @@ CREATE INDEX IF NOT EXISTS idx_jam_public_tracks_video_pending
 -- part, so the starter taking it out of the mix again is not undone by the next
 -- sweep. NULL: not admitted that way.
 ALTER TABLE jam_public_tracks ADD COLUMN IF NOT EXISTS auto_admitted_at TIMESTAMPTZ;
+-- When the song's starter declined this outside take (set by the delete that answers it, never by the
+-- take's own author deleting it). "Tuas músicas" lists a refusal for thirty days from it, which is how a
+-- sender who was not online at that moment can still learn it. NULL: not declined.
+ALTER TABLE jam_public_tracks ADD COLUMN IF NOT EXISTS declined_at TIMESTAMPTZ;
 -- What the minute sweep reads: outside takes still out of the mix and never admitted.
 CREATE INDEX IF NOT EXISTS idx_jam_public_tracks_auto_due
   ON jam_public_tracks (song_id) WHERE outside AND auto_admitted_at IS NULL AND removed_at IS NULL;
@@ -8079,6 +8243,32 @@ CREATE TABLE IF NOT EXISTS jam_public_reports (
 );
 CREATE INDEX IF NOT EXISTS idx_jam_public_reports_song ON jam_public_reports (song_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_jam_public_reports_reporter ON jam_public_reports (reporter_id, created_at);
+
+-- The durable half of the Jam take notices (`jam_take_notices` flag,
+-- docs/JAM_PUBLIC.md "Telling the starter"): "somebody sent a part" for the
+-- starter ('take') and "the starter answered" for the sender ('accepted',
+-- 'refused'). ONE open row per (person, song, kind): a second take on the song
+-- raises `count` and adds its instrument, so a burst is one item, and the row
+-- upsert is the claim that two API machines share (`pushed_at` decides who
+-- pushes). The 'take' row's count and instruments are read live from the takes
+-- still waiting; the stored ones are only what it said when it was last
+-- touched. `title` is a snapshot for the push copy.
+CREATE TABLE IF NOT EXISTS jam_take_notices (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CONSTRAINT jam_take_notices_kind_check CHECK (kind IN ('take', 'accepted', 'refused')),
+  song_id UUID NOT NULL REFERENCES jam_songs(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  instruments TEXT[] NOT NULL DEFAULT '{}',
+  count INTEGER NOT NULL DEFAULT 1 CHECK (count > 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  pushed_at TIMESTAMPTZ,
+  acked_at TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_jam_take_notices_open
+  ON jam_take_notices (user_id, song_id, kind) WHERE acked_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_jam_take_notices_old ON jam_take_notices (updated_at);
 
 -- Accounts an operator blocked from publishing and recording publicly.
 CREATE TABLE IF NOT EXISTS jam_public_blocks (

@@ -61,9 +61,11 @@ import gg.pqp.app.forward.ForwardTargets
 import gg.pqp.app.forward.ForwardViewModel
 import gg.pqp.app.forward.TargetRefusal
 import gg.pqp.app.ui.components.Avatar
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import java.util.UUID
 
 /**
@@ -321,7 +323,7 @@ private fun ServerHeader(group: ForwardServerGroup) {
             bottom = Spacing.xs,
         ),
     ) {
-        Avatar(name = group.serverName, url = group.iconUrl, size = 20.dp, cornerRadius = 6.dp)
+        Avatar(name = group.serverName, url = group.iconUrl, size = 20.dp, cornerRadius = 6.dp, place = true)
         Spacer(Modifier.width(Spacing.sm))
         Text(
             text = group.serverName.uppercase(),
@@ -541,12 +543,13 @@ private fun Footer(
             onClick = onSend,
             enabled = count > 0 && !state.sending,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("forward.send"),
+            colors = pqpButtonColors(),
         ) {
             if (state.sending) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
                     strokeWidth = 2.dp,
-                    color = colors.onPrimary,
+                    color = lookTokens.onAccentFill,
                 )
                 Spacer(Modifier.width(Spacing.sm))
                 Text(stringResource(R.string.forward_sending))

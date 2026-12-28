@@ -34,12 +34,12 @@ struct FriendAcceptedCard: View {
                         // the empty state's "Dizer oi", and one English "Say hi"
                         // cannot carry both.
                         Text("friend.accepted.cta")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(Typography.text(14, .bold))
                     }
-                    .foregroundStyle(Palette.inkDeep)
+                    .foregroundStyle(Palette.onSignal)
                     .padding(.horizontal, 14)
                     .frame(minHeight: 36)
-                    .background(Capsule().fill(Palette.signal))
+                    .background(Capsule().fill(Palette.signalFill))
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)

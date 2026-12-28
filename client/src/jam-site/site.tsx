@@ -2,11 +2,14 @@ import { jt } from "@/lib/i18n/jam-site";
 import { mainHref } from "./attribution";
 import { AskProvider } from "./auth-sheet";
 import { useHead } from "./head";
-import { HomePage } from "./home";
+import { HomeBooting, HomePage } from "./home";
+import { InboxProvider } from "./inbox-context";
+import { MinePage } from "./mine";
 import { Link, mainOrigin, useJamRoute } from "./router";
 import { jamPath } from "./route";
 import { Page, Wordmark, CONTAINER, ThemeToggle } from "./shell";
 import { SongPage } from "./song";
+import { TeaserPage } from "./teaser";
 import { button, Skeleton } from "./ui";
 import { useJamConfig } from "./use-jam-data";
 import { cn } from "./util";
@@ -65,16 +68,18 @@ function Booting() {
 
 export function JamSite() {
   const config = useJamConfig();
-  const { view } = useJamRoute();
+  const { view, search } = useJamRoute();
 
   if (config.state === "off") {
-    return <SoonPage />;
+    // The Jam beta list is open (`jam_teaser`): "Falta a tua parte" instead of "ainda não abriu" (`teaser.tsx`).
+    return config.teaser ? <TeaserPage /> : <SoonPage />;
   }
   return (
     <AskProvider>
+      <InboxProvider enabled={config.state === "on" && config.inbox}>
       <Page>
         {config.state === "loading" ? (
-          <Booting />
+          view.kind === "home" ? <HomeBooting /> : <Booting />
         ) : config.state === "error" ? (
           <div className={cn(CONTAINER, "py-24 text-center")} role="alert" data-jam-error="">
             <h1 className="text-2xl font-extrabold">{jt("list.error")}</h1>
@@ -85,11 +90,13 @@ export function JamSite() {
         ) : view.kind === "song" ? (
           <SongPage key={view.songId} songId={view.songId} />
         ) : view.kind === "home" ? (
-          <HomePage />
+          // "Tuas músicas" is the home with `?mine=1`: no address of its own for the edge to learn (`mine.tsx`).
+          config.inbox && search.get("mine") === "1" ? <MinePage /> : <HomePage />
         ) : (
           <NotFound />
         )}
       </Page>
+      </InboxProvider>
     </AskProvider>
   );
 }

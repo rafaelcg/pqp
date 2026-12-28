@@ -225,7 +225,8 @@ export async function startAppSession(
     await client.query("ROLLBACK").catch(() => {});
     if (isLiveSessionConflict(error)) {
       recordAppStartRefused("session_live");
-      return sessionLive(await readLiveSummary(channelId));
+      // On the connection still held (rolled back): never a second checkout.
+      return sessionLive(await readLiveSummary(channelId, { db: client }));
     }
     throw error;
   } finally {

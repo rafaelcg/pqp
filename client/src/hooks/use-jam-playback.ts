@@ -2,6 +2,7 @@ import type { JamTrack } from "@pqp/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JamEngine, TransportState } from "@/lib/jam";
 import { isJamStudioOpen } from "@/lib/jam-hint-context";
+import { holdForScrub } from "@/lib/jam-seek";
 import { getJamEngine, syncJamStems, TAKE_STEM_ID, type StemStatus } from "@/lib/jam-session";
 import { useEngineClock, type JamClock } from "./use-jam-clock";
 
@@ -42,6 +43,11 @@ export interface JamPlayback {
   /** Press play (or pause). Call it from the click itself: it unlocks the audio. */
   toggle: () => void;
   seek: (ms: number) => void;
+  /**
+   * Hold the sound while somebody drags a seek; call the returned function to let it go (it plays on from where
+   * the drag ended when it was playing). See `holdForScrub`.
+   */
+  hold: () => () => void;
   setLane: (trackId: string, patch: Partial<JamLaneMix>) => void;
   /**
    * Hear a track at a volume that is not stored yet (its author is adjusting it),
@@ -63,7 +69,18 @@ function mixSignature(tracks: readonly JamTrack[]): string {
 export function useJamPlayback(
   songId: string | null,
   tracks: readonly JamTrack[],
-  options: { autoplay?: boolean; onPlayError?: () => void } = {},
+  options: {
+    autoplay?: boolean;
+    onPlayError?: () => void;
+    /** Called from the press that asks to PLAY (not to pause): the person started it, which is what a play count needs. */
+    onPersonPlay?: () => void;
+    /**
+     * Who is listening. Their own parts are loaded from the original, never from the Opus listening copy:
+     * the song panel lets them adjust one (gain, offset, trim) and audition it, and that is work on the
+     * recording itself (`syncJamStems`' `originals`).
+     */
+    viewerId?: string | null;
+  } = {},
 ): JamPlayback {
   const [engine, setEngine] = useState<JamEngine | null>(null);
   const [status, setStatus] = useState<JamPlayback["status"]>("loading");
@@ -81,9 +98,15 @@ export function useJamPlayback(
   const tracksRef = useRef(heard);
   tracksRef.current = heard;
   const wantAutoplay = useRef(options.autoplay === true);
+  // The last place asked for while the stems were still loading: the engine has no length yet and would
+  // clamp it to 0, so it waits here and goes to the engine when they are in.
+  const pendingSeek = useRef<number | null>(null);
   const playErrorRef = useRef(options.onPlayError);
   playErrorRef.current = options.onPlayError;
+  const personPlayRef = useRef(options.onPersonPlay);
+  personPlayRef.current = options.onPersonPlay;
   const loadedOnce = useRef(false);
+  const viewerId = options.viewerId ?? null;
 
   // The engine, once: created on first need, shared with the studio.
   useEffect(() => {
@@ -109,6 +132,8 @@ export function useJamPlayback(
   }, [songId]);
 
   const { clock, transport, durationMs } = useEngineClock(engine);
+  const clockRef = useRef(clock);
+  clockRef.current = clock;
 
   // A different song starts from nothing: not ready, nothing heard yet, the
   // listener's mix of the last song forgotten, autoplay owed again.
@@ -121,6 +146,8 @@ export function useJamPlayback(
       wantAutoplay.current = false;
     }
     setStatus("loading");
+    pendingSeek.current = null;
+    clockRef.current.settle?.();
     setStemStatus({});
     setLanes({});
     setAudition(null);
@@ -139,15 +166,36 @@ export function useJamPlayback(
     // started a run over a song with no length, which ended at once. The button
     // waits for the stems; nothing is lost, it is a spinner for a moment.
     setStatus("loading");
-    void syncJamStems(engine, tracksRef.current, (trackId, next) => {
-      if (!cancelled) {
-        setStemStatus((before) => (before[trackId] === next ? before : { ...before, [trackId]: next }));
-      }
-    }).then(() => {
+    // This hook only LISTENS (the studio syncs for itself, without `listen`): a track the server offers
+    // an Opus copy of is heard from the copy, per stem falling back to the original. The server offers one
+    // only to somebody who is not in the song's channel and only with `jam_audio_copy` on, so for a member
+    // and with the flag off this loads the originals exactly as before. The viewer's own parts are the
+    // exception: they are adjusted and auditioned here, so they stay on the original.
+    const own = new Set(
+      tracksRef.current.filter((track) => viewerId !== null && track.authorId === viewerId).map((track) => track.id),
+    );
+    void syncJamStems(
+      engine,
+      tracksRef.current,
+      (trackId, next) => {
+        if (!cancelled) {
+          setStemStatus((before) => (before[trackId] === next ? before : { ...before, [trackId]: next }));
+        }
+      },
+      undefined,
+      { listen: true, originals: own },
+    ).then(() => {
       if (cancelled) {
         return;
       }
       setStatus("ready");
+      // A seek made while they loaded goes to the engine now that it has a length, and the clock is the engine's again.
+      const sought = pendingSeek.current;
+      pendingSeek.current = null;
+      clockRef.current.settle?.();
+      if (sought !== null) {
+        engine.player.seek(sought);
+      }
       // The request waits for something to play. A song opened from a card whose details were
       // never read (a song with no video has no reason to be) first syncs an EMPTY mix, and the
       // request used to be spent there: the song opened silent. It is spent on the first sync
@@ -161,14 +209,14 @@ export function useJamPlayback(
         // Not under the studio: "Gravar por cima" pressed before the stems were in
         // must not have the song start by itself behind the recording screen.
         if (autoplayNow && engine.context.state === "running" && !isJamStudioOpen()) {
-          void engine.player.play(0);
+          void engine.player.play(sought ?? 0);
         }
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [engine, songId, signature]);
+  }, [engine, songId, signature, viewerId]);
 
   // Leaving the song: stop and let the stems go.
   useEffect(() => {
@@ -202,7 +250,7 @@ export function useJamPlayback(
       const steppedAside =
         auditioned !== undefined && track.id !== auditioned.id && track.instrument === auditioned.instrument;
       engine.player.updateStem(track.id, {
-        muted: lane.muted || steppedAside,
+        muted: (lane.muted && !lane.solo) || steppedAside,
         solo: lane.solo,
         gain: (previewsRef.current[track.id] ?? track.gain) * lane.volume,
       });
@@ -239,16 +287,29 @@ export function useJamPlayback(
     if (engine.player.state === "playing") {
       engine.player.pause();
     } else {
+      personPlayRef.current?.();
       engine.player.play().catch(fail);
     }
   }, [engine]);
 
   const seek = useCallback(
     (ms: number) => {
-      engine?.player.seek(ms);
+      if (!engine) {
+        return;
+      }
+      // No length yet (the stems are still on their way): the engine would clamp this to 0. Keep it, show it, apply it later.
+      if (engine.player.durationMs <= 0) {
+        pendingSeek.current = Math.max(0, ms);
+        clockRef.current.preview?.(pendingSeek.current);
+        return;
+      }
+      pendingSeek.current = null;
+      engine.player.seek(ms);
     },
     [engine],
   );
+
+  const hold = useCallback(() => (engine ? holdForScrub(engine.player) : () => undefined), [engine]);
 
   const setLane = useCallback((trackId: string, patch: Partial<JamLaneMix>) => {
     setLanes((before) => ({
@@ -292,6 +353,7 @@ export function useJamPlayback(
     setAudition,
     toggle,
     seek,
+    hold,
     setLane,
     previewGain,
     attachVideo,

@@ -1,5 +1,5 @@
 import type { MessageAppSession } from "@pqp/shared";
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState, type KeyboardEvent } from "react";
 import { AppSessionCard, AppSessionSystemLine } from "@/components/apps/app-session-card";
 import { useNow } from "@/hooks/use-now";
 import { useAppsConfig } from "@/hooks/use-apps-config";
@@ -34,6 +34,8 @@ export interface AppSessionTimelineRowProps {
   serverId: string | null;
   createdAt: string;
   authorName: string;
+  /** The viewer started it. */
+  mine?: boolean;
   /**
    * The session the message carries (`message.appSession`). `undefined` is a
    * message without the field (an API that predates it, a bubble this client
@@ -44,6 +46,11 @@ export interface AppSessionTimelineRowProps {
   /** The server's roster, for names and pictures. */
   authors?: ReadonlyMap<string, AppSessionPeople>;
   registerRow?: (messageId: string, node: HTMLElement | null) => void;
+  /** The transcript's one tab stop is on this row. */
+  isActive?: boolean;
+  onFocusRow?: () => void;
+  /** The list's arrow keys: every row must pass them on or focus gets stuck. */
+  onNavigate?: (event: KeyboardEvent<HTMLElement>, messageId: string) => void;
 }
 
 export const AppSessionTimelineRow = memo(function AppSessionTimelineRow({
@@ -52,10 +59,14 @@ export const AppSessionTimelineRow = memo(function AppSessionTimelineRow({
   serverId,
   createdAt,
   authorName,
+  mine = false,
   appSession,
   viewerId,
   authors,
   registerRow,
+  isActive = false,
+  onFocusRow,
+  onNavigate,
 }: AppSessionTimelineRowProps) {
   const { locale } = useTranslation();
   const config = useAppsConfig(serverId);
@@ -146,11 +157,13 @@ export const AppSessionTimelineRow = memo(function AppSessionTimelineRow({
       ref={(node) => registerRow?.(messageId, node)}
       data-message-id={messageId}
       data-testid="app-session-row"
-      tabIndex={-1}
-      className="px-5 pb-1 pt-3 focus:outline-none"
+      tabIndex={isActive ? 0 : -1}
+      onFocus={onFocusRow}
+      onKeyDown={(event) => onNavigate?.(event, messageId)}
+      className="rounded-md px-5 pb-1 pt-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-signal/60 redesign:focus-visible:ring-accent"
     >
       <div className="flex flex-col gap-2 md:pl-12">
-        <AppSessionSystemLine name={authorName} />
+        <AppSessionSystemLine name={authorName} mine={mine} />
         {model ? (
           <AppSessionCard
             model={model}

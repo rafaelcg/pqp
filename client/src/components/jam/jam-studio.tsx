@@ -1,6 +1,6 @@
 import type { JamInstrument, JamSongSummary, JamTrack } from "@pqp/shared";
-import { ArrowLeft, Camera, Check, ChevronDown, Loader2, MicOff, RotateCcw, Send, SlidersHorizontal, Square } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ArrowLeft, Check, ChevronDown, Loader2, MicOff, RotateCcw, Send, SlidersHorizontal, Square, Timer, Volume2, VolumeX } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogBody } from "@/components/ui/dialog";
@@ -10,10 +10,17 @@ import { useEngineClock } from "@/hooks/use-jam-clock";
 import { useJamPublication } from "@/hooks/use-jam-publication";
 import { useJamStudio, type NewSongDraft } from "@/hooks/use-jam-studio";
 import { useJamPublicMe } from "@/lib/jam-public-store";
+import { bidiClean, isolate } from "@/lib/bidi";
+import { UserText } from "./user-text";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
+import { doneCopy } from "@/lib/jam-done-copy";
+import { latencyIsMeasured } from "@/lib/jam-latency-trust";
 import { JAM_INSTRUMENT_LOOK, JAM_INSTRUMENT_ORDER } from "@/lib/jam-instruments";
 import { liveTimelineEndMs } from "@/lib/jam-live";
 import { TAKE_STEM_ID } from "@/lib/jam-session";
+import { fetchPublicSongForViewer } from "@/lib/jam-public-api";
+import { jamShareOffered } from "@/lib/jam-share-link";
+import { readJamChannel, useJamStoreVersion } from "@/lib/jam-store";
 import { songNeed, songTimeline } from "@/lib/jam-wall";
 import { placed } from "@/lib/jam-take-edit";
 import { computePeaks } from "@/lib/jam";
@@ -23,11 +30,22 @@ import { newJamNonce } from "@/lib/jam-nonce";
 import { coverGradient } from "./jam-art";
 import { JamClipEditor } from "./jam-clip-editor";
 import { JamLaneWave } from "./jam-lane-wave";
+import { JamPositionBar } from "./jam-position-bar";
+import { JamListenHint, JamMuteButton, JamSoloButton, useListenHint } from "@/lib/jam-listen-controls";
+import { enginePatch, isDimmed, laneOf, NO_LANES, toggleMute, toggleSolo, withMute, type ListenLane } from "@/lib/jam-listen-mix";
+import { holdForScrub } from "@/lib/jam-seek";
+import { JamSeekSurface } from "@/lib/jam-seek-surface";
+import { JamInviteCard, type JamInviteSubject } from "./jam-invite";
+import { JamChatInviteCard } from "./jam-chat-invite";
+import { JamPublicDone } from "./jam-public-done";
+import { asksPublicChoice } from "@/lib/jam-take-consent";
+import { trackJamFunnel } from "@/lib/jam-funnel";
 import { formatList } from "./jam-need";
 import { JamLaneFrame, JamLaneIdentity, JAM_BAND_BOX } from "./jam-lane-frame";
 import { bandOf, Ruler } from "./jam-song-panel";
 import {
   Countdown,
+  RecordingClock,
   DoneOverlay,
   InstrumentPicker,
   LatencyCard,
@@ -35,7 +53,9 @@ import {
   LatencyCheck,
   LevelMeter,
   LevelRing,
+  JamPublicTakeChoice,
   LiveLane,
+  RecordModeChoice,
   StudioTip,
   useLatencyWords,
 } from "./jam-studio-parts";
@@ -78,12 +98,23 @@ export interface JamStudioProps {
   /** The take is on the song: go and look at it. */
   onPosted: (posted: { songId: string; trackId: string }) => void;
   /**
+   * "Gravar outra parte" on the done screen: land on the song the part went into and open the studio over
+   * it again, in one tap. Only the Jam channel's pane gives it; a studio without it keeps the old screen.
+   */
+  onRecordAnother?: (posted: { songId: string; trackId: string }) => void;
+  /**
    * Opened from a public jam outside any channel: the take carries the
    * person's consent, and a new song is a standalone public jam.
    */
   publicAccess?: boolean;
   /** The song's starter lets outside takes in by themselves (changes what an outside take is told). */
   autoAcceptOutside?: boolean;
+  /**
+   * The server whose Jam channel this is. With it, the first part of a NEW channel song offers
+   * "Chama a galera" in that server's chat (`jam-chat-invite.tsx`); without it (a public jam,
+   * which has its own public link), that card is never drawn.
+   */
+  serverId?: string | null;
 }
 
 export function JamStudio({
@@ -101,8 +132,10 @@ export function JamStudio({
   leaveTick = 0,
   onStay,
   onPosted,
+  onRecordAnother,
   publicAccess = false,
   autoAcceptOutside = false,
+  serverId = null,
 }: JamStudioProps) {
   const { t, locale } = useTranslation();
   const backing = useMemo(() => tracks.filter((track) => track.inMix), [tracks]);
@@ -129,8 +162,27 @@ export function JamStudio({
     return () => window.clearInterval(timer);
   }, [publication.lookupFailed, refreshPublication]);
   const outsideTake = publicAccess && song !== null && song.channelId === null && !canSwitchMix;
+  // Right before a part is sent on a channel song that did not look public: did its starter publish it since this
+  // studio read it? The read also refreshes what the review draws, so the person is asked for their answer.
+  const songId = song?.id ?? null;
+  // A channel member's part on a song that is public: the review asks them what shows of it before it is sent.
+  const asksChoice = asksPublicChoice({ songIsPublic, publicAccess });
+  const recheckPublic = useCallback(async (): Promise<"public" | "private" | "unknown"> => {
+    if (!publicMe.enabled || songId === null) {
+      return "private";
+    }
+    // One read, which also updates what the review draws. A read that fails says nothing about the song.
+    const read = await refreshPublication();
+    if (!read.ok) {
+      return "unknown";
+    }
+    return ["live", "review", "hidden"].includes(read.publication?.status ?? "") ? "public" : "private";
+  }, [publicMe.enabled, songId, refreshPublication]);
   const studio = useJamStudio({
-    publicTake: songIsPublic,
+    // A NEW channel song whose start sheet had the switch on is public once its first part is sent: its first part
+    // says so, and carries the person's picture choice, exactly like a part on a song that is already public.
+    publicTake: songIsPublic || draft?.publishPublic === true,
+    recheckPublic: publicAccess ? undefined : recheckPublic,
     publicUnknown,
     standalone: publicAccess && song === null,
     channelId,
@@ -142,7 +194,20 @@ export function JamStudio({
     canSwitchMix,
     songDeleted,
   });
+  // What the person already answered on this song is where their choice starts; a choice made now is never overwritten.
+  const myAnswer = publication.publication?.parts.find((part) => part.authorId === viewerId && part.consent !== "pending")?.consent;
+  const seedPublicChoice = studio.seedPublicChoice;
+  useEffect(() => {
+    if (asksChoice && myAnswer && myAnswer !== "pending") {
+      seedPublicChoice(myAnswer);
+    }
+  }, [asksChoice, myAnswer, seedPublicChoice]);
   const words = useLatencyWords();
+  /** A recorded take thrown away (record again, or leave without sending): a funnel step, then the hook's own discard. */
+  const discardTake = () => {
+    trackJamFunnel("take_discarded", { serverId });
+    studio.discardTake();
+  };
   const { clock, transport, durationMs } = useEngineClock(studio.engine);
   /** Which question the leave dialog is asking: a live recording, or a take not sent. */
   const [confirmLeave, setConfirmLeave] = useState<"recording" | "take" | null>(null);
@@ -153,18 +218,50 @@ export function JamStudio({
   const leaveConfirmed = useRef(false);
   const [editing, setEditing] = useState(false);
   const [soundOpen, setSoundOpen] = useState(false);
-  /** Lanes of the band the person muted in their ear (never sent anywhere). */
-  const [mutedLanes, setMutedLanes] = useState<ReadonlySet<string>>(new Set());
-  function toggleLaneMute(trackId: string) {
-    setMutedLanes((before) => {
-      const next = new Set(before);
-      const muted = !next.has(trackId);
-      if (muted) next.add(trackId);
-      else next.delete(trackId);
-      studio.engine?.player.updateStem(trackId, { muted });
-      return next;
+  /**
+   * The person's own mix of the band AND of their take: muted and soloed lanes, in their ear only (never sent
+   * anywhere, never in the recording), through the one model every Jam surface uses (`lib/jam-listen-mix.ts`).
+   */
+  const [lanes, setLanes] = useState<Readonly<Record<string, ListenLane>>>(NO_LANES);
+  const lanesIds = useMemo(() => [TAKE_STEM_ID, ...backing.map((track) => track.id)], [backing]);
+  const listenHint = useListenHint();
+  const applyLanes = (next: Readonly<Record<string, ListenLane>>) => {
+    setLanes(next);
+    for (const id of lanesIds) {
+      studio.engine?.player.updateStem(id, enginePatch(next, id));
+    }
+    listenHint.note();
+  };
+  const muteLane = (id: string) => {
+    if (!laneOf(lanes, id).muted) {
+      trackJamFunnel("track_muted", { serverId });
+    }
+    applyLanes(toggleMute(lanes, id));
+  };
+  const soloLane = (id: string) => {
+    if (!laneOf(lanes, id).solo) {
+      trackJamFunnel("track_muted", { serverId });
+    }
+    applyLanes(toggleSolo(lanes, id));
+  };
+  /** "A banda": every backing lane muted, or all of them heard again. */
+  const bandMuted = backing.length > 0 && backing.every((track) => laneOf(lanes, track.id).muted);
+  const muteBand = () => {
+    if (!bandMuted) {
+      trackJamFunnel("track_muted", { serverId });
+    }
+    applyLanes(backing.reduce((mix, track) => withMute(mix, track.id, !bandMuted), lanes));
+  };
+  // A new take is a new stem, heard from the start: its mute and solo are not the last take's.
+  useEffect(() => {
+    setLanes((before) => {
+      if (!before[TAKE_STEM_ID]) {
+        return before;
+      }
+      const { [TAKE_STEM_ID]: _gone, ...rest } = before;
+      return rest;
     });
-  }
+  }, [studio.take]);
   const recordRef = useRef<HTMLButtonElement | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
   // Opening the studio puts the keyboard in it (the wall behind is inert, so focus
@@ -214,22 +311,25 @@ export function JamStudio({
   const recording = phase === "countdown" || phase === "recording";
   const reviewing = phase === "review" || phase === "posting";
   const names = Array.from(
-    new Set(backing.filter((track) => track.authorId !== viewerId).map((track) => track.authorName ?? t("jam.tile.anonymous"))),
+    new Set(backing.filter((track) => track.authorId !== viewerId).map((track) => isolate(track.authorName ?? t("jam.tile.anonymous")))),
   );
   const instrumentName = t(JAM_INSTRUMENT_LOOK[studio.instrument].nameKey as MessageKey);
   // A new song is "Música nova" until it exists, and is itself once it does.
   const created = phase === "done" && !song && draft !== null;
-  const title = song
-    ? song.title
-    : created
-      ? draft!.title
-      : (draft?.title ?? t("jam.studio.new"));
+  // What a person typed (a draft's title is whatever the sheet handed over; a stored row may predate the
+  // server's stripping) goes through the same bidi cleaning the rest of the app uses, so an unclosed
+  // right-to-left override cannot draw "Hello" as "olleH" in the header.
+  const title = bidiClean(
+    song ? song.title : created ? draft!.title : (draft?.title ?? t("jam.studio.new")),
+  );
   const subtitle = song
     ? names.length > 0
       ? t("jam.studio.over", { names: formatList(names, locale) })
-      : (song.artist ?? "")
+      : bidiClean(song.artist ?? "")
     : created
-      ? (draft?.artist ?? t("jam.original"))
+      ? draft?.artist
+        ? bidiClean(draft.artist)
+        : t("jam.original")
       : t("jam.studio.newSub");
   const backingEnd = songTimeline(backing).endMs;
   const takeEnd =
@@ -245,10 +345,152 @@ export function JamStudio({
         : Math.max(liveTimelineEndMs(backingEnd, 0), takeEnd),
   };
   const takePeaks = useMemo(() => (studio.take ? computePeaks([studio.take.samples]) : []), [studio.take]);
+  // Seeking: a tap or a drag on the ruler, a lane or the bar. Never while a take is being made (the clock is the take's).
+  const player = studio.engine?.player;
+  const seekMs = (ms: number) => {
+    if (!recording) {
+      player?.seek(ms);
+    }
+  };
+  const seekFraction = (fraction: number) => seekMs(timeline.startMs + fraction * (timeline.endMs - timeline.startMs));
+  const holdPlayback = useCallback(() => (player ? holdForScrub(player) : () => undefined), [player]);
+  const scrubbed = () => trackJamFunnel("scrubbed", { serverId });
   const band = useMemo(() => bandOf(backing, null), [backing]);
   const need = song ? songNeed(song) : null;
   const wanted = need?.kind === "missing" ? need.instruments : (draft?.joinMode === "wanted" ? draft.wantedInstruments : []);
   const pickable = JAM_INSTRUMENT_ORDER.filter((one) => addable.includes(one));
+
+  // The take will be stored as another version, outside the mix: the instrument is already in it and
+  // the person is not swapping their own. Said before sending, not after.
+  const goesInAsVersion =
+    !outsideTake && backing.some((track) => track.instrument === studio.instrument) && !(studio.replaceTake && studio.wantsReplace);
+
+  // What the "done" screen says is what the take became (`lib/jam-done-copy.ts`), not what the screen hoped for.
+  const done = doneCopy({
+    existingSong: song !== null,
+    outsideTake,
+    autoAcceptOutside,
+    swapFailed: studio.swapFailed,
+    outcome: studio.outcome,
+    canSwitchMix,
+  });
+  const doneTitle = t(done.titleKey as MessageKey);
+  const doneBody = t(done.bodyKey as MessageKey);
+
+  // "Chama a galera" is only offered for a song a stranger can actually open: the public page of it.
+  //   - a jam started here (`publicAccess`, no song yet): only when the server says it is live (a new
+  //     account's first jam waits for review and its page does not open);
+  //   - the starter's own public jam: its publication says live;
+  //   - somebody else's public jam (an outside take): it was public to get here;
+  //   - a channel's song: only once its starter published it. A private song gets nothing, as before.
+  const starterRead = useJamPublication(
+    song?.id ?? "",
+    publicMe.enabled && publicAccess && song !== null && canSwitchMix,
+  );
+  // The take went into the song this studio was opened on (a song that vanished under a take is posted as a
+  // song of its own, which inherits nothing from the one that was deleted).
+  const intoThisSong = song !== null && studio.posted?.songId === song.id;
+  // Somebody else's public jam may have been hidden or unpublished while the take was recorded: ask the
+  // public read once the take is done, and offer nothing until it says yes.
+  const needsLiveCheck =
+    phase === "done" && publicMe.enabled && publicAccess && intoThisSong && !canSwitchMix;
+  const [outsideLive, setOutsideLive] = useState<boolean | null>(null);
+  const checkedSongId = needsLiveCheck ? song!.id : null;
+  useEffect(() => {
+    if (checkedSongId === null) {
+      return;
+    }
+    let cancelled = false;
+    void fetchPublicSongForViewer(checkedSongId).then(
+      () => !cancelled && setOutsideLive(true),
+      () => !cancelled && setOutsideLive(false),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [checkedSongId]);
+  const shareable = jamShareOffered({
+    publicEnabled: publicMe.enabled,
+    publicAccess,
+    existingSong: intoThisSong,
+    isStarter: canSwitchMix,
+    createdStatus: studio.createdStatus,
+    publicationStatus: publicAccess ? starterRead.publication?.status : publication.publication?.status,
+    outsideConfirmedLive: outsideLive === true,
+  });
+  useJamStoreVersion();
+  const postedSongId = studio.posted?.songId ?? null;
+  const storedSong = postedSongId ? (readJamChannel(channelId).songs.find((one) => one.id === postedSongId) ?? null) : null;
+  const inviteSong = storedSong ?? (intoThisSong ? song : null);
+  const inviteSubject: JamInviteSubject | null =
+    shareable && postedSongId
+      ? {
+          id: postedSongId,
+          title: inviteSong?.title ?? draft?.title ?? "",
+          coverUrl: inviteSong?.coverUrl ?? null,
+          artist: inviteSong ? inviteSong.artist : (draft?.artist ?? null),
+          joinMode: inviteSong?.joinMode ?? draft?.joinMode ?? "open",
+          wantedInstruments: inviteSong?.wantedInstruments ?? draft?.wantedInstruments ?? [],
+          instruments: inviteSong?.instruments ?? [],
+          // An outside take waits for the starter unless they let outside takes in by themselves: the
+          // message says so, and does not ask the sender's friends for the part they just sent.
+          pending: outsideTake && !autoAcceptOutside ? [studio.instrument] : [],
+        }
+      : null;
+
+  // "Chama a galera" in the server's chat: for the FIRST part of a NEW song in a server's Jam
+  // channel, which has no public page to share (the card above is for public songs, and the two
+  // never both draw). Closed by "Agora não"; the song is open to everybody whatever they answer.
+  const [chatInviteClosed, setChatInviteClosed] = useState(false);
+  const chatInviteSong =
+    !inviteSubject && created && !publicAccess && serverId && postedSongId && !chatInviteClosed
+      ? {
+          id: postedSongId,
+          title: storedSong?.title ?? draft?.title ?? "",
+          artist: storedSong ? storedSong.artist : (draft?.artist ?? null),
+          joinMode: storedSong?.joinMode ?? draft?.joinMode ?? "open",
+          wantedInstruments: storedSong?.wantedInstruments ?? draft?.wantedInstruments ?? [],
+          instruments: storedSong?.instruments ?? [studio.instrument],
+        }
+      : null;
+
+  // The start sheet's switch took the song to the public site: one funnel step, once per publish.
+  const publishedNoted = useRef(false);
+  const publicState = studio.publicPublish.state;
+  useEffect(() => {
+    if ((publicState === "live" || publicState === "review") && !publishedNoted.current) {
+      publishedNoted.current = true;
+      trackJamFunnel("published_from_channel", { serverId, props: { surface: "done_screen" } });
+    }
+  }, [publicState, serverId]);
+
+  // The funnel (`lib/jam-funnel.ts`): the microphone's question and the first press of record.
+  // `askedMic` is true only when the person was shown the browser's prompt by this studio (the
+  // permission was neither granted nor refused before), so "granted" counts answers, not habits.
+  const askedMic = useRef(false);
+  const previousMic = useRef(studio.mic);
+  useEffect(() => {
+    const before = previousMic.current;
+    previousMic.current = studio.mic;
+    if (before === studio.mic) {
+      return;
+    }
+    if (studio.mic === "denied") {
+      trackJamFunnel("mic_denied", { serverId });
+    } else if (studio.mic === "ready" && before === "opening" && askedMic.current) {
+      askedMic.current = false;
+      trackJamFunnel("mic_granted", { serverId });
+    }
+  }, [studio.mic, serverId]);
+  const startedTake = useRef(false);
+  useEffect(() => {
+    if (phase === "countdown" && !startedTake.current) {
+      startedTake.current = true;
+      trackJamFunnel("record_started", { serverId, props: { instrument: studio.instrument } });
+    } else if (phase !== "countdown" && phase !== "recording") {
+      startedTake.current = false;
+    }
+  }, [phase, serverId, studio.instrument]);
 
   const stageVideo = useRef<HTMLVideoElement | null>(null);
   useEffect(() => {
@@ -324,14 +566,8 @@ export function JamStudio({
     recordRef.current?.focus({ preventScroll: true });
   }, [phase, studio.mic, studio.needsCheck]);
 
-  useEffect(() => {
-    if (phase !== "done" || !studio.posted) {
-      return;
-    }
-    const posted = studio.posted;
-    const timer = window.setTimeout(() => onPosted(posted), 6500);
-    return () => window.clearTimeout(timer);
-  }, [phase, studio.posted, onPosted]);
+  // The "done" screen stays until the person leaves it (its button). It used to move on by itself after a few
+  // seconds, which took the share button away from somebody about to press it.
 
   const micProblem =
     studio.mic === "denied"
@@ -344,12 +580,17 @@ export function JamStudio({
             ? t("jam.mic.lost")
             : null;
 
-  const canRecord = studio.mic === "ready" && phase === "setup" && studio.check !== "measuring";
+  const canRecord = (studio.mic === "ready" || studio.mic === "waiting") && phase === "setup" && studio.check !== "measuring";
   const progressText =
     studio.progress.stage === "claiming"
       ? t("jam.post.claiming")
       : t("jam.post.uploading", { percent: Math.round(studio.progress.fraction * 100) });
-  const errorText = studio.postError ? t(`jam.error.${studio.postError}` as MessageKey) : null;
+  // Too large is the one failure no plain retry can fix: the take is kept, and the way out is to trim
+  // it (or, with a picture, to send the sound alone), which is what the message and the buttons offer.
+  const tooLarge = studio.postError === "tooLarge";
+  const errorText = studio.postError
+    ? t(tooLarge && studio.take?.video ? "jam.error.tooLargeVideo" : (`jam.error.${studio.postError}` as MessageKey))
+    : null;
   const playingNow = transport === "playing";
   /** The camera is on, or a take with a picture is being looked at. */
   const videoOn = Boolean(studio.camera) || Boolean(studio.takeVideoUrl && (reviewing || phase === "done"));
@@ -363,7 +604,7 @@ export function JamStudio({
       aria-label={title}
       data-jam-studio=""
       data-phase={phase}
-      className="jam-panel-in @container absolute inset-0 z-30 flex flex-col bg-surface-0 outline-none max-sm:fixed max-sm:z-50"
+      className="jam-panel-in @container absolute inset-0 z-30 flex flex-col bg-surface-0 outline-none max-sm:fixed max-sm:z-50 max-sm:h-dvh"
     >
       <header className="flex items-center gap-2.5 border-b border-border bg-surface-1 px-2 py-2 sm:px-4 [@media(max-height:32rem)]:py-1">
         <button
@@ -387,7 +628,9 @@ export function JamStudio({
           })()}
         </span>
         <div className="flex min-w-0 flex-1 flex-col leading-tight">
-          <h2 className="truncate font-display text-lg font-extrabold text-text">{title}</h2>
+          <h2 className="truncate font-display text-lg font-extrabold text-text">
+            <UserText>{title}</UserText>
+          </h2>
           {subtitle && <p className="truncate text-xs text-text-secondary">{subtitle}</p>}
         </div>
         {phase !== "unsupported" && phase !== "done" && <LatencyChip studio={studio} />}
@@ -469,7 +712,7 @@ export function JamStudio({
                       variant="secondary"
                       data-jam-back-to-wall=""
                       onClick={() => {
-                        studio.discardTake();
+                        discardTake();
                         (onLeaveToWall ?? onClose)();
                       }}
                     >
@@ -508,7 +751,7 @@ export function JamStudio({
                         variant="secondary"
                         data-jam-discard-take=""
                         onClick={() => {
-                          studio.discardTake();
+                          discardTake();
                           onClose();
                         }}
                       >
@@ -535,8 +778,12 @@ export function JamStudio({
                         ? t("jam.studio.stage.setupBody")
                         : t("jam.studio.stage.setupBodyAlone")
                       : recording
-                        ? t("jam.studio.stage.recordingBody")
-                        : t("jam.studio.stage.reviewBody")}
+                        ? backing.length === 0
+                        ? t("jam.studio.stage.recordingBodyAlone")
+                        : t("jam.studio.stage.recordingBody")
+                        : backing.length === 0
+                          ? t("jam.studio.stage.reviewBodyAlone")
+                          : t("jam.studio.stage.reviewBody")}
                   </p>
                 </div>
               )}
@@ -557,31 +804,13 @@ export function JamStudio({
                 </div>
               )}
 
-              {phase === "setup" && !studio.needsCheck && studio.mic === "ready" && <StudioTip />}
+              {phase === "setup" && !studio.needsCheck && (studio.mic === "ready" || studio.mic === "waiting") && <StudioTip />}
 
               {/* with the camera on, the picture sits beside the band on a wide screen, so the lanes stay above the fold */}
               <div className={cn("flex min-w-0 flex-col gap-5 [@media(max-height:32rem)]:gap-3", videoOn && "lg:grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start")}>
               <div className="flex min-w-0 flex-col gap-5 empty:hidden">
-              {/* the camera, on the setup step itself: it used to live behind "Teu som" and went unseen */}
-              {phase === "setup" && (
-                <div
-                  data-jam-video=""
-                  className="flex flex-col gap-1 rounded-[var(--radius-card)] bg-surface-1 px-3 py-1 ring-1 ring-inset ring-border"
-                >
-                  <Switch
-                    checked={studio.wantsVideo}
-                    onCheckedChange={studio.setWantsVideo}
-                    label={t("jam.studio.video")}
-                    description={t("jam.studio.videoHint")}
-                  />
-                  {studio.cameraError && (
-                    <p role="status" className="flex items-center gap-1.5 px-2 pb-2 text-xs text-text-secondary">
-                      <Camera className="h-3.5 w-3.5" aria-hidden />
-                      {t("jam.studio.videoDenied")}
-                    </p>
-                  )}
-                </div>
-              )}
+              {/* audio or audio with video: one explicit choice on the setup step, beside the instrument (the camera is asked for only when video is picked) */}
+              {phase === "setup" && <RecordModeChoice studio={studio} onChoseVideo={() => trackJamFunnel("video_chosen", { serverId })} />}
 
               {studio.camera && (phase === "setup" || recording) && (
                 <div className="relative mx-auto aspect-video w-full max-w-[min(42rem,80vh)] overflow-hidden rounded-[var(--radius-card)] bg-surface-1 lg:max-w-none">
@@ -611,8 +840,26 @@ export function JamStudio({
                     onToggle={() => void studio.togglePlay()}
                     onSeek={(ms) => studio.engine?.player.seek(ms)}
                     title={reviewing ? t("jam.review.title") : t("jam.studio.hearBand")}
-                    caption={reviewing ? t("jam.studio.withBand") : t("jam.studio.hearBandHint")}
+                    caption={reviewing ? (backing.length === 0 ? t("jam.studio.takeAlone") : t("jam.studio.withBand")) : t("jam.studio.hearBandHint")}
                     scrubber={false}
+                  />
+                )}
+                {(phase === "setup" || reviewing) && (backing.length > 0 || reviewing) && (
+                  <div className="-mx-3 sm:-mx-4">
+                    <JamPositionBar clock={clock} durationMs={durationMs || timeline.endMs} onSeek={seekMs} hold={holdPlayback} serverId={serverId} disabled={!studio.engine} />
+                  </div>
+                )}
+                {(phase === "setup" || reviewing) && (backing.length > 0 || (reviewing && studio.take)) && (
+                  <ListenChips
+                    showMine={phase === "review" && Boolean(studio.take)}
+                    mineMuted={laneOf(lanes, TAKE_STEM_ID).muted}
+                    onMine={() => muteLane(TAKE_STEM_ID)}
+                    showBand={backing.length > 0}
+                    bandMuted={bandMuted}
+                    onBand={muteBand}
+                    instrument={t(JAM_INSTRUMENT_LOOK[studio.instrument].nameKey as MessageKey)}
+                    hint={listenHint.visible}
+                    reserveHint={listenHint.reserve}
                   />
                 )}
                 {studio.playError && (
@@ -620,8 +867,8 @@ export function JamStudio({
                     {t("jam.studio.playError")}
                   </p>
                 )}
-                <div className={cn("relative [--lane-ctl:2.5rem]", JAM_BAND_BOX)}>
-                <Ruler timeline={timeline} onSeek={(fraction) => !recording && studio.engine?.player.seek(fraction * (timeline.endMs - timeline.startMs))} />
+                <div className={cn("relative [--lane-ctl:8.75rem]", JAM_BAND_BOX)}>
+                <Ruler timeline={timeline} onSeek={seekFraction} hold={holdPlayback} onScrubbed={scrubbed} disabled={recording} />
                 <ul className="flex flex-col gap-1" aria-label={t("jam.song.tracks")}>
                   <li data-jam-your-lane="" className="rounded-[var(--radius-card)] p-1.5">
                     <JamLaneFrame
@@ -632,6 +879,7 @@ export function JamStudio({
                       review={
                         phase === "review" && studio.take
                           ? {
+                              measured: latencyIsMeasured(studio.take.latency),
                               latency: t("jam.review.latencyUsed", {
                                 ms: Math.round(studio.take.latency.roundTripMs),
                                 method: words.method(studio.take.latency.method),
@@ -647,6 +895,13 @@ export function JamStudio({
                       }
                       controls={
                         phase === "review" && studio.take ? (
+                          <>
+                          <StudioLaneMix
+                            name={`${t(JAM_INSTRUMENT_LOOK[studio.instrument].nameKey as MessageKey)}, ${t("jam.lane.you")}`}
+                            lane={laneOf(lanes, TAKE_STEM_ID)}
+                            onMute={() => muteLane(TAKE_STEM_ID)}
+                            onSolo={() => soloLane(TAKE_STEM_ID)}
+                          />
                           <Tooltip label={t("jam.take.adjust")}>
                             <button
                               type="button"
@@ -659,6 +914,7 @@ export function JamStudio({
                               <SlidersHorizontal className="h-4 w-4" aria-hidden />
                             </button>
                           </Tooltip>
+                          </>
                         ) : null
                       }
                       wave={
@@ -684,9 +940,10 @@ export function JamStudio({
                         />
                       )}
                       {studio.take && studio.edits && (reviewing || phase === "done") && (
-                        <div className="jam-drop-in">
+                        <JamSeekSurface aria-hidden="true" onSeek={seekFraction} hold={holdPlayback} onScrubbed={scrubbed} disabled={recording} className="jam-drop-in">
                           <JamLaneWave
                             instrument={studio.instrument}
+                            dimmed={isDimmed(TAKE_STEM_ID, lanesIds, lanes)}
                             peaks={takePeaks}
                             timing={{
                               offsetMs: placed(studio.take, studio.edits).offsetMs,
@@ -699,7 +956,7 @@ export function JamStudio({
                             seed="take"
                             playhead
                           />
-                        </div>
+                        </JamSeekSurface>
                       )}
                     </div>
                       }
@@ -712,26 +969,32 @@ export function JamStudio({
                       className="jam-lane-in rounded-[var(--radius-card)] p-1.5"
                     >
                       <JamLaneFrame
-                        identity={<StudioLaneIdentity track={track} mine={viewerId !== null && track.authorId === viewerId} />}
+                        identity={<StudioLaneIdentity track={track} mine={viewerId !== null && track.authorId === viewerId} dimmed={isDimmed(track.id, lanesIds, lanes)} />}
                         controls={
-                          <StudioLaneMute
-                            track={track}
-                            mine={viewerId !== null && track.authorId === viewerId}
-                            muted={mutedLanes.has(track.id)}
-                            onMute={() => toggleLaneMute(track.id)}
-                          />
+                          <>
+                            <StudioLaneMix
+                              name={studioLaneName(track, viewerId !== null && track.authorId === viewerId, t)}
+                              lane={laneOf(lanes, track.id)}
+                              onMute={() => muteLane(track.id)}
+                              onSolo={() => soloLane(track.id)}
+                            />
+                            {/* the slot of the take's "Ajustar", so every lane's mute and solo end at the same place */}
+                            {phase === "review" && <span aria-hidden="true" className="h-8 w-8 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11" />}
+                          </>
                         }
                         wave={
-                          <JamLaneWave
-                            instrument={track.instrument}
-                            peaks={track.peaks}
-                            timing={track}
-                            timeline={timeline}
-                            clock={playingNow || reviewing || recording ? clock : undefined}
-                            seed={track.id}
-                            dimmed={mutedLanes.has(track.id)}
-                            playhead
-                          />
+                          <JamSeekSurface aria-hidden="true" onSeek={seekFraction} hold={holdPlayback} onScrubbed={scrubbed} disabled={recording}>
+                            <JamLaneWave
+                              instrument={track.instrument}
+                              peaks={track.peaks}
+                              timing={track}
+                              timeline={timeline}
+                              clock={playingNow || reviewing || recording ? clock : undefined}
+                              seed={track.id}
+                              dimmed={isDimmed(track.id, lanesIds, lanes)}
+                              playhead
+                            />
+                          </JamSeekSurface>
                         }
                       />
                     </li>
@@ -746,6 +1009,17 @@ export function JamStudio({
 
               {phase === "review" && (
                 <>
+                  {goesInAsVersion && (
+                    <p
+                      data-jam-version-note=""
+                      role="status"
+                      className="rounded-[var(--radius-card)] bg-surface-1 px-4 py-2.5 text-[13px] font-semibold leading-snug text-text-secondary ring-1 ring-inset ring-border [text-wrap:pretty]"
+                    >
+                      {t(canSwitchMix ? "jam.review.versionNoteOwner" : "jam.review.versionNote", {
+                        instrument: instrumentName.toLowerCase(),
+                      })}
+                    </p>
+                  )}
                   {studio.replaceTake && (
                     <div data-jam-replace="" className="rounded-[var(--radius-card)] bg-surface-1 px-4 py-1 ring-1 ring-inset ring-border">
                       <Switch
@@ -753,25 +1027,6 @@ export function JamStudio({
                         onCheckedChange={studio.setWantsReplace}
                         label={t("jam.review.replace", { instrument: instrumentName.toLowerCase() })}
                       />
-                    </div>
-                  )}
-                  {studio.publicTake && (
-                    <div data-jam-public-take="" className="flex flex-col gap-1 rounded-[var(--radius-card)] bg-surface-1 px-4 py-2.5 ring-1 ring-inset ring-border">
-                      <p className="text-[13px] font-semibold leading-snug text-text-secondary">
-                        {outsideTake
-                          ? autoAcceptOutside
-                            ? t("jam.public.studio.outsideAuto")
-                            : t("jam.public.studio.outside")
-                          : t("jam.public.studio.public")}
-                      </p>
-                      {studio.take?.video && (
-                        <Switch
-                          checked={studio.shareVideo}
-                          onCheckedChange={studio.setShareVideo}
-                          label={t("jam.public.studio.shareVideo")}
-                          description={studio.shareVideo ? t("jam.public.studio.shareVideoOn") : t("jam.public.studio.shareVideoOff")}
-                        />
-                      )}
                     </div>
                   )}
                   {studio.take && studio.edits && (
@@ -820,22 +1075,39 @@ export function JamStudio({
           </div>
         )}
 
-        {phase === "countdown" && <Countdown beat={studio.beat} total={studio.beats} beatMs={(60 / studio.countIn.bpm) * 1000} />}
+        {phase === "countdown" && <Countdown beat={studio.beat} beatMs={(60 / studio.countIn.bpm) * 1000} />}
         {phase === "done" && studio.posted && (
           <DoneOverlay
-            title={song ? t("jam.post.doneTitle") : t("jam.post.doneNewTitle")}
-            body={
-              studio.swapFailed
-                ? t("jam.post.swapFailed")
-                : outsideTake
-                  ? autoAcceptOutside
-                    ? t("jam.public.studio.doneOutsideAuto")
-                    : t("jam.public.studio.doneOutside")
-                  : t("jam.post.doneBody")
-            }
+            title={doneTitle}
+            body={doneBody}
             action={t("jam.post.view")}
             onAction={() => onPosted(studio.posted!)}
-          />
+            another={
+              // Another part on THIS song: for the song the part just went into (a new one or the one the studio
+              // was opened on), by somebody who may add to it, never for an outside take waiting for its starter.
+              onRecordAnother && !outsideTake && !publicAccess && (created || (intoThisSong && addable.length > 0))
+                ? { label: t("jam.post.another"), onClick: () => onRecordAnother(studio.posted!) }
+                : undefined
+            }
+          >
+            {studio.publicPublish.state !== "idle" && (
+              <JamPublicDone songId={studio.posted.songId} publish={studio.publicPublish} onRetry={studio.retryPublish} />
+            )}
+            {inviteSubject ? (
+              <JamInviteCard
+                subject={inviteSubject}
+                surface={created ? "created" : "sent"}
+              />
+            ) : chatInviteSong && serverId ? (
+              <JamChatInviteCard
+                serverId={serverId}
+                channelId={channelId}
+                song={chatInviteSong}
+                onDismiss={() => setChatInviteClosed(true)}
+                quiet={Boolean(onRecordAnother) && !outsideTake && !publicAccess}
+              />
+            ) : null}
+          </DoneOverlay>
         )}
       </div>
 
@@ -855,6 +1127,11 @@ export function JamStudio({
                 if (studio.needsCheck) {
                   studio.skipCheck();
                 }
+                // "Waiting" is the browser never having been asked: this press is what shows its prompt.
+                if (studio.mic === "waiting") {
+                  askedMic.current = true;
+                  trackJamFunnel("mic_prompt_shown", { serverId, props: { surface: "studio" } });
+                }
                 void studio.startRecording();
               }}
               aria-label={t("jam.studio.record")}
@@ -865,7 +1142,7 @@ export function JamStudio({
               <span aria-hidden className="h-12 w-12 rounded-full bg-danger transition-transform duration-[var(--duration-base)] ease-[var(--ease-emphasized)] group-enabled:group-hover:scale-90 [@media(max-height:32rem)]:h-8 [@media(max-height:32rem)]:w-8" />
             </button>
             <p className="text-center text-[13px] font-semibold text-text-secondary [text-wrap:pretty] [@media(max-height:32rem)]:hidden">
-              {studio.mic === "opening" ? t("jam.studio.opening") : t("jam.studio.recordHint")}
+              {studio.mic === "opening" ? t("jam.studio.opening") : studio.mic === "waiting" ? t("jam.studio.micWhy") : backing.length === 0 ? t("jam.studio.recordHintAlone") : t("jam.studio.recordHint")}
             </p>
           </div>
         )}
@@ -895,32 +1172,58 @@ export function JamStudio({
               <LevelRing clock={studio.levelClock} />
               <Square aria-hidden className="relative h-7 w-7 fill-current" />
             </button>
-            <span
-              role="timer"
-              aria-label={t("jam.studio.recording", { time: formatTime(studio.elapsedMs) })}
-              className="font-display text-3xl font-extrabold tabular-nums text-text"
-            >
-              {formatTime(studio.elapsedMs)}
-            </span>
+            <RecordingClock elapsedMs={studio.elapsedMs} />
           </div>
         )}
 
         {phase === "review" && (
-          <div className="mx-auto flex max-w-2xl flex-col gap-2 sm:flex-row-reverse sm:items-center">
+          <div className="mx-auto flex max-w-2xl flex-col gap-2">
+            {/* What the part will show on the open web sits HERE, above the button and outside the scrolling
+                review, so it is never below the fold of a long band and never under the footer: the person reads
+                it, and answers it, on the same screen as "Mandar". */}
+            <div data-jam-review-public="" className="flex flex-col gap-2 [@media(max-height:32rem)]:max-h-28 [@media(max-height:32rem)]:overflow-y-auto">
+    {studio.publicJustOn && (
+      <p role="alert" data-jam-public-just-on="" className="text-[13px] font-semibold leading-snug text-text">
+        {t("jam.public.studio.justPublic")}
+      </p>
+    )}
+    {studio.publicTake && (
+      <div data-jam-public-take="" className="flex flex-col gap-2 rounded-[var(--radius-card)] bg-surface-1 px-3.5 py-2.5 ring-1 ring-inset ring-border">
+        <p className="text-[13px] font-semibold leading-snug text-text-secondary">
+          {outsideTake
+            ? autoAcceptOutside
+              ? t("jam.public.studio.outsideAuto")
+              : t("jam.public.studio.outside")
+            : t("jam.public.studio.public")}
+        </p>
+        {asksChoice && <JamPublicTakeChoice choice={studio.publicChoice} onChoose={studio.setPublicChoice} />}
+        {!asksChoice && studio.take?.video && (
+          <Switch
+            checked={studio.shareVideo}
+            onCheckedChange={studio.setShareVideo}
+            label={t("jam.public.studio.shareVideo")}
+            description={studio.shareVideo ? t("jam.public.studio.shareVideoOn") : t("jam.public.studio.shareVideoOff")}
+          />
+        )}
+      </div>
+    )}
+            </div>
+          <div className="flex flex-col gap-2 sm:flex-row-reverse sm:items-center">
             <button
               type="button"
               autoFocus
               onClick={() => (studio.silent ? setConfirmSilent(true) : void studio.post())}
               data-jam-post=""
-              className="group flex h-16 items-center justify-center gap-3 rounded-full bg-accent text-lg font-extrabold text-on-accent shadow-[var(--shadow-2)] outline-none transition-[transform,box-shadow] duration-[var(--duration-fast)] hover:shadow-[var(--shadow-3)] focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 motion-safe:hover:scale-[1.01] active:scale-[0.98] sm:flex-1"
+              className="group flex h-16 touch-manipulation items-center justify-center gap-3 rounded-full bg-accent text-lg font-extrabold text-on-accent shadow-[var(--shadow-2)] outline-none transition-[transform,box-shadow] duration-[var(--duration-fast)] hover:shadow-[var(--shadow-3)] focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-1 motion-safe:hover:scale-[1.01] active:scale-[0.98] sm:flex-1"
             >
               <Send className="h-5 w-5 transition-transform duration-[var(--duration-base)] ease-[var(--ease-emphasized)] motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5" aria-hidden />
-              {t("jam.review.post")}
+              {backing.length === 0 ? t("jam.review.postAlone") : t("jam.review.post")}
             </button>
-            <Button variant="ghost" className="h-12 gap-2 rounded-full px-5 text-text-secondary" onClick={studio.discardTake} data-jam-again="">
+            <Button variant="ghost" className="h-12 gap-2 rounded-full px-5 text-text-secondary" onClick={discardTake} data-jam-again="">
               <RotateCcw className="h-4 w-4" aria-hidden />
               {t("jam.review.again")}
             </Button>
+          </div>
           </div>
         )}
 
@@ -935,7 +1238,7 @@ export function JamStudio({
                 )}
                 {/* The take is kept: every way out is here, not only "try again". A song closed meanwhile can never take it, so no retry. */}
                 <div className="flex flex-wrap justify-center gap-2" data-jam-post-failed="">
-                  {!studio.songClosed && !studio.songGone && (
+                  {!studio.songClosed && !studio.songGone && !tooLarge && (
                     <Button className="h-12 rounded-full px-6" onClick={() => void studio.post()} data-jam-retry="">
                       {t("jam.post.retry")}
                     </Button>
@@ -945,10 +1248,10 @@ export function JamStudio({
                       {t("jam.post.withoutVideo")}
                     </Button>
                   )}
-                  <Button variant="secondary" className="h-12 rounded-full px-5" onClick={studio.backToReview} data-jam-back-to-take="">
+                  <Button variant={tooLarge ? "default" : "secondary"} className="h-12 rounded-full px-5" onClick={studio.backToReview} data-jam-back-to-take="">
                     {t("jam.post.backToTake")}
                   </Button>
-                  <Button variant="ghost" className="h-12 gap-2 rounded-full px-5 text-text-secondary" onClick={studio.discardTake} data-jam-again="">
+                  <Button variant="ghost" className="h-12 gap-2 rounded-full px-5 text-text-secondary" onClick={discardTake} data-jam-again="">
                     <RotateCcw className="h-4 w-4" aria-hidden />
                     {t("jam.review.again")}
                   </Button>
@@ -1068,43 +1371,91 @@ const LANE_ICON_BUTTON =
   "grid h-8 w-8 shrink-0 place-items-center rounded-full text-text-secondary outline-none transition-colors duration-[var(--duration-fast)] hover:bg-surface-3 hover:text-text focus-visible:ring-2 focus-visible:ring-focus-ring pointer-coarse:h-11 pointer-coarse:w-11";
 
 /** Who plays a backing lane: the instrument's badge, its name, and the person under it. */
-function StudioLaneIdentity({ track, mine }: { track: JamTrack; mine: boolean }) {
+function StudioLaneIdentity({ track, mine, dimmed }: { track: JamTrack; mine: boolean; dimmed: boolean }) {
   const { t } = useTranslation();
-  const person = mine ? t("jam.lane.you") : (track.authorName ?? t("jam.tile.anonymous"));
-  return <JamLaneIdentity instrument={track.instrument} sub={person} subTitle={person} />;
+  const person = mine ? t("jam.lane.you") : isolate(track.authorName ?? t("jam.tile.anonymous"));
+  return <JamLaneIdentity instrument={track.instrument} sub={person} subTitle={person} dimmed={dimmed} />;
 }
 
-function StudioLaneMute({
-  track,
-  mine,
-  muted,
-  onMute,
+/** "Baixo, tu": the name a lane's buttons carry for a screen reader and a tooltip. */
+function studioLaneName(track: JamTrack, mine: boolean, t: (key: MessageKey) => string): string {
+  const person = mine ? t("jam.lane.you") : (track.authorName ?? t("jam.tile.anonymous"));
+  return `${t(JAM_INSTRUMENT_LOOK[track.instrument].nameKey as MessageKey)}, ${person}`;
+}
+
+/** Mute and "only this" for one lane, in the listener's ear only: the same pair the open song's lanes have. */
+function StudioLaneMix({ name, lane, onMute, onSolo }: { name: string; lane: ListenLane; onMute: () => void; onSolo: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div role="group" aria-label={t("jam.lane.mineOnly")} data-jam-studio-mix="" className="flex items-center gap-0.5 rounded-full bg-surface-2 px-0.5">
+      <JamMuteButton
+        pressed={lane.muted}
+        label={lane.muted ? t("jam.lane.unmute", { name }) : t("jam.lane.mute", { name })}
+        onPress={onMute}
+        data-jam-studio-mute=""
+      />
+      <JamSoloButton
+        pressed={lane.solo}
+        label={lane.solo ? t("jam.lane.unsolo", { name }) : t("jam.lane.solo", { name })}
+        onPress={onSolo}
+        data-jam-studio-solo=""
+      />
+    </div>
+  );
+}
+
+/**
+ * Review: "Tua gravação" and "A banda", each one tap to silence in your ear (the other keeps playing), so a
+ * person can hear their own take bare, or the band without it. Under them, the first time, the line that says
+ * nothing here changes the song.
+ */
+function ListenChips({
+  showMine,
+  mineMuted,
+  onMine,
+  showBand,
+  bandMuted,
+  onBand,
+  instrument,
+  hint,
+  reserveHint,
 }: {
-  track: JamTrack;
-  mine: boolean;
-  muted: boolean;
-  onMute: () => void;
+  showMine: boolean;
+  mineMuted: boolean;
+  onMine: () => void;
+  showBand: boolean;
+  bandMuted: boolean;
+  onBand: () => void;
+  instrument: string;
+  hint: boolean;
+  reserveHint: boolean;
 }) {
   const { t } = useTranslation();
-  const look = JAM_INSTRUMENT_LOOK[track.instrument];
-  const person = mine ? t("jam.lane.you") : (track.authorName ?? t("jam.tile.anonymous"));
-  const name = `${t(look.nameKey as MessageKey)}, ${person}`;
-  const label = muted ? t("jam.lane.unmute", { name }) : t("jam.lane.mute", { name });
+  const chip = (muted: boolean, label: string, name: string, onPress: () => void, mark: string) => (
+    <button
+      key={mark}
+      type="button"
+      aria-pressed={muted}
+      aria-label={muted ? t("jam.lane.unmute", { name }) : t("jam.lane.mute", { name })}
+      onClick={onPress}
+      data-jam-listen-chip={mark}
+      className={cn(
+        "inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-extrabold outline-none ring-1 ring-inset transition-colors duration-[var(--duration-fast)] focus-visible:ring-2 focus-visible:ring-focus-ring pointer-coarse:h-11",
+        muted ? "bg-warning-soft text-on-warning-soft ring-transparent" : "bg-surface-2 text-text ring-border hover:bg-surface-3",
+      )}
+    >
+      {muted ? <VolumeX className="h-4 w-4" aria-hidden /> : <Volume2 className="h-4 w-4" aria-hidden />}
+      {label}
+    </button>
+  );
   return (
-    <span className="rounded-full bg-surface-2 px-0.5">
-    <Tooltip label={label}>
-      <button
-        type="button"
-        aria-pressed={muted}
-        aria-label={label}
-        onClick={onMute}
-        data-jam-studio-mute=""
-        className={cn(LANE_ICON_BUTTON, muted && "bg-warning-soft text-on-warning-soft hover:bg-warning-soft hover:text-on-warning-soft")}
-      >
-        <span aria-hidden="true" className="text-[13px] font-extrabold leading-none">M</span>
-      </button>
-    </Tooltip>
-    </span>
+    <div className="flex flex-col gap-1.5">
+      <div role="group" aria-label={t("jam.lane.mineOnly")} data-jam-listen-chips="" className="flex flex-wrap items-center gap-2">
+        {showMine && chip(mineMuted, t("jam.review.listen.mine"), `${instrument}, ${t("jam.lane.you")}`, onMine, "mine")}
+        {showBand && chip(bandMuted, t("jam.review.listen.band"), t("jam.review.listen.band"), onBand, "band")}
+      </div>
+      <JamListenHint visible={hint} reserve={reserveHint} text={t("jam.lane.hint")} />
+    </div>
   );
 }
 
@@ -1116,7 +1467,7 @@ function YourLaneIdentity({
   instrument: JamInstrument;
   recording: boolean;
   /** After the take: it landed in time (the numbers in the tooltip). */
-  review: { latency: string; editing: boolean; edited: boolean; onAdjust: () => void } | null;
+  review: { latency: string; measured: boolean; editing: boolean; edited: boolean; onAdjust: () => void } | null;
 }) {
   const { t } = useTranslation();
   const sub = review ? (
@@ -1126,8 +1477,19 @@ function YourLaneIdentity({
         data-jam-take-latency=""
         className="inline-flex w-fit max-w-full items-center gap-1 whitespace-nowrap rounded-full align-top text-xs font-semibold text-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
       >
-        <Check className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={3} aria-hidden />
-        <span className="truncate">{review.edited ? t("jam.review.editedShort") : t("jam.review.onTimeShort")}</span>
+        {review.measured || review.edited ? (
+          <Check className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={3} aria-hidden />
+        ) : (
+          // A guess is not good news: neutral, and the words say it is estimated.
+          <Timer className="h-3.5 w-3.5 shrink-0 text-text-tertiary" aria-hidden />
+        )}
+        <span className="truncate">
+          {review.edited
+            ? t("jam.review.editedShort")
+            : review.measured
+              ? t("jam.review.onTimeShort")
+              : t("jam.review.estimatedShort")}
+        </span>
       </span>
     </Tooltip>
   ) : (
@@ -1136,7 +1498,4 @@ function YourLaneIdentity({
   return <JamLaneIdentity instrument={instrument} sub={sub} recording={recording} />;
 }
 
-function formatTime(ms: number): string {
-  const total = Math.floor(ms / 1000);
-  return `${Math.floor(total / 60)}:${(total % 60).toString().padStart(2, "0")}`;
-}
+

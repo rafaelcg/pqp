@@ -54,6 +54,10 @@ final class JamCaptureSink: @unchecked Sendable {
     private var meterPeak: Float = 0
     private var failed = false
     private var closed = false
+    /// Told once, with the host time (s) of the first captured sample, as soon
+    /// as it is known: the camera's video starts at that instant
+    /// (`JamVideoWriter`). Set before the tap is installed and never after.
+    nonisolated(unsafe) var onStart: (@Sendable (Double) -> Void)?
     /// Buffers queued for the writer and not yet written. A writer that falls
     /// behind (a stalled disk) must not let audio pile up without bound: past
     /// this many (about 40 s of audio) the capture is declared failed.
@@ -102,6 +106,7 @@ final class JamCaptureSink: @unchecked Sendable {
         }
         let first = !started
         var gap = 0
+        var firstHostSeconds: Double?
         if first {
             started = true
             sampleRate = buffer.format.sampleRate
@@ -116,6 +121,7 @@ final class JamCaptureSink: @unchecked Sendable {
                 hostEstimated = true
             }
             if when.isSampleTimeValid { firstSampleTime = Double(when.sampleTime) }
+            firstHostSeconds = startHostSeconds
         } else if when.isSampleTimeValid, let expected = nextSampleTime {
             let missing = Int((Double(when.sampleTime) - expected).rounded())
             if missing > 0 {
@@ -150,6 +156,7 @@ final class JamCaptureSink: @unchecked Sendable {
             lock.unlock()
         }
         lock.unlock()
+        if let firstHostSeconds { onStart?(firstHostSeconds) }
     }
 
     private func write(_ channels: [[Float]], gap: Int, sampleRate: Double) {

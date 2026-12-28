@@ -339,13 +339,13 @@ struct ScreenSharePresenterBanner: View {
     var body: some View {
         Group {
             if let errorMessage {
-                label(errorMessage, tint: Palette.danger)
+                label(errorMessage, tint: Palette.dangerFill)
             } else if isSharing {
                 label(
                     isPictureOnly
                         ? String(localized: "Presenting the picture only, without sound")
                         : String(localized: "You are presenting"),
-                    tint: Palette.signal
+                    tint: isPictureOnly ? Palette.noSoundFill : Palette.signalFill
                 )
             }
         }
@@ -355,7 +355,7 @@ struct ScreenSharePresenterBanner: View {
     private func label(_ text: String, tint: Color) -> some View {
         Text(text)
             .font(Typography.caption)
-            .foregroundStyle(Palette.inkDeep)
+            .foregroundStyle(Palette.onSignal)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(Capsule().fill(tint.opacity(0.9)))

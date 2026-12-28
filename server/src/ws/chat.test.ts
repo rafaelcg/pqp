@@ -1099,25 +1099,22 @@ describe("message-rejected", () => {
     expect(posted).toEqual({ ok: false, reason: "database-unavailable" });
   });
 
-  it("A3.1: a DatabaseUnavailableError AFTER the message is created propagates instead of being reported as a retriable rejection", async () => {
+  it("A3.1: a DatabaseUnavailableError AFTER the message is created is still answered as the sent message, never as something to retry", async () => {
     // A first review of this change caught the double-post risk this test
     // pins: if the breaker's error were translated no matter where it came
     // from, a failure in a post-creation step (here, the thread-chip lookup)
     // would tell an already-successful sender to retry, and a retry
-    // double-posts. It must propagate as a real error instead — the caller
-    // (`handleChatMessage`, and above it `onMessage` in ws/index.ts) already
-    // has to survive an uncaught rejection from this same function for any
-    // other reason, so nothing new is asked of them.
+    // double-posts. Propagating it, as this once did, told an HTTP caller the
+    // same thing with a 503 and `Retry-After`.
     const { DatabaseUnavailableError } = await import("../db.js");
     const { getThreadInfo } = await import("../services/threads.js");
     vi.mocked(getThreadInfo).mockRejectedValueOnce(new DatabaseUnavailableError());
-    await expect(
-      postChannelMessage({
-        author: asUser("user-a"),
-        channelId: nextChannelId(),
-        body: "hello",
-      }),
-    ).rejects.toBeInstanceOf(DatabaseUnavailableError);
+    const posted = await postChannelMessage({
+      author: asUser("user-a"),
+      channelId: nextChannelId(),
+      body: "hello",
+    });
+    expect(posted).toMatchObject({ ok: true, message: { id: "message-1" } });
   });
 
   it("restores a closed 1:1 from the shared send path", async () => {

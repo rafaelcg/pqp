@@ -108,8 +108,11 @@ private struct WatchPartyNameSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Saturday session", text: $name)
-                    .accessibilityIdentifier("watchPartyStage.createName")
+                Group {
+                    TextField("Saturday session", text: $name)
+                        .accessibilityIdentifier("watchPartyStage.createName")
+                }
+                .lookFormRows()
             }
             .navigationTitle("Name your watch party")
             .navigationBarTitleDisplayMode(.inline)

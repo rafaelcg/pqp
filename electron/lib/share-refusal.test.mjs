@@ -116,7 +116,7 @@ describe("share refusal reason", () => {
     const body = main.slice(start, end);
     assert.match(
       body,
-      /choice\.id\.startsWith\("window:"\) && !\(await windowStillListed\(choice\.id\)\)\) \{\n\s+shareRefusal\.note\("source-gone", requester\);\n\s+return null;/,
+      /choice\.id\.startsWith\("window:"\)\s*&&\s*shouldRecheckWindow\(\{[^}]*\}\)\s*&&\s*!\(await windowStillListed\(choice\.id\)\)\s*\) \{\n\s+shareRefusal\.note\("source-gone", requester\);\n\s+return null;/,
     );
     assert.match(main, /async function windowStillListed\(id\)/);
   });

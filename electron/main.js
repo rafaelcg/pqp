@@ -21,6 +21,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { loadWindowState, trackWindowState, DEFAULTS } = require("./lib/window-state");
+const { readWindowHidden, trackWindowHidden } = require("./lib/window-hidden");
 const { loadTheme, saveTheme, BACKGROUNDS } = require("./lib/theme-state");
 const { loadLocale, saveLocale } = require("./lib/locale-state");
 const { setLanguage, t } = require("./lib/i18n");
@@ -55,6 +56,7 @@ const {
   screenPermission,
   captureResponse,
   sourceIsListed,
+  shouldRecheckWindow,
   windowsBuildAllowsOwnAudioExclude,
   windowsNtBuild,
   pickerAudioState,
@@ -105,6 +107,7 @@ const {
 const { createShareAudioController } = require("./lib/win-share-audio-session");
 const { createSharePriority } = require("./lib/share-priority");
 const { createFullscreenState } = require("./lib/fullscreen-state");
+const { createElevationProbe } = require("./lib/elevation");
 const { screenCapturerFor } = require("./lib/capture-backend");
 const { summariseGpuStatus, formatGpuStatusLine } = require("./lib/gpu-status");
 const {
@@ -212,6 +215,16 @@ const sharePriority = createSharePriority({
  * dead. See `lib/fullscreen-state.js`.
  */
 const fullscreenState = createFullscreenState({
+  platform: process.platform,
+  execFile,
+});
+
+/**
+ * Windows only: is this shell elevated ("Executar como administrador")?
+ * Windows Graphics Capture refuses an elevated process, so the page words a
+ * failed share differently when this says yes. See `lib/elevation.js`.
+ */
+const elevationProbe = createElevationProbe({
   platform: process.platform,
   execFile,
 });
@@ -1493,7 +1506,13 @@ async function chooseDisplaySource(audioRequested, requester = null) {
   // never miss. A window closed after that snapshot (while the picker was
   // open, or before Share) is only noticed by asking again; left alone it
   // fails inside Chromium as `NotReadableError` and the page blames the sound.
-  if (choice.id.startsWith("window:") && !(await windowStillListed(choice.id))) {
+  // Never on Wayland or after an auto-pick: there `getSources` is the system
+  // picker and asking again shows it a second time (`shouldRecheckWindow`).
+  if (
+    choice.id.startsWith("window:") &&
+    shouldRecheckWindow({ platform, autoPicked: Boolean(autoId), env: process.env }) &&
+    !(await windowStillListed(choice.id))
+  ) {
     shareRefusal.note("source-gone", requester);
     return null;
   }
@@ -1740,6 +1759,11 @@ function createWindow(appUrl, allowedOrigin) {
   // A minimized window otherwise throttles timers past the voice-resume TTL
   // (90s). Held media still needs those timers to rejoin after an API restart.
   mainWindow.webContents.setBackgroundThrottling(false);
+  // Which also means the page cannot see that it is minimised or hidden, so
+  // the shell tells it (only so it can stop receiving video nobody sees).
+  trackWindowHidden(mainWindow, (hidden) => {
+    sendToRenderer("pqp:window-hidden", hidden);
+  });
 
   if (state.isMaximized) {
     mainWindow.maximize();
@@ -2514,6 +2538,9 @@ if (probingShareAudio) {
       return {
         available: probe?.available === true,
         server: probe?.server ?? null,
+        // Why not, when not: `no-pactl` (the tool is missing) or `no-server`
+        // (it ran and no sound server answered). The page words them apart.
+        reason: probe?.available === true ? null : (probe?.reason ?? null),
       };
     },
     { rejected: { available: false, server: null } },
@@ -2558,6 +2585,12 @@ if (probingShareAudio) {
   // for; `open-settings` from the notice shown when the System Audio
   // Recording permission is what stands in the way. All answer "no" off macOS
   // and to any frame that is not the app.
+  // Asked on page load: a reload or a new renderer while the window is away
+  // has missed the push.
+  ipcGuard.handle("pqp:get-window-hidden", () => readWindowHidden(mainWindow), {
+    rejected: false,
+  });
+
   ipcGuard.handle("pqp:mac-share-audio-status", () => macShareAudio.status(), {
     rejected: { supported: false, version: null },
   });
@@ -2761,6 +2794,14 @@ if (probingShareAudio) {
     { rejected: false },
   );
 
+  // The same arm, with the reason for a refusal ("no-loopback" is the only one
+  // that proves sound was not the failure). `capabilities.silentRetryReason`.
+  ipcGuard.handle(
+    "pqp:share-silent-retry-arm-reason",
+    (event) => shareSilentRetry.armWithReason(requesterKey(event.senderFrame)),
+    { rejected: "unknown" },
+  );
+
   // The request this frame just made was answered with nothing, and the page
   // saw `AbortError: Invalid capture constraints`. Which refusal it was, once
   // (`lib/share-refusal.js`); null when there is nothing to say.
@@ -2830,6 +2871,15 @@ if (probingShareAudio) {
    */
   ipcGuard.handle("pqp:fullscreen-app-state", async () => fullscreenState.query(), {
     rejected: { state: "unsupported", raw: null, exclusiveFullscreen: null },
+  });
+
+  /**
+   * `capabilities.elevationState`: is this shell running elevated? Asked by
+   * the page only after a share failed, or when a share is about to start.
+   * `{ elevated: boolean | null }`, null when unknown. App window only.
+   */
+  ipcGuard.handle("pqp:elevation-state", async () => elevationProbe.query(), {
+    rejected: { elevated: null },
   });
 
   ipcGuard.on("pqp:voice-state", (_event, payload) => {

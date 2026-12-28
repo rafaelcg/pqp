@@ -8,7 +8,7 @@ import { useTranslation } from "@/lib/i18n";
 import { fetchJamSong } from "@/lib/jam-api";
 import type { JamIntent } from "@/lib/jam-intent";
 import { likePublicJam } from "@/lib/jam-public-api";
-import { takePublicJamIntent } from "@/lib/jam-public-nav";
+import { startPublicJam, takePublicJamIntent } from "@/lib/jam-public-nav";
 import { useJamPublicMe } from "@/lib/jam-public-store";
 import { pickInstrument } from "@/lib/jam-record";
 import { releaseJamEngine } from "@/lib/jam-session";
@@ -53,9 +53,15 @@ export interface JamPublicViewProps {
   onClose: () => void;
   /** A new jam got its first part: the address becomes the song's. */
   onSongStarted: (songId: string) => void;
+  /**
+   * A Jam notice, drawn at the top of the song's body (`lib/jam-notice-placement.ts`): it scrolls away
+   * with the page, so it can never sit over play, record or share and never moves the song's header.
+   * Not drawn while the studio is open.
+   */
+  noticeSlot?: React.ReactNode;
 }
 
-export function JamPublicView({ target, viewerId, onClose, onSongStarted }: JamPublicViewProps) {
+export function JamPublicView({ target, viewerId, onClose, onSongStarted, noticeSlot = null }: JamPublicViewProps) {
   const { t } = useTranslation();
   const me = useJamPublicMe();
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -291,8 +297,10 @@ export function JamPublicView({ target, viewerId, onClose, onSongStarted }: JamP
           freshTrackId={freshTrackId}
           autoplay={false}
           publicView
+          noticeSlot={studio === null ? noticeSlot : null}
           onAutoAcceptChange={setAutoAccept}
           onRecord={(instrument) => record(instrument)}
+          onStartOwn={startPublicJam}
           onClose={onClose}
         />
       </div>

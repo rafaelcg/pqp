@@ -1,0 +1,7005 @@
+{
+ "source": "packages/shared/src/permissions.ts",
+ "regenerate": "node tools/rust-contract/fixtures.mts",
+ "bits": {
+  "CREATE_INVITE": "1",
+  "KICK_MEMBERS": "2",
+  "BAN_MEMBERS": "4",
+  "ADMINISTRATOR": "8",
+  "MANAGE_CHANNELS": "16",
+  "MANAGE_SERVER": "32",
+  "VIEW_CHANNEL": "64",
+  "SEND_MESSAGES": "128",
+  "MANAGE_MESSAGES": "256",
+  "ATTACH_FILES": "512",
+  "READ_MESSAGE_HISTORY": "1024",
+  "MENTION_EVERYONE": "2048",
+  "CONNECT": "4096",
+  "SPEAK": "8192",
+  "MUTE_MEMBERS": "16384",
+  "CHANGE_NICKNAME": "32768",
+  "MANAGE_NICKNAMES": "65536",
+  "MANAGE_ROLES": "131072",
+  "MODERATE_MEMBERS": "262144",
+  "ADD_REACTIONS": "524288",
+  "MANAGE_WEBHOOKS": "1048576",
+  "STREAM": "2097152",
+  "MOVE_MEMBERS": "4194304",
+  "START_WATCH_PARTY": "8388608",
+  "MANAGE_MUSIC": "16777216",
+  "POST_STORIES": "33554432",
+  "USE_SOUNDBOARD": "67108864",
+  "MANAGE_SOUNDBOARD": "134217728",
+  "MANAGE_EMOJI": "268435456",
+  "USE_APPS": "536870912"
+ },
+ "all": "1073741823",
+ "timeoutKeep": "1088",
+ "vectors": [
+  {
+   "name": "owner with nothing at all",
+   "isOwner": true,
+   "everyone": "0",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "owner who is timed out",
+   "isOwner": true,
+   "everyone": "64",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "1073741823"
+  },
+  {
+   "name": "administrator through a cargo",
+   "isOwner": false,
+   "everyone": "64",
+   "roles": [
+    "8"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "administrator denied everything on the channel",
+   "isOwner": false,
+   "everyone": "64",
+   "roles": [
+    "8"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "0",
+    "deny": "1073741823"
+   },
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "MANAGE_SERVER without VIEW is nothing",
+   "isOwner": false,
+   "everyone": "0",
+   "roles": [
+    "32"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "one cargo allows what another denies",
+   "isOwner": false,
+   "everyone": "64",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "0",
+     "deny": "128"
+    },
+    {
+     "allow": "128",
+     "deny": "0"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "192"
+  },
+  {
+   "name": "the member overwrite has the last word",
+   "isOwner": false,
+   "everyone": "64",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "128",
+     "deny": "0"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "0",
+    "deny": "128"
+   },
+   "timedOut": false,
+   "expected": "64"
+  },
+  {
+   "name": "a channel hidden from everyone and given back to a cargo",
+   "isOwner": false,
+   "everyone": "64",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "0",
+    "deny": "64"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "64",
+     "deny": "0"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "64"
+  },
+  {
+   "name": "a timeout leaves reading",
+   "isOwner": false,
+   "everyone": "1073741815",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "1088"
+  },
+  {
+   "name": "random 0",
+   "isOwner": false,
+   "everyone": "507642100",
+   "roles": [
+    "82084352",
+    "335699984"
+   ],
+   "everyoneOverwrite": {
+    "allow": "134479872",
+    "deny": "71304194"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "16846864",
+     "deny": "272894085"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "195293808"
+  },
+  {
+   "name": "random 1",
+   "isOwner": false,
+   "everyone": "738268417",
+   "roles": [
+    "29360672",
+    "18882592",
+    "19398656"
+   ],
+   "everyoneOverwrite": {
+    "allow": "19014688",
+    "deny": "170924614"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "807416833",
+    "deny": "277676546"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 2",
+   "isOwner": false,
+   "everyone": "548077668",
+   "roles": [
+    "537001984",
+    "388"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "8454272",
+     "deny": "6332673"
+    },
+    {
+     "allow": "565760",
+     "deny": "622854148"
+    },
+    {
+     "allow": "101195776",
+     "deny": "537658370"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "180224",
+    "deny": "125845506"
+   },
+   "timedOut": false,
+   "expected": "778976"
+  },
+  {
+   "name": "random 3",
+   "isOwner": false,
+   "everyone": "290030148",
+   "roles": [
+    "167845953",
+    "100671680"
+   ],
+   "everyoneOverwrite": {
+    "allow": "67109888",
+    "deny": "598224"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "67150214",
+     "deny": "263490"
+    },
+    {
+     "allow": "276828962",
+     "deny": "67113507"
+    },
+    {
+     "allow": "67117312",
+     "deny": "92274754"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 4",
+   "isOwner": true,
+   "everyone": "43422309",
+   "roles": [
+    "403572801"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "532481",
+    "deny": "17073216"
+   },
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 5",
+   "isOwner": false,
+   "everyone": "20568596",
+   "roles": [
+    "270532643"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "38273024",
+    "deny": "543309824"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 6",
+   "isOwner": false,
+   "everyone": "17684689",
+   "roles": [
+    "318792964"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "134482049",
+     "deny": "16915456"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "32",
+    "deny": "33329"
+   },
+   "timedOut": true,
+   "expected": "64"
+  },
+  {
+   "name": "random 7",
+   "isOwner": false,
+   "everyone": "41018355",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "1638432",
+    "deny": "36702337"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "82773",
+     "deny": "68198977"
+    },
+    {
+     "allow": "100929540",
+     "deny": "411042832"
+    },
+    {
+     "allow": "710946833",
+     "deny": "11444224"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "778400631"
+  },
+  {
+   "name": "random 8",
+   "isOwner": false,
+   "everyone": "310708032",
+   "roles": [
+    "17104901",
+    "67747844"
+   ],
+   "everyoneOverwrite": {
+    "allow": "150996224",
+    "deny": "60297600"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "64",
+     "deny": "287056016"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "0",
+    "deny": "38146048"
+   },
+   "timedOut": true,
+   "expected": "1088"
+  },
+  {
+   "name": "random 9",
+   "isOwner": false,
+   "everyone": "254992710",
+   "roles": [
+    "555907200",
+    "279554",
+    "4735008"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "67108874",
+     "deny": "4989955"
+    },
+    {
+     "allow": "33555584",
+     "deny": "297472"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "32768",
+    "deny": "44105734"
+   },
+   "timedOut": true,
+   "expected": "1088"
+  },
+  {
+   "name": "random 10",
+   "isOwner": false,
+   "everyone": "136824896",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "6578209",
+    "deny": "671154240"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "276857856",
+     "deny": "43253920"
+    },
+    {
+     "allow": "201326674",
+     "deny": "570722448"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "1088"
+  },
+  {
+   "name": "random 11",
+   "isOwner": false,
+   "everyone": "690796112",
+   "roles": [
+    "151028241",
+    "553687554",
+    "687947776"
+   ],
+   "everyoneOverwrite": {
+    "allow": "0",
+    "deny": "8389653"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "268435970",
+     "deny": "270582816"
+    },
+    {
+     "allow": "69341252",
+     "deny": "4220993"
+    },
+    {
+     "allow": "134889507",
+     "deny": "33685888"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "790656",
+    "deny": "19975301"
+   },
+   "timedOut": true,
+   "expected": "64"
+  },
+  {
+   "name": "random 12",
+   "isOwner": false,
+   "everyone": "407017795",
+   "roles": [
+    "25333856",
+    "671092960"
+   ],
+   "everyoneOverwrite": {
+    "allow": "780",
+    "deny": "5246978"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "142610432",
+     "deny": "275382913"
+    },
+    {
+     "allow": "50619396",
+     "deny": "96997458"
+    },
+    {
+     "allow": "42205188",
+     "deny": "577245508"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 13",
+   "isOwner": false,
+   "everyone": "805306596",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "134217728",
+    "deny": "44303426"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "50995200",
+     "deny": "8521989"
+    },
+    {
+     "allow": "65584",
+     "deny": "868247744"
+    },
+    {
+     "allow": "1060968",
+     "deny": "32505892"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "262272",
+    "deny": "201461504"
+   },
+   "timedOut": false,
+   "expected": "52244728"
+  },
+  {
+   "name": "random 14",
+   "isOwner": false,
+   "everyone": "553796672",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "8650852",
+    "deny": "704644672"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "0",
+     "deny": "1050112"
+    },
+    {
+     "allow": "33562660",
+     "deny": "571752512"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "4526400",
+    "deny": "2097204"
+   },
+   "timedOut": false,
+   "expected": "63385920"
+  },
+  {
+   "name": "random 15",
+   "isOwner": false,
+   "everyone": "234155745",
+   "roles": [
+    "705331204",
+    "546441280",
+    "67244032"
+   ],
+   "everyoneOverwrite": {
+    "allow": "134286336",
+    "deny": "4198980"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "270729222",
+     "deny": "415136"
+    },
+    {
+     "allow": "17896480",
+     "deny": "528928"
+    },
+    {
+     "allow": "19006082",
+     "deny": "3248176"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "42995712",
+    "deny": "117444689"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 16",
+   "isOwner": false,
+   "everyone": "564695398",
+   "roles": [
+    "1114144"
+   ],
+   "everyoneOverwrite": {
+    "allow": "402944",
+    "deny": "327696"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "851968",
+     "deny": "3015172"
+    },
+    {
+     "allow": "46678016",
+     "deny": "393860"
+    },
+    {
+     "allow": "5506064",
+     "deny": "556812288"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "48100722"
+  },
+  {
+   "name": "random 17",
+   "isOwner": false,
+   "everyone": "313411922",
+   "roles": [
+    "1048624",
+    "136380640",
+    "671351824"
+   ],
+   "everyoneOverwrite": {
+    "allow": "136448032",
+    "deny": "88146004"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "203264",
+    "deny": "34029713"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 18",
+   "isOwner": false,
+   "everyone": "373820512",
+   "roles": [
+    "19021826"
+   ],
+   "everyoneOverwrite": {
+    "allow": "267266",
+    "deny": "67537921"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "335544836",
+     "deny": "268435456"
+    },
+    {
+     "allow": "5270",
+     "deny": "33554692"
+    },
+    {
+     "allow": "42340352",
+     "deny": "537679904"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "400955094"
+  },
+  {
+   "name": "random 19",
+   "isOwner": false,
+   "everyone": "659568198",
+   "roles": [
+    "69215232"
+   ],
+   "everyoneOverwrite": {
+    "allow": "26020896",
+    "deny": "269566032"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 20",
+   "isOwner": false,
+   "everyone": "376120165",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "376120165"
+  },
+  {
+   "name": "random 21",
+   "isOwner": false,
+   "everyone": "807297089",
+   "roles": [
+    "42092805",
+    "369107968"
+   ],
+   "everyoneOverwrite": {
+    "allow": "24608",
+    "deny": "101196354"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "2623712",
+     "deny": "9043970"
+    },
+    {
+     "allow": "294913",
+     "deny": "33818644"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "10918",
+    "deny": "536871216"
+   },
+   "timedOut": false,
+   "expected": "272428775"
+  },
+  {
+   "name": "random 22",
+   "isOwner": false,
+   "everyone": "940384704",
+   "roles": [
+    "588001348"
+   ],
+   "everyoneOverwrite": {
+    "allow": "554182660",
+    "deny": "159408672"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "50593796",
+     "deny": "67113024"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "67184640",
+    "deny": "551552038"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 23",
+   "isOwner": false,
+   "everyone": "180979393",
+   "roles": [
+    "202326020"
+   ],
+   "everyoneOverwrite": {
+    "allow": "34079746",
+    "deny": "202031136"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "404751424",
+     "deny": "551815764"
+    },
+    {
+     "allow": "150995008",
+     "deny": "67108928"
+    },
+    {
+     "allow": "4462981",
+     "deny": "553681312"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "1088"
+  },
+  {
+   "name": "random 24",
+   "isOwner": false,
+   "everyone": "511064000",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "805306529",
+    "deny": "269501828"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "42476034",
+     "deny": "71462912"
+    },
+    {
+     "allow": "3072",
+     "deny": "805310469"
+    },
+    {
+     "allow": "285286481",
+     "deny": "557357860"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "462237395"
+  },
+  {
+   "name": "random 25",
+   "isOwner": false,
+   "everyone": "6875089",
+   "roles": [
+    "809508896",
+    "131328"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "134219776",
+     "deny": "17"
+    },
+    {
+     "allow": "553725984",
+     "deny": "541065684"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "9447440",
+    "deny": "11010496"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 26",
+   "isOwner": false,
+   "everyone": "231685090",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "42205440",
+    "deny": "2100928"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "532496",
+     "deny": "274219012"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "67239938",
+    "deny": "252059652"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 27",
+   "isOwner": false,
+   "everyone": "205262499",
+   "roles": [
+    "134289442",
+    "135018534"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "344769280",
+     "deny": "2166801"
+    },
+    {
+     "allow": "681574672",
+     "deny": "806756450"
+    },
+    {
+     "allow": "5386240",
+     "deny": "279643136"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 28",
+   "isOwner": false,
+   "everyone": "380781396",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "1154",
+     "deny": "42223104"
+    },
+    {
+     "allow": "3089",
+     "deny": "272697353"
+    },
+    {
+     "allow": "17375761",
+     "deny": "134611972"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "136054944",
+    "deny": "265282"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 29",
+   "isOwner": false,
+   "everyone": "1036274912",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "203751432",
+    "deny": "17041428"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "268435473",
+     "deny": "221905442"
+    },
+    {
+     "allow": "134610944",
+     "deny": "45090848"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "16781824",
+    "deny": "671088800"
+   },
+   "timedOut": false,
+   "expected": "289887833"
+  },
+  {
+   "name": "random 30",
+   "isOwner": false,
+   "everyone": "884549732",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "436275328",
+     "deny": "74187268"
+    },
+    {
+     "allow": "41943248",
+     "deny": "265232"
+    },
+    {
+     "allow": "8389828",
+     "deny": "84936832"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "3244307",
+    "deny": "68321312"
+   },
+   "timedOut": false,
+   "expected": "984722903"
+  },
+  {
+   "name": "random 31",
+   "isOwner": false,
+   "everyone": "473047398",
+   "roles": [
+    "6295670"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "402657280",
+    "deny": "16783393"
+   },
+   "timedOut": true,
+   "expected": "64"
+  },
+  {
+   "name": "random 32",
+   "isOwner": false,
+   "everyone": "573731685",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "160",
+    "deny": "154208912"
+   },
+   "timedOut": false,
+   "expected": "570585573"
+  },
+  {
+   "name": "random 33",
+   "isOwner": false,
+   "everyone": "168527856",
+   "roles": [
+    "8397824",
+    "167837778"
+   ],
+   "everyoneOverwrite": {
+    "allow": "84623360",
+    "deny": "8388672"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 34",
+   "isOwner": false,
+   "everyone": "945954918",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "69206016",
+    "deny": "37765152"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "143015952",
+    "deny": "134319936"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 35",
+   "isOwner": false,
+   "everyone": "823222257",
+   "roles": [
+    "4195328"
+   ],
+   "everyoneOverwrite": {
+    "allow": "25174112",
+    "deny": "50405762"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "363069440",
+     "deny": "570508416"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "538968080",
+    "deny": "9470080"
+   },
+   "timedOut": false,
+   "expected": "895761009"
+  },
+  {
+   "name": "random 36",
+   "isOwner": false,
+   "everyone": "103504453",
+   "roles": [
+    "134430720",
+    "612892676",
+    "419496448"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "1",
+     "deny": "524417"
+    },
+    {
+     "allow": "16786496",
+     "deny": "5279872"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "9961569",
+    "deny": "272892034"
+   },
+   "timedOut": false,
+   "expected": "800812645"
+  },
+  {
+   "name": "random 37",
+   "isOwner": false,
+   "everyone": "87403044",
+   "roles": [
+    "537149696",
+    "337117586",
+    "557056"
+   ],
+   "everyoneOverwrite": {
+    "allow": "268435601",
+    "deny": "209735728"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "335626240",
+    "deny": "1049231490"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 38",
+   "isOwner": false,
+   "everyone": "87124803",
+   "roles": [
+    "262145",
+    "34136080"
+   ],
+   "everyoneOverwrite": {
+    "allow": "77824",
+    "deny": "738198678"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "16400",
+    "deny": "71696"
+   },
+   "timedOut": true,
+   "expected": "64"
+  },
+  {
+   "name": "random 39",
+   "isOwner": false,
+   "everyone": "102255573",
+   "roles": [
+    "151001600",
+    "827334688",
+    "8388864"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "16781440",
+     "deny": "268435651"
+    },
+    {
+     "allow": "67452944",
+     "deny": "613564480"
+    },
+    {
+     "allow": "16777344",
+     "deny": "549486612"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "33947920",
+    "deny": "776480770"
+   },
+   "timedOut": true,
+   "expected": "0"
+  },
+  {
+   "name": "random 40",
+   "isOwner": false,
+   "everyone": "706673744",
+   "roles": [
+    "570458368",
+    "360718352",
+    "335847488"
+   ],
+   "everyoneOverwrite": {
+    "allow": "270639108",
+    "deny": "671388224"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "8388736",
+     "deny": "2098213"
+    },
+    {
+     "allow": "160",
+     "deny": "8480848"
+    },
+    {
+     "allow": "538189824",
+     "deny": "2098"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 41",
+   "isOwner": false,
+   "everyone": "885036739",
+   "roles": [
+    "419692544",
+    "4112"
+   ],
+   "everyoneOverwrite": {
+    "allow": "8393216",
+    "deny": "137658368"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "554185152",
+    "deny": "69730820"
+   },
+   "timedOut": false,
+   "expected": "835204563"
+  },
+  {
+   "name": "random 42",
+   "isOwner": false,
+   "everyone": "495222848",
+   "roles": [
+    "67239936",
+    "270765328"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "84017152",
+     "deny": "572523536"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "495421760"
+  },
+  {
+   "name": "random 43",
+   "isOwner": false,
+   "everyone": "276005443",
+   "roles": [
+    "2380628"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "10485792",
+     "deny": "158400640"
+    },
+    {
+     "allow": "33629444",
+     "deny": "33686336"
+    },
+    {
+     "allow": "67371264",
+     "deny": "1646656"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 44",
+   "isOwner": false,
+   "everyone": "8417392",
+   "roles": [
+    "134569986"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "671088897",
+     "deny": "537920000"
+    },
+    {
+     "allow": "172165152",
+     "deny": "106434564"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "65600",
+    "deny": "8388881"
+   },
+   "timedOut": false,
+   "expected": "709322850"
+  },
+  {
+   "name": "random 45",
+   "isOwner": false,
+   "everyone": "393310368",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "0",
+    "deny": "16385"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "889225216",
+     "deny": "825387026"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "84445456",
+    "deny": "8405104"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 46",
+   "isOwner": false,
+   "everyone": "185684032",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "805306372",
+    "deny": "15483265"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "135529216",
+     "deny": "18040960"
+    },
+    {
+     "allow": "589824",
+     "deny": "16777280"
+    },
+    {
+     "allow": "79692288",
+     "deny": "161546752"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 47",
+   "isOwner": false,
+   "everyone": "269535600",
+   "roles": [
+    "6389891",
+    "33552",
+    "295168"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "147980548",
+     "deny": "538972672"
+    },
+    {
+     "allow": "604272642",
+     "deny": "67671185"
+    },
+    {
+     "allow": "46434304",
+     "deny": "137382144"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1054341478"
+  },
+  {
+   "name": "random 48",
+   "isOwner": false,
+   "everyone": "268989559",
+   "roles": [
+    "335612032",
+    "426496"
+   ],
+   "everyoneOverwrite": {
+    "allow": "16842786",
+    "deny": "163927042"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "1572868",
+     "deny": "536875136"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "64"
+  },
+  {
+   "name": "random 49",
+   "isOwner": false,
+   "everyone": "830329952",
+   "roles": [
+    "8417840",
+    "220200964",
+    "32832"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "3552320",
+     "deny": "580046898"
+    },
+    {
+     "allow": "537395392",
+     "deny": "51415584"
+    },
+    {
+     "allow": "545276928",
+     "deny": "671091013"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "889156800"
+  },
+  {
+   "name": "random 50",
+   "isOwner": false,
+   "everyone": "537407044",
+   "roles": [
+    "612433924"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "32770",
+     "deny": "1576963"
+    },
+    {
+     "allow": "171966720",
+     "deny": "604243584"
+    },
+    {
+     "allow": "302026784",
+     "deny": "34966020"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "1007698946",
+    "deny": "33554432"
+   },
+   "timedOut": false,
+   "expected": "1020327266"
+  },
+  {
+   "name": "random 51",
+   "isOwner": false,
+   "everyone": "1056974660",
+   "roles": [
+    "297538",
+    "16777488",
+    "138744000"
+   ],
+   "everyoneOverwrite": {
+    "allow": "26215424",
+    "deny": "255935296"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "29186",
+     "deny": "71303297"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "201363776",
+    "deny": "339755009"
+   },
+   "timedOut": false,
+   "expected": "764723030"
+  },
+  {
+   "name": "random 52",
+   "isOwner": false,
+   "everyone": "68175894",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "536871680",
+     "deny": "144986336"
+    },
+    {
+     "allow": "52446208",
+     "deny": "71958530"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "0"
+  },
+  {
+   "name": "random 53",
+   "isOwner": false,
+   "everyone": "275428422",
+   "roles": [
+    "608306178"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "4227072",
+     "deny": "311509504"
+    },
+    {
+     "allow": "134230276",
+     "deny": "33575978"
+    },
+    {
+     "allow": "581152",
+     "deny": "135332355"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "167772160",
+    "deny": "339804288"
+   },
+   "timedOut": false,
+   "expected": "707460964"
+  },
+  {
+   "name": "random 54",
+   "isOwner": false,
+   "everyone": "308873716",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "97",
+    "deny": "202836756"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "67371009",
+     "deny": "1575173"
+    },
+    {
+     "allow": "67108864",
+     "deny": "50331651"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "64"
+  },
+  {
+   "name": "random 55",
+   "isOwner": false,
+   "everyone": "312657984",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "67633152",
+     "deny": "273679008"
+    },
+    {
+     "allow": "32769",
+     "deny": "16842753"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "111855681"
+  },
+  {
+   "name": "random 56",
+   "isOwner": false,
+   "everyone": "951434112",
+   "roles": [
+    "287441413",
+    "2164000"
+   ],
+   "everyoneOverwrite": {
+    "allow": "136315936",
+    "deny": "128"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "528",
+     "deny": "4568320"
+    },
+    {
+     "allow": "103842051",
+     "deny": "302682432"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 57",
+   "isOwner": false,
+   "everyone": "680009056",
+   "roles": [
+    "268441603",
+    "537039106"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "948608355"
+  },
+  {
+   "name": "random 58",
+   "isOwner": false,
+   "everyone": "613432677",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "536915972",
+    "deny": "9175332"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "605076549"
+  },
+  {
+   "name": "random 59",
+   "isOwner": false,
+   "everyone": "556814449",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "687879302",
+     "deny": "306708737"
+    },
+    {
+     "allow": "402653186",
+     "deny": "822089731"
+    },
+    {
+     "allow": "671106048",
+     "deny": "352732338"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "959476934"
+  },
+  {
+   "name": "random 60",
+   "isOwner": false,
+   "everyone": "532843344",
+   "roles": [
+    "18383008",
+    "34603010",
+    "546308290"
+   ],
+   "everyoneOverwrite": {
+    "allow": "4206656",
+    "deny": "420757504"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "8388614",
+     "deny": "302254242"
+    },
+    {
+     "allow": "17892448",
+     "deny": "216008004"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "268443650",
+    "deny": "70549520"
+   },
+   "timedOut": false,
+   "expected": "831207014"
+  },
+  {
+   "name": "random 61",
+   "isOwner": false,
+   "everyone": "10948437",
+   "roles": [
+    "715391008",
+    "17367424",
+    "14468"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "153618",
+     "deny": "16843872"
+    },
+    {
+     "allow": "672137344",
+     "deny": "58986753"
+    },
+    {
+     "allow": "2132033",
+     "deny": "8527920"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "674945751"
+  },
+  {
+   "name": "random 62",
+   "isOwner": false,
+   "everyone": "262348004",
+   "roles": [
+    "25628672",
+    "977702912",
+    "806027264"
+   ],
+   "everyoneOverwrite": {
+    "allow": "22020608",
+    "deny": "71872"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "553650880",
+     "deny": "6488192"
+    },
+    {
+     "allow": "136841236",
+     "deny": "110560292"
+    },
+    {
+     "allow": "55429",
+     "deny": "9447424"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "100950018",
+    "deny": "807404288"
+   },
+   "timedOut": false,
+   "expected": "252508375"
+  },
+  {
+   "name": "random 63",
+   "isOwner": false,
+   "everyone": "970460246",
+   "roles": [
+    "8915012",
+    "101449730",
+    "524288"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "1114112",
+     "deny": "70295716"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1004342354"
+  },
+  {
+   "name": "random 64",
+   "isOwner": false,
+   "everyone": "611141717",
+   "roles": [
+    "151013440",
+    "2260992",
+    "674560"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "4194432",
+     "deny": "402948098"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "570433860",
+    "deny": "402786337"
+   },
+   "timedOut": false,
+   "expected": "661218260"
+  },
+  {
+   "name": "random 65",
+   "isOwner": true,
+   "everyone": "407115877",
+   "roles": [
+    "536887716"
+   ],
+   "everyoneOverwrite": {
+    "allow": "276910084",
+    "deny": "75499810"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "128",
+     "deny": "805339200"
+    },
+    {
+     "allow": "188745746",
+     "deny": "442561"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 66",
+   "isOwner": false,
+   "everyone": "723539602",
+   "roles": [
+    "336674819",
+    "568332336",
+    "138420739"
+   ],
+   "everyoneOverwrite": {
+    "allow": "289472564",
+    "deny": "16935936"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "4194816",
+     "deny": "538181639"
+    },
+    {
+     "allow": "868352",
+     "deny": "1770497"
+    },
+    {
+     "allow": "101187588",
+     "deny": "229472"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "72376320",
+    "deny": "8536081"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 67",
+   "isOwner": false,
+   "everyone": "344987235",
+   "roles": [
+    "67916032"
+   ],
+   "everyoneOverwrite": {
+    "allow": "134226176",
+    "deny": "303075508"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "210528067"
+  },
+  {
+   "name": "random 68",
+   "isOwner": false,
+   "everyone": "612414930",
+   "roles": [
+    "2097457"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "671105024",
+     "deny": "156275713"
+    },
+    {
+     "allow": "436273344",
+     "deny": "1049608"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1050763762"
+  },
+  {
+   "name": "random 69",
+   "isOwner": false,
+   "everyone": "285279425",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "539510784",
+     "deny": "809777696"
+    },
+    {
+     "allow": "16387",
+     "deny": "16785922"
+    },
+    {
+     "allow": "268468480",
+     "deny": "25188384"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "2097154",
+    "deny": "554697746"
+   },
+   "timedOut": false,
+   "expected": "271174083"
+  },
+  {
+   "name": "random 70",
+   "isOwner": false,
+   "everyone": "155517527",
+   "roles": [
+    "811638788",
+    "285212992"
+   ],
+   "everyoneOverwrite": {
+    "allow": "564823300",
+    "deny": "134254656"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "134743488",
+     "deny": "281608384"
+    },
+    {
+     "allow": "33555456",
+     "deny": "138412036"
+    },
+    {
+     "allow": "6291456",
+     "deny": "34603010"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "728672209"
+  },
+  {
+   "name": "random 71",
+   "isOwner": false,
+   "everyone": "723075782",
+   "roles": [
+    "809501190",
+    "2098176"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "67371009",
+     "deny": "17113094"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "16781328",
+    "deny": "270566929"
+   },
+   "timedOut": false,
+   "expected": "794579152"
+  },
+  {
+   "name": "random 72",
+   "isOwner": false,
+   "everyone": "454428880",
+   "roles": [
+    "3803392",
+    "405881376"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "138414080",
+     "deny": "1640545"
+    },
+    {
+     "allow": "135266320",
+     "deny": "1088"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "0"
+  },
+  {
+   "name": "random 73",
+   "isOwner": false,
+   "everyone": "922828904",
+   "roles": [
+    "281034786",
+    "268435456",
+    "39875072"
+   ],
+   "everyoneOverwrite": {
+    "allow": "336068640",
+    "deny": "88080404"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "11673620",
+     "deny": "271844929"
+    },
+    {
+     "allow": "536936960",
+     "deny": "159405059"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 74",
+   "isOwner": false,
+   "everyone": "1013604945",
+   "roles": [
+    "546308128"
+   ],
+   "everyoneOverwrite": {
+    "allow": "525345",
+    "deny": "411239936"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "335544336",
+     "deny": "271076416"
+    },
+    {
+     "allow": "65536",
+     "deny": "142770194"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "0"
+  },
+  {
+   "name": "random 75",
+   "isOwner": false,
+   "everyone": "747860256",
+   "roles": [
+    "146940496"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "822083872",
+     "deny": "268534144"
+    },
+    {
+     "allow": "256",
+     "deny": "268504192"
+    },
+    {
+     "allow": "406929681",
+     "deny": "131616"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1037136241"
+  },
+  {
+   "name": "random 76",
+   "isOwner": false,
+   "everyone": "784669735",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "1280",
+     "deny": "707465220"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 77",
+   "isOwner": false,
+   "everyone": "67733491",
+   "roles": [
+    "269094917"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "36767776",
+     "deny": "204492806"
+    },
+    {
+     "allow": "4202496",
+     "deny": "8470661"
+    },
+    {
+     "allow": "571641892",
+     "deny": "710939008"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "8929792",
+    "deny": "101711968"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 78",
+   "isOwner": false,
+   "everyone": "16314689",
+   "roles": [
+    "411239424",
+    "66048",
+    "402770432"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "131088",
+     "deny": "81330180"
+    },
+    {
+     "allow": "16915",
+     "deny": "79700352"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "404938323"
+  },
+  {
+   "name": "random 79",
+   "isOwner": false,
+   "everyone": "84157777",
+   "roles": [
+    "33690690",
+    "52576320",
+    "4456560"
+   ],
+   "everyoneOverwrite": {
+    "allow": "268634116",
+    "deny": "105414754"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "135004160",
+     "deny": "540736"
+    },
+    {
+     "allow": "35848960",
+     "deny": "248616966"
+    },
+    {
+     "allow": "805314562",
+     "deny": "273752080"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 80",
+   "isOwner": false,
+   "everyone": "316577125",
+   "roles": [
+    "8388737",
+    "16777569",
+    "336626176"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "537395218",
+    "deny": "16855811"
+   },
+   "timedOut": false,
+   "expected": "920552694"
+  },
+  {
+   "name": "random 81",
+   "isOwner": false,
+   "everyone": "94365761",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "16777525",
+     "deny": "270541824"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "94357877"
+  },
+  {
+   "name": "random 82",
+   "isOwner": false,
+   "everyone": "405823954",
+   "roles": [
+    "536889380"
+   ],
+   "everyoneOverwrite": {
+    "allow": "280898",
+    "deny": "541132928"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "33591435",
+     "deny": "167807008"
+    },
+    {
+     "allow": "131584",
+     "deny": "268477568"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "37147615"
+  },
+  {
+   "name": "random 83",
+   "isOwner": false,
+   "everyone": "674575105",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "268444162",
+    "deny": "1639440"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "806364432",
+     "deny": "1188132"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 84",
+   "isOwner": false,
+   "everyone": "705734391",
+   "roles": [
+    "302022657"
+   ],
+   "everyoneOverwrite": {
+    "allow": "4325408",
+    "deny": "2097412"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "5292416",
+     "deny": "235013264"
+    },
+    {
+     "allow": "268713984",
+     "deny": "2392324"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "270665856",
+    "deny": "658636944"
+   },
+   "timedOut": true,
+   "expected": "64"
+  },
+  {
+   "name": "random 85",
+   "isOwner": false,
+   "everyone": "281021508",
+   "roles": [
+    "10485761",
+    "537465088",
+    "146931732"
+   ],
+   "everyoneOverwrite": {
+    "allow": "268436994",
+    "deny": "335716480"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "890536002",
+     "deny": "8946213"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1031118162"
+  },
+  {
+   "name": "random 86",
+   "isOwner": false,
+   "everyone": "419979841",
+   "roles": [
+    "607193094"
+   ],
+   "everyoneOverwrite": {
+    "allow": "138543648",
+    "deny": "638263328"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "17956866",
+     "deny": "276123776"
+    },
+    {
+     "allow": "2163969",
+     "deny": "69791938"
+    },
+    {
+     "allow": "8990738",
+     "deny": "538706752"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "268472336",
+    "deny": "50332050"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 87",
+   "isOwner": false,
+   "everyone": "553603554",
+   "roles": [
+    "3148336",
+    "536904064",
+    "79964167"
+   ],
+   "everyoneOverwrite": {
+    "allow": "1052689",
+    "deny": "269643840"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "32784",
+    "deny": "12822800"
+   },
+   "timedOut": true,
+   "expected": "0"
+  },
+  {
+   "name": "random 88",
+   "isOwner": false,
+   "everyone": "202551409",
+   "roles": [
+    "298387456"
+   ],
+   "everyoneOverwrite": {
+    "allow": "537396224",
+    "deny": "17465856"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "102779392",
+     "deny": "75771904"
+    },
+    {
+     "allow": "11337776",
+     "deny": "25845761"
+    },
+    {
+     "allow": "8388738",
+     "deny": "2099906"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "0"
+  },
+  {
+   "name": "random 89",
+   "isOwner": false,
+   "everyone": "558977122",
+   "roles": [
+    "6438912",
+    "336592980"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "134358016",
+     "deny": "557312"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "1088"
+  },
+  {
+   "name": "random 90",
+   "isOwner": false,
+   "everyone": "242582849",
+   "roles": [
+    "100728832",
+    "17829952",
+    "167772180"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "138481792",
+     "deny": "8388612"
+    },
+    {
+     "allow": "402751521",
+     "deny": "335724673"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "574685200",
+    "deny": "336204326"
+   },
+   "timedOut": false,
+   "expected": "729122257"
+  },
+  {
+   "name": "random 91",
+   "isOwner": true,
+   "everyone": "817189974",
+   "roles": [
+    "142084"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "4259840",
+     "deny": "6291536"
+    },
+    {
+     "allow": "42112545",
+     "deny": "918801"
+    },
+    {
+     "allow": "75497505",
+     "deny": "268960400"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 92",
+   "isOwner": false,
+   "everyone": "661021574",
+   "roles": [
+    "579076688",
+    "25198594",
+    "792672"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "134221862",
+     "deny": "159384195"
+    },
+    {
+     "allow": "17060032",
+     "deny": "3178496"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "793672182"
+  },
+  {
+   "name": "random 93",
+   "isOwner": false,
+   "everyone": "54594272",
+   "roles": [
+    "404750851"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "459344611"
+  },
+  {
+   "name": "random 94",
+   "isOwner": false,
+   "everyone": "167029061",
+   "roles": [
+    "587268608"
+   ],
+   "everyoneOverwrite": {
+    "allow": "71570448",
+    "deny": "16847408"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "16386",
+     "deny": "2228741"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "16777984",
+    "deny": "532824"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 95",
+   "isOwner": false,
+   "everyone": "422776643",
+   "roles": [
+    "82466",
+    "21234240",
+    "75628577"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "44236804",
+     "deny": "134775298"
+    },
+    {
+     "allow": "68608",
+     "deny": "549723392"
+    },
+    {
+     "allow": "9764993",
+     "deny": "170131520"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 96",
+   "isOwner": false,
+   "everyone": "278532290",
+   "roles": [
+    "566248976",
+    "5246977",
+    "269503010"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "151126176",
+     "deny": "66130"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 97",
+   "isOwner": false,
+   "everyone": "100909252",
+   "roles": [
+    "180388",
+    "144976960",
+    "138674176"
+   ],
+   "everyoneOverwrite": {
+    "allow": "285212678",
+    "deny": "5570704"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "42400",
+     "deny": "42468354"
+    },
+    {
+     "allow": "805306369",
+     "deny": "20021250"
+    },
+    {
+     "allow": "835846144",
+     "deny": "809779840"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1037217253"
+  },
+  {
+   "name": "random 98",
+   "isOwner": false,
+   "everyone": "130031180",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "369101188",
+    "deny": "46809345"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "169486594",
+     "deny": "301998080"
+    },
+    {
+     "allow": "5",
+     "deny": "378115"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "4718657",
+    "deny": "436506625"
+   },
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 99",
+   "isOwner": true,
+   "everyone": "420491878",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "138422528",
+    "deny": "286720"
+   },
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 100",
+   "isOwner": false,
+   "everyone": "154209732",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "33563648",
+    "deny": "281055520"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "67191362",
+     "deny": "17564228"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "238120642"
+  },
+  {
+   "name": "random 101",
+   "isOwner": true,
+   "everyone": "290905664",
+   "roles": [
+    "402662464",
+    "170918018",
+    "8404996"
+   ],
+   "everyoneOverwrite": {
+    "allow": "625295360",
+    "deny": "201427204"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "18883842",
+     "deny": "220758082"
+    },
+    {
+     "allow": "8392740",
+     "deny": "17826820"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 102",
+   "isOwner": false,
+   "everyone": "144194",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "610273282",
+     "deny": "537465856"
+    },
+    {
+     "allow": "21504",
+     "deny": "553680909"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "80740358",
+    "deny": "679477904"
+   },
+   "timedOut": false,
+   "expected": "83000646"
+  },
+  {
+   "name": "random 103",
+   "isOwner": false,
+   "everyone": "355129056",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "536905730",
+    "deny": "80"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 104",
+   "isOwner": false,
+   "everyone": "822106725",
+   "roles": [
+    "304238624",
+    "16826454"
+   ],
+   "everyoneOverwrite": {
+    "allow": "65552",
+    "deny": "86516738"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "80347136",
+     "deny": "637715528"
+    },
+    {
+     "allow": "33554432",
+     "deny": "84934658"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 105",
+   "isOwner": false,
+   "everyone": "672006598",
+   "roles": [
+    "168820740",
+    "134481920"
+   ],
+   "everyoneOverwrite": {
+    "allow": "209740288",
+    "deny": "8669760"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "0"
+  },
+  {
+   "name": "random 106",
+   "isOwner": false,
+   "everyone": "39263056",
+   "roles": [
+    "537170947"
+   ],
+   "everyoneOverwrite": {
+    "allow": "37888640",
+    "deny": "603998354"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "279580704",
+     "deny": "264340"
+    },
+    {
+     "allow": "4784128",
+     "deny": "71385088"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "318486369"
+  },
+  {
+   "name": "random 107",
+   "isOwner": false,
+   "everyone": "46218709",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "572784656",
+     "deny": "353370244"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "612434948",
+    "deny": "16781460"
+   },
+   "timedOut": false,
+   "expected": "652553541"
+  },
+  {
+   "name": "random 108",
+   "isOwner": false,
+   "everyone": "624962337",
+   "roles": [
+    "268533760",
+    "570425856",
+    "68165632"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "614477824",
+     "deny": "20973056"
+    },
+    {
+     "allow": "134484289",
+     "deny": "6311969"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1052096833"
+  },
+  {
+   "name": "random 109",
+   "isOwner": false,
+   "everyone": "513179748",
+   "roles": [
+    "41537",
+    "33751552",
+    "408944773"
+   ],
+   "everyoneOverwrite": {
+    "allow": "2704196",
+    "deny": "536888384"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "8388608",
+     "deny": "84411424"
+    },
+    {
+     "allow": "24612",
+     "deny": "17"
+    },
+    {
+     "allow": "36098",
+     "deny": "227606546"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "570557696",
+    "deny": "42471428"
+   },
+   "timedOut": false,
+   "expected": "845606882"
+  },
+  {
+   "name": "random 110",
+   "isOwner": false,
+   "everyone": "352453824",
+   "roles": [
+    "268582912",
+    "542652417"
+   ],
+   "everyoneOverwrite": {
+    "allow": "86256288",
+    "deny": "197140"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "19165232",
+     "deny": "142721604"
+    },
+    {
+     "allow": "142631344",
+     "deny": "304218320"
+    },
+    {
+     "allow": "32769",
+     "deny": "50346273"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 111",
+   "isOwner": false,
+   "everyone": "80077920",
+   "roles": [
+    "4295936",
+    "146956544"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "75530753",
+     "deny": "33554949"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "214429537"
+  },
+  {
+   "name": "random 112",
+   "isOwner": false,
+   "everyone": "279006400",
+   "roles": [
+    "134352388"
+   ],
+   "everyoneOverwrite": {
+    "allow": "100671762",
+    "deny": "268504064"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "268615680",
+     "deny": "134251008"
+    },
+    {
+     "allow": "555745393",
+     "deny": "68702242"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "866312693"
+  },
+  {
+   "name": "random 113",
+   "isOwner": false,
+   "everyone": "532349296",
+   "roles": [
+    "33222",
+    "16778496"
+   ],
+   "everyoneOverwrite": {
+    "allow": "34734082",
+    "deny": "538058754"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "537264150",
+     "deny": "301989904"
+    },
+    {
+     "allow": "672170016",
+     "deny": "335546370"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "589888",
+    "deny": "814306368"
+   },
+   "timedOut": false,
+   "expected": "155156982"
+  },
+  {
+   "name": "random 114",
+   "isOwner": false,
+   "everyone": "865863253",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "813695009",
+     "deny": "167772180"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "832308833"
+  },
+  {
+   "name": "random 115",
+   "isOwner": false,
+   "everyone": "563489136",
+   "roles": [
+    "27346976",
+    "4207120",
+    "213951491"
+   ],
+   "everyoneOverwrite": {
+    "allow": "144704547",
+    "deny": "294167952"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "1060",
+     "deny": "104898820"
+    },
+    {
+     "allow": "4590656",
+     "deny": "612646912"
+    },
+    {
+     "allow": "4194337",
+     "deny": "671232256"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "102893584",
+    "deny": "16777216"
+   },
+   "timedOut": true,
+   "expected": "1088"
+  },
+  {
+   "name": "random 116",
+   "isOwner": false,
+   "everyone": "218957504",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "572522640",
+    "deny": "136852005"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "86059008",
+     "deny": "536891398"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "1657408",
+    "deny": "100700176"
+   },
+   "timedOut": false,
+   "expected": "20803264"
+  },
+  {
+   "name": "random 117",
+   "isOwner": false,
+   "everyone": "1006216896",
+   "roles": [
+    "536871426",
+    "318819344"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "565248",
+     "deny": "8921120"
+    },
+    {
+     "allow": "101253632",
+     "deny": "807682050"
+    },
+    {
+     "allow": "71369216",
+     "deny": "577110258"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "0"
+  },
+  {
+   "name": "random 118",
+   "isOwner": false,
+   "everyone": "638583716",
+   "roles": [
+    "116742"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "0",
+     "deny": "34341376"
+    },
+    {
+     "allow": "33554481",
+     "deny": "4198946"
+    },
+    {
+     "allow": "4176",
+     "deny": "528707"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "638703861"
+  },
+  {
+   "name": "random 119",
+   "isOwner": false,
+   "everyone": "615668294",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "273154080",
+    "deny": "541327490"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "134221830",
+     "deny": "134230144"
+    },
+    {
+     "allow": "4300800",
+     "deny": "125927552"
+    },
+    {
+     "allow": "4240",
+     "deny": "9504211"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 120",
+   "isOwner": false,
+   "everyone": "729423954",
+   "roles": [
+    "100749377"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "4475072",
+     "deny": "1058372"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "806355488",
+    "deny": "67437636"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 121",
+   "isOwner": false,
+   "everyone": "976422211",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "1088"
+  },
+  {
+   "name": "random 122",
+   "isOwner": false,
+   "everyone": "402966164",
+   "roles": [
+    "5376000",
+    "274761200"
+   ],
+   "everyoneOverwrite": {
+    "allow": "134217856",
+    "deny": "70926465"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "407146484"
+  },
+  {
+   "name": "random 123",
+   "isOwner": false,
+   "everyone": "675454052",
+   "roles": [
+    "270541060"
+   ],
+   "everyoneOverwrite": {
+    "allow": "67167312",
+    "deny": "524292"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "70780544",
+     "deny": "139460864"
+    },
+    {
+     "allow": "134369315",
+     "deny": "1680964"
+    },
+    {
+     "allow": "548407440",
+     "deny": "478152832"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 124",
+   "isOwner": false,
+   "everyone": "29518450",
+   "roles": [
+    "574368416",
+    "270141472"
+   ],
+   "everyoneOverwrite": {
+    "allow": "65664",
+    "deny": "17469696"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "66064",
+     "deny": "138503168"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "131120",
+    "deny": "4472848"
+   },
+   "timedOut": false,
+   "expected": "850594546"
+  },
+  {
+   "name": "random 125",
+   "isOwner": false,
+   "everyone": "170302992",
+   "roles": [
+    "19398660"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 126",
+   "isOwner": true,
+   "everyone": "131611329",
+   "roles": [
+    "547357776"
+   ],
+   "everyoneOverwrite": {
+    "allow": "144",
+    "deny": "150742032"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "369134112",
+     "deny": "83894434"
+    },
+    {
+     "allow": "1069056",
+     "deny": "612900864"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "1310736",
+    "deny": "135790726"
+   },
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 127",
+   "isOwner": false,
+   "everyone": "863327314",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "14680064",
+     "deny": "570568736"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "17539073",
+    "deny": "134219617"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 128",
+   "isOwner": false,
+   "everyone": "479170880",
+   "roles": [
+    "269090976",
+    "33554432",
+    "11669504"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "515871200"
+  },
+  {
+   "name": "random 129",
+   "isOwner": false,
+   "everyone": "488988149",
+   "roles": [
+    "3710978",
+    "590850"
+   ],
+   "everyoneOverwrite": {
+    "allow": "537952257",
+    "deny": "536870928"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "33816576",
+     "deny": "40009729"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "2098948",
+    "deny": "2262192"
+   },
+   "timedOut": false,
+   "expected": "1060994886"
+  },
+  {
+   "name": "random 130",
+   "isOwner": false,
+   "everyone": "107069571",
+   "roles": [
+    "136331264",
+    "206864389",
+    "141560068"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "536885249",
+     "deny": "35651617"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "69664",
+    "deny": "134279432"
+   },
+   "timedOut": true,
+   "expected": "0"
+  },
+  {
+   "name": "random 131",
+   "isOwner": false,
+   "everyone": "11058420",
+   "roles": [
+    "4457504"
+   ],
+   "everyoneOverwrite": {
+    "allow": "17825984",
+    "deny": "5263364"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "134774896",
+     "deny": "1717520"
+    },
+    {
+     "allow": "159387648",
+     "deny": "2295056"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "160209136"
+  },
+  {
+   "name": "random 132",
+   "isOwner": false,
+   "everyone": "467799633",
+   "roles": [
+    "671114128",
+    "111153186",
+    "135268433"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "32896",
+     "deny": "16917189"
+    },
+    {
+     "allow": "268566594",
+     "deny": "4194896"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1051909602"
+  },
+  {
+   "name": "random 133",
+   "isOwner": false,
+   "everyone": "65177920",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "17049666",
+    "deny": "134748560"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "65448002"
+  },
+  {
+   "name": "random 134",
+   "isOwner": false,
+   "everyone": "650683490",
+   "roles": [
+    "179307282"
+   ],
+   "everyoneOverwrite": {
+    "allow": "16777312",
+    "deny": "347095040"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "726181746"
+  },
+  {
+   "name": "random 135",
+   "isOwner": false,
+   "everyone": "588218624",
+   "roles": [
+    "541712"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 136",
+   "isOwner": true,
+   "everyone": "715398245",
+   "roles": [
+    "33882401",
+    "201426049",
+    "33604128"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 137",
+   "isOwner": false,
+   "everyone": "175465093",
+   "roles": [
+    "4160",
+    "838991872"
+   ],
+   "everyoneOverwrite": {
+    "allow": "738200596",
+    "deny": "167789095"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "310444033",
+     "deny": "302056704"
+    },
+    {
+     "allow": "540016705",
+     "deny": "67764228"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "989149393"
+  },
+  {
+   "name": "random 138",
+   "isOwner": false,
+   "everyone": "592500032",
+   "roles": [
+    "279089296",
+    "537661764"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "872338900"
+  },
+  {
+   "name": "random 139",
+   "isOwner": false,
+   "everyone": "74753090",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "74753090"
+  },
+  {
+   "name": "random 140",
+   "isOwner": false,
+   "everyone": "183654485",
+   "roles": [
+    "419496960",
+    "371321856",
+    "387"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "4335616",
+    "deny": "102785536"
+   },
+   "timedOut": false,
+   "expected": "433307095"
+  },
+  {
+   "name": "random 141",
+   "isOwner": false,
+   "everyone": "140650848",
+   "roles": [
+    "4198433",
+    "88129536"
+   ],
+   "everyoneOverwrite": {
+    "allow": "58736644",
+    "deny": "352583746"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "806354944",
+     "deny": "8397136"
+    },
+    {
+     "allow": "4210692",
+     "deny": "696422912"
+    },
+    {
+     "allow": "17309956",
+     "deny": "494995536"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "101263619",
+    "deny": "285745156"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 142",
+   "isOwner": false,
+   "everyone": "168826180",
+   "roles": [
+    "285327360"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "454153540"
+  },
+  {
+   "name": "random 143",
+   "isOwner": false,
+   "everyone": "314173655",
+   "roles": [
+    "545326080",
+    "295299",
+    "546341894"
+   ],
+   "everyoneOverwrite": {
+    "allow": "4196352",
+    "deny": "69210884"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "853404883"
+  },
+  {
+   "name": "random 144",
+   "isOwner": false,
+   "everyone": "213524164",
+   "roles": [
+    "270647296",
+    "537045172"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "2654210",
+     "deny": "11288676"
+    },
+    {
+     "allow": "545259777",
+     "deny": "144991236"
+    },
+    {
+     "allow": "540928",
+     "deny": "153100288"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 145",
+   "isOwner": false,
+   "everyone": "65011748",
+   "roles": [
+    "17040642",
+    "272892082"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 146",
+   "isOwner": false,
+   "everyone": "945210817",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "145297667",
+    "deny": "539312144"
+   },
+   "timedOut": false,
+   "expected": "419141059"
+  },
+  {
+   "name": "random 147",
+   "isOwner": false,
+   "everyone": "591047028",
+   "roles": [
+    "671124548"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "16842752",
+     "deny": "541622976"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 148",
+   "isOwner": false,
+   "everyone": "583328588",
+   "roles": [
+    "599785666",
+    "576",
+    "152044560"
+   ],
+   "everyoneOverwrite": {
+    "allow": "8258",
+    "deny": "639664272"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "16900",
+     "deny": "67158290"
+    },
+    {
+     "allow": "33570834",
+     "deny": "132384"
+    },
+    {
+     "allow": "16974372",
+     "deny": "134250496"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 149",
+   "isOwner": false,
+   "everyone": "558162678",
+   "roles": [
+    "5324885",
+    "154624",
+    "604179712"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "33554464",
+     "deny": "134218753"
+    },
+    {
+     "allow": "33669123",
+     "deny": "538181666"
+    },
+    {
+     "allow": "268436482",
+     "deny": "201359488"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "323223415"
+  },
+  {
+   "name": "random 150",
+   "isOwner": false,
+   "everyone": "191234160",
+   "roles": [
+    "570705920",
+    "4134",
+    "536940612"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "8192",
+     "deny": "202113040"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "593721446"
+  },
+  {
+   "name": "random 151",
+   "isOwner": false,
+   "everyone": "615188576",
+   "roles": [
+    "27690566"
+   ],
+   "everyoneOverwrite": {
+    "allow": "2097152",
+    "deny": "654319744"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "33555472",
+     "deny": "681647681"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 152",
+   "isOwner": false,
+   "everyone": "35947220",
+   "roles": [
+    "16908288",
+    "290996226",
+    "149946626"
+   ],
+   "everyoneOverwrite": {
+    "allow": "167773696",
+    "deny": "1189168"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "285343744",
+    "deny": "839423008"
+   },
+   "timedOut": false,
+   "expected": "434520774"
+  },
+  {
+   "name": "random 153",
+   "isOwner": false,
+   "everyone": "3376483",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "2162705",
+    "deny": "34996228"
+   },
+   "timedOut": false,
+   "expected": "2196851"
+  },
+  {
+   "name": "random 154",
+   "isOwner": false,
+   "everyone": "44127334",
+   "roles": [
+    "23168039",
+    "74711587",
+    "134234112"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "268452880",
+     "deny": "134777105"
+    },
+    {
+     "allow": "537534496",
+     "deny": "403739201"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "262657",
+    "deny": "9216"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 155",
+   "isOwner": false,
+   "everyone": "891539541",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "67764608",
+    "deny": "614666240"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "353026517"
+  },
+  {
+   "name": "random 156",
+   "isOwner": false,
+   "everyone": "620251351",
+   "roles": [
+    "151127297",
+    "671377408",
+    "69"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "32768",
+    "deny": "5541956"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 157",
+   "isOwner": false,
+   "everyone": "841614656",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "587218949",
+     "deny": "201342976"
+    },
+    {
+     "allow": "66944",
+     "deny": "151029794"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "858473925"
+  },
+  {
+   "name": "random 158",
+   "isOwner": false,
+   "everyone": "278741456",
+   "roles": [
+    "140542018",
+    "38817826",
+    "67502996"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "8915968",
+     "deny": "786721"
+    },
+    {
+     "allow": "142611456",
+     "deny": "807534916"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 159",
+   "isOwner": false,
+   "everyone": "849412720",
+   "roles": [
+    "6619202",
+    "26476880",
+    "574630432"
+   ],
+   "everyoneOverwrite": {
+    "allow": "32768",
+    "deny": "339240192"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "0",
+     "deny": "806125568"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "62982770"
+  },
+  {
+   "name": "random 160",
+   "isOwner": false,
+   "everyone": "206345061",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "285737250",
+     "deny": "549478658"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "4718608",
+    "deny": "713101328"
+   },
+   "timedOut": true,
+   "expected": "64"
+  },
+  {
+   "name": "random 161",
+   "isOwner": false,
+   "everyone": "342963014",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "4210883",
+    "deny": "546324812"
+   },
+   "timedOut": false,
+   "expected": "341930691"
+  },
+  {
+   "name": "random 162",
+   "isOwner": false,
+   "everyone": "159422801",
+   "roles": [
+    "402654356",
+    "161485056",
+    "136054914"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "605290512",
+     "deny": "33571968"
+    },
+    {
+     "allow": "196868",
+     "deny": "21120000"
+    },
+    {
+     "allow": "335675392",
+     "deny": "142610512"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 163",
+   "isOwner": false,
+   "everyone": "237389412",
+   "roles": [
+    "538968320",
+    "542977"
+   ],
+   "everyoneOverwrite": {
+    "allow": "4194320",
+    "deny": "12796229"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "545406976",
+    "deny": "538193664"
+   },
+   "timedOut": true,
+   "expected": "0"
+  },
+  {
+   "name": "random 164",
+   "isOwner": false,
+   "everyone": "101615860",
+   "roles": [
+    "155189376",
+    "72417413"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "806363520",
+    "deny": "641728656"
+   },
+   "timedOut": true,
+   "expected": "64"
+  },
+  {
+   "name": "random 165",
+   "isOwner": false,
+   "everyone": "336341056",
+   "roles": [
+    "906627072"
+   ],
+   "everyoneOverwrite": {
+    "allow": "327712",
+    "deny": "16828576"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "536870913",
+     "deny": "8455456"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "142706704",
+    "deny": "267281"
+   },
+   "timedOut": true,
+   "expected": "64"
+  },
+  {
+   "name": "random 166",
+   "isOwner": false,
+   "everyone": "966994529",
+   "roles": [
+    "176170528"
+   ],
+   "everyoneOverwrite": {
+    "allow": "220204080",
+    "deny": "50342420"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "708988928",
+     "deny": "403706512"
+    },
+    {
+     "allow": "134226944",
+     "deny": "33688320"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "803435617"
+  },
+  {
+   "name": "random 167",
+   "isOwner": false,
+   "everyone": "625251427",
+   "roles": [
+    "411247760",
+    "524805"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "0",
+     "deny": "562176032"
+    },
+    {
+     "allow": "603980368",
+     "deny": "536937089"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "2359297",
+    "deny": "545661569"
+   },
+   "timedOut": false,
+   "expected": "476877911"
+  },
+  {
+   "name": "random 168",
+   "isOwner": false,
+   "everyone": "270089024",
+   "roles": [
+    "268436484"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "270090052"
+  },
+  {
+   "name": "random 169",
+   "isOwner": false,
+   "everyone": "502274678",
+   "roles": [
+    "528416",
+    "704777219"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "153124929",
+     "deny": "13764896"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1059624535"
+  },
+  {
+   "name": "random 170",
+   "isOwner": false,
+   "everyone": "441516532",
+   "roles": [
+    "278134868",
+    "570433168"
+   ],
+   "everyoneOverwrite": {
+    "allow": "486932994",
+    "deny": "123735072"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "268435968",
+    "deny": "102907906"
+   },
+   "timedOut": false,
+   "expected": "966071252"
+  },
+  {
+   "name": "random 171",
+   "isOwner": false,
+   "everyone": "243520227",
+   "roles": [
+    "583181009"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "67141668",
+     "deny": "54534656"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "746836215"
+  },
+  {
+   "name": "random 172",
+   "isOwner": false,
+   "everyone": "910295158",
+   "roles": [
+    "376504580",
+    "338038401"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "34619408",
+     "deny": "16861344"
+    },
+    {
+     "allow": "142999552",
+     "deny": "7171"
+    },
+    {
+     "allow": "268568960",
+     "deny": "541328928"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "515262932"
+  },
+  {
+   "name": "random 173",
+   "isOwner": false,
+   "everyone": "246364228",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "202703248",
+     "deny": "348651536"
+    },
+    {
+     "allow": "69227042",
+     "deny": "1196292"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "238386162"
+  },
+  {
+   "name": "random 174",
+   "isOwner": false,
+   "everyone": "271943872",
+   "roles": [
+    "427911",
+    "151005314",
+    "42602592"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "536870912",
+     "deny": "297926976"
+    },
+    {
+     "allow": "67129600",
+     "deny": "553914688"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 175",
+   "isOwner": false,
+   "everyone": "402868948",
+   "roles": [
+    "151134240",
+    "153911413",
+    "16777280"
+   ],
+   "everyoneOverwrite": {
+    "allow": "4194304",
+    "deny": "8913284"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "69404930",
+     "deny": "35668224"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "493333363"
+  },
+  {
+   "name": "random 176",
+   "isOwner": false,
+   "everyone": "1009227860",
+   "roles": [
+    "168968194"
+   ],
+   "everyoneOverwrite": {
+    "allow": "288",
+    "deny": "269647874"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "8390752",
+     "deny": "109256832"
+    },
+    {
+     "allow": "537303584",
+     "deny": "840565408"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "5571603",
+    "deny": "33024"
+   },
+   "timedOut": false,
+   "expected": "687300215"
+  },
+  {
+   "name": "random 177",
+   "isOwner": false,
+   "everyone": "880257250",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "880257250"
+  },
+  {
+   "name": "random 178",
+   "isOwner": false,
+   "everyone": "431136832",
+   "roles": [
+    "512",
+    "152045568"
+   ],
+   "everyoneOverwrite": {
+    "allow": "578813958",
+    "deny": "606684288"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "604127744",
+     "deny": "54575104"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "268518400",
+    "deny": "17041732"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 179",
+   "isOwner": false,
+   "everyone": "671100528",
+   "roles": [
+    "71565730",
+    "135428"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "68423681",
+     "deny": "33590528"
+    },
+    {
+     "allow": "138412032",
+     "deny": "320064"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 180",
+   "isOwner": false,
+   "everyone": "373774448",
+   "roles": [
+    "137826560"
+   ],
+   "everyoneOverwrite": {
+    "allow": "603983936",
+    "deny": "11075588"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "42025476",
+     "deny": "8396801"
+    },
+    {
+     "allow": "100667424",
+     "deny": "33579026"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "21233668",
+    "deny": "159917056"
+   },
+   "timedOut": false,
+   "expected": "928471908"
+  },
+  {
+   "name": "random 181",
+   "isOwner": false,
+   "everyone": "996451425",
+   "roles": [
+    "571484934"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "138481792",
+    "deny": "94633984"
+   },
+   "timedOut": false,
+   "expected": "978436071"
+  },
+  {
+   "name": "random 182",
+   "isOwner": false,
+   "everyone": "534806726",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "133441",
+     "deny": "67381313"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "2052",
+    "deny": "595787810"
+   },
+   "timedOut": false,
+   "expected": "408979909"
+  },
+  {
+   "name": "random 183",
+   "isOwner": false,
+   "everyone": "89766208",
+   "roles": [
+    "78258452",
+    "285616372",
+    "88346626"
+   ],
+   "everyoneOverwrite": {
+    "allow": "8454242",
+    "deny": "1048673"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "2622728",
+     "deny": "273203328"
+    },
+    {
+     "allow": "134218497",
+     "deny": "203555072"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "162348927"
+  },
+  {
+   "name": "random 184",
+   "isOwner": false,
+   "everyone": "569483856",
+   "roles": [
+    "223349953",
+    "4195353",
+    "142770292"
+   ],
+   "everyoneOverwrite": {
+    "allow": "33555714",
+    "deny": "7866497"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "33624080",
+     "deny": "16842880"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "0",
+    "deny": "273416357"
+   },
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 185",
+   "isOwner": false,
+   "everyone": "941200709",
+   "roles": [
+    "4784136",
+    "64"
+   ],
+   "everyoneOverwrite": {
+    "allow": "591297",
+    "deny": "8358"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "421527557",
+     "deny": "6436"
+    },
+    {
+     "allow": "547356676",
+     "deny": "294650371"
+    },
+    {
+     "allow": "72",
+     "deny": "4202578"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 186",
+   "isOwner": false,
+   "everyone": "920781908",
+   "roles": [
+    "12599586",
+    "268451844",
+    "708837665"
+   ],
+   "everyoneOverwrite": {
+    "allow": "52487552",
+    "deny": "16787460"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "493568",
+     "deny": "68174464"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "78643204",
+    "deny": "39862273"
+   },
+   "timedOut": false,
+   "expected": "1035447670"
+  },
+  {
+   "name": "random 187",
+   "isOwner": false,
+   "everyone": "683495360",
+   "roles": [
+    "545415690"
+   ],
+   "everyoneOverwrite": {
+    "allow": "75580928",
+    "deny": "134236850"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 188",
+   "isOwner": false,
+   "everyone": "159858885",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "33579266",
+    "deny": "131408"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "142610944",
+     "deny": "35782658"
+    },
+    {
+     "allow": "335694114",
+     "deny": "2101280"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "38090052",
+    "deny": "213912704"
+   },
+   "timedOut": false,
+   "expected": "323450727"
+  },
+  {
+   "name": "random 189",
+   "isOwner": false,
+   "everyone": "824199363",
+   "roles": [
+    "285345923"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "2131012",
+     "deny": "673188672"
+    },
+    {
+     "allow": "33554432",
+     "deny": "311972"
+    },
+    {
+     "allow": "134252608",
+     "deny": "16788486"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "16777584",
+    "deny": "67832960"
+   },
+   "timedOut": false,
+   "expected": "455115125"
+  },
+  {
+   "name": "random 190",
+   "isOwner": false,
+   "everyone": "805344356",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "1088"
+  },
+  {
+   "name": "random 191",
+   "isOwner": false,
+   "everyone": "295380069",
+   "roles": [
+    "218890242",
+    "33557522"
+   ],
+   "everyoneOverwrite": {
+    "allow": "75782",
+    "deny": "1609796"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "637534722",
+     "deny": "813441602"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 192",
+   "isOwner": false,
+   "everyone": "831098176",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "100795408",
+    "deny": "541336710"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "587235584",
+     "deny": "205784066"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "864782672"
+  },
+  {
+   "name": "random 193",
+   "isOwner": false,
+   "everyone": "10253669",
+   "roles": [
+    "38348308",
+    "983056"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "805437952",
+     "deny": "536911937"
+    },
+    {
+     "allow": "604012832",
+     "deny": "318972679"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 194",
+   "isOwner": false,
+   "everyone": "738483811",
+   "roles": [
+    "16778340"
+   ],
+   "everyoneOverwrite": {
+    "allow": "2229250",
+    "deny": "538477088"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "648286208",
+     "deny": "8651012"
+    },
+    {
+     "allow": "135301124",
+     "deny": "1261600"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "138420224",
+    "deny": "269485601"
+   },
+   "timedOut": false,
+   "expected": "803518534"
+  },
+  {
+   "name": "random 195",
+   "isOwner": false,
+   "everyone": "1039070793",
+   "roles": [
+    "1168512",
+    "536870944",
+    "402983059"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "33024",
+     "deny": "2228480"
+    },
+    {
+     "allow": "8389648",
+     "deny": "67698757"
+    },
+    {
+     "allow": "12583168",
+     "deny": "731776"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "268435730",
+    "deny": "671885568"
+   },
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 196",
+   "isOwner": false,
+   "everyone": "148768848",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "569344",
+    "deny": "167772163"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "268435461",
+     "deny": "268443664"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "278546",
+    "deny": "25348"
+   },
+   "timedOut": false,
+   "expected": "283039827"
+  },
+  {
+   "name": "random 197",
+   "isOwner": false,
+   "everyone": "18030017",
+   "roles": [
+    "42733666",
+    "152125440"
+   ],
+   "everyoneOverwrite": {
+    "allow": "33624320",
+    "deny": "4194306"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "802816",
+    "deny": "544800"
+   },
+   "timedOut": false,
+   "expected": "194989505"
+  },
+  {
+   "name": "random 198",
+   "isOwner": false,
+   "everyone": "476059878",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "19742784",
+    "deny": "1048576"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "16777216",
+     "deny": "16777249"
+    },
+    {
+     "allow": "4261408",
+     "deny": "203524257"
+    },
+    {
+     "allow": "805306404",
+     "deny": "270573696"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "827151974"
+  },
+  {
+   "name": "random 199",
+   "isOwner": false,
+   "everyone": "139060206",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "147488",
+    "deny": "268568067"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 200",
+   "isOwner": false,
+   "everyone": "2153414",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "37879872",
+    "deny": "276889764"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "604111232",
+    "deny": "2116097"
+   },
+   "timedOut": true,
+   "expected": "64"
+  },
+  {
+   "name": "random 201",
+   "isOwner": false,
+   "everyone": "421607504",
+   "roles": [
+    "67272964"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "8404992",
+     "deny": "44044290"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "402655233",
+    "deny": "35852304"
+   },
+   "timedOut": false,
+   "expected": "494987589"
+  },
+  {
+   "name": "random 202",
+   "isOwner": false,
+   "everyone": "653600368",
+   "roles": [
+    "537110832"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "653766512"
+  },
+  {
+   "name": "random 203",
+   "isOwner": false,
+   "everyone": "411333872",
+   "roles": [
+    "88097285"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "268460032",
+     "deny": "272812032"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "495220469"
+  },
+  {
+   "name": "random 204",
+   "isOwner": false,
+   "everyone": "548363924",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "1116864",
+     "deny": "276890241"
+    },
+    {
+     "allow": "71959040",
+     "deny": "50856641"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "612327124"
+  },
+  {
+   "name": "random 205",
+   "isOwner": false,
+   "everyone": "687989234",
+   "roles": [
+    "1048736",
+    "2891808",
+    "19162134"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "691922422"
+  },
+  {
+   "name": "random 206",
+   "isOwner": false,
+   "everyone": "431230054",
+   "roles": [
+    "35720320",
+    "609484832"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "41963552",
+     "deny": "278413573"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "839278852",
+    "deny": "134494468"
+   },
+   "timedOut": false,
+   "expected": "937911782"
+  },
+  {
+   "name": "random 207",
+   "isOwner": false,
+   "everyone": "314778453",
+   "roles": [
+    "579969024",
+    "16845504"
+   ],
+   "everyoneOverwrite": {
+    "allow": "6556160",
+    "deny": "1335492"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "1048704",
+    "deny": "176693249"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 208",
+   "isOwner": false,
+   "everyone": "18675782",
+   "roles": [
+    "549915649",
+    "2263553"
+   ],
+   "everyoneOverwrite": {
+    "allow": "293601408",
+    "deny": "67699428"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "8454672",
+     "deny": "35604224"
+    },
+    {
+     "allow": "16908816",
+     "deny": "50467856"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 209",
+   "isOwner": false,
+   "everyone": "567805686",
+   "roles": [
+    "201861380",
+    "270545956"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "923009024",
+     "deny": "229985"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "524289",
+    "deny": "131344"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 210",
+   "isOwner": false,
+   "everyone": "329540432",
+   "roles": [
+    "537143041",
+    "225280"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "16777220",
+    "deny": "17044992"
+   },
+   "timedOut": false,
+   "expected": "866345301"
+  },
+  {
+   "name": "random 211",
+   "isOwner": false,
+   "everyone": "151348593",
+   "roles": [
+    "344128",
+    "1114641"
+   ],
+   "everyoneOverwrite": {
+    "allow": "67141636",
+    "deny": "205525120"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "606274",
+     "deny": "136314896"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "1088"
+  },
+  {
+   "name": "random 212",
+   "isOwner": false,
+   "everyone": "411992902",
+   "roles": [
+    "35701316",
+    "33587474",
+    "277358849"
+   ],
+   "everyoneOverwrite": {
+    "allow": "1572864",
+    "deny": "16779648"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "67635238",
+     "deny": "543260736"
+    },
+    {
+     "allow": "271617025",
+     "deny": "543162674"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "134218256",
+    "deny": "18893904"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 213",
+   "isOwner": false,
+   "everyone": "829419781",
+   "roles": [
+    "536875044"
+   ],
+   "everyoneOverwrite": {
+    "allow": "51904513",
+    "deny": "278921280"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "537396291",
+    "deny": "412108288"
+   },
+   "timedOut": false,
+   "expected": "592426343"
+  },
+  {
+   "name": "random 214",
+   "isOwner": false,
+   "everyone": "696868930",
+   "roles": [
+    "33817100"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "79724832",
+     "deny": "4620849"
+    },
+    {
+     "allow": "167776261",
+     "deny": "570433541"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "873463812",
+    "deny": "135303168"
+   },
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 215",
+   "isOwner": false,
+   "everyone": "277283681",
+   "roles": [
+    "1310980",
+    "131856"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "17301504",
+     "deny": "4326144"
+    },
+    {
+     "allow": "4194388",
+     "deny": "547620896"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "291045461"
+  },
+  {
+   "name": "random 216",
+   "isOwner": false,
+   "everyone": "338264579",
+   "roles": [
+    "281055344",
+    "537919653"
+   ],
+   "everyoneOverwrite": {
+    "allow": "536870913",
+    "deny": "450"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "603980048",
+     "deny": "16835200"
+    },
+    {
+     "allow": "673185924",
+     "deny": "144900258"
+    },
+    {
+     "allow": "71304192",
+     "deny": "17432864"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "436224000",
+    "deny": "687874056"
+   },
+   "timedOut": true,
+   "expected": "0"
+  },
+  {
+   "name": "random 217",
+   "isOwner": false,
+   "everyone": "1043711700",
+   "roles": [
+    "8438017",
+    "118573057",
+    "268501638"
+   ],
+   "everyoneOverwrite": {
+    "allow": "101220368",
+    "deny": "151544848"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "272793652",
+     "deny": "536871170"
+    },
+    {
+     "allow": "591398928",
+     "deny": "14680192"
+    },
+    {
+     "allow": "2359296",
+     "deny": "138445682"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 218",
+   "isOwner": false,
+   "everyone": "88158400",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "914703616",
+    "deny": "272761345"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "931493312"
+  },
+  {
+   "name": "random 219",
+   "isOwner": false,
+   "everyone": "854920290",
+   "roles": [
+    "286172680"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 220",
+   "isOwner": false,
+   "everyone": "223395910",
+   "roles": [
+    "16777414",
+    "272695316",
+    "541120513"
+   ],
+   "everyoneOverwrite": {
+    "allow": "18350272",
+    "deny": "1179971"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "2433124",
+     "deny": "545260576"
+    },
+    {
+     "allow": "408945682",
+     "deny": "546947073"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "33575072",
+    "deny": "2116128"
+   },
+   "timedOut": false,
+   "expected": "524645622"
+  },
+  {
+   "name": "random 221",
+   "isOwner": false,
+   "everyone": "310641089",
+   "roles": [
+    "131201",
+    "8752",
+    "574636163"
+   ],
+   "everyoneOverwrite": {
+    "allow": "536879104",
+    "deny": "541859872"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "201457668",
+     "deny": "576"
+    },
+    {
+     "allow": "65536",
+     "deny": "17046918"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "268470281",
+    "deny": "795649"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 222",
+   "isOwner": false,
+   "everyone": "603770976",
+   "roles": [
+    "134225936",
+    "688001126",
+    "134219808"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "540688",
+     "deny": "564528178"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "294916",
+    "deny": "6"
+   },
+   "timedOut": false,
+   "expected": "173865044"
+  },
+  {
+   "name": "random 223",
+   "isOwner": false,
+   "everyone": "659663056",
+   "roles": [
+    "16908356",
+    "1065088"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "269484563",
+     "deny": "542655620"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "387164755"
+  },
+  {
+   "name": "random 224",
+   "isOwner": false,
+   "everyone": "887234787",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "174063628",
+     "deny": "45345"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "260",
+    "deny": "75497601"
+   },
+   "timedOut": false,
+   "expected": "979501390"
+  },
+  {
+   "name": "random 225",
+   "isOwner": false,
+   "everyone": "157601856",
+   "roles": [
+    "163844"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "21012514",
+     "deny": "2176"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "157741158"
+  },
+  {
+   "name": "random 226",
+   "isOwner": false,
+   "everyone": "53814498",
+   "roles": [
+    "536873473",
+    "524928"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "268869636",
+     "deny": "1048641634"
+    },
+    {
+     "allow": "268730529",
+     "deny": "205520896"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 227",
+   "isOwner": false,
+   "everyone": "539542903",
+   "roles": [
+    "807534592"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "808109431"
+  },
+  {
+   "name": "random 228",
+   "isOwner": false,
+   "everyone": "117745266",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "25559041",
+    "deny": "17867265"
+   },
+   "timedOut": false,
+   "expected": "126223475"
+  },
+  {
+   "name": "random 229",
+   "isOwner": false,
+   "everyone": "438376551",
+   "roles": [
+    "4272145",
+    "845416464",
+    "549457585"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "268570690",
+     "deny": "39165968"
+    },
+    {
+     "allow": "272818194",
+     "deny": "274751490"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "952303351"
+  },
+  {
+   "name": "random 230",
+   "isOwner": false,
+   "everyone": "768862784",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "69370369",
+    "deny": "303044613"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "142639106",
+     "deny": "22638848"
+    },
+    {
+     "allow": "134217986",
+     "deny": "33636608"
+    },
+    {
+     "allow": "945815552",
+     "deny": "16778242"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1021477699"
+  },
+  {
+   "name": "random 231",
+   "isOwner": false,
+   "everyone": "272152256",
+   "roles": [
+    "674236418"
+   ],
+   "everyoneOverwrite": {
+    "allow": "51466304",
+    "deny": "620888419"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "17846272",
+     "deny": "35979824"
+    },
+    {
+     "allow": "1052688",
+     "deny": "537411585"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "274796561",
+    "deny": "83886864"
+   },
+   "timedOut": false,
+   "expected": "410123473"
+  },
+  {
+   "name": "random 232",
+   "isOwner": false,
+   "everyone": "18969088",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "140518400",
+    "deny": "2179220"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "549486592",
+     "deny": "90376"
+    },
+    {
+     "allow": "59244624",
+     "deny": "9469985"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "268960000",
+    "deny": "286261920"
+   },
+   "timedOut": false,
+   "expected": "988321104"
+  },
+  {
+   "name": "random 233",
+   "isOwner": false,
+   "everyone": "323781235",
+   "roles": [
+    "611714176",
+    "171196432",
+    "114690320"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "33587584",
+     "deny": "33850404"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1073400787"
+  },
+  {
+   "name": "random 234",
+   "isOwner": false,
+   "everyone": "182561604",
+   "roles": [
+    "415245824",
+    "142789120"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "9568512",
+     "deny": "1572896"
+    },
+    {
+     "allow": "46399745",
+     "deny": "548865"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "452431685"
+  },
+  {
+   "name": "random 235",
+   "isOwner": false,
+   "everyone": "739902277",
+   "roles": [
+    "135266304",
+    "44052481",
+    "274797648"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "20972067",
+     "deny": "587206145"
+    },
+    {
+     "allow": "268435472",
+     "deny": "9539584"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "18950272",
+    "deny": "337655553"
+   },
+   "timedOut": false,
+   "expected": "158017782"
+  },
+  {
+   "name": "random 236",
+   "isOwner": false,
+   "everyone": "81",
+   "roles": [
+    "577632",
+    "318767142"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "554827776",
+     "deny": "271061024"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "588431447"
+  },
+  {
+   "name": "random 237",
+   "isOwner": false,
+   "everyone": "622678130",
+   "roles": [
+    "43000066",
+    "134234752"
+   ],
+   "everyoneOverwrite": {
+    "allow": "536870980",
+    "deny": "138936592"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "268468224",
+     "deny": "53592102"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "68419584",
+    "deny": "4538401"
+   },
+   "timedOut": false,
+   "expected": "882160320"
+  },
+  {
+   "name": "random 238",
+   "isOwner": false,
+   "everyone": "538500451",
+   "roles": [
+    "17903696",
+    "50332416"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "73728",
+     "deny": "70549761"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "32",
+    "deny": "796162"
+   },
+   "timedOut": false,
+   "expected": "587290736"
+  },
+  {
+   "name": "random 239",
+   "isOwner": false,
+   "everyone": "336445507",
+   "roles": [
+    "152109056",
+    "138715136"
+   ],
+   "everyoneOverwrite": {
+    "allow": "4234146",
+    "deny": "67386497"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "587333889",
+     "deny": "8979984"
+    },
+    {
+     "allow": "303301185",
+     "deny": "17051648"
+    },
+    {
+     "allow": "8389188",
+     "deny": "5505024"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "33568512",
+    "deny": "71320096"
+   },
+   "timedOut": false,
+   "expected": "999735239"
+  },
+  {
+   "name": "random 240",
+   "isOwner": false,
+   "everyone": "954705",
+   "roles": [
+    "17629824"
+   ],
+   "everyoneOverwrite": {
+    "allow": "68228420",
+    "deny": "16549376"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "2031744",
+     "deny": "106958852"
+    },
+    {
+     "allow": "536873509",
+     "deny": "3473409"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "555683829"
+  },
+  {
+   "name": "random 241",
+   "isOwner": false,
+   "everyone": "844876626",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "537527808",
+    "deny": "287320133"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "578813988",
+     "deny": "1026"
+    },
+    {
+     "allow": "1179744",
+     "deny": "37781810"
+    },
+    {
+     "allow": "285212704",
+     "deny": "37893"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "33564736",
+    "deny": "2099345"
+   },
+   "timedOut": false,
+   "expected": "865823332"
+  },
+  {
+   "name": "random 242",
+   "isOwner": false,
+   "everyone": "556093888",
+   "roles": [
+    "402982050"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "50244",
+     "deny": "2400"
+    },
+    {
+     "allow": "16781956",
+     "deny": "180429568"
+    },
+    {
+     "allow": "8781840",
+     "deny": "606081154"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "138936320",
+    "deny": "524321"
+   },
+   "timedOut": false,
+   "expected": "432985812"
+  },
+  {
+   "name": "random 243",
+   "isOwner": false,
+   "everyone": "1050952512",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "25120",
+     "deny": "100803264"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "9085136",
+    "deny": "20992528"
+   },
+   "timedOut": false,
+   "expected": "950968816"
+  },
+  {
+   "name": "random 244",
+   "isOwner": false,
+   "everyone": "146462560",
+   "roles": [
+    "159391746",
+    "538968448"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "525312",
+     "deny": "303191168"
+    },
+    {
+     "allow": "65537",
+     "deny": "2048"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "1088"
+  },
+  {
+   "name": "random 245",
+   "isOwner": false,
+   "everyone": "196649794",
+   "roles": [
+    "85229568"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "264020802"
+  },
+  {
+   "name": "random 246",
+   "isOwner": false,
+   "everyone": "163349986",
+   "roles": [
+    "135151746"
+   ],
+   "everyoneOverwrite": {
+    "allow": "786432",
+    "deny": "84416596"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "536871040",
+     "deny": "4460672"
+    },
+    {
+     "allow": "805314850",
+     "deny": "268437511"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "0"
+  },
+  {
+   "name": "random 247",
+   "isOwner": false,
+   "everyone": "57461957",
+   "roles": [
+    "134284228"
+   ],
+   "everyoneOverwrite": {
+    "allow": "478151680",
+    "deny": "671872"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "1088"
+  },
+  {
+   "name": "random 248",
+   "isOwner": false,
+   "everyone": "942239442",
+   "roles": [
+    "16384"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "268435457",
+     "deny": "273183776"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "941689555"
+  },
+  {
+   "name": "random 249",
+   "isOwner": true,
+   "everyone": "313536325",
+   "roles": [
+    "18875393",
+    "335545344"
+   ],
+   "everyoneOverwrite": {
+    "allow": "301990912",
+    "deny": "872546464"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "369101201",
+     "deny": "289489920"
+    },
+    {
+     "allow": "34103936",
+     "deny": "18941056"
+    },
+    {
+     "allow": "35132608",
+     "deny": "67896320"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "33559552",
+    "deny": "136315392"
+   },
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 250",
+   "isOwner": false,
+   "everyone": "593196105",
+   "roles": [
+    "1239040",
+    "738206208",
+    "8620033"
+   ],
+   "everyoneOverwrite": {
+    "allow": "16860176",
+    "deny": "541197312"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "201623589",
+     "deny": "276826016"
+    },
+    {
+     "allow": "542130176",
+     "deny": "34087184"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 251",
+   "isOwner": false,
+   "everyone": "406403108",
+   "roles": [
+    "151076998",
+    "34384"
+   ],
+   "everyoneOverwrite": {
+    "allow": "679477249",
+    "deny": "167941442"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "134221890",
+     "deny": "67158275"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "968440566"
+  },
+  {
+   "name": "random 252",
+   "isOwner": false,
+   "everyone": "1824580",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "538968576",
+     "deny": "839483409"
+    },
+    {
+     "allow": "268959761",
+     "deny": "131600"
+    },
+    {
+     "allow": "335559936",
+     "deny": "537206940"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "1049104",
+    "deny": "38326403"
+   },
+   "timedOut": false,
+   "expected": "875573072"
+  },
+  {
+   "name": "random 253",
+   "isOwner": false,
+   "everyone": "220526656",
+   "roles": [
+    "536879137"
+   ],
+   "everyoneOverwrite": {
+    "allow": "33661188",
+    "deny": "328343589"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "4325632",
+     "deny": "42271232"
+    },
+    {
+     "allow": "272664832",
+     "deny": "12814854"
+    },
+    {
+     "allow": "537840161",
+     "deny": "235464064"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "64"
+  },
+  {
+   "name": "random 254",
+   "isOwner": true,
+   "everyone": "373406818",
+   "roles": [
+    "583598193",
+    "288096258"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "35735680",
+     "deny": "144755380"
+    },
+    {
+     "allow": "2113856",
+     "deny": "12616512"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "38146",
+    "deny": "50938887"
+   },
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 255",
+   "isOwner": false,
+   "everyone": "671417076",
+   "roles": [
+    "74515040"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "4459520",
+     "deny": "8448128"
+    },
+    {
+     "allow": "33816577",
+     "deny": "570833408"
+    },
+    {
+     "allow": "4194336",
+     "deny": "277372928"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "242551925"
+  },
+  {
+   "name": "random 256",
+   "isOwner": false,
+   "everyone": "400440434",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "12583200",
+     "deny": "135528704"
+    },
+    {
+     "allow": "824320",
+     "deny": "587662368"
+    },
+    {
+     "allow": "536903680",
+     "deny": "469770400"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "550280562"
+  },
+  {
+   "name": "random 257",
+   "isOwner": false,
+   "everyone": "242746051",
+   "roles": [
+    "46138372",
+    "822102080",
+    "67108864"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1073237703"
+  },
+  {
+   "name": "random 258",
+   "isOwner": false,
+   "everyone": "544851970",
+   "roles": [
+    "83887235",
+    "285577232",
+    "604538672"
+   ],
+   "everyoneOverwrite": {
+    "allow": "128",
+    "deny": "67109128"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "688914432",
+     "deny": "134235153"
+    },
+    {
+     "allow": "268435456",
+     "deny": "4195328"
+    },
+    {
+     "allow": "805830656",
+     "deny": "536871187"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "1052706",
+    "deny": "201388289"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 259",
+   "isOwner": false,
+   "everyone": "270353874",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "51380241",
+    "deny": "285475344"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "134236160",
+     "deny": "143665152"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "1049040",
+    "deny": "2134213"
+   },
+   "timedOut": false,
+   "expected": "186207698"
+  },
+  {
+   "name": "random 260",
+   "isOwner": false,
+   "everyone": "335546048",
+   "roles": [
+    "16786432"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "557312",
+     "deny": "622852"
+    },
+    {
+     "allow": "8388608",
+     "deny": "270537731"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "92840896"
+  },
+  {
+   "name": "random 261",
+   "isOwner": false,
+   "everyone": "688029894",
+   "roles": [
+    "151027712",
+    "305212465",
+    "71457281"
+   ],
+   "everyoneOverwrite": {
+    "allow": "176181248",
+    "deny": "37781505"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "41088",
+    "deny": "70525316"
+   },
+   "timedOut": false,
+   "expected": "998506226"
+  },
+  {
+   "name": "random 262",
+   "isOwner": false,
+   "everyone": "26039621",
+   "roles": [
+    "4587520",
+    "136843392"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "2048",
+     "deny": "336648704"
+    },
+    {
+     "allow": "148898324",
+     "deny": "269783552"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "1088"
+  },
+  {
+   "name": "random 263",
+   "isOwner": false,
+   "everyone": "40465891",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "16785792",
+    "deny": "301990148"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "23688675"
+  },
+  {
+   "name": "random 264",
+   "isOwner": false,
+   "everyone": "941173731",
+   "roles": [
+    "2625793",
+    "394940561"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "9510400",
+    "deny": "805472072"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 265",
+   "isOwner": false,
+   "everyone": "750707285",
+   "roles": [
+    "134217984"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "32770",
+     "deny": "8651265"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "69214209",
+    "deny": "134742016"
+   },
+   "timedOut": false,
+   "expected": "607314263"
+  },
+  {
+   "name": "random 266",
+   "isOwner": false,
+   "everyone": "961604960",
+   "roles": [
+    "49361"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "168035328",
+     "deny": "528643"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "1088"
+  },
+  {
+   "name": "random 267",
+   "isOwner": false,
+   "everyone": "144445639",
+   "roles": [
+    "39848512",
+    "65584",
+    "671351376"
+   ],
+   "everyoneOverwrite": {
+    "allow": "101729280",
+    "deny": "83985924"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "545521856",
+    "deny": "33579264"
+   },
+   "timedOut": false,
+   "expected": "754719987"
+  },
+  {
+   "name": "random 268",
+   "isOwner": false,
+   "everyone": "282414054",
+   "roles": [
+    "688128002",
+    "50436098",
+    "4599812"
+   ],
+   "everyoneOverwrite": {
+    "allow": "2105349",
+    "deny": "6555680"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "721551428",
+     "deny": "72942274"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1000534341"
+  },
+  {
+   "name": "random 269",
+   "isOwner": false,
+   "everyone": "569515093",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "33860",
+    "deny": "65570"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "32",
+     "deny": "138949184"
+    },
+    {
+     "allow": "1050628",
+     "deny": "537398272"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 270",
+   "isOwner": false,
+   "everyone": "194452945",
+   "roles": [
+    "167923328"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "83886080",
+     "deny": "606085248"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "1088"
+  },
+  {
+   "name": "random 271",
+   "isOwner": false,
+   "everyone": "759977297",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "537139232",
+    "deny": "329794"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "838860864",
+     "deny": "50331904"
+    },
+    {
+     "allow": "854016",
+     "deny": "606421504"
+    },
+    {
+     "allow": "295328",
+     "deny": "293666849"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "51511296",
+    "deny": "8650784"
+   },
+   "timedOut": false,
+   "expected": "995859920"
+  },
+  {
+   "name": "random 272",
+   "isOwner": false,
+   "everyone": "503324995",
+   "roles": [
+    "67108930",
+    "5636612"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "288",
+     "deny": "619520"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "508953447"
+  },
+  {
+   "name": "random 273",
+   "isOwner": false,
+   "everyone": "978084681",
+   "roles": [
+    "540041232"
+   ],
+   "everyoneOverwrite": {
+    "allow": "178536448",
+    "deny": "427819010"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "73420801",
+     "deny": "13115458"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 274",
+   "isOwner": false,
+   "everyone": "774676164",
+   "roles": [
+    "8389696",
+    "674249220"
+   ],
+   "everyoneOverwrite": {
+    "allow": "18288657",
+    "deny": "151064576"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "666877653"
+  },
+  {
+   "name": "random 275",
+   "isOwner": false,
+   "everyone": "317432288",
+   "roles": [
+    "538972225",
+    "303333936"
+   ],
+   "everyoneOverwrite": {
+    "allow": "268435584",
+    "deny": "503324676"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "536873536",
+     "deny": "135008261"
+    },
+    {
+     "allow": "17568",
+     "deny": "271681536"
+    },
+    {
+     "allow": "574619648",
+     "deny": "8525824"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "69730816",
+    "deny": "20987936"
+   },
+   "timedOut": false,
+   "expected": "640159696"
+  },
+  {
+   "name": "random 276",
+   "isOwner": false,
+   "everyone": "43262787",
+   "roles": [
+    "34426880",
+    "73728"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "659472",
+     "deny": "536872960"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "44004179"
+  },
+  {
+   "name": "random 277",
+   "isOwner": false,
+   "everyone": "864956759",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "5767168",
+    "deny": "555762210"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "32773",
+     "deny": "12587008"
+    },
+    {
+     "allow": "1048592",
+     "deny": "70549760"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "536870912",
+    "deny": "136077440"
+   },
+   "timedOut": false,
+   "expected": "839024725"
+  },
+  {
+   "name": "random 278",
+   "isOwner": false,
+   "everyone": "72739137",
+   "roles": [
+    "220268096",
+    "269755460"
+   ],
+   "everyoneOverwrite": {
+    "allow": "572788740",
+    "deny": "4210692"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "134352900",
+     "deny": "655360"
+    },
+    {
+     "allow": "671154944",
+     "deny": "16826368"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1043808069"
+  },
+  {
+   "name": "random 279",
+   "isOwner": false,
+   "everyone": "285260368",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "268469536",
+    "deny": "2622592"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "573161472",
+    "deny": "135803538"
+   },
+   "timedOut": false,
+   "expected": "858377568"
+  },
+  {
+   "name": "random 280",
+   "isOwner": false,
+   "everyone": "1020809136",
+   "roles": [
+    "541655041",
+    "67699232",
+    "9441408"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "421044448",
+     "deny": "417350916"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "35651712",
+    "deny": "536870916"
+   },
+   "timedOut": true,
+   "expected": "64"
+  },
+  {
+   "name": "random 281",
+   "isOwner": false,
+   "everyone": "541407479",
+   "roles": [],
+   "everyoneOverwrite": {
+    "allow": "1459328",
+    "deny": "544804"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "545325088",
+     "deny": "271360"
+    },
+    {
+     "allow": "613447760",
+     "deny": "335548994"
+    },
+    {
+     "allow": "536870944",
+     "deny": "44106054"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "117964864",
+    "deny": "17317920"
+   },
+   "timedOut": false,
+   "expected": "668678353"
+  },
+  {
+   "name": "random 282",
+   "isOwner": false,
+   "everyone": "193075910",
+   "roles": [
+    "806355522",
+    "553812144"
+   ],
+   "everyoneOverwrite": {
+    "allow": "134217760",
+    "deny": "524928"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "810614785",
+    "deny": "268567328"
+   },
+   "timedOut": false,
+   "expected": "1003591767"
+  },
+  {
+   "name": "random 283",
+   "isOwner": false,
+   "everyone": "283099233",
+   "roles": [
+    "4194496"
+   ],
+   "everyoneOverwrite": {
+    "allow": "16842800",
+    "deny": "73400448"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "303863824",
+     "deny": "526596"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "329242737"
+  },
+  {
+   "name": "random 284",
+   "isOwner": false,
+   "everyone": "660130240",
+   "roles": [
+    "302596160"
+   ],
+   "everyoneOverwrite": {
+    "allow": "33554432",
+    "deny": "1053968"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "268714049",
+    "deny": "539099158"
+   },
+   "timedOut": false,
+   "expected": "390973633"
+  },
+  {
+   "name": "random 285",
+   "isOwner": false,
+   "everyone": "89807954",
+   "roles": [
+    "17113344",
+    "83894400",
+    "136417280"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "436228114",
+     "deny": "536870928"
+    },
+    {
+     "allow": "67275776",
+     "deny": "675290116"
+    },
+    {
+     "allow": "131072",
+     "deny": "203554816"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "522190290"
+  },
+  {
+   "name": "random 286",
+   "isOwner": false,
+   "everyone": "79120628",
+   "roles": [
+    "33580289"
+   ],
+   "everyoneOverwrite": {
+    "allow": "12582913",
+    "deny": "37782592"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "9437441",
+     "deny": "436216384"
+    },
+    {
+     "allow": "2623488",
+     "deny": "27688982"
+    },
+    {
+     "allow": "134217810",
+     "deny": "4293891"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "64"
+  },
+  {
+   "name": "random 287",
+   "isOwner": false,
+   "everyone": "707864087",
+   "roles": [
+    "136647698",
+    "135561249"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "100692032",
+     "deny": "268697600"
+    },
+    {
+     "allow": "269649920",
+     "deny": "345129025"
+    },
+    {
+     "allow": "160437312",
+     "deny": "67108945"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "536880128",
+    "deny": "203460611"
+   },
+   "timedOut": false,
+   "expected": "865300068"
+  },
+  {
+   "name": "random 288",
+   "isOwner": false,
+   "everyone": "54854000",
+   "roles": [
+    "90204208"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "201363456",
+     "deny": "356595713"
+    },
+    {
+     "allow": "131202",
+     "deny": "34988288"
+    },
+    {
+     "allow": "33816576",
+     "deny": "1154882"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "138412032",
+    "deny": "34096160"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 289",
+   "isOwner": false,
+   "everyone": "142198103",
+   "roles": [
+    "151527488",
+    "807985184"
+   ],
+   "everyoneOverwrite": {
+    "allow": "102830112",
+    "deny": "1048577"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "1316896",
+     "deny": "33554464"
+    },
+    {
+     "allow": "303562757",
+     "deny": "12845188"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "1088"
+  },
+  {
+   "name": "random 290",
+   "isOwner": false,
+   "everyone": "613213796",
+   "roles": [
+    "69816336",
+    "4461313"
+   ],
+   "everyoneOverwrite": {
+    "allow": "36184065",
+    "deny": "5275648"
+   },
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "648902517"
+  },
+  {
+   "name": "random 291",
+   "isOwner": false,
+   "everyone": "537672823",
+   "roles": [
+    "538219008"
+   ],
+   "everyoneOverwrite": {
+    "allow": "808452610",
+    "deny": "546742288"
+   },
+   "roleOverwrites": [
+    {
+     "allow": "33792",
+     "deny": "67109024"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "809016903"
+  },
+  {
+   "name": "random 292",
+   "isOwner": false,
+   "everyone": "176560416",
+   "roles": [
+    "2097408"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "17041408",
+     "deny": "554696704"
+    },
+    {
+     "allow": "3213312",
+     "deny": "33570819"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 293",
+   "isOwner": false,
+   "everyone": "276883056",
+   "roles": [
+    "152100897",
+    "194",
+    "570573328"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": {
+    "allow": "229904",
+    "deny": "1088"
+   },
+   "timedOut": false,
+   "expected": "0"
+  },
+  {
+   "name": "random 294",
+   "isOwner": false,
+   "everyone": "293924162",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "16",
+     "deny": "134317104"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "262400",
+    "deny": "101187844"
+   },
+   "timedOut": false,
+   "expected": "293890386"
+  },
+  {
+   "name": "random 295",
+   "isOwner": false,
+   "everyone": "272732402",
+   "roles": [
+    "155194114",
+    "17860612",
+    "11600897"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "545393248",
+     "deny": "151060496"
+    }
+   ],
+   "memberOverwrite": {
+    "allow": "608175632",
+    "deny": "319915553"
+   },
+   "timedOut": false,
+   "expected": "618799062"
+  },
+  {
+   "name": "random 296",
+   "isOwner": false,
+   "everyone": "297569347",
+   "roles": [
+    "541392897",
+    "268436518",
+    "289539144"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "405799168",
+     "deny": "335549030"
+    },
+    {
+     "allow": "371328000",
+     "deny": "76285953"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "1073741823"
+  },
+  {
+   "name": "random 297",
+   "isOwner": false,
+   "everyone": "843337925",
+   "roles": [],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "537044992",
+     "deny": "538992513"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "843491396"
+  },
+  {
+   "name": "random 298",
+   "isOwner": false,
+   "everyone": "286560832",
+   "roles": [
+    "2105345",
+    "563101696",
+    "21241927"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [],
+   "memberOverwrite": null,
+   "timedOut": true,
+   "expected": "64"
+  },
+  {
+   "name": "random 299",
+   "isOwner": false,
+   "everyone": "287893122",
+   "roles": [
+    "537411889"
+   ],
+   "everyoneOverwrite": null,
+   "roleOverwrites": [
+    {
+     "allow": "556802048",
+     "deny": "2163552"
+    },
+    {
+     "allow": "287310432",
+     "deny": "319950976"
+    }
+   ],
+   "memberOverwrite": null,
+   "timedOut": false,
+   "expected": "825812595"
+  }
+ ]
+}

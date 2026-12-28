@@ -71,11 +71,14 @@ enum JamWho {
     /// "rafa, duda, leo" or "rafa, duda +2". `contributors` is the list of
     /// people with a track when the detail has been read; before that the
     /// author stands in for the rest, with the count the summary carries.
+    /// Every name is isolated (`JamBidi`), because the line is drawn beside
+    /// other text and a display name is not sanitised by the server; a
+    /// screen reader gets `JamBidi.clean(line)`.
     static func line(song: JamSongSummary, contributors: [String]?, maxNames: Int = 3) -> String {
-        let names = (contributors ?? []).filter { !$0.isEmpty }
+        let names = (contributors ?? []).map(JamBidi.isolate).filter { !$0.isEmpty }
         if names.isEmpty {
-            let author = song.authorName ?? ""
-            let rest = max(0, song.contributorCount - (song.authorName == nil ? 0 : 1))
+            let author = JamBidi.isolateOpt(song.authorName)
+            let rest = max(0, song.contributorCount - (author.isEmpty ? 0 : 1))
             if author.isEmpty { return rest > 0 ? "+\(rest)" : "" }
             return rest > 0 ? "\(author) +\(rest)" : author
         }
@@ -407,5 +410,87 @@ extension JamTrack {
         let position = fileMs / durationMs * Double(peaks.count)
         let index = min(peaks.count - 1, max(0, Int(position)))
         return min(1, max(0, peaks[index]))
+    }
+}
+
+
+// MARK: - Song links
+
+/// What a jam song link does when it cannot open the song, as sentences.
+/// Android lets the song screen say "gone"; here the wall is already open
+/// under the link, so the sentence goes in the usual "Can't open that link"
+/// alert (`SessionStore.linkError`) and the person is left on the wall or on
+/// the server, never on a blank screen.
+enum JamSongLinkMessage {
+    /// Gone, hidden from this account, or in a server it is not in. The server
+    /// answers all of these alike (404 or 403), so the app does not pretend to
+    /// tell them apart.
+    static var unavailable: String {
+        String(localized: "This song is not available. It may have been deleted, or it is in a server you are not in.")
+    }
+
+    /// The song is a public jam this phone has no screen for: one it has no
+    /// channel for (a standalone public jam, or another server's). It exists and
+    /// it opens on the web, so the sentence says that instead of "not available".
+    static var publicOnWeb: String {
+        String(localized: "This is a public jam, and public jams open on the web for now. Open it at pqp.gg.")
+    }
+
+    /// A song the server answered with a shape this build cannot read: a public
+    /// jam with no channel (`channelId` null) is the case, and it is "not for the
+    /// phone", never "try again".
+    static func isUnreadable(_ error: Error) -> Bool {
+        if case .decoding = error as? APIError { return true }
+        return false
+    }
+
+    /// The title of the alert for a public jam that opens on the web.
+    static var publicOnWebTitle: String { String(localized: "This jam opens on the site") }
+
+    /// A jam link the app cannot open at all: malformed, or one of the web's own
+    /// screens (`/app/jam/new`, `/app/jam/mine`).
+    static var linkUnsupported: String {
+        String(localized: "That jam link cannot be opened in the app.")
+    }
+
+    /// The read itself failed: offline, or the server had a bad moment.
+    static var failed: String {
+        String(localized: "Could not open that song. Try again in a moment.")
+    }
+
+    /// A refusal that means "not for you or not there" (404, or 403 on a
+    /// server this account is not in) against everything else.
+    static func isUnavailable(_ error: Error) -> Bool {
+        switch error as? APIError {
+        case .notFound: true
+        case .server(let status, _): status == 403
+        default: false
+        }
+    }
+
+    static func forFailure(_ error: Error) -> String {
+        isUnavailable(error) ? unavailable : failed
+    }
+}
+
+/// Opening a song from the wall that a link brought us to is a SECOND push, set
+/// while the wall's own push may still be sliding in, and UIKit drops a push
+/// that starts during another. So the song is pushed once the stack is idle, and
+/// when it is still not on top after that transition it is pushed once more.
+/// Never more: a song the person closed on purpose must not be pushed again.
+enum JamSongOpenRule {
+    static let retries = 1
+
+    static func shouldRetry(appeared: Bool, attempts: Int) -> Bool {
+        !appeared && attempts < retries
+    }
+}
+
+enum JamSongLinkRules {
+    /// A song link names the jam channel as well as the song, and the two must
+    /// agree: the id alone would open a song of any jam this account can read
+    /// under the wrong channel's title.
+    static func belongs(_ song: JamSongSummary, toChannel channelId: String) -> Bool {
+        song.channelId == channelId
     }
 }

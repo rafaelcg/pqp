@@ -172,8 +172,11 @@ struct WatchPartyHostControls: View {
     private var createDialog: some View {
         NavigationStack {
             Form {
-                TextField("Saturday session", text: $draftName)
-                    .accessibilityIdentifier("watchPartyHost.createName")
+                Group {
+                    TextField("Saturday session", text: $draftName)
+                        .accessibilityIdentifier("watchPartyHost.createName")
+                }
+                .lookFormRows()
             }
             .navigationTitle("Name your watch party")
             .navigationBarTitleDisplayMode(.inline)

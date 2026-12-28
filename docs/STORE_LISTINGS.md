@@ -11,7 +11,7 @@ on every CI run, so a listing that breaks one does not merge.
 
 | Store | Files | Locales | How it gets there |
 |---|---|---|---|
-| App Store | `ios/app-store/metadata/<locale>/*.txt` | `en-US`, `pt-BR`, `es-MX` | `.github/workflows/ios-store-metadata.yml` (fastlane `deliver`), manual dispatch |
+| App Store | `ios/app-store/metadata/<locale>/*.txt` | `en-US`, `en-GB`, `pt-BR`, `es-MX` | `.github/workflows/ios-store-metadata.yml` (fastlane `deliver`), manual dispatch |
 | Google Play | `android/play-listing/<locale>/{title,short_description,full_description}.txt` | `en-US`, `pt-BR`, `es-419` | Pasted by hand in Play Console (no fastlane `supply` yet), see `android/play-listing/README.md` |
 
 Locale spelling: `es-MX` is the code `deliver` and App Store Connect use for
@@ -55,19 +55,27 @@ Counted in characters (NFC code points), which is how the test counts.
   Claims about other products are factual, dated and about features, and live in
   the description at most, never in an indexed field.
 
-## What is in the files (2026-10-16)
+- **No price words in the App Store's name, subtitle, keywords, promotional text
+  or screenshots**: free, grátis, gratis, de graça. The description may say it.
+
+`en-GB` holds what is live in App Store Connect for that language, copied on
+2026-12-28. It is older than these rules (long dashes, two-word keywords, no
+release notes) and the test skips it for exactly those; rewriting it is open.
+
+## What is in the files (App Store 2026-12-28, Google Play 2026-10-16)
 
 ### App Store
 
 | Locale | Name | Subtitle | Keywords |
 |---|---|---|---|
-| pt-BR | `pqp: chat de voz e comunidade` (29) | `Tela com som e watch party` (26) | `servidor,compartilhar,assistir,juntos,amigos,grupo,chamada,jogos,live,twitch,código,aberto,grátis,dm` (100) |
-| en-US | `pqp: voice chat & community` (27) | `Screen share & watch parties` (28) | `server,friends,group,call,gaming,live,twitch,free,open,source,selfhosted,streamer,dm,together,talk` (98) |
-| es-MX | `pqp: chat de voz y comunidad` (28) | `Pantalla y watch party gratis` (29) | `servidor,compartir,ver,juntos,amigos,grupo,llamada,juegos,streamer,twitch,código,abierto,gamer,dm` (97) |
+| pt-BR | `pqp: chat de voz e comunidade` (29) | `Tela com som e watch party` (26) | `servidor,compartilhar,assistir,juntos,amigos,grupo,chamada,jogos,live,stream,código,aberto,galera` (97) |
+| en-US | `pqp: voice chat & community` (27) | `Screen share & watch parties` (28) | `server,friends,group,call,gaming,live,stream,crew,open,source,selfhosted,streamer,dm,together,talk` (98) |
+| en-GB | `pqp` (3) | `Voice rooms and group chat` (26) | `communities,server,friends,gaming,talk,calls,video,screen share,open source,dm,squad,hangout` (92) |
+| es-MX | `pqp: chat de voz y comunidad` (28) | `Pantalla, sonido y watch party` (30) | `servidor,compartir,ver,juntos,amigos,grupo,llamada,juegos,streamer,transmisión,código,abierto,dm` (96) |
 
-Promotional text (132 / 133 / 135 characters): "Assiste a tela compartilhada com
-som, entra no watch party da galera e chama o grupo pra voz. Código aberto, de
-graça e sem anúncio." and the en-US and es-MX equivalents in
+Promotional text: "Assiste a tela compartilhada com
+som, entra no watch party da galera e chama o grupo pra voz. Código aberto e
+sem anúncio." and the equivalents of the other languages in
 `promotional_text.txt`.
 
 The description's first paragraph is the conversion pitch (what the visitor

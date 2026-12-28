@@ -1,7 +1,19 @@
 import type { PublicJamSong, PublicJamSongDetail } from "@pqp/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { setJamSiteMarker } from "@/lib/jam-intent";
 import { fetchJam, fetchJamConfig, fetchJamList, JamApiError } from "./api";
+import { FEATURED_WINDOW, pickFeatured, type FeaturedOptions } from "./featured";
 import type { Instrument } from "./instruments";
+
+/**
+ * Who is looking, for the hero rule. The site knows a signed-in visitor only by the first word of their name
+ * (`session.ts`), which cannot tell two people apart, so it passes no viewer: a song is never dropped from a
+ * stranger's hero because somebody else shares a first name. (The rule's two-people minimum already keeps a song
+ * nobody has joined off the front page.)
+ */
+export function featuredOptions(): FeaturedOptions {
+  return {};
+}
 
 /**
  * Reads of the public API, as hooks. Each ends in one of a few plain states so
@@ -12,14 +24,37 @@ import type { Instrument } from "./instruments";
 
 export type ConfigState = "loading" | "on" | "off" | "error";
 
-export function useJamConfig(): { state: ConfigState; retry: () => void } {
+/**
+ * How long after an answer of "not yet" (or of an error) the site asks again while the tab is open: a little more
+ * than the answer's own 60-second cache (`GET /api/public/jams/config`, `max-age=60`), so the ask lands on a
+ * fresh copy and not on the one that said "off".
+ */
+export const CONFIG_RECHECK_MS = 65_000;
+
+/**
+ * Whether the site is open, as the API says. It asks on arrival, and while the answer is "off" or an error it asks
+ * AGAIN: when the tab comes back into view or gets focus, and every `CONFIG_RECHECK_MS` while it is visible. So a
+ * flag flipped on shows up in a tab that was left open, with no reload, and nobody is stuck on "A jam ainda não
+ * abriu". A re-check is silent (the page stays as it is until the answer changes) and never runs while the site
+ * is on: the home does not go to a holding page under somebody who is listening.
+ */
+export function useJamConfig(): { state: ConfigState; teaser: boolean; inbox: boolean; retry: () => void } {
   const [state, setState] = useState<ConfigState>("loading");
+  /** The Jam beta list is open (`jam_teaser`): while the site is closed, the page says "Falta a tua parte" instead of "ainda não abriu". */
+  const [teaser, setTeaser] = useState(false);
+  /** `jam_site_inbox`: the site draws the signed-in person's Jam state (`inbox.ts`). Only read while the site is on. */
+  const [inbox, setInbox] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     setState("loading");
     fetchJamConfig(controller.signal).then(
-      (config) => setState(config.enabled ? "on" : "off"),
+      (config) => {
+        setTeaser(config.teaser === true);
+        setInbox(config.enabled && config.inbox === true);
+        setJamSiteMarker(config.enabled && config.inbox === true);
+        setState(config.enabled ? "on" : "off");
+      },
       (error: unknown) => {
         if (!(error instanceof DOMException && error.name === "AbortError")) {
           setState("error");
@@ -28,7 +63,38 @@ export function useJamConfig(): { state: ConfigState; retry: () => void } {
     );
     return () => controller.abort();
   }, [attempt]);
-  return { state, retry: () => setAttempt((n) => n + 1) };
+
+  const waiting = state === "off" || state === "error";
+  useEffect(() => {
+    if (!waiting) return;
+    let controller: AbortController | null = null;
+    const check = () => {
+      if (document.visibilityState === "hidden") return;
+      controller?.abort();
+      const mine = new AbortController();
+      controller = mine;
+      fetchJamConfig(mine.signal, { fresh: true }).then(
+        (config) => {
+          setTeaser(config.teaser === true);
+          if (config.enabled) setState("on");
+          else setState((before) => (before === "error" ? "off" : before));
+        },
+        () => {
+          // Still no answer: the page keeps what it said, and the timer asks again.
+        },
+      );
+    };
+    const timer = window.setInterval(check, CONFIG_RECHECK_MS);
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+      controller?.abort();
+    };
+  }, [waiting]);
+  return { state, teaser, inbox, retry: () => setAttempt((n) => n + 1) };
 }
 
 export type JamTab = "top" | "needs" | "new" | "done";
@@ -143,20 +209,25 @@ export function useJamList(tab: JamTab, need: Instrument | null): ListState {
   return { songs, status, more, loadingMore, loadMore, retry: () => setAttempt((n) => n + 1) };
 }
 
-/** The hero's rule over a page in Em alta order: the first song with a part to show. */
-export function pickFeatured<T extends Pick<PublicJamSong, "parts">>(songs: readonly T[]): T | null {
-  return songs.find((candidate) => candidate.parts.length > 0) ?? null;
-}
+// How many of Em alta the hero reads: the same number the app's doors read (`lib/jam-featured.ts`).
+export { FEATURED_WINDOW };
 
-/** The featured song: the most liked one that has a part to show. */
-export function useFeatured(): { song: PublicJamSong | null; status: "loading" | "ready" | "error" } {
+/** The featured song: the first original of the top few that has a part to show, else the first with a part. */
+export function useFeatured(): {
+  song: PublicJamSong | null;
+  /** The page the featured song was picked from, in Em alta order. */
+  songs: readonly PublicJamSong[];
+  status: "loading" | "ready" | "error";
+} {
   const [song, setSong] = useState<PublicJamSong | null>(null);
+  const [songs, setSongs] = useState<readonly PublicJamSong[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   useEffect(() => {
     const controller = new AbortController();
-    fetchJamList({ sort: "top", limit: 6 }, controller.signal).then(
+    fetchJamList({ sort: "top", limit: FEATURED_WINDOW }, controller.signal).then(
       (result) => {
-        setSong(pickFeatured(result.songs));
+        setSong(pickFeatured(result.songs, featuredOptions()));
+        setSongs(result.songs);
         setStatus("ready");
       },
       (error: unknown) => {
@@ -165,7 +236,7 @@ export function useFeatured(): { song: PublicJamSong | null; status: "loading" |
     );
     return () => controller.abort();
   }, []);
-  return { song, status };
+  return { song, songs, status };
 }
 
 export type SongState =

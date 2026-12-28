@@ -6,7 +6,7 @@ struct ServerBotTags: View {
     var body: some View {
         HStack(spacing: 4) {
             Text("Bot")
-                .font(.system(size: 9, weight: .bold))
+                .font(Typography.text(9, .bold))
                 .textCase(.uppercase)
                 .tracking(0.6)
                 .foregroundStyle(Palette.signal)
@@ -15,7 +15,7 @@ struct ServerBotTags: View {
                 .background(Capsule().fill(Palette.signal.opacity(0.16)))
                 .accessibilityIdentifier("bot.tag")
             Text("Beta")
-                .font(.system(size: 9, weight: .semibold))
+                .font(Typography.text(9, .semibold))
                 .textCase(.uppercase)
                 .tracking(0.6)
                 .foregroundStyle(Palette.paperMuted)

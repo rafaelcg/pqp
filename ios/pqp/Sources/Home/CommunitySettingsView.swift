@@ -384,7 +384,7 @@ struct PublicCommunityBadge: View {
                 .font(.system(size: compact ? 10 : 11, weight: .semibold))
             if !compact {
                 Text("Public")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(Typography.text(11, .semibold))
             }
         }
         .foregroundStyle(Palette.warning)

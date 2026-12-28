@@ -691,6 +691,8 @@ export async function createReport(
   // deleted, and commit the report with the lock still held: once it lands,
   // the open report is what the sweep's hold rule sees.
   const storyLock = subject.reportedStoryId ? await getPool().connect() : null;
+  let reportId: string;
+  let failure: { error: unknown } | null = null;
   try {
     if (storyLock) {
       await storyLock.query("BEGIN");
@@ -719,15 +721,28 @@ export async function createReport(
     if (storyLock) {
       await storyLock.query("COMMIT");
     }
-    const report = await getReport(inserted.rows[0]!.id);
+    reportId = inserted.rows[0]!.id;
+  } catch (error) {
+    if (storyLock) {
+      await storyLock.query("ROLLBACK").catch(() => undefined);
+    }
+    failure = { error };
+    reportId = "";
+  } finally {
+    storyLock?.release();
+  }
+
+  // After the release: both reads take their own pooled connections.
+  try {
+    if (failure) {
+      throw failure.error;
+    }
+    const report = await getReport(reportId);
     if (!report) {
       throw new Error("Report vanished after being filed");
     }
     return { report, duplicate: false };
   } catch (error) {
-    if (storyLock) {
-      await storyLock.query("ROLLBACK").catch(() => undefined);
-    }
     if (
       error &&
       typeof error === "object" &&
@@ -740,8 +755,6 @@ export async function createReport(
       }
     }
     throw error;
-  } finally {
-    storyLock?.release();
   }
 }
 

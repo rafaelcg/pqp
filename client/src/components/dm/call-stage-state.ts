@@ -46,8 +46,9 @@ export function sharePeerIdsIncludingLocal(
 }
 
 /**
- * The expanded stage is for watching something, or for an outgoing ring.
- * Voice-only occupancy stays a slim bar. Collapsing is a user choice
+ * The expanded stage is for watching something, for an outgoing ring, or,
+ * under the redesign, for the room itself (`showsRoomView`). Otherwise
+ * voice-only occupancy stays a slim bar. Collapsing is a user choice
  * remembered for the session.
  *
  * `hasVideo` is live cameras and shares only (`hasWatchableVideo`). Do not
@@ -57,8 +58,33 @@ export function shouldShowExpandedStage(
   hasVideo: boolean,
   userCollapsed: boolean,
   ringing = false,
+  roomView = false,
 ): boolean {
-  return (hasVideo || ringing) && !userCollapsed;
+  return (hasVideo || ringing || roomView) && !userCollapsed;
+}
+
+/**
+ * THE ROOM IS THE PICTURE, under the redesign. Joining a server voice channel
+ * opens the stage with a card per person even when nobody publishes, the way
+ * every other voice app draws a call: the old slim bar over the transcript
+ * read as "the call has no screen" to people who came from Discord.
+ *
+ * Only where there is room and nothing else owns the stage. Not a DM or group
+ * call (later), not a watch party's room, which has its own chrome, not under
+ * a phone's width, where the slim bar is the call.
+ *
+ * The music clip on the stage is a picture like a share: the room keeps its
+ * cards and its dock around it (`planRoomStage` counts the clip as a screen).
+ * Only where there is no room view does the clip take the whole picture pane
+ * (`isMusicPictureOnlyStage`).
+ */
+export function showsRoomView(input: {
+  redesign: boolean;
+  serverCall: boolean;
+  watchParty: boolean;
+  wide: boolean;
+}): boolean {
+  return input.redesign && input.serverCall && !input.watchParty && input.wide;
 }
 
 /**
@@ -146,16 +172,31 @@ export const STAGE_TALL_RESERVE_PX = 230;
 const STAGE_HEIGHT_TALL_LESS_MUSIC =
   "h-[max(calc(max(68svh,280px)_-_var(--chat-music-h,0px)),calc(max(68svh,280px)_/_2))]";
 
+/**
+ * A shared screen on an upright phone, under the redesign. The screen is wide
+ * and the phone is not, so the tall rule was half black bars over a sliver of
+ * chat; this fits the picture with its controls and gives the rest back.
+ */
+const STAGE_HEIGHT_PHONE_SHARE =
+  "redesign:portrait:max-md:h-[40svh] redesign:portrait:max-md:min-h-[240px]";
+
 export function stageHeightClass(input: {
   anyVideo: boolean;
   musicPictureOnly: boolean;
   /** The chat's music bar is under a sideways picture. */
   musicGivesWay?: boolean;
+  /** A shared screen is what the stage is showing. */
+  screenShare?: boolean;
 }): string {
   if (!input.anyVideo || input.musicPictureOnly) {
     return STAGE_HEIGHT_SHORT;
   }
-  return input.musicGivesWay ? STAGE_HEIGHT_TALL_LESS_MUSIC : STAGE_HEIGHT_TALL;
+  if (input.musicGivesWay) {
+    return STAGE_HEIGHT_TALL_LESS_MUSIC;
+  }
+  return input.screenShare
+    ? `${STAGE_HEIGHT_TALL} ${STAGE_HEIGHT_PHONE_SHARE}`
+    : STAGE_HEIGHT_TALL;
 }
 
 /** Prefix so a camera solo does not collide with that peer's screen share. */

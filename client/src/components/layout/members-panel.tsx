@@ -19,7 +19,7 @@ import {
   UserPen,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   TIMEOUT_PRESET_MINUTES,
   TIMEOUT_REASON_MAX_LENGTH,
@@ -277,7 +277,7 @@ function MemberRow({
             />
             <StatusDot
               status={member.status ?? "offline"}
-              className="absolute -bottom-0.5 -right-0.5"
+              className="absolute -bottom-0.5 -right-0.5 redesign:bottom-0 redesign:right-0"
               ringClassName="rounded-full bg-ink-2 ring-2 ring-ink-2"
             />
           </span>
@@ -288,7 +288,7 @@ function MemberRow({
                   "truncate text-sm font-medium",
                   !nameColor && "text-paper",
                 )}
-                style={nameColor ? { color: nameColor } : undefined}
+                style={nameColor ? ({ color: nameColor, "--role-color": nameColor } as CSSProperties) : undefined}
               >
                 {shown}
               </span>
@@ -302,7 +302,7 @@ function MemberRow({
             </span>
             {appLine && (
               <span
-                className="block truncate text-[11px] text-paper-muted"
+                className="block truncate text-[11px] text-paper-muted redesign:text-xs redesign:text-[color:var(--app-run-text)]"
                 title={appLine}
                 data-member-app-presence={member.id}
               >

@@ -58,6 +58,7 @@ import gg.pqp.app.ui.components.Avatar
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -217,7 +218,7 @@ fun BauPostCardView(
                         .align(Alignment.Center)
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(colors.primary)
+                        .background(lookTokens.accentFill)
                         .testTag("bau.card.play")
                         .semantics { contentDescription = "" },
                     contentAlignment = Alignment.Center,
@@ -225,7 +226,7 @@ fun BauPostCardView(
                     Icon(
                         imageVector = PqpIcons.Play,
                         contentDescription = stringResource(R.string.bau_card_video),
-                        tint = colors.onPrimary,
+                        tint = lookTokens.onAccentFill,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -308,7 +309,7 @@ fun BauPostCardView(
                     .fillMaxWidth()
                     .height(40.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(colors.primary),
+                    .background(lookTokens.accentFill),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -316,13 +317,13 @@ fun BauPostCardView(
                     text = stringResource(R.string.bau_card_cta),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = colors.onPrimary,
+                    color = lookTokens.onAccentFill,
                 )
                 Spacer(Modifier.size(Spacing.xs))
                 Icon(
                     imageVector = PqpIcons.Forward,
                     contentDescription = null,
-                    tint = colors.onPrimary,
+                    tint = lookTokens.onAccentFill,
                     modifier = Modifier.size(Sizes.iconInline),
                 )
             }

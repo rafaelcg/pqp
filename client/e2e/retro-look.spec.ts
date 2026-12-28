@@ -344,7 +344,7 @@ test("a friend signing in gets the corner card, and the tile sits in Aparência"
   await page.screenshot({ path: join(shots, "retro-settings.png") });
 
   // Picking another look turns it off.
-  await page.getByRole("radio", { name: /Clássico/ }).click();
+  await page.getByRole("radio", { name: /pqp \(clássico\)/ }).click();
   await expect(page.locator("html")).not.toHaveAttribute("data-appearance", "retro");
   await context.close();
 });

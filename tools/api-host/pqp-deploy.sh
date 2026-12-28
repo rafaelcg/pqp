@@ -295,6 +295,14 @@ else
   export COMPOSE_PROFILES="replicas"
   API_SERVICES=(api-a api-b)
 fi
+# The Rust server runs only on a box whose .env names an image for it; see
+# deploy_rust below. In the profile list from here on so that every compose
+# command knows the service (`ps`, `--remove-orphans`). None of them starts it:
+# they all name what they touch.
+RUST_IMAGE_TAG="$(grep -m1 '^RUST_IMAGE_TAG=' "$DEST/.env" 2>/dev/null | cut -d'=' -f2- | tr -d "\"'[:space:]" || true)"
+if [[ -n "$RUST_IMAGE_TAG" ]]; then
+  export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}rust"
+fi
 REPLICA_COUNT=${#API_SERVICES[@]}
 # Printed for the workflow's own "Deploy over SSH" step, which greps this
 # line out of our stdout and threads it through as a step output so the
@@ -449,10 +457,38 @@ if ! wait_healthy worker; then
   exit 1
 fi
 
+# The Rust server, only on a box whose .env names an image for it
+# (docs/plans/RUST_STEP_1_RUNBOOK.md). It never decides whether a deploy
+# succeeds: every request it would have answered is answered by the Node
+# replicas confirmed above, so a Rust image that does not come up is a warning
+# here and an alert in Grafana, and nobody using the app can tell.
+#
+# >>> rust (test-pqp-deploy.sh extracts this block, keep the markers)
+deploy_rust() {
+  local served
+  if [[ -z "$RUST_IMAGE_TAG" ]]; then
+    return 0
+  fi
+  if ! docker compose pull api-rust ||
+    ! docker compose up -d --no-deps api-rust ||
+    ! wait_healthy api-rust; then
+    echo "warning: api-rust did not come up on ${RUST_IMAGE_TAG}; Node keeps answering its routes" >&2
+    return 0
+  fi
+  served="$(curl -fsS --max-time 5 http://127.0.0.1:3013/health 2>/dev/null || true)"
+  if [[ "$served" != *"\"version\":\"${RUST_IMAGE_TAG}\""* ]]; then
+    echo "warning: api-rust is healthy but does not report version ${RUST_IMAGE_TAG}" >&2
+    return 0
+  fi
+  echo "api-rust=${RUST_IMAGE_TAG}"
+}
+# <<< rust
+deploy_rust
+
 # Bring Caddy up if this is the very first run on this box (no container
-# yet), then reload it unconditionally so a Caddyfile that was copied but
-# never applied doesn't sit inert -- `caddy reload` validates first and
-# only swaps in the new config if that passes. Caddy's own active health
+# yet), then ask it to reload so a Caddyfile that was copied but never
+# applied doesn't sit inert -- `caddy reload` validates first and only swaps
+# in the new config if that passes. Caddy's own active health
 # checking (Caddyfile's `upstreams` snippet) is what actually decides
 # whether api-a/api-b are usable at request time; this reload only ever
 # needs to happen once the replica(s) we just brought up are confirmed
@@ -461,6 +497,16 @@ fi
 # The reload is the NORMAL path and stays graceful: the Caddyfile's
 # `stream_close_delay` is what lets `/ws` sockets drain across it instead
 # of being cut, and nothing below touches that.
+#
+# NOT forced unless the certificate changed. A reload that does swap config
+# closes every open `/ws` once `stream_close_delay` runs out, whatever the
+# config says, and `--force` swaps even an identical one: until 2026-12-25
+# every deploy dropped every socket on BOTH replicas a second time, all in
+# the same few milliseconds, 30s after the paced drains had finished
+# (measured: 07:09:02Z reload, 07:09:32Z every socket closed 1001). Without
+# `--force` Caddy compares the adapted config with the one it is running and
+# leaves the sockets alone when they are equal. The one thing that comparison
+# cannot see is a new certificate at the same path, hence the hash.
 #
 # SAFETY NET, not the plan (the directory mount in compose.yaml is the
 # plan): what Caddy is actually running from must be the file this run just
@@ -536,10 +582,34 @@ verify_caddyfile_in_sync() {
   echo "caddy still runs a Caddyfile that differs from $CADDY_DIR/Caddyfile after a recreate (host $(caddy_host_sum), container '$(caddy_container_sum)'); the config on disk is NOT what is live" >&2
   return 1
 }
+# Hash of the certificate Caddy last loaded. The public .pem only: a rotation
+# always replaces it, and nothing derived from the key belongs in a file.
+# "none" is Mode B (no certificate on disk).
+caddy_cert_sum() {
+  local sum
+  sum="$({ sha256sum "$CADDY_DIR/certs/origin.pem" 2>/dev/null || true; } | { grep -Eo '^[0-9a-f]{64}' || true; })"
+  echo "${sum:-none}"
+}
+# Unknown (first run with this file, or it was removed) counts as changed.
+reload_caddy() {
+  local stamp="$CADDY_DIR/.loaded-cert.sha256" now
+  now="$(caddy_cert_sum)"
+  if [[ "$(cat "$stamp" 2>/dev/null || true)" == "$now" ]]; then
+    docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile || return 1
+    echo "caddy-reload=if-changed (open sockets are kept when the config is the same)"
+    return 0
+  fi
+  docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --force || return 1
+  echo "$now" >"$stamp"
+  echo "caddy-reload=forced (new or unrecorded certificate; open sockets reconnect)"
+}
 # <<< caddy-integrity
 
 docker compose up -d caddy
-docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --force
+if ! reload_caddy; then
+  echo "caddy refused the config; it keeps running the previous one" >&2
+  exit 1
+fi
 if ! verify_caddyfile_in_sync; then
   exit 1
 fi

@@ -41,7 +41,9 @@ import androidx.compose.ui.unit.dp
 import gg.pqp.app.R
 import gg.pqp.app.activities.ActivityApp
 import gg.pqp.app.activities.ActivityConsents
+import gg.pqp.app.ui.components.pqpButtonColors
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 
 /** What the sheet is for: the first time a person joins, watches or starts an activity. */
 enum class ConsentMode { Join, Watch, Start }
@@ -189,12 +191,13 @@ fun ActivityConsentSheet(
                     onClick = { onConfirm(identity) },
                     enabled = !working,
                     modifier = Modifier.testTag("activities.consent.yes"),
+                    colors = pqpButtonColors(),
                 ) {
                     if (working) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
-                            color = colors.onPrimary,
+                            color = lookTokens.onAccentFill,
                         )
                         Spacer(Modifier.width(Spacing.sm))
                     }

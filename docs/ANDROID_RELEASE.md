@@ -625,6 +625,161 @@ automatically**. Paste it by hand into either:
   from the internal track is being promoted to production, since Play asks
   for one string per locale there regardless of what the upload carried.
 
+### 0.4.43 (`versionCode` 50)
+
+Since 0.4.42 (`versionCode` 49): #1860. "Missed call" is translated where it is
+shown. The rest of #1860 (person colours, contrast, very large text) only shows
+in the new pqp look, which stays hidden until the `pqp_look` flag is on, so it is
+left out of the text below.
+
+**pt-BR**:
+
+```
+"Chamada perdida" agora aparece no teu idioma, e a gente deu uma arrumada por
+baixo do capô.
+```
+
+**en-US**:
+
+```
+"Missed call" now shows in your language, plus some tidying under the hood.
+```
+
+### 0.4.42 (`versionCode` 49)
+
+Since 0.4.41 (`versionCode` 48): sharing your screen works again in the voice
+channels of larger servers, where the app refused it (#1855). The build also
+carries the new pqp look (#1849, #1854), which stays hidden until the `pqp_look`
+flag is on, so it is left out of the text below.
+
+**pt-BR**:
+
+```
+Compartilhar a tela voltou a funcionar nos canais de voz dos servidores
+maiores. Antes o app recusava, mesmo pra quem tinha permissão.
+```
+
+**en-US**:
+
+```
+Sharing your screen works again in the voice channels of larger servers. The
+app used to refuse it, even for people who were allowed to share.
+```
+
+### 0.4.41 (`versionCode` 48)
+
+Since 0.4.40 (`versionCode` 47): in Jam you can drag anywhere on a song to jump
+to that point, in the studio, in the review and in the open song. You can also
+silence any track, or listen to just one, while you record or review, which
+only changes what you hear.
+
+**pt-BR**:
+
+```
+No Jam, dá pra arrastar em qualquer ponto da música pra pular direto pra ali,
+no estúdio, na revisão e na música aberta. Tu também pode silenciar qualquer
+faixa ou ouvir só uma enquanto grava ou revisa. Isso só muda o que tu ouve.
+```
+
+**en-US**:
+
+```
+In Jam you can drag anywhere on a song to jump straight to that point, in the
+studio, in the review and in the open song. You can also silence any track, or
+listen to just one, while you record or review. That only changes what you hear.
+```
+
+### 0.4.40 (`versionCode` 47)
+
+Since 0.4.39 (`versionCode` 46): in Jam you hear when someone sends a part to a
+song you started, and you can listen, accept or refuse it right there. You also
+get a notice when your part gets in, tapping a notice opens the song, you can
+share a song with a ready-made message, and you can search songs on the Jam
+wall.
+
+**pt-BR**:
+
+```
+No Jam, agora tu fica sabendo quando alguém manda uma parte pra uma música que
+tu começou. Dá pra ouvir, aceitar ou recusar ali mesmo. Tu também é avisado
+quando a tua parte entra, e tocar no aviso abre a música. Dá pra compartilhar
+uma música com uma mensagem pronta e buscar músicas no mural do Jam.
+```
+
+**en-US**:
+
+```
+In Jam you now hear when someone sends a part to a song you started. You can
+listen, accept or refuse it right there. You also get a notice when your part
+gets in, and tapping a notice opens the song. You can share a song with a
+ready-made message, and search songs on the Jam wall.
+```
+
+### 0.4.37 (`versionCode` 44)
+
+Since 0.4.36 (`versionCode` 43): a call uses a connected wired, USB or
+Bluetooth headset instead of forcing the loudspeaker, and the call bar's audio
+button shows where the sound really is (#1703).
+
+**pt-BR**:
+
+```
+Se tu conectar um fone (com fio, USB ou Bluetooth), a chamada passa a usar ele
+em vez de forçar o viva-voz. O botão de áudio da barra da chamada mostra por
+onde o som está saindo de verdade.
+```
+
+**en-US**:
+
+```
+When a wired, USB or Bluetooth headset is connected, calls now use it instead
+of forcing the loudspeaker. The audio button in the call bar shows where the
+sound is really going.
+```
+
+### 0.4.39 (`versionCode` 46)
+
+Since 0.4.38 (`versionCode` 45): in Jam you can edit a song's name, artist and
+cover, and adjust your own take (cut the ends, line it up in time, change its
+volume).
+
+**pt-BR**:
+
+```
+No Jam, agora dá pra editar o nome, o artista e a capa de uma música, e ajustar
+a sua gravação: cortar as pontas, alinhar no tempo e mudar o volume.
+```
+
+**en-US**:
+
+```
+In Jam you can now edit a song's name, artist and cover, and adjust your own
+take: cut the ends, line it up in time, and change its volume.
+```
+
+### 0.4.38 (`versionCode` 45)
+
+Since 0.4.37 (`versionCode` 44): the Portuguese copy says "tu" everywhere (a
+handful of strings still said "você", #1721), and names and song titles in Jam
+no longer scramble the app's own sentences when they mix scripts such as Arabic
+or Hebrew with Latin text (#1716).
+
+**pt-BR**:
+
+```
+O texto em português fala de "tu" em todo canto, sem sobrar "você". No Jam, nomes
+e títulos de música em outro alfabeto (árabe, hebraico) não bagunçam mais as
+frases do app.
+```
+
+**en-US**:
+
+```
+Portuguese copy now consistently addresses you as "tu". In Jam, names and song
+titles in other scripts (Arabic, Hebrew) no longer scramble the app's own
+sentences.
+```
+
 ### 0.4.2 (`versionCode` 9)
 
 Watch party no celular: tela do filme com a câmera de quem apresenta, dá pra apresentar direto do celular, e a lista de canais mostra só a watch party ao vivo ou o botão pra criar uma.

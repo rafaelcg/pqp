@@ -41,12 +41,15 @@ export function LookMiniature({
     customAccent && (light ? "light" : "dark") === mode
       ? "var(--color-accent)"
       : lookAccent(look, mode);
+  const ownLight = light && look === "pqp";
   const style = (
     light
       ? ({
-          "--preview-rail": toward("rail", 18),
-          "--preview-list": toward("list", 12),
-          "--preview-surface": toward("surface", 5),
+          "--preview-rail": ownLight ? swatch("light-rail") : toward("rail", 18),
+          "--preview-list": ownLight ? swatch("light-list") : toward("list", 12),
+          "--preview-surface": ownLight
+            ? swatch("light-surface")
+            : toward("surface", 5),
           "--preview-accent": accent,
           "--swatch-ink": "var(--swatch-signal-rail)",
         } as CSSProperties)

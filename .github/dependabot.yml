@@ -7,7 +7,8 @@
 # the same window as `minimumReleaseAge` in pnpm-workspace.yaml, so a
 # compromised release that is yanked within days is never proposed. Minor and
 # patch bumps are grouped into one PR per ecosystem per week; a major bump
-# stays its own PR so it gets read.
+# stays its own PR so it gets read (in the workspace, one PR per dependency
+# across all its directories, see `group-by` below).
 version: 2
 
 updates:
@@ -15,7 +16,6 @@ updates:
   # `npm` ecosystem and needs each workspace package listed.
   - package-ecosystem: npm
     directories:
-      - "/"
       - "/server"
       - "/client"
       - "/electron"
@@ -33,14 +33,23 @@ updates:
       default-days: 3
     ignore:
       # Moves only together with @livekit/rtc-node, never alone. The load
-      # harness (tools/watch-party-load) pins rtc-node 0.13.34, whose own
-      # dependency is the exact 0.12.73, and passes this package's enums to
+      # harness (tools/watch-party-load) pins rtc-node 1.2.2, whose own
+      # dependency is the exact 0.13.2, and passes this package's enums to
       # it. A bump of this one copy puts two protobuf generations side by
       # side and CI only typechecks the harness, it never joins a room. It
-      # came back in the weekly group twice (#1526, #1626). Remove
-      # this when rtc-node is bumped by hand (it is a major now) and take
-      # both in one PR.
+      # came back in the weekly group twice (#1526, #1626), and the rtc-node
+      # 1.x bump (#1655) did the same from the other side: it moved rtc-node
+      # and left this copy on 0.12.73. Both were taken by hand in one PR.
+      # Keep this ignore: when a rtc-node bump changes its exact pin (see
+      # `npm view @livekit/rtc-node@<version> dependencies`), move both
+      # versions in tools/watch-party-load/package.json together.
       - dependency-name: "@livekit/rtc-ffi-bindings"
+      # The other half of that pair. rtc-node 1.2.3 pins rtc-ffi-bindings 0.15.0
+      # exactly, so taking it from here while the ignore above holds the
+      # bindings at 0.13.2 is the split described above (#1745). Taken by hand,
+      # both versions in one PR. Only 1.2.3 and later are skipped.
+      - dependency-name: "@livekit/rtc-node"
+        versions: [">=1.2.3"]
       # 1.65.x fails two e2e lanes on Chrome 158: the sandboxed Locadora frame
       # logs "Permissions policy violation: focus-without-user-activation",
       # which apps/locadora/e2e/locadora.spec.mts asserts never happens, and the
@@ -49,6 +58,57 @@ updates:
       # once the Locadora frame or that spec is fixed and 1.65 can be taken by hand.
       - dependency-name: "@playwright/test"
         versions: ["1.65.x"]
+      # The types follow the Node the code RUNS on, not the newest release. The
+      # API image and every CI job run Node 24 and the packages are on 22, so
+      # 25 and later describe APIs the runtime does not have. Moving to 24 is a
+      # by-hand change with the runtime; 23 to 24 still flow.
+      - dependency-name: "@types/node"
+        versions: [">=25.0.0"]
+    groups:
+      npm-minor-patch:
+        update-types:
+          - minor
+          - patch
+      # Everything else that is left (majors). Without this each directory got
+      # its own PR for the same bump, and those PRs changed one package.json and
+      # not pnpm-lock.yaml, so CI died at `pnpm install --frozen-lockfile`
+      # (vitest 5 in eight directories, @types/node in six: 1687 to 1702). With
+      # `group-by` it is one PR per dependency that moves it everywhere with the
+      # lockfile. Order matters: a dependency lands in the first group that
+      # matches, so minor and patch stay in the weekly group above.
+      npm-major-by-dependency:
+        group-by: dependency-name
+
+  # The workspace root, on its own because of one ignore that must not reach
+  # the packages. The root `typescript` exists for typescript-eslint, which
+  # declares `typescript >=4.8.4 <6.1.0` and needs the compiler's JS API; TypeScript
+  # 7 is a native binary whose `typescript` module has no such API. Every
+  # package type-checks and builds with 7 (their own `typescript`), so only the
+  # root is held on 6.x. Revisit when typescript-eslint ships a release whose
+  # peer range admits `@typescript/native` / 7.1 (its typescript-estree 8.73
+  # already lists that peer), then remove the ignore and move the root to 7.
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      # Dependabot reads the whole pnpm workspace from this entry too, so it
+      # proposes the packages' dependencies from here as well (#1741 moved
+      # Playwright to 1.65.1 and the load harness's rtc-node and bindings),
+      # and the ignores of the workspace entry above do not apply to it. The
+      # same pins, with the reasons given there.
+      - dependency-name: "@livekit/rtc-ffi-bindings"
+      - dependency-name: "@livekit/rtc-node"
+        versions: [">=1.2.3"]
+      - dependency-name: "@playwright/test"
+        versions: ["1.65.x"]
+      - dependency-name: "@types/node"
+        versions: [">=25.0.0"]
     groups:
       npm-minor-patch:
         update-types:
@@ -126,6 +186,14 @@ updates:
     open-pull-requests-limit: 5
     cooldown:
       default-days: 3
+    ignore:
+      # Compose BOM 2026.11.01 (Compose UI 1.13.0) requires compiling against
+      # Android 37.1 and the app is on compileSdk 37, so :app:checkDebugAarMetadata
+      # fails (#1740). Moving compileSdk is a by-hand change, together with the
+      # platform install in android.yml and android-release.yml. Remove this
+      # once that has landed.
+      - dependency-name: "androidx.compose:compose-bom"
+        versions: [">=2026.11"]
     groups:
       android:
         patterns:

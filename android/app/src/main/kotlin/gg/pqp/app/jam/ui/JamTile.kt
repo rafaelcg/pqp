@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -57,7 +58,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import gg.pqp.app.R
+import gg.pqp.app.jam.JamBidi
 import gg.pqp.app.jam.JamInstrument
+import gg.pqp.app.jam.JamNaming
 import gg.pqp.app.jam.JamNeed
 import gg.pqp.app.jam.JamPreview
 import gg.pqp.app.jam.JamSongSummary
@@ -67,6 +70,7 @@ import gg.pqp.app.jam.JamWho
 import gg.pqp.app.onboarding.ui.rememberReduceMotion
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlinx.coroutines.launch
 
 /** What a tile needs to take part in the tile-to-song shared element transition; null where there is none. */
@@ -116,6 +120,8 @@ fun JamTile(
     shared: JamSharedScope?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Parts from outside waiting for THIS account's answer on this song (the starter's inbox); 0 draws nothing. */
+    waiting: Int = 0,
 ) {
     val reduce = rememberReduceMotion()
     val colors = MaterialTheme.colorScheme
@@ -162,11 +168,15 @@ fun JamTile(
 
     val who = JamWho.line(song, JamTileInfo.contributorNames(song, preview))
     val subtitle = listOfNotNull(
-        song.artist?.takeIf { it.isNotBlank() } ?: stringResource(R.string.jam_original).takeIf { !empty },
+        // the artist and the people share a line with the app's own dot: each is an isolate (JamBidi)
+        JamNaming.drawn(song.artist, stringResource(R.string.jam_original).takeIf { !empty }),
         who.takeIf { it.isNotEmpty() },
     ).joinToString(" · ")
     val needText = need.text()
-    val description = stringResource(R.string.jam_tile_description, song.title, subtitle.ifEmpty { who }, needText)
+    // TalkBack reads in logical order: only the explicit bidi controls dropped, no isolate characters
+    val baseDescription = stringResource(R.string.jam_tile_description, JamBidi.clean(song.title), JamBidi.clean(subtitle.ifEmpty { who }), needText)
+    val waitingBanner = if (waiting > 0) pluralStringResource(R.plurals.jam_requests_banner, waiting, waiting) else null
+    val description = if (waitingBanner != null) "$baseDescription, $waitingBanner" else baseDescription
 
     Box(
         modifier = modifier
@@ -254,19 +264,41 @@ fun JamTile(
             }
         }
 
-        if (fresh) {
-            Text(
-                text = stringResource(R.string.jam_tile_new),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = colors.onPrimary,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(colors.primary)
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-            )
+        if (fresh || waiting > 0) {
+            // Top right: what is waiting on THIS person comes first, a new arrival's mark under it. Opaque palette
+            // shapes (the accent), never a translucent wash over the picture.
+            Column(
+                Modifier.align(Alignment.TopEnd).padding(10.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (waiting > 0) {
+                    Text(
+                        text = pluralStringResource(R.plurals.jam_requests_count, waiting, waiting),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = lookTokens.onAccentFill,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(lookTokens.accentFill)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                            .testTag("jam.tile.waiting.${song.id}"),
+                    )
+                }
+                if (fresh) {
+                    Text(
+                        text = stringResource(R.string.jam_tile_new),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = lookTokens.onAccentFill,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(lookTokens.accentFill)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
         }
 
         Column(
@@ -274,7 +306,7 @@ fun JamTile(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                text = song.title,
+                text = JamBidi.clean(song.title),
                 style = if (size == JamTileSize.Hero) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.ExtraBold,
                 color = onGround,

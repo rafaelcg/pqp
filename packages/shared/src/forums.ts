@@ -701,7 +701,14 @@ export const listForumPostsQuerySchema = z.object({
   q: z
     .string()
     .transform((value) => value.trim())
-    .pipe(z.string().min(1).max(FORUM_SEARCH_MAX))
+    .pipe(
+      z
+        .string()
+        .min(1)
+        .max(FORUM_SEARCH_MAX)
+        // A NUL reaches Postgres as "invalid byte sequence" and answered 500.
+        .refine((value) => !FORUM_CONTROL_CHARS.test(value), "Invalid characters"),
+    )
     .optional(),
   cursor: z.string().min(1).max(200).optional(),
   limit: z.coerce.number().int().min(1).max(FORUM_PAGE_MAX).optional(),

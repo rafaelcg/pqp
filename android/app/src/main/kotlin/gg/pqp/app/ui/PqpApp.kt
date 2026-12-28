@@ -7,6 +7,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -30,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,8 +47,11 @@ import gg.pqp.app.bau.CommunityHomeConfigs
 import gg.pqp.app.bau.ui.BauScreen
 import gg.pqp.app.ui.chat.BauPostTarget
 import gg.pqp.app.bau.BauPostRef
+import gg.pqp.app.core.Backend
 import gg.pqp.app.forward.ForwardOpen
 import gg.pqp.app.forward.ForwardSent
+import gg.pqp.app.jam.jamSongPlace
+import gg.pqp.app.jam.ui.drawn
 import gg.pqp.app.forward.ui.ForwardHost
 import gg.pqp.app.forward.ui.LocalOpenForward
 import gg.pqp.app.forward.ui.rememberOpenForward
@@ -89,8 +94,11 @@ import gg.pqp.app.ui.screens.ChatScreen
 import gg.pqp.app.ui.components.FailedScreen
 import gg.pqp.app.ui.screens.SignInScreen
 import gg.pqp.app.ui.screens.YouScreen
+import gg.pqp.app.ui.theme.AppLook
+import gg.pqp.app.ui.theme.LookFrame
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
+import gg.pqp.app.ui.theme.lookTokens
 import gg.pqp.app.voice.CallController
 import gg.pqp.app.voice.VoiceController
 import gg.pqp.app.voice.voiceRefusalStringRes
@@ -488,6 +496,32 @@ private fun SignedInNav(
         watchPartyHost.dismissError()
     }
 
+    // A public jam song the phone has no screen for (a standalone public jam, a channel of a server this account is not in)
+    // opens on the web, in a Custom Tab: a signed-in browser reads `/app/jam/<id>`, which is what the web's own push opens.
+    val openWeb: (String) -> Unit = remember(context) {
+        { url: String ->
+            try {
+                androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build()
+                    .launchUrl(context, android.net.Uri.parse(url))
+            } catch (_: android.content.ActivityNotFoundException) {
+                // No browser on the phone: there is nowhere else to send it.
+            }
+        }
+    }
+
+    // The take notices: a card above the screen for a part that waits for this person's answer (or "tua parte entrou"),
+    // in the flow so it never covers a control, and held back while a song or the studio is open.
+    val jamNotices = remember(session) { gg.pqp.app.jam.JamNoticeStore.of(session) }
+    // Coming back to the app asks for what was never answered (the flag) and reads the waiting lists again.
+    androidx.lifecycle.compose.LifecycleStartEffect(jamNotices) {
+        jamNotices.onForeground()
+        onStopOrDispose { }
+    }
+    val jamNoticeState by jamNotices.state.collectAsStateWithLifecycle()
+    val jamNoticeHolds by jamNotices.holds.collectAsStateWithLifecycle()
+    val jamNoticeShowing = jamNoticeState.drawn(jamNoticeHolds).let { it.toast || it.card != null }
+    val noticeScope = androidx.compose.runtime.rememberCoroutineScope()
+
     // A tapped notification, routed only once the app is signed in and has a
     // NavController. Anything tapped earlier waited on the controller.
     //
@@ -502,7 +536,7 @@ private fun SignedInNav(
     LaunchedEffect(Unit) {
         push.pendingTarget.filterNotNull().collect { target ->
             push.consumeTarget()
-            navigateToPush(nav, session, target)
+            navigateToPush(nav, session, target, context, notify = { forwardNotice = it }, openWeb = openWeb)
         }
     }
 
@@ -586,6 +620,11 @@ private fun SignedInNav(
         )
     }
 
+    // With no call bar above it, the ringing card is the first thing on the
+    // screen and stands under the clock. The new look only: today's draws it
+    // behind the status bar, and stays as it is.
+    val ringHoldsStatusBar = lookTokens.look == AppLook.Pqp && callState.isRinging && !voiceState.isActive
+
     val onSettingsScreen = nav.currentBackStackEntryAsState().value
         ?.destination?.hasRoute<YouRoute>() == true
 
@@ -596,39 +635,55 @@ private fun SignedInNav(
         // showing, and the content below then stops adding that inset a second
         // time. The connection banner sits under it and carries the inset only
         // when the call bar is not there to.
-        CallBar(
-            voiceState,
-            voice,
-            Modifier.statusBarsPadding(),
-            call = callState.outgoing,
-            // The same screen the profile button opens, pushed on top of
-            // whatever is showing. This bar sits above the NavHost, so the
-            // call is untouched and back returns to it.
-            // Not offered on that screen itself, where it would do nothing.
-            onOpenSettings = if (onSettingsScreen) {
-                null
-            } else {
-                { nav.navigate(YouRoute) { launchSingleTop = true } }
-            },
-        )
+        LookFrame {
+            CallBar(
+                voiceState,
+                voice,
+                // The strip's own ground runs up behind the status bar.
+                Modifier.background(lookBarGround()).statusBarsPadding(),
+                call = callState.outgoing,
+                // The same screen the profile button opens, pushed on top of
+                // whatever is showing. This bar sits above the NavHost, so the
+                // call is untouched and back returns to it.
+                // Not offered on that screen itself, where it would do nothing.
+                onOpenSettings = if (onSettingsScreen) {
+                    null
+                } else {
+                    { nav.navigate(YouRoute) { launchSingleTop = true } }
+                },
+            )
 
-        // Above the NavHost and below the call bar: a ring is not part of any
-        // screen, and it must not be hidden by the one that happens to be open.
-        IncomingCallBanner(callState, calls)
-        ConnectionBanner(
-            state = connection,
-            refusedRepeatedly = RealtimeClient.refusedForGood(refusals),
-            onRetry = session.realtime::retryNow,
-            onCheck = { checkingConnection = true },
-            onSignInAgain = session::signOut,
-            modifier = if (voiceState.isActive) Modifier else Modifier.statusBarsPadding(),
+            // Above the NavHost and below the call bar: a ring is not part of any
+            // screen, and it must not be hidden by the one that happens to be open.
+            IncomingCallBanner(
+                callState,
+                calls,
+                Modifier.background(lookBarGround()).then(if (ringHoldsStatusBar) Modifier.statusBarsPadding() else Modifier),
+            )
+            ConnectionBanner(
+                state = connection,
+                refusedRepeatedly = RealtimeClient.refusedForGood(refusals),
+                onRetry = session.realtime::retryNow,
+                onCheck = { checkingConnection = true },
+                onSignInAgain = session::signOut,
+                modifier = if (voiceState.isActive || ringHoldsStatusBar) Modifier else Modifier.background(lookBarGround()).statusBarsPadding(),
+            )
+        }
+        gg.pqp.app.jam.ui.JamNoticeHost(
+            store = jamNotices,
+            topInset = !voiceState.isActive && !connectionBannerShowing && !ringHoldsStatusBar,
+            onOpenSong = { songId ->
+                noticeScope.launch {
+                    openJamSongById(nav, session, songId, context, notify = { forwardNotice = it }, openWeb = openWeb)
+                }
+            },
         )
 
         Box(
             modifier = Modifier
                 .weight(1f)
                 .then(
-                    if (voiceState.isActive || connectionBannerShowing) {
+                    if (voiceState.isActive || connectionBannerShowing || jamNoticeShowing || ringHoldsStatusBar) {
                         Modifier.consumeWindowInsets(WindowInsets.statusBars)
                     } else {
                         Modifier
@@ -675,21 +730,23 @@ private fun SignedInNav(
                 )
                 composable<ChannelsRoute> { entry ->
                     val route = entry.toRoute<ChannelsRoute>()
-                    ChannelsScreen(
-                        session = session,
-                        voice = voice,
-                        watch = watch,
-                        serverId = route.serverId,
-                        serverName = route.serverName,
-                        onBack = nav::popBackStack,
-                        onOpenChannel = { channel ->
-                            nav.openChannel(channel, route.serverId, route.serverName)
-                        },
-                        onOpenBau = {
-                            nav.navigate(BauRoute(route.serverId, route.serverName))
-                        },
-                        onJoinStoryCall = joinStoryCall,
-                    )
+                    LookFrame {
+                        ChannelsScreen(
+                            session = session,
+                            voice = voice,
+                            watch = watch,
+                            serverId = route.serverId,
+                            serverName = route.serverName,
+                            onBack = nav::popBackStack,
+                            onOpenChannel = { channel ->
+                                nav.openChannel(channel, route.serverId, route.serverName)
+                            },
+                            onOpenBau = {
+                                nav.navigate(BauRoute(route.serverId, route.serverName))
+                            },
+                            onJoinStoryCall = joinStoryCall,
+                        )
+                    }
                 }
                 composable<BauRoute> { entry ->
                     val route = entry.toRoute<BauRoute>()
@@ -1095,14 +1152,16 @@ private fun SignedInNav(
                 composable<FriendsRoute> {
                     val social = SocialRepository.of(session)
                     val emptyTitle = stringResource(R.string.dms_empty_conversation)
-                    gg.pqp.app.social.ui.FriendsScreen(
-                        social = social,
-                        api = session.api,
-                        onOpenConversation = { conversation ->
-                            nav.navigate(ConversationRoute(conversation.channelId, conversation.titleOr(emptyTitle)))
-                        },
-                        onBack = { nav.popBackStack() },
-                    )
+                    LookFrame {
+                        gg.pqp.app.social.ui.FriendsScreen(
+                            social = social,
+                            api = session.api,
+                            onOpenConversation = { conversation ->
+                                nav.navigate(ConversationRoute(conversation.channelId, conversation.titleOr(emptyTitle)))
+                            },
+                            onBack = { nav.popBackStack() },
+                        )
+                    }
                 }
             }
             }
@@ -1121,6 +1180,17 @@ private fun SignedInNav(
             }
         }
     }
+}
+
+/**
+ * What shows behind the status bar above the call strip: the page in today's
+ * look, as it always was, and the strip's own green in the new one.
+ */
+@Composable
+private fun lookBarGround(): Color = if (lookTokens.look == AppLook.Pqp) {
+    MaterialTheme.colorScheme.surfaceContainerLowest
+} else {
+    Color.Transparent
 }
 
 /** The two yeses the Baú row needs (see `ChannelsScreen`), asked for a push tap. */
@@ -1165,6 +1235,11 @@ private suspend fun navigateToPush(
     nav: androidx.navigation.NavHostController,
     session: SessionStore,
     target: DeepLinkTarget,
+    context: android.content.Context,
+    /** A line to say once (a song that is gone). */
+    notify: (String) -> Unit = {},
+    /** Open an address in the browser (a public song the phone has no screen for). */
+    openWeb: (String) -> Unit = {},
 ) {
     fun serverName(id: String): String =
         session.servers.value.firstOrNull { it.id == id }?.name.orEmpty()
@@ -1237,18 +1312,16 @@ private suspend fun navigateToPush(
 
         // A jam song's own link: the channel list under it so back lands on the server, then the wall
         // with the song open. A server where jam is off still reads (the flag gates writes, not reads).
-        is DeepLinkTarget.JamSong -> {
-            val name = serverName(target.serverId)
-            nav.navigate(ChannelsRoute(target.serverId, name))
-            val jam = try {
-                session.api.channels(target.serverId)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
-            }?.firstOrNull { it.id == target.channelId }
-            nav.navigate(JamRoute(target.serverId, target.channelId, jam?.name.orEmpty(), name, target.songId))
-        }
+        is DeepLinkTarget.JamSong ->
+            openJamWall(nav, session, target.serverId, target.channelId, target.songId)
+
+        // `/app/jam/<songId>`: the push that tells a starter a part arrived, and the sender how it went. The path has
+        // no server and no channel in it, so the server says where the song lives.
+        is DeepLinkTarget.JamPublicSong ->
+            openJamSongById(nav, session, target.songId, context, notify = notify, openWeb = openWeb)
+
+        // The web's "Tuas músicas" and "new public song": the phone has no screen for either.
+        is DeepLinkTarget.JamWeb -> openWeb("${Backend.appUrl}/app/jam/${target.page}")
 
         is DeepLinkTarget.Server ->
             nav.navigate(ChannelsRoute(target.serverId, serverName(target.serverId)))
@@ -1296,5 +1369,87 @@ private suspend fun navigateToPush(
             val joined = session.redeemInvite(target.code) ?: return
             nav.navigate(ChannelsRoute(joined.serverId, joined.serverName))
         }
+    }
+}
+
+/**
+ * A jam channel's wall with [songId] open on it, the server's channel list under it so back lands on the server.
+ *
+ * ONE WALL PER CHANNEL IN THE BACK STACK. Two identical taps on a push used to stack two walls (five Back presses to
+ * leave, round 2 QA). A wall of this channel that is already in the stack, on top or under other screens, is taken out
+ * (with everything above it) and opened fresh on the song, so Back leaves in one press and the screen always shows the
+ * song that was asked for. The channel list under it is reused rather than pushed again.
+ */
+private suspend fun openJamWall(
+    nav: androidx.navigation.NavHostController,
+    session: SessionStore,
+    serverId: String,
+    channelId: String,
+    songId: String,
+) {
+    val name = session.servers.value.firstOrNull { it.id == serverId }?.name.orEmpty()
+    val existing = nav.currentBackStack.value.lastOrNull { entry ->
+        entry.destination.hasRoute<JamRoute>() && entry.toRoute<JamRoute>().channelId == channelId
+    }
+    if (existing != null) {
+        // Everything above it goes, then it.
+        while (nav.currentBackStackEntry != null && nav.currentBackStackEntry != existing) {
+            if (!nav.popBackStack()) break
+        }
+        nav.popBackStack()
+    }
+    val top = nav.currentBackStackEntry
+    val listIsUnder = top != null && top.destination.hasRoute<ChannelsRoute>() &&
+        top.toRoute<ChannelsRoute>().serverId.equals(serverId, ignoreCase = true)
+    if (!listIsUnder) nav.navigate(ChannelsRoute(serverId, name))
+    val jam = try {
+        session.api.channels(serverId)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }?.firstOrNull { it.id == channelId }
+    nav.navigate(JamRoute(serverId, channelId, jam?.name.orEmpty(), name, songId))
+}
+
+/**
+ * Open a song from its id alone: a take notice's push (`/app/jam/<songId>`) and the card that follows the person around
+ * the app. Where the song lives is the server's to say (`GET /api/jam-songs/:id`), and [JamSongOpening] turns the answer
+ * into one of four outcomes: the wall of its channel with the song open, the web (a public song the phone has no screen
+ * for: a standalone public jam, or a channel of a server this account is not in), or a line saying the song is gone or
+ * could not be read. Nothing is guessed: a failed read changes nothing and says so.
+ */
+internal suspend fun openJamSongById(
+    nav: androidx.navigation.NavHostController,
+    session: SessionStore,
+    songId: String,
+    context: android.content.Context,
+    notify: (String) -> Unit,
+    openWeb: (String) -> Unit,
+) {
+    var status: Int? = null
+    val place = try {
+        session.api.jamSongPlace(songId)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: gg.pqp.app.core.ApiException) {
+        status = e.status
+        null
+    } catch (e: Exception) {
+        null
+    }
+    // Judged only once the server list has been answered, and then strictly: a song of a server this account is not in
+    // would be a dead wall. Before that, try it.
+    val servers = session.servers.value
+    val serversLoaded = session.serversLoaded.value
+    val opening = gg.pqp.app.jam.JamSongOpening.of(place, status) { serverId ->
+        !serversLoaded || servers.any { it.id.equals(serverId, ignoreCase = true) }
+    }
+    fun say(res: Int) = notify(context.getString(res))
+    when (opening) {
+        is gg.pqp.app.jam.JamSongOpening.InApp -> openJamWall(nav, session, opening.serverId, opening.channelId, songId)
+        gg.pqp.app.jam.JamSongOpening.Web -> openWeb(gg.pqp.app.jam.jamPublicSongAppLink(Backend.appUrl, songId))
+        gg.pqp.app.jam.JamSongOpening.Gone -> say(R.string.jam_open_gone)
+        gg.pqp.app.jam.JamSongOpening.Failed -> say(R.string.jam_open_failed)
     }
 }

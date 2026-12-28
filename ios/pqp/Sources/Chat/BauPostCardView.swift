@@ -111,12 +111,12 @@ struct BauPostCardView: View {
             }
             if card.isPlayable && !card.locked && hasPicture {
                 Circle()
-                    .fill(Palette.signal)
+                    .fill(Palette.signalFill)
                     .frame(width: 48, height: 48)
                     .overlay(
                         Image(systemName: "play.fill")
                             .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(Palette.inkDeep)
+                            .foregroundStyle(Palette.onSignal)
                             .offset(x: 1)
                     )
                     .shadow(color: Palette.signal.opacity(0.35), radius: 14, y: 6)
@@ -181,13 +181,13 @@ struct BauPostCardView: View {
             Image(systemName: "archivebox.fill")
                 .font(.system(size: 9, weight: .bold))
             Text("BAÚ")
-                .font(.system(size: 10, weight: .bold))
+                .font(Typography.text(10, .bold))
                 .tracking(0.8)
         }
-        .foregroundStyle(Palette.inkDeep)
+        .foregroundStyle(Palette.onSignal)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(Capsule().fill(Palette.signal))
+        .background(Capsule().fill(Palette.signalFill))
     }
 
     // MARK: Footer
@@ -237,16 +237,16 @@ struct BauPostCardView: View {
     private var openButton: some View {
         HStack(spacing: 8) {
             Text("Open in Baú")
-                .font(.system(size: 15, weight: .semibold))
+                .font(Typography.text(15, .semibold))
             Image(systemName: "arrow.right")
                 .font(.system(size: 13, weight: .bold))
         }
-        .foregroundStyle(Palette.inkDeep)
+        .foregroundStyle(Palette.onSignal)
         .frame(maxWidth: .infinity)
         .frame(height: 40)
         .background(
             RoundedRectangle(cornerRadius: Metrics.cornerRadiusSmall, style: .continuous)
-                .fill(Palette.signal)
+                .fill(Palette.signalFill)
         )
     }
 }

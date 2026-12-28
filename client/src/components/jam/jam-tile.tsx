@@ -4,9 +4,11 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
 import type { JamDetail } from "@/lib/jam-state";
 import { JAM_INSTRUMENT_LOOK } from "@/lib/jam-instruments";
+import { useJamWaitingCount } from "@/lib/jam-public-store";
 import { useJamStoreEpoch } from "@/lib/jam-store";
 import { JAM_TILE_SPAN, songNeed, type JamNeed, type JamTileSize } from "@/lib/jam-wall";
 import { cn } from "@/lib/utils";
+import { bidiClean, isolate } from "@/lib/bidi";
 import { useNeedLabel } from "./jam-need";
 import { bandOrder, ContributorStack, Equalizer } from "./jam-art";
 import { JamArtwork } from "./jam-artwork";
@@ -53,19 +55,30 @@ export interface JamTileProps {
   onPlay: () => void;
   /** A song is open beside the wall: the card is a row (a small picture, the words, play), not a square. */
   compact?: boolean;
+  /**
+   * "Gravar outra parte" on the card: given only for a song the viewer started that has nothing on it but
+   * their own part, which is the card they are most likely to be looking for to add to (the wall's
+   * "new song" button is not it). One tap opens the studio on that song. Not drawn in the row layout
+   * (`compact`): with a song open beside the wall a row has no room for the words, and the open song's
+   * own dock says it.
+   */
+  onAddPart?: () => void;
 }
 
-function names(song: JamSongSummary, anonymous: string): string {
-  const people = song.contributors.length > 0 ? song.contributors.map((one) => one.name ?? anonymous) : [song.authorName ?? anonymous];
+/** The people on a song: "Gabi +2". `wrap` isolates each name for a line that is drawn; an aria-label reads the plain one. */
+function names(song: JamSongSummary, anonymous: string, wrap: (name: string) => string = (name) => name): string {
+  const people = song.contributors.length > 0 ? song.contributors.map((one) => wrap(one.name ?? anonymous)) : [wrap(song.authorName ?? anonymous)];
   const first = people[0] ?? anonymous;
   const more = Math.max(0, (song.contributorCount || people.length) - 1);
   return more > 0 ? `${first} +${more}` : first;
 }
 
-export function JamTile({ song, size, detail, index, fresh, entrance, selected, playing, onNear, onOpen, onPlay, compact = false }: JamTileProps) {
+export function JamTile({ song, size, detail, index, fresh, entrance, selected, playing, onNear, onOpen, onPlay, compact = false, onAddPart }: JamTileProps) {
   const { t } = useTranslation();
   const needLabel = useNeedLabel();
   const need = songNeed(song);
+  // Parts from outside waiting for this account's answer on this song (the starter's inbox).
+  const waitingTakes = useJamWaitingCount(song.id);
   const hero = size === "hero" && !compact;
   const cover = useJamCover(song.coverUrl);
   const covered = cover.src !== null && cover.status !== "failed";
@@ -102,12 +115,14 @@ export function JamTile({ song, size, detail, index, fresh, entrance, selected, 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- when it comes near, and again after the store was emptied for another account
   }, [near, storeEpoch]);
 
-  const who = names(song, t("jam.tile.anonymous"));
+  const who = names(song, t("jam.tile.anonymous"), isolate);
+  const plainWho = names(song, t("jam.tile.anonymous"));
   // The credit line: the artist when there is one, then who is on it ("Original" alone is noise)
-  const subtitle = song.artist ?? t("jam.original");
-  const credit = song.artist ? `${song.artist} · ${who}` : who;
+  const subtitle = song.artist ? isolate(song.artist) : t("jam.original");
+  const credit = song.artist ? `${subtitle} · ${who}` : who;
   const closed = song.joinMode === "closed";
-  const label = `${song.title}, ${subtitle}, ${who}, ${closed ? t("jam.tile.closed") : needLabel(need)}`;
+  // read in logical order by a screen reader, so no isolate: only the explicit controls are dropped
+  const label = bidiClean(`${song.title}, ${song.artist ?? t("jam.original")}, ${plainWho}, ${closed ? t("jam.tile.closed") : needLabel(need)}`);
 
   function hover(event: React.PointerEvent<HTMLElement>, on: boolean) {
     // A mouse over a song with people in it wakes their videos, muted; a touch and reduced motion do not.
@@ -148,6 +163,16 @@ export function JamTile({ song, size, detail, index, fresh, entrance, selected, 
           style={{ viewTransitionName: selected ? undefined : `jam-cover-${song.id}` } as CSSProperties}
         >
           <JamArtwork song={song} cover={cover} tracks={detail?.tracks} loadVideo={near} animate={Boolean(entrance || fresh)} eager={hero} />
+          {waitingTakes > 0 && (
+            <span
+              data-jam-tile-waiting={waitingTakes}
+              title={t("jam.public.requests.banner", { count: waitingTakes, countLabel: waitingTakes })}
+              className="pointer-events-none absolute left-2 top-2 z-[2] flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-extrabold text-on-accent shadow-[var(--shadow-2)]"
+            >
+              <span className="sr-only">{t("jam.public.requests.banner", { count: waitingTakes, countLabel: waitingTakes })}</span>
+              <span aria-hidden="true">{t("jam.public.requests.count", { count: waitingTakes, countLabel: waitingTakes })}</span>
+            </span>
+          )}
         </div>
 
         {/* the footer: the words, the people, what it needs, and play */}
@@ -189,6 +214,24 @@ export function JamTile({ song, size, detail, index, fresh, entrance, selected, 
           </div>
 
           {hero && <InstrumentDots song={song} need={need} />}
+
+          {onAddPart && !compact && (
+            <button
+              type="button"
+              onClick={onAddPart}
+              data-jam-tile-add-part=""
+              aria-label={t("jam.tile.addPart", { title: bidiClean(song.title) })}
+              className={cn(
+                "relative z-[2] inline-flex h-8 w-fit max-w-full items-center gap-1.5 rounded-full border border-border-strong bg-surface-2 px-3 text-xs font-bold text-text outline-none",
+                "transition-[transform,background-color,border-color] duration-[var(--duration-fast)] hover:border-accent hover:bg-surface-3 focus-visible:ring-2 focus-visible:ring-focus-ring motion-safe:active:scale-[0.97]",
+                "pointer-coarse:h-11 pointer-coarse:px-4 pointer-coarse:text-[13px] after:absolute after:-inset-1 after:content-['']",
+              )}
+            >
+              <Mic className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
+              <span className="truncate @max-[11rem]/tile:hidden">{t("jam.tile.addPartLong")}</span>
+              <span className="hidden truncate @max-[11rem]/tile:inline">{t("jam.tile.addPartShort")}</span>
+            </button>
+          )}
 
           {/* what it needs, and play: the last line of the card, whatever its size */}
           <div className="mt-auto flex min-w-0 items-center justify-between gap-2">
@@ -334,12 +377,15 @@ export function JamInviteTile({
   disabled,
   onRecord,
   compact = false,
+  another = false,
 }: {
   index: number;
   entrance?: boolean;
   disabled?: boolean;
   onRecord: () => void;
   compact?: boolean;
+  /** The viewer already has a song on the wall: this one is a NEW song, and says so. */
+  another?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -360,8 +406,8 @@ export function JamInviteTile({
           <Mic className="relative h-5 w-5" aria-hidden="true" />
         </span>
         <span className={cn("flex min-w-0 flex-col", compact ? "items-start text-left" : "items-center")}>
-          <span className="font-display text-base font-extrabold text-text">{t("jam.tile.invite")}</span>
-          <span className="text-[13px] text-text-secondary">{t("jam.tile.inviteHint")}</span>
+          <span className="font-display text-base font-extrabold text-text">{t(another ? "jam.tile.inviteNew" : "jam.tile.invite")}</span>
+          <span className="text-[13px] text-text-secondary">{t(another ? "jam.tile.inviteNewHint" : "jam.tile.inviteHint")}</span>
         </span>
       </button>
     </li>

@@ -1,4 +1,13 @@
+import {
+  Check as CheckGlyph,
+  Copy as CopyGlyph,
+  LinkSimple,
+  ShareNetwork,
+  Trash,
+} from "@phosphor-icons/react";
 import { Check, Copy, Link2, Share2, Trash2 } from "lucide-react";
+import { IconSwap } from "@/components/ui/icon";
+import { cn } from "@/lib/utils";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Invite } from "@pqp/shared";
 import { Button } from "@/components/ui/button";
@@ -13,6 +22,7 @@ import {
   takeInviteRef,
 } from "@/lib/handle-intent";
 import { useTranslation, type MessageKey, type Translator } from "@/lib/i18n";
+import { inviteJoinErrorKey, inviteLinkQuery, normalizeInviteCode } from "@/lib/onboarding";
 import {
   createInvite,
   deleteInvite,
@@ -20,6 +30,11 @@ import {
   listInvites,
   previewInvite,
 } from "@/lib/api";
+import { SectionLabel } from "@/components/ui/section-header";
+
+/** An invite under the redesign: the shared card's fill, edge and corners. */
+const CARD_REDESIGN =
+  "redesign:rounded-[var(--radius-card)] redesign:border-[color:var(--card-border)] redesign:bg-[color:var(--card-bg)]";
 
 interface InvitePanelProps {
   open: boolean;
@@ -78,19 +93,15 @@ function expirySlot(hours: ExpiryHours): "1" | "24" | "168" | "720" | "never" {
   return "never";
 }
 
-function inviteLink(code: string): string {
-  return `${window.location.origin}/app/invite/${encodeURIComponent(code)}`;
+/** Keys, not a paste, a drop or an autofill. */
+const TYPED_INPUT = /^(insertText|insertCompositionText|insertReplacementText|delete|history)/;
+
+function inviteLinkBase(): string {
+  return `${window.location.origin}/app/invite/`;
 }
 
-/** Accepts a bare code or a pasted `/app/invite/<code>` link. */
-function normalizeCode(input: string): string {
-  const segments = input.trim().split(/[/\\]/).filter(Boolean);
-  const last = segments[segments.length - 1] ?? "";
-  try {
-    return decodeURIComponent(last);
-  } catch {
-    return last;
-  }
+function inviteLink(code: string): string {
+  return `${inviteLinkBase()}${encodeURIComponent(code)}`;
 }
 
 function formatExpiry(t: Translator["t"], expiresAt: string | null): string {
@@ -131,7 +142,20 @@ export function InvitePanel({
   onJoined,
 }: InvitePanelProps) {
   const { t } = useTranslation();
-  const [code, setCode] = useState("");
+  // What is in the box, as typed. `code` is what it means: a link typed by
+  // hand passes through "https:/" and "?" on its way, so it is only cut down
+  // to the code when it was pasted, or when the person is done with it.
+  const [text, setText] = useState("");
+  const code = normalizeInviteCode(text);
+  /** The `?ref=` a cut-down link carried, for the code it belonged to. */
+  const pastedQuery = useRef({ code: "", query: "" });
+  const reduceText = (value: string) => {
+    const next = normalizeInviteCode(value);
+    if (next !== value) {
+      pastedQuery.current = { code: next, query: inviteLinkQuery(value) };
+    }
+    setText(next);
+  };
   const [preview, setPreview] = useState<Invite | null>(null);
   const [invites, setInvites] = useState<Invite[]>([]);
   const [loadingInvites, setLoadingInvites] = useState(false);
@@ -149,7 +173,7 @@ export function InvitePanel({
 
   useEffect(() => {
     if (open && mode === "join") {
-      setCode(initialCode ?? "");
+      setText(initialCode ?? "");
       setError(initialError);
     }
     if (open && mode === "create") {
@@ -289,23 +313,26 @@ export function InvitePanel({
   }
 
   async function handleJoin() {
-    const trimmed = code.trim();
-    if (!trimmed) {
+    const trimmed = code;
+    if (!trimmed || busy) {
       return;
     }
+    const query =
+      inviteLinkQuery(text) ||
+      (pastedQuery.current.code === trimmed ? pastedQuery.current.query : "");
     setBusy(true);
     setError(null);
     // A `?ref=` tag a failed link join left for this code (see App's
     // `acceptInviteFromLink`), put back again if this attempt fails too.
     const storage = intentStorage();
-    const ref = takeInviteRef(storage, trimmed, "");
+    const ref = takeInviteRef(storage, trimmed, query);
     try {
       const result = await joinInvite(trimmed, ref);
       onJoined(result.serverId);
       onClose();
     } catch (err) {
       stashInviteRef(storage, trimmed, ref);
-      setError(err instanceof Error ? err.message : t("invite.join.failed"));
+      setError(t(inviteJoinErrorKey(err)));
     } finally {
       setBusy(false);
     }
@@ -381,7 +408,7 @@ export function InvitePanel({
             </Button>
             <Button
               onClick={() => void handleJoin()}
-              disabled={busy || !code.trim()}
+              disabled={busy || !code}
             >
               {busy ? t("invite.join.joining") : t("invite.join.action")}
             </Button>
@@ -397,7 +424,7 @@ export function InvitePanel({
         )}
 
         {isCreate && canCreate && (
-          <section className="space-y-3">
+          <section className="space-y-3 redesign:space-y-4">
             <InviteChoiceRow
               label={t("invite.create.expiryLabel")}
               value={expiryHours === null ? "never" : String(expiryHours)}
@@ -420,15 +447,15 @@ export function InvitePanel({
             >
               {createSummary}
             </p>
-            <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-paper-muted">
+            <SectionLabel className="text-[11px] font-semibold uppercase tracking-[0.14em] text-paper-muted redesign:pt-3">
               {t("invite.create.activeTitle")}
-            </h3>
+            </SectionLabel>
             {loadingInvites ? (
               <p className="text-sm text-paper-muted">
                 {t("invite.create.loading")}
               </p>
             ) : invites.length === 0 ? (
-              <p className="text-sm text-paper-muted">
+              <p className="text-sm text-paper-muted redesign:rounded-[var(--radius-card)] redesign:border redesign:border-dashed redesign:border-[color:var(--card-border)] redesign:p-4 redesign:text-text-tertiary">
                 {t("invite.create.none")}
               </p>
             ) : (
@@ -436,11 +463,19 @@ export function InvitePanel({
                 {invites.map((invite) => (
                   <li
                     key={invite.id}
-                    className="rounded-lg border border-ink-4 bg-ink p-3"
+                    className={cn(
+                      "rounded-lg border border-ink-4 bg-ink p-3",
+                      // Under the redesign: the shared card, a 16px inset.
+                      "redesign:p-4",
+                      CARD_REDESIGN,
+                    )}
                   >
                     <div className="flex items-center gap-2">
-                      <p className="min-w-0 flex-1 truncate font-mono text-sm text-signal">
-                        {inviteLink(invite.code)}
+                      <p className="min-w-0 flex-1 truncate font-mono text-sm text-signal redesign:font-sans redesign:font-medium redesign:text-text-secondary">
+                        {inviteLinkBase()}
+                        <span className="redesign:font-mono redesign:text-[0.92em] redesign:font-medium redesign:text-text">
+                          {encodeURIComponent(invite.code)}
+                        </span>
                       </p>
                       {/* The system share sheet where one exists (phones,
                           mostly) — straight into WhatsApp, same journey as
@@ -470,7 +505,7 @@ export function InvitePanel({
                                 .catch(() => {})
                             }
                           >
-                            <Share2 className="h-4 w-4" />
+                            <IconSwap off={Share2} on={ShareNetwork} offClassName="h-4 w-4" />
                           </Button>
                         </Tooltip>
                       )}
@@ -491,9 +526,9 @@ export function InvitePanel({
                           }
                         >
                           {copied === `link:${invite.id}` ? (
-                            <Check className="h-4 w-4 text-success" />
+                            <IconSwap off={Check} on={CheckGlyph} kind="symbol" offClassName="h-4 w-4 text-success" className="text-success" />
                           ) : (
-                            <Link2 className="h-4 w-4" />
+                            <IconSwap off={Link2} on={LinkSimple} kind="symbol" offClassName="h-4 w-4" />
                           )}
                         </Button>
                       </Tooltip>
@@ -514,9 +549,9 @@ export function InvitePanel({
                           }
                         >
                           {copied === `code:${invite.id}` ? (
-                            <Check className="h-4 w-4 text-success" />
+                            <IconSwap off={Check} on={CheckGlyph} kind="symbol" offClassName="h-4 w-4 text-success" className="text-success" />
                           ) : (
-                            <Copy className="h-4 w-4" />
+                            <IconSwap off={Copy} on={CopyGlyph} kind="symbol" offClassName="h-4 w-4" />
                           )}
                         </Button>
                       </Tooltip>
@@ -529,20 +564,24 @@ export function InvitePanel({
                         <Button
                           size="icon"
                           variant="ghost"
-                          className="h-8 w-8 shrink-0"
+                          className="group/bin h-8 w-8 shrink-0"
                           disabled={pendingId === invite.id}
                           onClick={() => void handleRevoke(invite.id)}
                         >
-                          <Trash2 className="h-4 w-4 text-danger" />
+                          {/* Under the redesign the bin is quiet at rest and red on hover or focus, so the copy action leads. */}
+                          <IconSwap off={Trash2} on={Trash} kind="symbol" offClassName="h-4 w-4 text-danger" className="text-text-tertiary group-hover/bin:text-danger group-focus-visible/bin:text-danger" />
                         </Button>
                       </Tooltip>
                       )}
                     </div>
-                    <p className="mt-2 text-xs text-paper-muted">
-                      <span className="font-mono text-paper">
-                        {invite.code}
+                    <p className="mt-2 text-xs text-paper-muted redesign:text-text-tertiary">
+                      {/* Under the redesign the link above already shows the code. */}
+                      <span className="redesign:hidden">
+                        <span className="font-mono text-paper">
+                          {invite.code}
+                        </span>
+                        {" · "}
                       </span>
-                      {" · "}
                       {formatUses(t, invite)}
                       {" · "}
                       {formatExpiry(t, invite.expiresAt)}
@@ -569,14 +608,31 @@ export function InvitePanel({
         )}
 
         {!isCreate && (
-          <div className="space-y-2">
+          <form
+            className="space-y-2 redesign:space-y-1.5"
+            onSubmit={(event) => {
+              event.preventDefault();
+              reduceText(text);
+              void handleJoin();
+            }}
+          >
             <label className="block">
-              <span className="mb-1 block text-xs uppercase tracking-wide text-paper-muted">
+              <span className="mb-1 block text-xs uppercase tracking-wide text-paper-muted redesign:sr-only redesign:mb-1.5 redesign:text-[13px] redesign:font-semibold redesign:normal-case redesign:tracking-normal redesign:text-text-secondary">
                 {t("invite.join.label")}
               </span>
               <Input
-                value={code}
-                onChange={(e) => setCode(normalizeCode(e.target.value))}
+                value={text}
+                onBlur={() => reduceText(text)}
+                onChange={(e) => {
+                  const { inputType } = e.nativeEvent as InputEvent;
+                  if (TYPED_INPUT.test(inputType ?? "")) {
+                    setText(e.target.value);
+                  } else {
+                    reduceText(e.target.value);
+                  }
+                  // The error was about what was in the box a moment ago.
+                  setError(null);
+                }}
                 placeholder={t("invite.join.placeholder")}
                 autoFocus
               />
@@ -590,7 +646,7 @@ export function InvitePanel({
                 ? t("invite.join.preview", { name: preview.serverName })
                 : ""}
             </p>
-          </div>
+          </form>
         )}
 
         {error && (

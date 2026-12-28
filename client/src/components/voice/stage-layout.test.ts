@@ -2,8 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   listenersOf,
   listenerStripSlots,
+  planRoomCards,
+  fitRoomCards,
+  planRoomStage,
+  roomStripFit,
+  ROOM_STRIP_MAX_PX,
+  ROOM_STRIP_MIN_PX,
   planStage,
+  ROOM_CARD_LIMIT,
+  roomCardColumns,
   screensDrawnOnStage,
+  narrowStageLead,
   stageGridColumns,
   tileClickFullscreens,
   stageTileSlots,
@@ -12,6 +21,8 @@ import {
   STRIP_LIMIT_NARROW,
   STRIP_LIMIT_WIDE,
   type StageTile,
+  MUSIC_SHRUNK_PIN,
+  planRoomFocus,
 } from "./stage-layout";
 
 /**
@@ -582,5 +593,175 @@ describe("screensDrawnOnStage", () => {
 
   it("leaves nothing when ours is the only share", () => {
     expect(screensDrawnOnStage([screens[1]!], true)).toEqual([]);
+  });
+});
+
+describe("the room's cards", () => {
+  const person = (key: string, extra: Partial<{ isSelf: boolean; speaking: boolean; handPosition: number | null; camera: boolean }> = {}) => ({
+    key,
+    isSelf: false,
+    speaking: false,
+    handPosition: null,
+    ...extra,
+  });
+  const room = (count: number) => [
+    person("me", { isSelf: true }),
+    ...Array.from({ length: count - 1 }, (_, at) => person(`p${at}`)),
+  ];
+
+  it("lays two side by side, four in a square, nine in three rows, sixteen in four", () => {
+    expect(roomCardColumns(1)).toBe(1);
+    expect(roomCardColumns(2)).toBe(2);
+    expect(roomCardColumns(4)).toBe(2);
+    expect(roomCardColumns(5)).toBe(3);
+    expect(roomCardColumns(9)).toBe(3);
+    expect(roomCardColumns(10)).toBe(4);
+    expect(roomCardColumns(16)).toBe(4);
+  });
+
+  it("beside the chat, stacks landscape cards instead of drawing tall portraits", () => {
+    // The stage column next to the chat: narrow and the window's full height.
+    const fit = fitRoomCards(2, { width: 480, height: 1100 }, 12);
+    expect(fit.columns).toBe(1);
+    expect(fit.width / fit.height).toBeCloseTo(16 / 9, 1);
+  });
+
+  it("on a wide stage, puts the same two in a row", () => {
+    expect(fitRoomCards(2, { width: 1400, height: 500 }, 12).columns).toBe(2);
+  });
+
+  it("never lets a card outgrow its cell", () => {
+    for (const cells of [1, 3, 7, 16]) {
+      const box = { width: 900, height: 600 };
+      const fit = fitRoomCards(cells, box, 12);
+      const rows = Math.ceil(cells / fit.columns);
+      expect(fit.width * fit.columns + 12 * (fit.columns - 1)).toBeLessThanOrEqual(box.width);
+      expect(fit.height * rows + 12 * (rows - 1)).toBeLessThanOrEqual(box.height);
+    }
+  });
+
+  it("before the pane is measured, falls back to the fixed columns", () => {
+    expect(fitRoomCards(5, { width: 0, height: 0 }, 12).columns).toBe(roomCardColumns(5));
+  });
+
+  it("keeps a card for every camera before the rest of the roster", () => {
+    const people = [
+      person("me", { isSelf: true }),
+      ...Array.from({ length: 20 }, (_, at) => person(`p${at}`)),
+      person("cam", { camera: true }),
+    ];
+    const keys = planRoomCards(people, { aloneCard: true, limit: 4 }).shown.map(
+      (shown) => shown.key,
+    );
+    expect(keys).toContain("cam");
+  });
+
+  it("puts cameras in their cards and leaves only shares on the stage", () => {
+    const plan = planRoomStage([
+      { kind: "screen", key: "peer-a" },
+      { kind: "camera", key: "bob" },
+      { kind: "camera", key: "me" },
+    ]);
+    expect(plan.screens.map((tile) => tile.key)).toEqual(["peer-a"]);
+    expect([...plan.cameraKeys]).toEqual(["bob", "me"]);
+  });
+
+  it("sizes the row under a share from the stage, inside its bounds", () => {
+    expect(roomStripFit({ width: 1000, height: 200 }, 8, 2).height).toBe(ROOM_STRIP_MIN_PX);
+    expect(roomStripFit({ width: 4000, height: 2000 }, 8, 2).height).toBe(ROOM_STRIP_MAX_PX);
+  });
+
+  it("shrinks the row's cards before it hides anybody behind +N", () => {
+    const box = { width: 900, height: 700 };
+    const tall = roomStripFit(box, 12, 3);
+    const six = roomStripFit(box, 12, 6);
+    expect(six.perRow).toBeGreaterThanOrEqual(6);
+    expect(six.height).toBeLessThan(tall.height);
+    expect(six.perRow * six.width + (six.perRow - 1) * 12).toBeLessThanOrEqual(box.width);
+  });
+
+  it("past the shortest card, fits what it can and leaves the rest to +N", () => {
+    const fit = roomStripFit({ width: 600, height: 500 }, 12, 30);
+    expect(fit.height).toBe(ROOM_STRIP_MIN_PX);
+    expect(fit.perRow).toBeLessThan(30);
+  });
+
+  it("alone, lays out our card beside the alone card", () => {
+    const plan = planRoomCards(room(1), { aloneCard: true });
+    expect(plan.shown.map((p) => p.key)).toEqual(["me"]);
+    expect(plan.cells).toBe(2);
+    expect(plan.columns).toBe(2);
+    expect(planRoomCards(room(1), { aloneCard: false }).cells).toBe(1);
+  });
+
+  it("draws sixteen people whole, and never spends a card on +1", () => {
+    const plan = planRoomCards(room(ROOM_CARD_LIMIT + 1), { aloneCard: true });
+    expect(plan.shown).toHaveLength(16);
+    expect(plan.overflow).toBe(0);
+    expect(plan.columns).toBe(4);
+  });
+
+  it("past sixteen, keeps fifteen cards and counts the rest", () => {
+    const plan = planRoomCards(room(40), { aloneCard: true });
+    expect(plan.shown).toHaveLength(ROOM_CARD_LIMIT);
+    expect(plan.overflow).toBe(25);
+    expect(plan.cells).toBe(16);
+  });
+
+  it("keeps us, then whoever speaks, then raised hands, in roster order", () => {
+    const people = [
+      ...Array.from({ length: 30 }, (_, at) => person(`p${at}`)),
+      person("talker", { speaking: true }),
+      person("hand2", { handPosition: 2 }),
+      person("hand1", { handPosition: 1 }),
+      person("me", { isSelf: true }),
+    ];
+    const keys = planRoomCards(people, { aloneCard: true, limit: 4 }).shown.map(
+      (p) => p.key,
+    );
+    expect(keys).toEqual(["talker", "hand2", "hand1", "me"]);
+  });
+});
+
+describe("planRoomFocus", () => {
+  const base = { pinnedTileId: null, shareIds: [], cameraIds: [], music: false, musicId: "music-stage" };
+  it("puts a share first, then the music, then nothing", () => {
+    expect(planRoomFocus({ ...base, shareIds: ["s1"], music: true })).toEqual({ kind: "share", id: null });
+    expect(planRoomFocus({ ...base, music: true })).toEqual({ kind: "music" });
+    expect(planRoomFocus(base)).toEqual({ kind: "none" });
+  });
+  it("lets any pinned tile be the main one", () => {
+    expect(planRoomFocus({ ...base, pinnedTileId: "cam:a", cameraIds: ["cam:a"], shareIds: ["s1"], music: true })).toEqual({ kind: "camera", id: "cam:a" });
+    expect(planRoomFocus({ ...base, pinnedTileId: "s2", shareIds: ["s1", "s2"] })).toEqual({ kind: "share", id: "s2" });
+    expect(planRoomFocus({ ...base, pinnedTileId: "music-stage", shareIds: ["s1"], music: true })).toEqual({ kind: "music" });
+  });
+  it("shrinks the music into the cards, and ignores a pin that is gone", () => {
+    expect(planRoomFocus({ ...base, pinnedTileId: MUSIC_SHRUNK_PIN, music: true })).toEqual({ kind: "none" });
+    expect(planRoomFocus({ ...base, pinnedTileId: "cam:gone", music: true })).toEqual({ kind: "music" });
+  });
+});
+
+describe("narrowStageLead", () => {
+  const share = { id: "p1", kind: "screen" };
+  const cam = (id: string) => ({ id, kind: "camera" });
+  it("gives one share the room and the faces a row", () => {
+    expect(narrowStageLead([share, cam("a"), cam("b")], null)).toEqual({ columns: 2, rest: 2, beside: true });
+    expect(narrowStageLead([share, cam("a"), cam("b"), cam("c"), cam("d")], null)).toEqual({ columns: 3, rest: 4, beside: false });
+  });
+  it("leaves one picture, faces only and two shares alone", () => {
+    expect(narrowStageLead([share], null)).toBeNull();
+    expect(narrowStageLead([cam("a"), cam("b")], null)).toBeNull();
+    expect(narrowStageLead([share, { id: "p2", kind: "screen" }, cam("a")], null)).toBeNull();
+  });
+  it("gets a pin first from planStage, wherever the tile stood", () => {
+    const face = (key: string) => ({ key, isSelf: false, hasCamera: true, stream: {} as MediaStream });
+    const input = { screens: [{ peerId: "p1", isSelf: false }], people: [face("a"), face("b")] };
+    const last = planStage(input as never).tiles.at(-1)!;
+    const pinned = planStage({ ...input, pinnedTileId: last.id } as never);
+    expect(pinned.tiles[0]!.id).toBe(last.id);
+    expect(narrowStageLead(pinned.tiles, last.id)).not.toBeNull();
+  });
+  it("lets a pinned face lead", () => {
+    expect(narrowStageLead([cam("a"), share], "a")).toEqual({ columns: 1, rest: 1, beside: true });
   });
 });

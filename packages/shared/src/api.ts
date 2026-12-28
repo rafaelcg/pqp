@@ -102,6 +102,8 @@ export type ThemePreference = z.infer<typeof themePreferenceSchema>;
  * of MIT palettes (see DECISIONS.md). `retro` is Modo 2005, the hidden look a
  * person finds with `/2005`; it is accepted here before any client can pick
  * it, so the API that stores it ships first.
+ * `pqp` is the new visual identity, offered only while the `pqp_look` flag is
+ * on (docs/THEMING.md, stage 5.6); like `retro` it is accepted here first.
  * `halloween` and `christmas` are dark-only seasonal looks: the client only
  * offers them in their season, but a stored pick keeps working all year, so
  * these values are permanent once shipped.
@@ -120,6 +122,7 @@ export type ThemePreference = z.infer<typeof themePreferenceSchema>;
  */
 export const APPEARANCE_PREFERENCES = [
   "signal",
+  "pqp",
   "harmony",
   "hearth",
   "night",
@@ -460,6 +463,13 @@ export const userPreferencesSchema = z.object({
    */
   communityListingNudgeAt: z.string().optional(),
   /**
+   * When the Jam teaser corner card ("Em breve", the beta list) painted for
+   * this account, as an ISO instant. Stamped when it paints, so it is offered
+   * once per account and never again on another device, the
+   * `communityListingNudgeAt` pattern. Absent means "never shown".
+   */
+  jamTeaserAt: z.string().optional(),
+  /**
    * Personal favourite channels, keyed by server. The array is the order they
    * appear in that server's Favorites block.
    *
@@ -629,12 +639,11 @@ export const userSchema = z.object({
    * The account's public handle — `pqp.gg/@rafa` — or null when it has never
    * claimed one, which is most accounts.
    *
-   * On `userSchema` and deliberately NOT on `publicUserSchema`. A handle is
-   * public by definition, so hiding it is not the point; the point is that
-   * nothing in the app needs somebody else's handle to render a message row or
-   * a member list, and the shape that reaches strangers should carry only what
-   * its call sites use. The public *profile* endpoint is where a handle is read
-   * about somebody else, and it is keyed BY the handle.
+   * Also on `publicUserSchema`, since the profile card needs it for anybody it
+   * opens on. A handle is public by definition, and the card offers "Ver
+   * perfil" and the `pqp.gg/@` line only when it has one. The public *profile*
+   * endpoint is still where a stranger's page is read, and it is keyed BY the
+   * handle.
    */
   handle: z.string().nullable().default(null),
   /**
@@ -646,8 +655,8 @@ export const userSchema = z.object({
    * The banner across the top of this account's public page and profile card,
    * or null.
    *
-   * On `userSchema` and deliberately NOT on `publicUserSchema`, exactly as
-   * `handle` is: no message row or member list draws somebody else's banner.
+   * On `userSchema` and deliberately NOT on `publicUserSchema`: no message
+   * row or member list draws somebody else's banner.
    * The two surfaces that do read it on their own: `pqp.gg/@rafa` from the
    * public profile endpoint keyed by handle, and the profile card from
    * `GET /api/users/:userId/banner-url` when it opens. Defaulted so a response
@@ -720,6 +729,18 @@ export const publicUserSchema = z.object({
    * one line instead of reserving space for a second.
    */
   customStatus: z.string().nullable().default(null),
+  /**
+   * The claimed public handle (`pqp.gg/@rafa`), or null.
+   *
+   * ON THE PUBLIC SHAPE SO THE PROFILE CARD CAN OFFER THE PUBLIC PAGE FROM A
+   * FRIEND ROW OR A CONVERSATION, not only from a server's member list. A handle
+   * is public by definition: anybody can read it off a screenshot of the page,
+   * and the user search that returns this shape already finds people by prefix
+   * of it. It adds no way to enumerate accounts. Optional so a payload from an
+   * API that predates it still parses and a row built without it needs no key;
+   * null and absent both mean "has none".
+   */
+  handle: z.string().nullable().optional(),
 });
 
 export type PublicUser = z.infer<typeof publicUserSchema>;
@@ -1494,6 +1515,12 @@ export const acquisitionSchema = z
      * client rounds to 5 s); the server clamps rather than trusts it.
      */
     signupSeconds: z.number().int().min(0).max(3600),
+    /**
+     * The first touch came from the public Jam site (`jam.pqp.gg`): every link it hands over
+     * says `site=jam`. Kept as `users.jam_site_origin_at`, the durable marker that keeps the
+     * chat app's first-run surfaces off an account that came to jam. Only that one value.
+     */
+    site: z.literal("jam"),
   })
   .partial();
 

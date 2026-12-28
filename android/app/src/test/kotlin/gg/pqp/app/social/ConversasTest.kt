@@ -87,6 +87,16 @@ class ConversasTest {
 
     // --- preview line ---
 
+    @Test
+    fun `only the missed call record is redrawn`() {
+        val line = { text: String -> ConversationList.previewLine(preview(text = text), "me", false, words) }
+        assertEquals("📞 Chamada perdida", line("📞 Missed call"))
+        assertEquals("Missed call, sorry", line("Missed call, sorry"))
+        val shared = RepoSources.read("packages/shared/src/dm.ts")
+        assertTrue(shared.contains("export const MISSED_CALL_BODY = \"\\u{1F4DE} Missed call\";"))
+        assertEquals("📞 Missed call", MissedCallText.BODY)
+    }
+
     private val words = ConversationList.PreviewWords(
         you = { "tu: $it" },
         groupAuthor = { name, text -> "$name: $text" },
@@ -95,6 +105,7 @@ class ConversasTest {
         attachment = "Enviou um arquivo",
         nudgeSent = "Tu chamou a atenção 📳",
         nudgeReceived = "Chamou tua atenção! 📳",
+        missedCall = "📞 Chamada perdida",
     )
 
     private fun preview(

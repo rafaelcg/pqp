@@ -33,6 +33,8 @@ import { showsDockedShareError } from "@/components/voice/docked-share-error";
  */
 
 const managers: ManagerStub[] = [];
+/** How many of the next `replaceLocalTrack` calls reject (a sender that refuses). */
+let replaceTrackFailures = 0;
 
 interface ManagerStub {
   peerIds: string[];
@@ -202,7 +204,12 @@ vi.mock("@/lib/peer-connection-manager", () => ({
       handleAnswer: async () => {},
       handleIceCandidate: async () => {},
       retryPeer: async () => {},
-      replaceLocalTrack: async () => {},
+      replaceLocalTrack: async () => {
+        if (replaceTrackFailures > 0) {
+          replaceTrackFailures -= 1;
+          throw new Error("replace failed");
+        }
+      },
       setIceServers: () => {},
       dispose: () => {
         stub.disposed = true;
@@ -579,6 +586,78 @@ describe("screen share audio", () => {
       // The anti-feedback rule: sharing the call's own tab would put the call
       // back into the call.
       selfBrowserSurface: "exclude",
+    });
+  });
+
+  /**
+   * Feedback 135 (2026-12-09): a Chrome-on-Windows presenter picked a window,
+   * pressed Share and got a silent share with nothing to say so.
+   */
+  describe("the no-sound hint for a browser share", () => {
+    const WINDOWS_CHROME =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+    const MAC_CHROME =
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
+    const WINDOWS_FIREFOX =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:130.0) Gecko/20100101 Firefox/130.0";
+
+    function asBrowser(userAgent: string) {
+      Object.defineProperty(globalThis.navigator, "userAgent", {
+        configurable: true,
+        value: userAgent,
+      });
+    }
+
+    afterEach(() => {
+      // Back to the runtime's own getter.
+      delete (globalThis.navigator as unknown as Record<string, unknown>).userAgent;
+    });
+
+    it("tells a Windows Chrome presenter once, when the share starts with no sound", async () => {
+      asBrowser(WINDOWS_CHROME);
+      displayMedia = async () => fakeCapture("cap-window", false, "window");
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare();
+
+      expect(voice.getState().isSharingScreenAudio).toBe(false);
+      expect(voice.getState().notice).toBe(translateMessage("voice.notice.shareNoSound"));
+    });
+
+    it("says tab only where the browser cannot carry the whole screen's sound", async () => {
+      asBrowser(MAC_CHROME);
+      displayMedia = async () => fakeCapture("cap-window-mac", false, "window");
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare();
+
+      expect(voice.getState().notice).toBe(translateMessage("voice.notice.shareNoSoundTab"));
+    });
+
+    it("stays quiet when the share carries sound", async () => {
+      asBrowser(WINDOWS_CHROME);
+      displayMedia = async () => fakeCapture("cap-tab", true, "browser");
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare();
+
+      expect(voice.getState().isSharingScreenAudio).toBe(true);
+      expect(voice.getState().notice).toBeNull();
+    });
+
+    it("stays quiet in a watch party, whose setup sheet already says it", async () => {
+      asBrowser(WINDOWS_CHROME);
+      displayMedia = async () => fakeCapture("cap-party", false, "window");
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare(false, { watchParty: true });
+
+      expect(voice.getState().notice).toBeNull();
+    });
+
+    it("stays quiet in a browser that has no share-audio box to tick", async () => {
+      asBrowser(WINDOWS_FIREFOX);
+      displayMedia = async () => fakeCapture("cap-firefox", false, "window");
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare();
+
+      expect(voice.getState().notice).toBeNull();
     });
   });
 
@@ -1182,17 +1261,136 @@ describe("screen share audio", () => {
       expect(voice.getState().watchPartyShareSilent).toBe(false);
     });
 
-    it("falls back to the old banner when the shell has nothing to retry", async () => {
-      // The failed request did not carry loopback (or the memory expired):
-      // the arm says no and nothing is asked a second time.
+    function unnamedSourceFails() {
+      displayMedia = async () => {
+        const err = new Error("Failed to capture");
+        err.name = "NotReadableError";
+        throw err;
+      };
+    }
+
+    it("words it as the picture's problem when the shell proves no loopback was asked", async () => {
+      // The shell says the request it answered carried no loopback (the
+      // picker's sound box was unticked), so the failure cannot be the sound.
+      // QG, 12 Dec 2026: "mesmo eu deixando sem som nao compartilha". Blaming
+      // the sound, and offering "share without sound", sent that person in
+      // circles.
+      const base = loopbackShell();
+      const shell = loopbackShell({
+        capabilities: { ...base.capabilities, silentRetryReason: true },
+        shareSilentRetryArmReason: vi.fn(async () => "no-loopback"),
+      });
+      installShell(shell);
+      unnamedSourceFails();
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare(false);
+
+      expect(displayMediaCalls).toHaveLength(1);
+      expect(voice.getState().isSharingScreen).toBe(false);
+      expect(voice.getState().error).toBe(
+        translateMessage("voice.error.shareCaptureUnavailable"),
+      );
+      expect(voice.getState().screenShareAudioFailed).toBe(false);
+    });
+
+    it("blames nothing and keeps the recovery button when a bare false could mean anything", async () => {
+      // A shell that only answers a boolean: false is "no loopback", or "the
+      // memory expired", or "the frame could not be read". Not proof.
+      const shell = loopbackShell({ shareSilentRetryArm: vi.fn(async () => false) });
+      installShell(shell);
+      unnamedSourceFails();
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare(false);
+
+      expect(displayMediaCalls).toHaveLength(1);
+      expect(voice.getState().error).toBe(
+        translateMessage("voice.error.shareCaptureUnavailableUnsure"),
+      );
+      expect(voice.getState().screenShareAudioFailed).toBe(true);
+    });
+
+    it("treats an expired or unreadable reason like a bare false", async () => {
+      for (const reason of ["expired", "other-frame", "unknown"]) {
+        const base = loopbackShell();
+        installShell(
+          loopbackShell({
+            capabilities: { ...base.capabilities, silentRetryReason: true },
+            shareSilentRetryArmReason: vi.fn(async () => reason),
+          }),
+        );
+        unnamedSourceFails();
+        const { voice } = await connectedMesh();
+        await voice.startScreenShare(false);
+        expect(voice.getState().error).toBe(
+          translateMessage("voice.error.shareCaptureUnavailableUnsure"),
+        );
+        expect(voice.getState().screenShareAudioFailed).toBe(true);
+      }
+    });
+
+    describe("when the shell runs elevated", () => {
+      function elevatedShell(elevated: boolean | null | "throws", overrides = {}) {
+        const base = loopbackShell();
+        return loopbackShell({
+          capabilities: { ...base.capabilities, elevationState: true },
+          elevationState: vi.fn(async () => {
+            if (elevated === "throws") {
+              throw new Error("bridge gone");
+            }
+            return { elevated };
+          }),
+          ...overrides,
+        });
+      }
+
+      it("says to reopen without administrator, retries nothing and offers no sound-less share", async () => {
+        const shell = elevatedShell(true);
+        installShell(shell);
+        audioFailsOnce();
+        const { voice } = await connectedMesh();
+        await voice.startScreenShare(false);
+
+        expect(displayMediaCalls).toHaveLength(1);
+        expect(shell.shareSilentRetryArm).not.toHaveBeenCalled();
+        const state = voice.getState();
+        expect(state.isSharingScreen).toBe(false);
+        expect(state.error).toBe(translateMessage("voice.error.shareElevated"));
+        expect(state.screenShareAudioFailed).toBe(false);
+      });
+
+      it("keeps the generic message when the shell says no, cannot tell, or errors", async () => {
+        for (const answer of [false, null, "throws"] as const) {
+          installShell(elevatedShell(answer, { shareSilentRetryArm: vi.fn(async () => false) }));
+          unnamedSourceFails();
+          const { voice } = await connectedMesh();
+          await voice.startScreenShare(false);
+          expect(voice.getState().error).toBe(
+            translateMessage("voice.error.shareCaptureUnavailableUnsure"),
+          );
+        }
+      });
+
+      it("ignores a shell without the capability even if it has the method", async () => {
+        const elevationState = vi.fn(async () => ({ elevated: true }));
+        installShell(loopbackShell({ elevationState }));
+        unnamedSourceFails();
+        const { voice } = await connectedMesh();
+        await voice.startScreenShare(false);
+        expect(elevationState).not.toHaveBeenCalled();
+        expect(voice.getState().error).not.toBe(translateMessage("voice.error.shareElevated"));
+      });
+    });
+
+    it("trusts Chromium naming the audio source even when the arm is inconclusive", async () => {
       const shell = loopbackShell({ shareSilentRetryArm: vi.fn(async () => false) });
       installShell(shell);
       audioFailsOnce();
       const { voice } = await connectedMesh();
       await voice.startScreenShare(false);
 
-      expect(displayMediaCalls).toHaveLength(1);
-      expect(voice.getState().isSharingScreen).toBe(false);
+      expect(voice.getState().error).toBe(
+        translateMessage("voice.error.shareAudioUnavailable", { context: "desktop" }),
+      );
       expect(voice.getState().screenShareAudioFailed).toBe(true);
     });
 
@@ -1237,7 +1435,7 @@ describe("screen share audio", () => {
       expect(voice.getState().screenShareAudioFailed).toBe(false);
     });
 
-    it("shows the original error when the silent retry fails too", async () => {
+    it("stops blaming the sound when the same surface fails without it too", async () => {
       const shell = loopbackShell();
       installShell(shell);
       displayMedia = async () => {
@@ -1250,8 +1448,53 @@ describe("screen share audio", () => {
 
       expect(displayMediaCalls).toHaveLength(2);
       expect(voice.getState().isSharingScreen).toBe(false);
-      expect(voice.getState().error).not.toBeNull();
+      // The retry asked for no sound at all and failed: the picture is what
+      // will not start, so the error says that, and no "share without sound"
+      // button is offered for a request that just failed without sound.
+      expect(voice.getState().error).toBe(
+        translateMessage("voice.error.shareCaptureUnavailable"),
+      );
+      expect(voice.getState().screenShareAudioFailed).toBe(false);
+    });
+
+    it("keeps the sound wording when an older shell cannot say the sound was ruled out", async () => {
+      const shell = loopbackShell({
+        capabilities: {
+          displayMedia: true,
+          systemAudio: "loopback",
+          restrictOwnAudio: true,
+          pickerOffersAudio: true,
+          version: "0.2.6",
+        },
+      });
+      installShell(shell);
+      audioFailsOnce();
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare(false);
+
+      expect(voice.getState().error).not.toBe(
+        translateMessage("voice.error.shareCaptureUnavailable"),
+      );
       expect(voice.getState().screenShareAudioFailed).toBe(true);
+    });
+
+    it("names the picture when Chromium says the video source would not start", async () => {
+      // No silentRetry shell, a browser: nothing was ruled out by the shell,
+      // but Chromium itself said which source failed.
+      displayMedia = async () => {
+        const err = new Error("Could not start video source");
+        err.name = "NotReadableError";
+        throw err;
+      };
+      const { voice } = await connectedMesh();
+      await voice.startScreenShare(false);
+
+      expect(voice.getState().error).toBe(
+        translateMessage("voice.error.shareCaptureUnavailable"),
+      );
+      // And the one-click "share without sound" is not offered for a picture
+      // failure, even though the request did ask for sound.
+      expect(voice.getState().screenShareAudioFailed).toBe(false);
     });
   });
 
@@ -5475,14 +5718,46 @@ describe("a microphone that goes quiet on its own", () => {
         track.readyState = "ended";
         for (const fn of [...(listeners.get("ended") ?? [])]) fn();
       },
+      muted: false,
+      /** The browser flags a source that stopped delivering; the track stays live. */
+      goMute() {
+        track.muted = true;
+        for (const fn of [...(listeners.get("mute") ?? [])]) fn();
+      },
+      goUnmute() {
+        track.muted = false;
+        for (const fn of [...(listeners.get("unmute") ?? [])]) fn();
+      },
     };
     return track;
   }
 
   function micDevices() {
     const opened: ReturnType<typeof endableMic>[] = [];
+    /** Set to make every open after the first fail, like a device another app holds. */
+    const control = {
+      failOpens: false,
+      /** Every open after the first comes back muted, like a headset switch left off. */
+      openMuted: false,
+      /** The microphone ids the browser lists. */
+      inputs: ["mic-a"],
+      /** When set, the next open waits for it (then it is cleared). */
+      holdNext: null as Promise<void> | null,
+    };
+    const deviceListeners: Array<() => void> = [];
     const getUserMedia = vi.fn(async () => {
+      if (control.holdNext && opened.length > 0) {
+        const hold = control.holdNext;
+        control.holdNext = null;
+        await hold;
+      }
+      if (control.failOpens && opened.length > 0) {
+        throw new Error("Could not start audio source");
+      }
       const track = endableMic(`mic-${opened.length + 1}`);
+      if (control.openMuted && opened.length > 0) {
+        track.muted = true;
+      }
       opened.push(track);
       return { getTracks: () => [track], getAudioTracks: () => [track] };
     });
@@ -5490,11 +5765,22 @@ describe("a microphone that goes quiet on its own", () => {
       configurable: true,
       value: {
         getUserMedia,
+        addEventListener: (type: string, fn: () => void) => {
+          if (type === "devicechange") deviceListeners.push(fn);
+        },
+        removeEventListener: () => {},
+        enumerateDevices: async () =>
+          control.inputs.map((id) => ({ kind: "audioinput", deviceId: id, label: id })),
         getSupportedConstraints: () => ({ restrictOwnAudio: true }),
         getDisplayMedia: async () => fakeCapture("screen", false),
       },
     });
-    return { getUserMedia, opened };
+    return {
+      getUserMedia,
+      opened,
+      control,
+      plugDevice: () => deviceListeners.forEach((fn) => fn()),
+    };
   }
 
   async function connectedMeshCall() {
@@ -5558,6 +5844,514 @@ describe("a microphone that goes quiet on its own", () => {
     await settle();
     await settle();
     expect(getUserMedia).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a capture that is muted and never ends", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("reopens it once it has stayed muted past the grace", async () => {
+      const { getUserMedia, opened } = micDevices();
+      await connectedMeshCall();
+      vi.useFakeTimers();
+      // Another app takes the device in exclusive mode: `mute`, no `ended`.
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(stoppedTracks).toContain("mic-1");
+    });
+
+    it("leaves a blip alone", async () => {
+      const { getUserMedia, opened } = micDevices();
+      await connectedMeshCall();
+      vi.useFakeTimers();
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(2_000);
+      opened[0]!.goUnmute();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("reopens on a LiveKit call as well, through the same swap", async () => {
+    const { getUserMedia, opened } = micDevices();
+    const { transport } = createTransport();
+    const voice = createVoiceController(transport);
+    voice.setSessionProvider(async () => sfuSession());
+    await voice.join(CHANNEL);
+    voice.handleSignaling(welcome("livekit"));
+    await settle();
+    expect(voice.getState().usingSfu).toBe(true);
+    opened[0]!.end();
+    await settle();
+    await settle();
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+  });
+
+  describe("when the device will not open again", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("tries again, then tells the person, instead of staying silently mute", async () => {
+      const { getUserMedia, opened, control } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      control.failOpens = true;
+      opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(10);
+      // First try, immediately.
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(voice.getState().micNotice).toBeNull();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(3);
+      expect(voice.getState().micNotice).toBeNull();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(4);
+      // Out of tries: the card is up, and nothing loops.
+      expect(voice.getState().micNotice).toBe("lost");
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(4);
+    });
+
+    it("recovers on a later try and clears the error the failed ones left", async () => {
+      const { getUserMedia, opened, control } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      control.failOpens = true;
+      opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(voice.getState().error).toBeTruthy();
+      control.failOpens = false;
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(3);
+      expect(opened).toHaveLength(2);
+      expect(voice.getState().error).toBeNull();
+      expect(voice.getState().micNotice).toBeNull();
+    });
+
+    /** Gives up, with the browser listing one microphone. */
+    async function givenUp() {
+      const rig = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      rig.control.failOpens = true;
+      rig.opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(voice.getState().micNotice).toBe("lost");
+      return { ...rig, voice };
+    }
+
+    it("tries once more when the list of microphones really changes, and clears the card on success", async () => {
+      const { getUserMedia, opened, control, plugDevice, voice } = await givenUp();
+      const before = getUserMedia.mock.calls.length;
+      control.failOpens = false;
+      control.inputs = ["mic-a", "mic-b"];
+      plugDevice();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(getUserMedia).toHaveBeenCalledTimes(before + 1);
+      expect(opened).toHaveLength(2);
+      expect(voice.getState().micNotice).toBeNull();
+    });
+
+    it("does not loop on devicechange events that carry no change (a reopen can raise one)", async () => {
+      const { getUserMedia, control, plugDevice, voice } = await givenUp();
+      const before = getUserMedia.mock.calls.length;
+      // The same list, over and over: nothing to retry.
+      for (let i = 0; i < 5; i++) {
+        plugDevice();
+        await vi.advanceTimersByTimeAsync(10);
+      }
+      expect(getUserMedia).toHaveBeenCalledTimes(before);
+      // One real change, one attempt, even when it fails and fires again.
+      control.inputs = ["mic-a", "mic-b"];
+      for (let i = 0; i < 5; i++) {
+        plugDevice();
+        await vi.advanceTimersByTimeAsync(10);
+      }
+      expect(getUserMedia).toHaveBeenCalledTimes(before + 1);
+      expect(voice.getState().micNotice).toBe("lost");
+    });
+
+    it("keeps its own small cap and never refills the main budget", async () => {
+      const { getUserMedia, control, plugDevice } = await givenUp();
+      const before = getUserMedia.mock.calls.length;
+      for (let i = 0; i < 6; i++) {
+        control.inputs = [...control.inputs, `mic-${i}`];
+        plugDevice();
+        await vi.advanceTimersByTimeAsync(10);
+      }
+      // Three real changes are all it allows, however many there are.
+      expect(getUserMedia).toHaveBeenCalledTimes(before + 3);
+    });
+  });
+
+  describe("a capture that stays muted because somebody muted it", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("gets one reopen, and a fresh capture that is muted too ends the episode quietly", async () => {
+      const { getUserMedia, opened, control } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      control.openMuted = true;
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      // The reopened capture came back muted: a headset switch, the OS.
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(voice.getState().micNotice).toBe("muted-by-system");
+      // And it spent nothing else: a real failure afterwards still reopens.
+      control.openMuted = false;
+      opened[1]!.end();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(getUserMedia).toHaveBeenCalledTimes(3);
+      expect(voice.getState().micNotice).toBeNull();
+    });
+
+    it("never reports it as lost, however long it stays muted", async () => {
+      const { getUserMedia, opened, control } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      control.openMuted = true;
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(voice.getState().micNotice).toBe("muted-by-system");
+      expect(voice.getState().error).toBeNull();
+    });
+
+    it("ends the episode on unmute: the card goes, and the next mute is watched afresh", async () => {
+      const { getUserMedia, opened, control } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      control.openMuted = true;
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(voice.getState().micNotice).toBe("muted-by-system");
+      opened[1]!.goUnmute();
+      expect(voice.getState().micNotice).toBeNull();
+      // A new episode: one more reopen is allowed.
+      control.openMuted = false;
+      opened[1]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(3);
+    });
+
+    it("a healthy replacement ends the episode: a genuinely new mute is reopened, not read as the same", async () => {
+      const { getUserMedia, opened } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      // The replacement is healthy (a healthy track never emits `unmute`).
+      // Well inside the two minutes, it is muted again.
+      await vi.advanceTimersByTimeAsync(10_000);
+      opened[1]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(3);
+      expect(voice.getState().micNotice).toBeNull();
+    });
+
+    it("a mute that shows up shortly after the reopen is the same episode: one reopen in total", async () => {
+      const { getUserMedia, opened } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      // The replacement opened healthy and the source reports its mute a
+      // moment later, as a persistent hardware mute does.
+      await vi.advanceTimersByTimeAsync(300);
+      opened[1]!.goMute();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(voice.getState().micNotice).toBe("muted-by-system");
+    });
+
+    it("a new mute after the settle window is a new episode and is recovered", async () => {
+      const { getUserMedia, opened } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      // Stayed un-muted past the window: the episode is over.
+      await vi.advanceTimersByTimeAsync(3_100);
+      opened[1]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(3);
+      expect(voice.getState().micNotice).toBeNull();
+    });
+
+    it("an unrelated capture (the person picks another microphone) starts a clean episode", async () => {
+      const { getUserMedia, opened } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      // Inside the settle window the person switches microphones by hand.
+      await vi.advanceTimersByTimeAsync(500);
+      await voice.setInputDevice("mic-a");
+      await vi.advanceTimersByTimeAsync(50);
+      expect(getUserMedia).toHaveBeenCalledTimes(3);
+      // The new microphone is then muted, well inside two minutes: that is a
+      // new episode of its own and gets its one reopen.
+      await vi.advanceTimersByTimeAsync(1_000);
+      opened[2]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(4);
+      expect(voice.getState().micNotice).toBeNull();
+    });
+
+    it("cancels the settle timer when the call is left", async () => {
+      const { opened } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      // The replacement is up and its settle window is running.
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      voice.leave();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("never calls a muted capture lost when the reopen budget is spent", async () => {
+      const { getUserMedia, opened } = micDevices();
+      const voice = await connectedMeshCall();
+      // The three reopens the budget allows, used up by genuine faults.
+      for (let i = 0; i < 3; i++) {
+        opened[opened.length - 1]!.end();
+        await settle();
+        await settle();
+      }
+      expect(getUserMedia).toHaveBeenCalledTimes(4);
+      vi.useFakeTimers();
+      // A headset switch flipped once more: muted, no budget left.
+      opened[opened.length - 1]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(getUserMedia).toHaveBeenCalledTimes(4);
+      expect(voice.getState().micNotice).toBe("muted-by-system");
+    });
+
+    it("clears a lost card when the capture delivers again (unmute)", async () => {
+      const { opened, control } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      control.failOpens = true;
+      opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(voice.getState().micNotice).toBe("lost");
+      opened[0]!.goUnmute();
+      expect(voice.getState().micNotice).toBeNull();
+    });
+
+    it("does not retry a muted episode's reopen when that reopen fails", async () => {
+      const { getUserMedia, opened, control } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      control.failOpens = true;
+      opened[0]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(voice.getState().micNotice).toBe("lost");
+    });
+  });
+
+  describe("a replacement that is installed and then fails to reach the senders", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      replaceTrackFailures = 0;
+    });
+
+    it("is the recovery target: it is retried, not left stuck on the dead pipeline", async () => {
+      const { getUserMedia, opened } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      replaceTrackFailures = 1;
+      opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(10);
+      // The replacement opened (mic-2) and the sender refused it.
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(voice.getState().error).toBeTruthy();
+      await vi.advanceTimersByTimeAsync(3_100);
+      // Retried against the replacement, and this time it lands.
+      expect(getUserMedia).toHaveBeenCalledTimes(3);
+      expect(stoppedTracks).toContain("mic-2");
+      expect(voice.getState().error).toBeNull();
+      expect(voice.getState().micNotice).toBeNull();
+    });
+
+    it("keeps the card on the replacement when a devicechange retry installs it and the senders refuse", async () => {
+      const { getUserMedia, opened, control, plugDevice } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      control.failOpens = true;
+      opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(voice.getState().micNotice).toBe("lost");
+
+      control.failOpens = false;
+      replaceTrackFailures = 1;
+      control.inputs = ["mic-a", "mic-b"];
+      plugDevice();
+      await vi.advanceTimersByTimeAsync(10);
+      // Installed, then refused: still not delivering, so still told.
+      expect(opened).toHaveLength(2);
+      expect(voice.getState().micNotice).toBe("lost");
+
+      // The next real change is acted on (it used to exit at a stale guard).
+      const before = getUserMedia.mock.calls.length;
+      control.inputs = ["mic-a", "mic-b", "mic-c"];
+      plugDevice();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(getUserMedia).toHaveBeenCalledTimes(before + 1);
+      expect(voice.getState().micNotice).toBeNull();
+    });
+  });
+
+  describe("a recovery that outlives its call", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("does not touch the card of the call that is there now", async () => {
+      const { opened, control } = micDevices();
+      const { transport } = createTransport();
+      const voice = createVoiceController(transport);
+      await voice.join(CHANNEL);
+      voice.handleSignaling(welcome("mesh", [{ peerId: "other" }]));
+      await settle();
+      // The reopen is waiting on the device when the person leaves and comes back.
+      let release!: () => void;
+      control.holdNext = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      opened[0]!.end();
+      await settle();
+      voice.leave();
+      await voice.join(CHANNEL);
+      voice.handleSignaling(welcome("mesh", [{ peerId: "other" }]));
+      await settle();
+      expect(voice.getState().status).toBe("connected");
+
+      // The new call has its own card: a source muted on purpose.
+      vi.useFakeTimers();
+      control.openMuted = true;
+      opened[opened.length - 1]!.goMute();
+      await vi.advanceTimersByTimeAsync(5_100);
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(voice.getState().micNotice).toBe("muted-by-system");
+
+      // Now the old call's reopen comes back. It belongs to nobody.
+      release();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(voice.getState().micNotice).toBe("muted-by-system");
+    });
+  });
+
+  describe("a devicechange heard while the call is not connected", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("is kept and acted on once the call is connected again", async () => {
+      const { getUserMedia, opened, control, plugDevice } = micDevices();
+      const { transport } = createTransport();
+      const voice = createVoiceController(transport);
+      await voice.join(CHANNEL);
+      voice.handleSignaling(welcome("mesh", [{ peerId: "other" }]));
+      await settle();
+      vi.useFakeTimers();
+      control.failOpens = true;
+      opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(voice.getState().micNotice).toBe("lost");
+      const before = getUserMedia.mock.calls.length;
+
+      // The socket drops and the resume grace runs out: the seat is retaken.
+      voice.notifyDisconnected();
+      await vi.advanceTimersByTimeAsync(91_000);
+      expect(voice.getState().status).toBe("joining");
+
+      // The headset comes back while the call is joining.
+      control.failOpens = false;
+      control.inputs = ["mic-a", "mic-b"];
+      plugDevice();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(getUserMedia).toHaveBeenCalledTimes(before);
+
+      voice.handleSignaling(welcome("mesh", [{ peerId: "other" }]));
+      await vi.advanceTimersByTimeAsync(2_500);
+      expect(voice.getState().status).toBe("connected");
+      expect(getUserMedia).toHaveBeenCalledTimes(before + 1);
+      expect(voice.getState().micNotice).toBeNull();
+    });
+  });
+
+  describe("the card after a recovery", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("is cleared by leaving the call", async () => {
+      const { opened, control } = micDevices();
+      const voice = await connectedMeshCall();
+      vi.useFakeTimers();
+      control.failOpens = true;
+      opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(voice.getState().micNotice).toBe("lost");
+      voice.leave();
+      expect(voice.getState().micNotice).toBeNull();
+    });
+
+    it("clears the recovery timer on leave", async () => {
+      vi.useFakeTimers();
+      const { opened } = micDevices();
+      const { transport } = createTransport();
+      const voice = createVoiceController(transport);
+      await voice.join(CHANNEL);
+      const before = vi.getTimerCount();
+      // Not connected yet, so the fault waits on a timer.
+      opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(vi.getTimerCount()).toBe(before + 1);
+      voice.leave();
+      // Gone with the call, not left to fire into the next one.
+      expect(vi.getTimerCount()).toBeLessThan(before + 1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
+  it("does not drop a fault that arrives while the call is still joining", async () => {
+    vi.useFakeTimers();
+    try {
+      const { getUserMedia, opened } = micDevices();
+      const { transport } = createTransport();
+      const voice = createVoiceController(transport);
+      await voice.join(CHANNEL);
+      expect(voice.getState().status).toBe("joining");
+      opened[0]!.end();
+      await vi.advanceTimersByTimeAsync(10);
+      // Not connected yet: nothing may be swapped into a call that is not up.
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      voice.handleSignaling(welcome("mesh", [{ peerId: "other" }]));
+      await vi.advanceTimersByTimeAsync(2_500);
+      expect(voice.getState().status).toBe("connected");
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("resumes a context that was suspended under the call, and reopens only if it will not run", async () => {

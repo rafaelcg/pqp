@@ -226,6 +226,83 @@ mkdir -p "$WORK/opt"
 run_layout
 check "fresh box: caddy/ and caddy/certs/ exist" test -d "$WORK/opt/caddy/certs"
 
+# --- reload: forced only for a new certificate -------------------------------
+# <reload exit code>; records the docker calls in $WORK/calls
+run_reload() {
+  : >"$WORK/calls"
+  (
+    set -euo pipefail
+    export CADDY_DIR="$WORK/reload"
+    rc="$1"
+    docker() { echo "$*" >>"$WORK/calls"; return "$rc"; }
+    # shellcheck disable=SC1091
+    source "$WORK/integrity.sh"
+    reload_caddy
+  ) >"$WORK/out" 2>&1
+}
+forced() { grep -q -- '--force$' "$WORK/calls"; }
+unforced() { [[ "$(grep -c 'caddy reload' "$WORK/calls")" -eq 1 ]] && ! forced; }
+mkdir -p "$WORK/reload/certs"
+echo cert-1 >"$WORK/reload/certs/origin.pem"
+if run_reload 1; then bad "reload: a failure is reported"; else ok "reload: a failure is reported"; fi
+check "reload: a failed forced reload is not recorded as loaded" test ! -e "$WORK/reload/.loaded-cert.sha256"
+run_reload 0
+check "reload: first run is forced" forced
+run_reload 0
+check "reload: same certificate is NOT forced, and still reloads" unforced
+echo cert-2 >"$WORK/reload/certs/origin.pem"
+run_reload 0
+check "reload: a new certificate is forced" forced
+run_reload 0
+check "reload: and only once" unforced
+rm "$WORK/reload/certs/origin.pem"
+run_reload 0
+run_reload 0
+check "reload: no certificate on disk (Mode B) settles to not forced" unforced
+check "the script never forces a reload outside reload_caddy" \
+  test "$(grep -c '^ *docker compose exec.*caddy reload.*--force' "$SCRIPT")" -eq 1
+
+# --- the Rust service --------------------------------------------------------
+sed -n '/^# >>> rust/,/^# <<< rust/p' "$SCRIPT" >"$WORK/rust.sh"
+check "the rust block could be extracted" test -s "$WORK/rust.sh"
+run_rust() { # run_rust <tag> <up: ok|fails> <version it reports>
+  (
+    set -euo pipefail
+    export RUST_IMAGE_TAG="$1" UP="$2" VERSION="$3" CALLS="$WORK/calls"
+    : >"$CALLS"
+    docker() {
+      echo "docker $*" >>"$CALLS"
+      [[ "$2" != up || "$UP" == ok ]]
+    }
+    curl() { echo "{\"ok\":true,\"version\":\"$VERSION\"}"; }
+    wait_healthy() { return 0; }
+    # shellcheck disable=SC1091
+    source "$WORK/rust.sh"
+    deploy_rust
+  ) >"$WORK/out" 2>"$WORK/err"
+}
+run_rust "" ok ""
+check "no RUST_IMAGE_TAG: docker is not called at all" test ! -s "$WORK/calls"
+run_rust abc ok abc
+check "a tag: only api-rust is started" \
+  test "$(grep ' up ' "$WORK/calls")" = "docker compose up -d --no-deps api-rust"
+check "a tag: says which one runs" grep -q '^api-rust=abc$' "$WORK/out"
+check "an image that does not start never fails the deploy" run_rust abc fails abc
+check "an image that does not start: warns" grep -q 'did not come up' "$WORK/err"
+run_rust abc ok other
+check "another version answering: warns" grep -q 'does not report version abc' "$WORK/err"
+check "compose.yaml keeps api-rust behind its profile" \
+  bash -c "sed -n '/^  api-rust:/,/^  caddy:/p' '$HERE/compose.yaml' | grep -A1 'profiles:' | grep -q -- '- rust'"
+check "the Caddyfile does not switch the Rust routes on by itself" \
+  bash -c "! grep -qE '^[[:space:]]*import rust_' '$HERE/Caddyfile'"
+rust_snippet() { # rust_snippet <name>: without comments, the group's own name and paths
+  sed -n "/^($1) {/,/^}/p" "$HERE/Caddyfile" | grep -v '^[[:space:]]*#' |
+    sed -e "s/$1/GROUP/g" -e 's/path_regexp .*/path_regexp PATHS/'
+}
+check "every group that is moving to Rust is proxied alike" \
+  test -n "$(rust_snippet rust_config_reads)" -a \
+  "$(rust_snippet rust_server_settings)" = "$(rust_snippet rust_config_reads)"
+
 echo
 if ((fails)); then
   echo "$fails check(s) failed"

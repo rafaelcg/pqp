@@ -7,6 +7,8 @@ import { useTranslation, type MessageKey } from "@/lib/i18n";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { JAM_INSTRUMENT_LOOK } from "@/lib/jam-instruments";
 import { answerConsent } from "@/lib/jam-public-store";
+import { isolate } from "@/lib/bidi";
+import { UserText } from "./user-text";
 import { JamConsentChoices, useConsentAnswer } from "./jam-public-parts";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -35,6 +37,8 @@ export interface JamPublicSheetProps {
   state: JamPublicationState;
   /** Where the song lives on the open web, for the "Abrir" link. */
   publicUrl: string;
+  /** What the server says a publish shows of the server by default: a friend group's name is not printed on the open web unless the starter turns it on. */
+  showOriginDefault?: boolean;
 }
 
 /** Anything the starter can republish: never published, or taken down by them. An operator's removal is final here. */
@@ -42,16 +46,16 @@ function isOn(publication: JamPublication | null): boolean {
   return publication !== null && (publication.status === "live" || publication.status === "review" || publication.status === "hidden");
 }
 
-export function JamPublicSheet({ open, onClose, songId, viewerId, songTitle, originName, state, publicUrl }: JamPublicSheetProps) {
+export function JamPublicSheet({ open, onClose, songId, viewerId, songTitle, originName, state, publicUrl, showOriginDefault = false }: JamPublicSheetProps) {
   const { t } = useTranslation();
   const { publication, busy, error } = state;
   const on = isOn(publication);
   const removed = publication?.status === "removed";
   // The choice made before publishing; once published it is the stored one.
-  const [showOriginDraft, setShowOriginDraft] = useState(true);
+  const [showOriginDraft, setShowOriginDraft] = useState(showOriginDefault);
   useEffect(() => {
     if (open) {
-      setShowOriginDraft(publication?.showOrigin ?? true);
+      setShowOriginDraft(publication?.showOrigin ?? showOriginDefault);
     }
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- a fresh draft each time it opens
 
@@ -112,7 +116,7 @@ export function JamPublicSheet({ open, onClose, songId, viewerId, songTitle, ori
                       checked={showOriginDraft}
                       onCheckedChange={setShowOriginDraft}
                       label={t("jam.public.sheet.showOrigin")}
-                      description={t("jam.public.sheet.showOriginHint", { name: originName })}
+                      description={t("jam.public.sheet.showOriginHint", { name: isolate(originName ?? "") })}
                     />
                   </div>
                 )}
@@ -219,7 +223,7 @@ export function JamPublicSheet({ open, onClose, songId, viewerId, songTitle, ori
                 busy={busy}
                 onCheckedChange={(next) => void state.setShowOrigin(next)}
                 label={t("jam.public.sheet.showOrigin")}
-                description={t("jam.public.sheet.showOriginHint", { name: originName })}
+                description={t("jam.public.sheet.showOriginHint", { name: isolate(originName ?? "") })}
               />
             </div>
           )}
@@ -276,7 +280,10 @@ export function JamPublicSheet({ open, onClose, songId, viewerId, songTitle, ori
       onClose={() => setConfirmOff(false)}
       onConfirm={() => {
         setConfirmOff(false);
-        void state.unpublish();
+        // Done is done: the sheet closes instead of turning into the publish sheet under the person's hands.
+        void state.unpublish().then((done) => {
+          if (done) onClose();
+        });
       }}
     />
     </>
@@ -290,7 +297,7 @@ function PartRow({ part }: { part: JamPublicationPart }) {
     <li className="flex items-center justify-between gap-3 px-3.5 py-2.5" data-jam-public-part={part.consent}>
       <span className="min-w-0 truncate text-text">
         <span className="font-semibold">{t(look.nameKey as MessageKey)}</span>
-        <span className="text-text-secondary"> · {part.authorName ?? t("jam.tile.anonymous")}</span>
+        <span className="text-text-secondary"> · <UserText>{part.authorName ?? t("jam.tile.anonymous")}</UserText></span>
       </span>
       <span className="shrink-0 text-[13px] font-semibold text-text-secondary">
         {t(`jam.public.consent.state.${part.consent}` as MessageKey)}

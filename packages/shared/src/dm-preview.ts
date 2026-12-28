@@ -45,15 +45,43 @@ export interface MessagePreview {
   voiceDurationMs: number | null;
 }
 
+// Code is literal: its content is set aside before any other pass so a `*`
+// inside `a*b*c` is not read as emphasis, then put back at the end. The
+// markers are private-use characters, which a body never carries (stripped on
+// the way in).
+const CODE_OPEN = "\uE000";
+const CODE_CLOSE = "\uE001";
+const CODE_TOKEN = /\uE000(\d+)\uE001/g;
+const PRIVATE_USE = /[\uE000\uE001]/g;
+
+// Block syntax, per line, before whitespace is collapsed (they all anchor on a
+// line start). Order matters: a rule `***` before a `* ` bullet.
+const BLOCK_PASSES: ReadonlyArray<readonly [RegExp, string]> = [
+  // Horizontal rule.
+  [/^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/gm, ""],
+  // ATX heading `## Title ##`, up to three spaces of indent.
+  [/^[ \t]{0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/gm, "$1"],
+  // Blockquote markers, nested (`> > x`).
+  [/^[ \t]*(?:>[ \t]?)+/gm, ""],
+  // Bullet and numbered list items, with an optional task box.
+  [/^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/gm, ""],
+];
+
 // Applied in order. Link syntax first, so a bolded link's inner `[]` survives
 // the bold pass rather than being eaten as literal asterisks.
-const MARKDOWN_PASSES: ReadonlyArray<readonly [RegExp, string]> = [
+const INLINE_PASSES: ReadonlyArray<readonly [RegExp, string]> = [
   // A custom emoji token `<:pog:uuid>` reads as the `:pog:` that was typed.
   [/<:([a-z0-9_]{2,32}):[0-9a-f-]{36}>/g, ":$1:"],
-  // `[label](url)` -> `label`. Keeps the human-readable half, drops the URL.
-  [/\[([^\]]+)\]\([^)]*\)/g, "$1"],
-  // Bold+italic, bold, italic — longest markers first so `**x**` is not left
-  // half-stripped by the single-character pass running first.
+  // `![alt](url)` -> `alt`, then `[label](url)` -> `label`. The URL may hold
+  // one level of parentheses (`javascript:alert(1)`, a Wikipedia address) and
+  // a quoted title, so it is matched as balanced groups, not up to the first `)`.
+  [/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1"],
+];
+
+// Emphasis, longest markers first so `**x**` is not left half-stripped by the
+// single-character pass running first. Run until nothing changes (bounded), so
+// nesting such as `**a *b* c**` unwraps from the inside out.
+const EMPHASIS_PASSES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\*\*\*([^*]+)\*\*\*/g, "$1"],
   [/\*\*([^*]+)\*\*/g, "$1"],
   [/\*([^*]+)\*/g, "$1"],
@@ -64,18 +92,73 @@ const MARKDOWN_PASSES: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\p{L}\p{N}_])_([^_]+)_(?![\p{L}\p{N}_])/gu, "$1"],
   // Strikethrough.
   [/~~([^~]+)~~/g, "$1"],
-  // Inline code.
-  [/`([^`]+)`/g, "$1"],
-  // Blockquote marker at the start of a line.
-  [/^>\s?/gm, ""],
 ];
 
-/** Markdown syntax to plain text. Never touches `@username` — already plain. */
+/**
+ * Fenced blocks (``` or ~~~, with an info string after the opening fence) are
+ * lifted out line by line: their content goes through `stash`, the fence lines
+ * vanish. An unterminated fence runs to the end, as a renderer reads it.
+ */
+function stashFences(text: string, stash: (content: string) => string): string {
+  const out: string[] = [];
+  let open: { fence: string; lines: string[] } | null = null;
+  for (const line of text.split("\n")) {
+    if (open === null) {
+      const opening = /^[ \t]*(`{3,}|~{3,})/.exec(line);
+      if (opening) {
+        open = { fence: opening[1]!, lines: [] };
+      } else {
+        out.push(line);
+      }
+      continue;
+    }
+    const closing = /^[ \t]*(`{3,}|~{3,})[ \t]*$/.exec(line);
+    if (closing && closing[1]![0] === open.fence[0] && closing[1]!.length >= open.fence.length) {
+      out.push(stash(open.lines.join("\n")));
+      open = null;
+    } else {
+      open.lines.push(line);
+    }
+  }
+  if (open) {
+    out.push(stash(open.lines.join("\n")));
+  }
+  return out.join("\n");
+}
+
+/**
+ * Markdown syntax to plain text, for one line of preview. Never renders
+ * anything: the result is text for the caller to draw as text. Never touches
+ * `@username` — already plain.
+ */
 export function stripMarkdownForPreview(body: string): string {
-  let text = body;
-  for (const [pattern, replacement] of MARKDOWN_PASSES) {
+  const code: string[] = [];
+  const stash = (content: string): string => {
+    code.push(content);
+    return `${CODE_OPEN}${code.length - 1}${CODE_CLOSE}`;
+  };
+  let text = body.replace(PRIVATE_USE, "");
+  text = stashFences(text, stash);
+  // Inline code: a run of backticks closes on a run of the same length.
+  text = text.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_match, _ticks, content: string) =>
+    stash(content.trim()),
+  );
+  for (const [pattern, replacement] of BLOCK_PASSES) {
     text = text.replace(pattern, replacement);
   }
+  for (const [pattern, replacement] of INLINE_PASSES) {
+    text = text.replace(pattern, replacement);
+  }
+  for (let round = 0; round < 4; round += 1) {
+    const before = text;
+    for (const [pattern, replacement] of EMPHASIS_PASSES) {
+      text = text.replace(pattern, replacement);
+    }
+    if (text === before) {
+      break;
+    }
+  }
+  text = text.replace(CODE_TOKEN, (_match, index: string) => code[Number(index)] ?? "");
   // Collapse newlines and runs of whitespace: a preview is one line.
   return text.replace(/\s+/g, " ").trim();
 }

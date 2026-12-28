@@ -260,6 +260,7 @@ describe("userPreferencesSchema", () => {
     for (const appearance of [
       "ocean",
       "catppuccin",
+      "pqp",
       "everforest",
     ]) {
       expect(userPreferencesSchema.safeParse({ appearance }).success).toBe(true);

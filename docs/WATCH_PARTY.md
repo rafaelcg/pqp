@@ -1866,9 +1866,8 @@ playlist and the keep-warm loop both filter the rows to rungs the build knows,
 so the archive is invisible to viewers for free, while retention, `keep_replay`
 and the cleanup sweep work on the `object_prefix` and know nothing about
 ladders. **So the recording is kept or deleted with the party it belongs to,
-under exactly the rules that were already there**: thirty days by default,
-since every new row is written with `keep_replay` on (see "Past broadcasts"
-below), and ten minutes once a moderator switches it off.
+under exactly the rules that were already there**: the archive's row takes the
+broadcast's own `keep_replay` (see "Past broadcasts" below).
 
 **The track shows up late, and that is the normal case.** The browser publishes
 it only once the mix is running, which is after the share is published, which
@@ -3276,15 +3275,28 @@ the roster at request time and never written anywhere, so there is nothing
 durable to read back. The field is left off the response rather than
 invented.
 
-**Recordings are kept by default (2026-09-22).** Every row a watch party
-inserts (each ladder rung, the camera, the mic archive and the LL session) is
-written with `keep_replay = TRUE`, and `LIVE_HLS_REPLAY_HOURS` defaults to 720,
-so a broadcast stays watchable and downloadable for thirty days without anybody
-having remembered to press "Manter gravação" in the ten minutes after it ended.
-The toggle and its `PATCH` are unchanged; what changed is the starting position,
-so switching it off is now the way to say "delete this one after the short
-window" (`LIVE_HLS_RETENTION_MINUTES`, still 10). The column default in
-`schema.sql` stays `FALSE`, so rows written before this keep the window they had.
+**Recording is the host's choice.** A new row is kept only when the runtime
+flag `watch_party_keep_recording` (env `WATCH_PARTY_KEEP_RECORDING`, **default
+off**, per server, dashboard under controles → interruptores) is on for the
+channel's server, or the broadcast already is. Every insert goes through
+`keepRecordingValue` (`server/src/voice/hls-keep-recording.ts`): a later row of
+the same broadcast (the camera, the voice archive, a row written by another
+process) takes the value the broadcast already has, so a flag flip mid-party
+applies from the next broadcast on. An in-place restart reopens its rows and
+never touches the column. Rows written before this change keep their value, so
+recordings already kept stay for their window.
+
+With the flag off, `keep_replay` is `FALSE` and the broadcast goes
+`LIVE_HLS_RETENTION_MINUTES` after it ends (default 10; a deployment may set
+more). Inside that window "Manter gravação" in "Transmissões anteriores" keeps
+it for `LIVE_HLS_REPLAY_HOURS` (default 720). **The window is the
+broadcast's:** it counts from the latest `ended_at` among its rows, so a camera
+or voice file, or a dropped rung, that stopped hours earlier stays until the
+rest does (`server/src/voice/hls-broadcast-window.ts`). A row that never ended
+holds its siblings for 24 hours from the start and no longer. The switch is **not** offered
+while the party is live (nor on a broadcast under a minute), and the `PATCH`
+answers 409 then. After the window the row moves to "Gravações antigas" as
+"Gravação não está mais disponível" with no switch.
 
 **Low-latency broadcasts replay too.** A `mode = 'll'` row is one pqp-remux
 session: its `object_prefix` is a directory of CMAF objects
@@ -3326,10 +3338,10 @@ write over the same `.ogg`.
 
 **Availability mirrors the retention sweep exactly**, not `cleaned_at IS
 NULL` alone. A broadcast is `replayAvailable` when none of its rows are
-cleaned AND either `keep_replay` is off and `ended_at` is within
-`LIVE_HLS_RETENTION_MINUTES`, or it is on and `ended_at` is within
-`LIVE_HLS_REPLAY_HOURS` -- the exact negation of `dueSessions`' WHERE clause
-in `hls-cleanup.ts`. Approximating with `cleaned_at IS NULL` alone would
+cleaned AND the broadcast's latest `ended_at` is within
+`LIVE_HLS_RETENTION_MINUTES` (`keep_replay` off) or `LIVE_HLS_REPLAY_HOURS`
+(on) -- the exact negation of `dueSessions`' WHERE clause in
+`hls-cleanup.ts`. Approximating with `cleaned_at IS NULL` alone would
 repeat "A finished session went on answering as if it were live" above:
 `cleaned_at` lags the real window by up to one sweep tick.
 
@@ -3546,6 +3558,80 @@ different origins in production) -- `Content-Disposition` is what actually
 makes it a download. The headerless door
 (`tryWatchPartyDownloadCapabilityDoor`) is therefore the one that answers the
 product's own link, with the Bearer route for everything else.
+
+### Apagar gravação: deleting a past broadcast
+
+Every finished row in "Transmissões anteriores" has a quiet trash button. It
+opens an in-page confirmation (never `window.confirm`) that names the broadcast
+and its date and says plainly that the recording goes for everybody, that it
+cannot be undone, and that copies somebody already downloaded are not affected.
+Cancel holds the focus, Escape backs out, and the confirm shows busy and then
+an error if it fails. It exists because a private audio leak into a party
+needed to be gone, and the only way used to be hand-deleting objects on the box.
+
+`DELETE /api/channels/:channelId/watch-party/history/:sessionAt` (same
+`requireWatchPartyHistoryAccess` as the rest of the surface, so START_WATCH_PARTY
+or MANAGE_CHANNELS; 404 for an unknown or already deleted broadcast, 409 while
+any row of it is still on air) answers the fresh list, like the keep toggle.
+
+**The delete is a database write, and storage is cleaned afterwards.**
+`hls_sessions.deleted_at` is stamped on EVERY row of the broadcast (each rung,
+the camera, the mic, an LL row) in one statement, in the same transaction as an
+`audit_log` row (`watch_party.recording_delete`, the server's audit log shows who
+deleted what; nothing between BEGIN and COMMIT touches the network). From that
+instant every reader refuses it, whatever the bucket is doing:
+
+- `AVAILABLE_PREDICATE` carries `deleted_at IS NULL`, so the list's
+  `replayAvailable`, the replay mint, the download sizes and byte routes (the
+  Bearer door and the headerless `?t=` door both go through it) and the LL and
+  rung lookups all answer "not there". The list drops the group if ANY of its
+  rows carries the stamp. `PATCH` (keep) and the replay mint answer 404.
+- The replay playlist builders ask `broadcastDeleted` before their 30 s caches.
+  Without that, a master or rung cached by a process, or one a viewer minted a
+  token for before the delete, was served for up to 30 s; the test warms the
+  caches and mints every token first.
+- A playlist or download a viewer already holds signed URLs for stops when the
+  objects go, which is seconds after the delete. Bytes already on somebody's disk
+  are theirs.
+
+The objects are removed by the retention sweep's own guarded path, never a
+second one. `cleanDeletedBroadcast` (`hls-cleanup.ts`) runs it for the one
+broadcast right after the route commits, in the background; the sweep treats
+`deleted_at IS NOT NULL` as due at once, whatever `keep_replay` says, which is
+also the backstop when the kick failed, found the media server unreachable, or
+ran with no storage. Both go through `deleteSessionObjects`: the `live/<channel>/`
+guard, every key vetted before any is deleted, the egress manifest beside the
+prefix, and the skip while the egress is still running. A storage failure
+therefore changes nothing a person can see: the row is hidden and refused, stays
+due, and the next tick tries again (`countDueSessions` counts it, so the
+dashboard's due number shows the debt).
+
+**Runs and LL are covered by the prefix.** A rung restarted in place writes its
+runs under `<object_prefix>-r<ms>...` and the mic archive's runs under
+`...-mic-r<ms>.ogg`, all starting with the row's prefix; an LL row's prefix is a
+directory (`...-ll/`) holding the segments, `master.m3u8`, `film.mp4` and
+`film.json`. One listing of each row's own prefix reaches all of it.
+
+**A deleted row is swept until it is settled, not once.** The LL film is made on
+the media box after the show (about a quarter of an hour for two hours) and
+uploaded under the prefix by a job the API cannot cancel, and a closing egress
+uploads for a few seconds after the row is stamped ended. A delete right after
+a show would sweep, mark `cleaned_at`, and the film would land afterwards for
+nobody to look at again. So a deleted row is only stamped cleaned once it is
+past `deletedSettleMs` from its `ended_at` (the retention window, and one hour
+for an LL row); until then every tick lists and deletes again. For the usual
+delete, days after the show, that is the first pass. The tombstone rows stay
+(`deleted_at` and `cleaned_at` both set), hidden from the list, so counters and
+the user stats copied from `hls_session_viewers` are untouched.
+
+**What this does not reach.** An egress manifest (`live/<channel>/<egressId>.json`)
+is deleted for the row's current `egress_id` only, as the retention sweep always
+has; a rung that restarted in place leaves its earlier runs' manifests, which
+hold metadata and no media. And any copy of the recording made outside the API
+is out of reach: the egress box's `/srv/party-archive/live/<channelId>/`
+(`docs/EVENT_RUNBOOK.md`, the 2026-09-12 postmortem) is a hand-made mirror that
+nothing in this repository writes or prunes, so removing a leaked recording
+also means removing that directory on the box by hand.
 
 ## Watching without an account
 
@@ -4220,6 +4306,16 @@ provisioning steps before setting `LIVE_HLS_PLAYLIST_BASE_URL` in production
 — the KV namespace is a separate operator action from the flag itself, worth
 doing in the same sitting rather than after.
 
+On the API's own proxy the list of who lost access is memory, and
+`hls_revocations` is its copy: read before `listen()`, topped up every 30 s
+(which also covers a bus frame the other instance missed), deleted once every
+token it could catch has expired. No viewer request reads the table. If the
+boot read fails, tokens from before that boot are checked against the real
+permission once per viewer until a read gets through, and a check with no
+answer keeps the viewer watching rather than cutting off an audience
+(`voice/hls-revocation-store.ts`; logs `voice.hlsRevocationLoadFailed` and
+`voice.hlsRevocationSaveFailed`).
+
 ### Deploying the Worker
 
 ```sh
@@ -4634,7 +4730,7 @@ replaces the create control and never covers a live party) and by
   (`LivePartyBlock.teaser`). Only in the branch with no live party and no
   create control.
 - **The dialog** (`components/watch-party/waitlist/`): an illustration of a
-  party (`WatchPartyStageArt`: the landing's own hero painting as the film,
+  party (`WatchPartyStageArt`: the landing's own hero photo as the film,
   the real `LivePill`, the presenter's camera in the corner layout, the chat
   column, reactions on the real `live-reaction-float` keyframe, which stop
   under reduced motion), the five things a party is, why it is gated, and then

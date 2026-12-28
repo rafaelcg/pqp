@@ -2122,6 +2122,7 @@ export async function createStory(user: DbUser, input: CreateStoryParsed): Promi
   // text layers when the author only used layers.
   const textBody = input.kind === "text" ? (input.text ?? layerWords(input.layers)) : null;
 
+  let failure: { error: unknown } | null = null;
   const client = await getPool()
     .connect()
     .catch(async (error: unknown) => {
@@ -2191,6 +2192,13 @@ export async function createStory(user: DbUser, input: CreateStoryParsed): Promi
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
+    failure = { error };
+  } finally {
+    client.release();
+  }
+  // After the release: the cleanup and the replay take their own connections.
+  if (failure) {
+    const { error } = failure;
     // The copies made for this attempt belong to no story now, UNLESS the failure was a COMMIT whose
     // answer was lost on the wire and the story is in fact there: then they are its files. Only a
     // story that is certainly absent lets them go; if that cannot be told, they stay, named by the
@@ -2216,8 +2224,6 @@ export async function createStory(user: DbUser, input: CreateStoryParsed): Promi
       }
     }
     throw error;
-  } finally {
-    client.release();
   }
 
   let story: Story;

@@ -28,13 +28,13 @@ import {
 import "./breu/fim.css";
 
 /**
- * The book-end to the hero. The hero opens on the painted rooftop at dusk as
- * a sky fading down; the closer brings the same rooftop up from the bottom,
+ * The book-end to the hero. The hero opens on friends on a hill at sunset as
+ * a sky fading down; the closer brings the same hill up from the bottom,
  * at 02:14, with a few of the crew still in the call. Then the same two doors
  * as the top of the page.
  *
- * One motion: as the section arrives, the painting eases back from a slight
- * zoom to its full frame and the rooftop's lights come up (an ink veil over
+ * One motion: as the section arrives, the photo eases back from a slight
+ * zoom to its full frame and the sunset comes up (an ink veil over
  * the lower half thins out). The band behind the copy stays dark the whole
  * time, so the text keeps its contrast. Progress is measured on the backdrop
  * layer, which covers the section exactly and which nothing transforms.
@@ -76,7 +76,7 @@ export function Fim() {
     <Section id="fim" labelledBy="fim-title" divider={false} className="isolate overflow-hidden">
       {/* The backdrop: the same box as the section, so the arrival is measured on it. */}
       <div ref={ref} aria-hidden className="pointer-events-none absolute inset-0 -z-10">
-        <Rooftop />
+        <Hill />
         <div className="hp-grain absolute inset-0 opacity-50 [mask-image:linear-gradient(to_bottom,transparent,black_40%)]" />
       </div>
 
@@ -126,7 +126,7 @@ export function Fim() {
         </div>
 
         {/* Who is still up. A sample call, labelled as one. Its bottom margin
-            is the room left for the rooftop, less the section's own padding. */}
+            is the room left for the photo, less the section's own padding. */}
         <Reveal
           variant="scale"
           delay={250}
@@ -212,11 +212,11 @@ function SmallPrint() {
 }
 
 /**
- * The painted rooftop, rising from the bottom of the page. The picture eases
+ * The hill, rising from the bottom of the page. The picture eases
  * back from a slight zoom; an ink veil over the lower half thins as it does,
- * so the lights come up. Above it, a fixed ink band keeps the copy readable.
+ * so the sky comes up. Above it, a fixed ink band keeps the copy readable.
  */
-function Rooftop() {
+function Hill() {
   const zoom: CSSProperties = {
     transform: `scale(${mix("1.08", "1", "var(--p-zoom, 1)")})`,
     transformOrigin: "50% 78%",
@@ -239,18 +239,20 @@ function Rooftop() {
             height={1024}
             loading="lazy"
             decoding="async"
-            className="h-full w-full object-cover object-[50%_82%] [mask-image:linear-gradient(to_top,black_0%,black_48%,transparent_92%)]"
+            // Pushed down: the photo's lower third is dark grass, and the people
+            // on the hill belong under the copy, not behind it.
+            className="h-full w-full translate-y-[26%] object-cover object-[72%_82%] sm:object-[50%_82%] [mask-image:linear-gradient(to_top,black_0%,black_48%,transparent_92%)]"
           />
         </picture>
       </div>
-      {/* The night: a veil over the rooftop that thins as you arrive. */}
+      {/* The night: a veil over the photo that thins as you arrive. */}
       <div
         className="absolute inset-0 bg-ink [mask-image:linear-gradient(to_top,black_0%,black_55%,transparent_100%)]"
         style={{ opacity: mix("0.7", "0.26", "var(--p-lights, 1)") }}
       />
       {/* The band behind the copy: dark from the start, dark at the end. */}
       <div className="absolute inset-x-0 top-0 h-[45%] bg-gradient-to-b from-ink via-ink/80 to-transparent sm:h-[62%]" />
-      <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-ink to-transparent" />
+      <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-ink from-25% to-transparent" />
     </div>
   );
 }

@@ -856,6 +856,68 @@ describeDb("forum posts", () => {
     expect(card.openingKind).toBeNull();
   });
 
+  it("deleting a reply or the opening message refreshes the post's card for everybody", async () => {
+    const created = await post(bob, "Cartao ao vivo");
+    const postId = created.body.post.id;
+    const reply = await postChannelMessage({
+      author: carol as never,
+      channelId: postId,
+      body: "uma resposta",
+    });
+    const replyId = reply.ok ? reply.message.id : "";
+    await settleForumBumps();
+    // Warm the shared first page: it holds the reply and the preview.
+    let card = (await list(bob)).posts.find((one) => one.id === postId)!;
+    expect(card.replyCount).toBe(1);
+    expect(card.openingDeleted).toBe(false);
+
+    // The route that deletes a message is what a person's Delete button
+    // calls. Its refresh of the summary runs after the answer, so wait for it.
+    const settled = async (check: (one: ForumPostSummary) => boolean) => {
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        const one = (await list(bob)).posts.find((entry) => entry.id === postId)!;
+        if (check(one)) {
+          return one;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      return (await list(bob)).posts.find((entry) => entry.id === postId)!;
+    };
+    expect((await call(carol, "DELETE", `/api/messages/${replyId}`)).status).toBe(200);
+    card = await settled((one) => one.replyCount === 0);
+    expect(card.replyCount).toBe(0);
+
+    const opening = await getPool().query<{ opening_message_id: string }>(
+      `SELECT opening_message_id FROM forum_posts WHERE channel_id = $1`,
+      [postId],
+    );
+    expect(
+      (await call(bob, "DELETE", `/api/messages/${opening.rows[0]!.opening_message_id}`)).status,
+    ).toBe(200);
+    card = await settled((one) => one.openingDeleted);
+    expect(card.openingDeleted).toBe(true);
+    expect(card.preview).toBeNull();
+  });
+
+  it("overlapping deletes settle on the last count, never an older one", async () => {
+    const created = await post(bob, "Varias de uma vez");
+    const postId = created.body.post.id;
+    const ids: string[] = [];
+    for (const body of ["um", "dois", "tres"]) {
+      const sent = await postChannelMessage({ author: carol as never, channelId: postId, body });
+      ids.push(sent.ok ? sent.message.id : "");
+    }
+    await settleForumBumps();
+    expect((await list(bob)).posts.find((one) => one.id === postId)!.replyCount).toBe(3);
+    // Three deletes in flight together: the refreshes share one queue per post.
+    const replies = await Promise.all(
+      ids.map((id) => call(carol, "DELETE", `/api/messages/${id}`)),
+    );
+    expect(replies.map((one) => one.status)).toEqual([200, 200, 200]);
+    await settleForumBumps();
+    expect((await list(bob)).posts.find((one) => one.id === postId)!.replyCount).toBe(0);
+  });
+
   it("strips markdown from the card preview", async () => {
     // A MonitoRSS item opens with `**title**` and a link; the card must read
     // as words, not syntax. Same rules as the DM list preview.
@@ -868,6 +930,18 @@ describeDb("forum posts", () => {
     );
     expect((await list(bob)).posts.find((one) => one.id === created.body.post.id)?.preview).toBe(
       "Patch 1.4.2: correções de rede Veja o changelog e roda npm i. https://example.com/p?utm_source=rss&utm_medium=feed",
+    );
+  });
+
+  it("block markdown on a card reads as words: headings, lists, quotes, fences, odd links", async () => {
+    const body =
+      "# Titulo\n- um\n- dois\n1. tres\n```js\nlet x = *1*;\n```\nveja `a*b*c`\n> citacao\n[x](javascript:alert(1)) fim";
+    const created = await post(bob, "Markdown de bloco", { body });
+    expect(created.status).toBe(201);
+    const expected = "Titulo um dois tres let x = *1*; veja a*b*c citacao x fim";
+    expect(created.body.post.preview).toBe(expected);
+    expect((await list(bob)).posts.find((one) => one.id === created.body.post.id)?.preview).toBe(
+      expected,
     );
   });
 

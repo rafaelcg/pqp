@@ -13,14 +13,20 @@ import {
 } from "react";
 import {
   Columns2,
+  EyeOff,
+  LayoutGrid,
   MessageSquare,
   PanelRightClose,
   Rows2,
   Video,
   VideoOff,
 } from "lucide-react";
+import { ChatCircle, X as XIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
+import { IconSwap } from "@/components/ui/icon";
 import { Tooltip } from "@/components/ui/tooltip";
+import { Tabs } from "@/components/ui/tabs";
+import { TOUCH_REACH_CHIP_REDESIGN } from "@/components/voice/call-control-classes";
 import { useAppColumn } from "@/components/apps/app-column";
 import {
   appColumnStageTarget,
@@ -30,6 +36,11 @@ import {
   clampSplit,
   fitToPictureDelta,
   nudgeSplit,
+  CALL_CHAT_ROOM_MIN_PANE_PX,
+  CALL_CHAT_ROOM_PX,
+  phoneCallStageTarget,
+  phoneShareNeed,
+  redesignCallSide,
   effectiveOrientation,
   resolveCollapsed,
   resolveOrientation,
@@ -43,6 +54,7 @@ import {
   type CallStageShape,
 } from "@/lib/call-split";
 import { useTranslation } from "@/lib/i18n";
+import { useRedesign } from "@/lib/redesign";
 import {
   PHONE_PANE_MAX_WIDTH_PX,
   phoneShortStageHeight,
@@ -212,15 +224,17 @@ function usePaneSize(ref: RefObject<HTMLDivElement | null>): PaneSize {
  * the chat hidden. The composer then carries no controls and gives up no
  * room for them.
  */
-function useStageBarFloats(paneRef: RefObject<HTMLDivElement | null>): boolean {
-  const [floats, setFloats] = useState(false);
+function useStageMark(
+  paneRef: RefObject<HTMLDivElement | null>,
+  attribute: "data-bar-floats" | "data-share-leads",
+): boolean {
+  const [marked, setMarked] = useState(false);
   useEffect(() => {
     const pane = paneRef.current;
     if (!pane) {
       return;
     }
-    const read = () =>
-      setFloats(pane.querySelector("[data-bar-floats]") !== null);
+    const read = () => setMarked(pane.querySelector(`[${attribute}]`) !== null);
     read();
     if (typeof MutationObserver === "undefined") {
       return;
@@ -230,11 +244,11 @@ function useStageBarFloats(paneRef: RefObject<HTMLDivElement | null>): boolean {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["data-bar-floats"],
+      attributeFilter: [attribute],
     });
     return () => observer.disconnect();
-  }, [paneRef]);
-  return floats;
+  }, [attribute, paneRef]);
+  return marked;
 }
 
 /**
@@ -243,6 +257,12 @@ function useStageBarFloats(paneRef: RefObject<HTMLDivElement | null>): boolean {
  * drops its people strip so the picture is not the only thing that shrinks.
  */
 export const ChatMusicContext = createContext(false);
+
+/**
+ * Where the stage draws its errors and notices while the video is put away,
+ * null while the stage is on screen and draws them itself.
+ */
+export const HiddenStageNoticesContext = createContext<HTMLElement | null>(null);
 
 const NO_CHAT_NEED = { need: 0, music: 0, fila: 0 };
 
@@ -458,14 +478,31 @@ export function CallSplit({
   const fraction = sideBySide
     ? isWatchAudience
       ? (preference.watchAudienceSide ?? watchAudienceDefaultSide(width))
-      : preference.side
+      : kind === "room" || kind === "dm"
+        ? redesignCallSide(preference.side, width, kind)
+        : preference.side
     : preference.stacked;
   const container = sideBySide ? width : height;
   const {
-    need: chatNeed,
+    need: measuredChatNeed,
     music: musicNeed,
     fila: filaHeight,
   } = useChatPaneNeed(chatPaneRef, !sideBySide);
+  const redesignOn = useRedesign();
+  // In a wide window under the redesign the chat under a call also keeps room
+  // for a couple of messages, until somebody drags. The composer's own need
+  // left it a header and a message box with nothing between them.
+  const roomForMessages =
+    redesignOn &&
+    (kind === "room" || kind === "dm") &&
+    !sideBySide &&
+    preference.stacked === null &&
+    width >= PHONE_PANE_MAX_WIDTH_PX &&
+    container >= CALL_CHAT_ROOM_MIN_PANE_PX;
+  const chatNeed =
+    roomForMessages && measuredChatNeed > 0
+      ? Math.max(measuredChatNeed, CALL_CHAT_ROOM_PX)
+      : measuredChatNeed;
   // Stacked, the chat's floor is whatever its composer needs right now, so a
   // panel opening above the composer takes its room from the stage.
   const bounds = useMemo(() => {
@@ -529,8 +566,29 @@ export function CallSplit({
   // off the screen, which is the whole thing this is for. There the stage
   // simply takes under half and there is no divider to offer.
   const phoneShort = phoneNarrow && !resizable && container > 0;
+  // A phone in an ordinary call under the redesign: see `phoneCallStageTarget`.
+  // Not while the controls float on the picture (held sideways): there the
+  // picture has the screen.
+  const barFloats = useStageMark(stagePaneRef, "data-bar-floats");
+  const shareLeads = useStageMark(stagePaneRef, "data-share-leads");
+  const phoneCall =
+    redesignOn &&
+    (kind === "room" || kind === "dm") &&
+    !appColumn.active &&
+    shape === "expanded" &&
+    collapsed === "none" &&
+    !sideBySide &&
+    !barFloats &&
+    fraction === null &&
+    chatNeed > 0 &&
+    container > 0 &&
+    width > 0 &&
+    width < PHONE_PANE_MAX_WIDTH_PX;
   const sizedByChoice =
-    (resizable && (fraction !== null || phoneFloor)) || phoneShort || appDefault;
+    (resizable && (fraction !== null || phoneFloor)) ||
+    phoneShort ||
+    appDefault ||
+    phoneCall;
   // A stage still on its own height rule that leaves the composer too little
   // room. Held at the height it had when that happened, and released only once
   // that height fits again, rather than re-measured: once the pane sizes it,
@@ -545,7 +603,6 @@ export function CallSplit({
   // and the chat takes what is left. Squeezing it for the composer shrank
   // it to nothing. The music bar is the exception, and the stage's own
   // height rule takes care of it (`--chat-music-h` below).
-  const barFloats = useStageBarFloats(stagePaneRef);
   const canSqueeze =
     !sizedByChoice &&
     !sideBySide &&
@@ -613,6 +670,8 @@ export function CallSplit({
         : // No divider and no minimums to share: the composer keeps what it
           // needs, the stage takes the rest.
           Math.max(0, Math.min(squeezedFrom ?? 0, container - chatNeed))
+      : phoneCall
+      ? phoneCallStageTarget(container, chatNeed, shareLeads ? phoneShareNeed(width) : 0)
       : phoneShort
       ? phoneShortStageHeight(container)
       : appDefault
@@ -662,6 +721,7 @@ export function CallSplit({
     : null;
   const chatHidden = collapsed === "chat";
   const stageHidden = collapsed === "stage";
+  const [noticesEl, setNoticesEl] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     onSplitStateChange?.({ active: fills, canSideBySide, chatHidden, stageHidden });
   }, [fills, canSideBySide, chatHidden, stageHidden, onSplitStateChange]);
@@ -816,6 +876,7 @@ export function CallSplit({
       container,
       orientation,
       deltaPx,
+      bounds,
     });
     commitFraction(
       splitFraction(clampSplit({ fraction: nudged, container, ...bounds }), container),
@@ -903,20 +964,35 @@ export function CallSplit({
         <ChatMusicContext.Provider
           value={musicNeed > 0 && (stagePx === null || squeezed)}
         >
-          {stage}
+          <HiddenStageNoticesContext.Provider
+            value={stageHidden ? noticesEl : null}
+          >
+            {stage}
+          </HiddenStageNoticesContext.Provider>
         </ChatMusicContext.Provider>
         {/* THE WAY BACK TO THE CHAT, on the stage's corner where YouTube and
-            Twitch put theirs, instead of a full-height strip at the edge. */}
+            Twitch put theirs, instead of a full-height strip at the edge.
+            Under the redesign it is a tab on the stage's right edge, where
+            the chat went, always showing while the chat is away: the top
+            right is the content's own controls (the music panel's "Ver no
+            palco"), and the bottom is the control bar's band, whose box
+            takes every click across the stage's whole width (it once sat
+            there, drawn but dead). Above the bar's layer (`STAGE_LAYER`
+            chrome, z-50), under its menus (z-60). */}
         {collapsed === "chat" && (
           <button
             type="button"
             data-testid="call-split-restore"
             data-call-split-restore="chat"
-            className="absolute right-2 top-10 z-20 flex items-center gap-1 rounded-full bg-ink/80 px-2.5 py-1 text-xs text-paper shadow backdrop-blur-sm hover:bg-ink-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            aria-label={t("call.split.restoreChat")}
+            className={cn(
+              "absolute right-2 top-10 z-20 flex items-center gap-1 rounded-full bg-ink/80 px-2.5 py-1 text-xs text-paper shadow backdrop-blur-sm hover:bg-ink-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+              "redesign:right-0 redesign:top-1/2 redesign:z-[55] redesign:-translate-y-1/2 redesign:flex-col redesign:gap-2 redesign:rounded-l-xl redesign:rounded-r-none redesign:bg-accent redesign:px-2 redesign:py-3.5 redesign:text-sm redesign:font-semibold redesign:text-on-accent redesign:shadow-[var(--popover-shadow)] redesign:backdrop-blur-none redesign:hover:bg-accent-hover redesign:hover:text-on-accent redesign:focus-visible:ring-inset redesign:focus-visible:ring-focus-ring",
+            )}
             onClick={() => setCollapsed("none")}
           >
-            <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-            {t("call.split.restoreChat")}
+            <IconSwap off={MessageSquare} on={ChatCircle} size="sm" offClassName="h-3.5 w-3.5" />
+            <span className="redesign:[writing-mode:vertical-rl]">{t("call.split.restoreChat")}</span>
           </button>
         )}
       </div>
@@ -952,6 +1028,7 @@ export function CallSplit({
           <ChatPaneHeader
             header={chatHeader}
             videoHidden={collapsed === "stage"}
+            room={kind === "room"}
             // Beside an app the strip's Chat toggle is the one way to put the
             // chat away, and hiding the video would take the call's controls
             // with it (they live on the stage there, not in the composer).
@@ -961,6 +1038,9 @@ export function CallSplit({
             onShowVideo={() => setCollapsed("none")}
           />
         )}
+        {/* The call's errors and notices, while the pane that draws them is
+            put away. The stage portals them here. */}
+        {stageHidden && <div ref={setNoticesEl} data-call-split-notices="" />}
         {children}
       </div>
       {/* The rest of a side column holding only the call's pictures: where the
@@ -1057,9 +1137,33 @@ function SplitDivider({
             // boundary with the two collapse buttons now, and a child claiming
             // the whole length of its own parent would push them off the end.
             sideBySide
-              ? "w-5 flex-1 cursor-col-resize border-x border-y-0 before:inset-y-0 before:-inset-x-1.5"
-              : "h-5 flex-1 cursor-row-resize before:inset-x-0 before:-inset-y-1.5",
+              ? "w-5 flex-1 cursor-col-resize border-x border-y-0 before:inset-y-0 before:-inset-x-1.5 redesign:w-[20px]"
+              : "h-5 flex-1 cursor-row-resize before:inset-x-0 before:-inset-y-1.5 redesign:h-[20px]",
             dragging ? "bg-accent/25" : "hover:bg-ink-3",
+            // Under the redesign the bar is a hairline, the way an editor's
+            // pane edge is: 1px of border inside the same 20px hit area (so
+            // every clamp keeps its number), which turns accent and doubles
+            // on hover, focus and drag. The grip pill goes; the cursor and
+            // the tooltip are what say it moves.
+            //
+            // THE LINE SITS ON THE STAGE'S EDGE, not in the middle of the
+            // hit area. The area itself is transparent, so it shows the
+            // conversation pane's colour (`--color-pane-main`), while the
+            // stage paints `--call-stage-bg` (surface-0 on dark, the canvas
+            // grey on light). A centred line left 10px of that other tone
+            // between the stage and the line, which read as padding on the
+            // stage. Pinned to the leading edge, the whole strip behind the
+            // line is pane colour and merges with the chat. Stacked, the
+            // line starts 1px up so it covers the stage's own `border-b`
+            // instead of drawing a second hairline beside it.
+            "after:hidden after:content-[''] redesign:border-0 redesign:bg-transparent redesign:hover:bg-transparent redesign:focus-visible:ring-0 redesign:after:absolute redesign:after:block redesign:after:bg-[color:var(--color-border)] redesign:after:transition-[background-color,width,height] redesign:after:duration-[var(--duration-fast)] redesign:hover:after:bg-accent redesign:focus-visible:after:bg-accent motion-reduce:after:transition-none",
+            sideBySide
+              ? "redesign:after:inset-y-0 redesign:after:left-0 redesign:after:w-px redesign:hover:after:w-0.5 redesign:focus-visible:after:w-0.5"
+              : "redesign:after:inset-x-0 redesign:after:-top-px redesign:after:h-px redesign:hover:after:h-0.5 redesign:focus-visible:after:h-0.5",
+            dragging &&
+              (sideBySide
+                ? "redesign:after:w-0.5 redesign:after:bg-accent"
+                : "redesign:after:h-0.5 redesign:after:bg-accent"),
           )}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -1071,7 +1175,9 @@ function SplitDivider({
           <span
             aria-hidden="true"
             className={cn(
-              "rounded-full transition-colors",
+              // A finger has no cursor or tooltip to say it moves, so the
+              // grip stays there under the redesign too.
+              "rounded-full transition-colors redesign:hidden redesign:pointer-coarse:block redesign:pointer-coarse:bg-[color:var(--color-border-strong)]",
               sideBySide ? "h-14 w-1.5" : "h-1.5 w-14",
               dragging ? "bg-accent" : "bg-paper-muted/60 group-hover:bg-paper",
             )}
@@ -1089,6 +1195,7 @@ function SplitDivider({
 function ChatPaneHeader({
   header,
   videoHidden,
+  room = false,
   canHideChat,
   onHideChat,
   onHideVideo,
@@ -1096,12 +1203,29 @@ function ChatPaneHeader({
 }: {
   header: CallSplitChatHeader;
   videoHidden: boolean;
+  /**
+   * A server voice call under the redesign: the stage is the room's cards
+   * whether or not anybody has a camera on, so it is "the call", not "the
+   * video", that goes away and comes back.
+   */
+  room?: boolean;
   canHideChat: boolean;
   onHideChat: () => void;
   onHideVideo: () => void;
   onShowVideo: () => void;
 }) {
   const { t } = useTranslation();
+  const redesign = useRedesign();
+  const restoreLabel = t(
+    room ? "call.split.restoreCall" : "call.split.restoreStage",
+  );
+  const collapseLabel = t(
+    room ? "call.split.collapseCall" : "call.split.collapseStage",
+  );
+  const headerReach = cn(
+    TOUCH_REACH_CHIP_REDESIGN,
+    "redesign:pointer-coarse:after:-inset-x-2",
+  );
   const iconButton =
     "flex h-7 w-7 items-center justify-center rounded-[var(--radius-control)] text-paper-muted hover:bg-surface-2 hover:text-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
   return (
@@ -1111,34 +1235,20 @@ function ChatPaneHeader({
     >
       <span className="flex min-w-0 flex-1 items-center gap-1 truncate text-xs">
         {header.tabs ? (
-          <span role="tablist" className="flex shrink-0 items-center gap-0.5">
-            {header.tabs.items.map((tab) => {
-              const active = tab.id === header.tabs?.active;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  data-watch-party-panel-tab={tab.id}
-                  className={cn(
-                    "rounded-[var(--radius-control)] px-2 py-0.5 font-semibold transition-colors",
-                    active
-                      ? "bg-surface-2 text-paper"
-                      : "text-paper-muted hover:bg-surface-2 hover:text-paper",
-                  )}
-                  onClick={() => header.tabs?.onSelect(tab.id)}
-                >
-                  {tab.label}
-                  {tab.count !== undefined && tab.count > 0 && (
-                    <span className="ml-1 rounded-full bg-signal/20 px-1.5 text-[10px] text-signal">
-                      {tab.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </span>
+          <Tabs
+            variant="pill"
+            size="xs"
+            label={redesign ? header.title : undefined}
+            legacy="plain"
+            value={header.tabs.active}
+            onValueChange={(id) => header.tabs?.onSelect(id)}
+            items={header.tabs.items.map((tab) => ({
+              id: tab.id,
+              label: tab.label,
+              count: tab.count,
+              data: { "data-watch-party-panel-tab": tab.id },
+            }))}
+          />
         ) : (
           <span className="font-semibold text-paper">{header.title}</span>
         )}
@@ -1173,7 +1283,7 @@ function ChatPaneHeader({
             type="button"
             data-call-split-toggle=""
             aria-pressed={header.orientation.sideBySide}
-            className={iconButton}
+            className={cn(iconButton, headerReach)}
             onClick={header.orientation.onToggle}
           >
             {header.orientation.sideBySide ? (
@@ -1185,33 +1295,41 @@ function ChatPaneHeader({
         </Tooltip>
       )}
       {videoHidden ? (
-        <Tooltip label={t("call.split.restoreStage")} side="bottom">
-          <button
-            type="button"
-            data-testid="call-split-restore"
-            data-call-split-restore="stage"
-            aria-label={t("call.split.restoreStage")}
-            className={iconButton}
-            onClick={onShowVideo}
-          >
-            <Video className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </Tooltip>
+        // Labelled, not an icon: with the video away this is the only sign
+        // that there is a picture to get back, a share included.
+        <button
+          type="button"
+          data-testid="call-split-restore"
+          data-call-split-restore="stage"
+          className="flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-surface-2 px-2 text-xs font-semibold text-paper hover:bg-ink-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          onClick={onShowVideo}
+        >
+          {redesign && room ? (
+              <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Video className="h-4 w-4" aria-hidden="true" />
+            )}
+          {restoreLabel}
+        </button>
       ) : (
         canHideChat && (
           <Tooltip
-            label={t("call.split.collapseStage")}
+            label={collapseLabel}
             detail={t("call.split.collapseHint")}
             side="bottom"
           >
             <button
               type="button"
               data-testid="call-split-collapse-stage"
-              aria-label={t("call.split.collapseStage")}
-              className={iconButton}
+              aria-label={collapseLabel}
+              className={cn(iconButton, headerReach)}
               onClick={onHideVideo}
             >
-              <VideoOff className="h-4 w-4" aria-hidden="true" />
+              {room ? (
+                <EyeOff className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <VideoOff className="h-4 w-4" aria-hidden="true" />
+              )}
             </button>
           </Tooltip>
         )
@@ -1226,10 +1344,22 @@ function ChatPaneHeader({
             type="button"
             data-testid="call-split-collapse-chat"
             aria-label={t("call.split.collapseChat")}
-            className={iconButton}
+            className={cn(
+              iconButton,
+              headerReach,
+              // An X in a filled circle, set off from the row of tools: the
+              // panel glyph read as one more of them.
+              "redesign:ml-1.5 redesign:h-8 redesign:w-8 redesign:rounded-full redesign:bg-[color:var(--call-control-bg)] redesign:text-text redesign:hover:bg-[color:var(--call-control-hover)]",
+            )}
             onClick={onHideChat}
           >
-            <PanelRightClose className="h-4 w-4" aria-hidden="true" />
+            <IconSwap
+              off={PanelRightClose}
+              on={XIcon}
+              kind="symbol"
+              offClassName="h-4 w-4"
+              className="h-4 w-4"
+            />
           </button>
         </Tooltip>
       )}

@@ -35,7 +35,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComposerSlashContext } from "@/components/chat/message-composer";
 import type {
   MessageAuthorInfo,
@@ -46,6 +46,8 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { ContextMenuItemDef } from "@/components/ui/context-menu";
 import { Dialog } from "@/components/ui/dialog";
+import { IconButton } from "@/components/ui/icon-button";
+import { useRedesign } from "@/lib/redesign";
 import { Menu } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { ChatController, ChatMessage } from "@/hooks/use-chat";
@@ -71,6 +73,8 @@ import { findFirstUnreadMessageId } from "@/lib/unread-divider";
 import { cn } from "@/lib/utils";
 import { ForumTagList } from "./forum-post-card";
 import { ForumTagIcon } from "./forum-tag-icon";
+import { DotsThree, PencilSimple } from "@phosphor-icons/react";
+import { IconSwap } from "@/components/ui/icon";
 
 /**
  * One post, read and replied to (UX §2.4). The transcript, the composer and
@@ -158,31 +162,6 @@ const DETAIL_RETRIES = 3;
 
 /** See the transcript effect: the closing read waits a beat for a remount. */
 const leaveTimers = new Map<string, number>();
-
-function PostIconButton({
-  label,
-  onClick,
-  children,
-  pressed,
-}: {
-  label: string;
-  onClick: () => void;
-  children: ReactNode;
-  pressed?: boolean;
-}) {
-  return (
-    <Tooltip label={label}>
-      <button
-        type="button"
-        onClick={onClick}
-        aria-pressed={pressed}
-        className="grid h-8 w-8 shrink-0 place-items-center rounded-[var(--radius-control)] text-text-tertiary transition-colors duration-[var(--duration-fast)] hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring max-sm:h-11 max-sm:w-11"
-      >
-        {children}
-      </button>
-    </Tooltip>
-  );
-}
 
 /** Edit tags: the same toggle chips as the composer, staff tags for staff. */
 export function EditTagsDialog({
@@ -307,6 +286,7 @@ export function EditTagsDialog({
                 on
                   ? "bg-text font-semibold text-surface-0"
                   : "text-text-secondary ring-1 ring-inset ring-border hover:bg-surface-3 hover:text-text",
+                !on && "redesign:bg-[color:var(--segmented-bg)] redesign:ring-0 redesign:hover:bg-[color:var(--segmented-thumb)]",
               )}
             >
               <ForumTagIcon tag={tag} className="h-3.5 w-3.5" />
@@ -358,7 +338,7 @@ function SolutionCard({
       aria-label={t("forum.solution.title")}
       data-forum-solution={answer.messageId}
       className={cn(
-        "animate-pop-in rounded-[var(--radius-panel)] bg-success-soft text-on-success-soft",
+        "animate-pop-in rounded-[var(--radius-panel)] bg-success-soft text-on-success-soft redesign:rounded-[var(--radius-card)] redesign:border redesign:border-[color:color-mix(in_oklab,var(--color-success)_var(--banner-edge),transparent)]",
         compact ? "mx-3 mb-2 mt-2 px-3.5 py-2.5 sm:mx-4" : "mx-3 my-3 px-4 py-3.5 sm:mx-5",
       )}
     >
@@ -456,6 +436,7 @@ export function ForumPostView({
   notify,
 }: ForumPostViewProps) {
   const { t } = useTranslation();
+  const redesign = useRedesign();
   const postId = post.id;
   const isAuthor = viewerId !== null && post.authorId === viewerId;
   const canEdit = isAuthor || isStaff;
@@ -466,6 +447,8 @@ export function ForumPostView({
   const [firstVisit, setFirstVisit] = useState(false);
   const markReadRef = useRef(markRead);
   markReadRef.current = markRead;
+  const removedRef = useRef(removed);
+  removedRef.current = removed;
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -529,7 +512,8 @@ export function ForumPostView({
       // of the same post cancels it.
       const markReadNow = markReadRef.current;
       // A post whose replies never loaded was not read: the cursor stays.
-      if (!transcriptLoaded) {
+      // A post that was deleted has no cursor left to move (it answers 404).
+      if (!transcriptLoaded || removedRef.current) {
         return;
       }
       leaveTimers.set(
@@ -550,9 +534,20 @@ export function ForumPostView({
   // Replies only change the people count, so they refresh it at most every
   // 30 s; a new answer refreshes at once.
   const repliesBucket = Math.floor(Date.now() / DETAIL_REFRESH_MS);
+  // A reply that went away is not a new answer, but it may have been THE
+  // answer: the count falling asks again at once, so the answer card says
+  // "deleted" instead of quoting a message that is gone.
+  const [detailEpoch, setDetailEpoch] = useState(0);
+  const seenReplyCountRef = useRef(post.replyCount);
+  useEffect(() => {
+    if (post.replyCount < seenReplyCountRef.current) {
+      setDetailEpoch((current) => current + 1);
+    }
+    seenReplyCountRef.current = post.replyCount;
+  }, [post.replyCount]);
   const detailKey = `${postId}:${post.acceptedAnswerId ?? ""}:${
     post.replyCount > 0 ? repliesBucket : 0
-  }`;
+  }:${detailEpoch}`;
   useEffect(() => {
     let cancelled = false;
     let timer: number | undefined;
@@ -908,9 +903,9 @@ export function ForumPostView({
   const topBar = (
       <div className="flex h-14 items-center gap-1 px-2 sm:px-3">
         {(layout === "full" || forcedFull) && (
-          <PostIconButton label={t("forum.post.back")} onClick={onClose}>
-            <ArrowLeft className="h-4 w-4" aria-hidden />
-          </PostIconButton>
+          <IconButton label={t("forum.post.back")} onClick={onClose}>
+            <ArrowLeft aria-hidden />
+          </IconButton>
         )}
         <div className="relative min-w-0 flex-1 self-stretch">
           <p
@@ -939,34 +934,28 @@ export function ForumPostView({
         </div>
         {!forcedFull && (
           <span className="max-sm:hidden">
-            <PostIconButton
+            <IconButton
               label={maximized ? t("forum.post.collapse") : t("forum.post.expand")}
               onClick={onToggleMaximize}
-              pressed={maximized}
+              // Main announced this button as a toggle. The redesign does not
+              // ("Collapse, pressed" is wrong for a label that swaps).
+              pressed={redesign ? undefined : maximized}
             >
-              {maximized ? (
-                <Minimize2 className="h-4 w-4" aria-hidden />
-              ) : (
-                <Maximize2 className="h-4 w-4" aria-hidden />
-              )}
-            </PostIconButton>
+              {maximized ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
+            </IconButton>
           </span>
         )}
         {layout === "side" && !forcedFull && (
-          <PostIconButton label={t("forum.post.back")} onClick={onClose}>
-            <X className="h-4 w-4" aria-hidden />
-          </PostIconButton>
+          <IconButton label={t("forum.post.back")} onClick={onClose}>
+            <X aria-hidden />
+          </IconButton>
         )}
         <span className="sm:hidden">
           {/* Phones open on the menu the mock draws beside the bell. */}
           <Menu items={menuItems} align="end">
-            <button
-              type="button"
-              aria-label={t("forum.post.menu")}
-              className="grid h-11 w-11 place-items-center rounded-[var(--radius-control)] text-text-tertiary hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            >
-              <MoreHorizontal className="h-5 w-5" aria-hidden />
-            </button>
+            <IconButton label={t("forum.post.menu")} size="lg">
+              <MoreHorizontal aria-hidden />
+            </IconButton>
           </Menu>
         </span>
       </div>
@@ -1028,6 +1017,8 @@ export function ForumPostView({
           post.resolvedAt
             ? "bg-success-soft text-on-success-soft"
             : "bg-surface-1 text-text-secondary hover:bg-surface-2 hover:text-text",
+          "redesign:h-8 redesign:rounded-full redesign:pl-2.5 redesign:pr-2",
+          !post.resolvedAt && "redesign:bg-[color:var(--segmented-bg)] redesign:hover:bg-[color:var(--segmented-thumb)]",
         )}
       >
         {post.resolvedAt ? (
@@ -1040,7 +1031,7 @@ export function ForumPostView({
       </button>
     </Menu>
   ) : post.resolvedAt ? (
-    <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-success-soft px-2 text-[13px] font-semibold text-on-success-soft">
+    <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] bg-success-soft px-2 text-[13px] font-semibold text-on-success-soft redesign:h-8 redesign:rounded-full redesign:px-2.5">
       <CheckCircle2 className="h-4 w-4" aria-hidden />
       {t("forum.badge.resolved")}
     </span>
@@ -1070,7 +1061,25 @@ export function ForumPostView({
               {t("forum.badge.pinned")}
             </span>
           )}
-          <ForumTagList tagIds={post.tagIds} tagsById={tagsById} max={FORUM_MAX_TAGS_PER_POST} />
+          <ForumTagList
+            tagIds={post.tagIds}
+            tagsById={tagsById}
+            max={FORUM_MAX_TAGS_PER_POST}
+            trailing={
+              canEdit && tags.length > 0 && post.tagIds.length > 0 ? (
+                <Tooltip label={t("forum.editTags")}>
+                  <button
+                    type="button"
+                    onClick={() => setEditTagsOpen(true)}
+                    aria-label={t("forum.editTags")}
+                    className="grid h-7 w-7 place-items-center rounded-[var(--radius-control)] text-text-secondary hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring max-sm:h-9 max-sm:w-9 redesign:rounded-full redesign:hover:bg-[color:var(--menu-row-hover)]"
+                  >
+                    <IconSwap off={Pencil} on={PencilSimple} offClassName="h-3.5 w-3.5" className="h-4 w-4" />
+                  </button>
+                </Tooltip>
+              ) : undefined
+            }
+          />
           {canEdit && tags.length > 0 && post.tagIds.length === 0 && (
             // No tags yet: a lone pencil read as "edit the title" or as
             // nothing at all (forum QA P12). Say what it adds.
@@ -1083,18 +1092,6 @@ export function ForumPostView({
               <Plus className="h-3 w-3" aria-hidden />
               {t("forum.post.addTags")}
             </button>
-          )}
-          {canEdit && tags.length > 0 && post.tagIds.length > 0 && (
-            <Tooltip label={t("forum.editTags")}>
-              <button
-                type="button"
-                onClick={() => setEditTagsOpen(true)}
-                aria-label={t("forum.editTags")}
-                className="grid h-7 w-7 place-items-center rounded-[var(--radius-control)] text-text-secondary hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring max-sm:h-9 max-sm:w-9"
-              >
-                <Pencil className="h-3.5 w-3.5" aria-hidden />
-              </button>
-            </Tooltip>
           )}
         </div>
         {editingTitle ? (
@@ -1171,9 +1168,9 @@ export function ForumPostView({
                 type="button"
                 aria-label={t("forum.post.menu")}
                 data-forum-post-menu=""
-                className="grid h-8 w-8 place-items-center rounded-full text-text-secondary hover:bg-surface-2 hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="grid h-8 w-8 place-items-center rounded-full text-text-secondary hover:bg-surface-2 hover:text-text redesign:hover:bg-[color:var(--menu-row-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
-                <MoreHorizontal className="h-4 w-4" aria-hidden />
+                <IconSwap off={MoreHorizontal} on={DotsThree} kind="symbol" offClassName="h-4 w-4" />
               </button>
             </Menu>
           </span>
@@ -1182,7 +1179,7 @@ export function ForumPostView({
           <div
             role="status"
             data-forum-solution-nudge=""
-            className="mt-3 flex items-start gap-2.5 rounded-[var(--radius-card)] bg-surface-1 px-3.5 py-3 text-[13px] leading-[19px] text-text-secondary animate-door-reveal"
+            className="mt-3 flex items-start gap-2.5 rounded-[var(--radius-card)] bg-surface-1 px-3.5 py-3 text-[13px] leading-[19px] text-text-secondary animate-door-reveal redesign:border redesign:border-[color:var(--card-border)] redesign:bg-[color:var(--card-bg)]"
           >
             <CheckCircle2 className="mt-px h-4 w-4 shrink-0 text-success" aria-hidden />
             <span className="min-w-0 flex-1">{t("forum.solution.nudge")}</span>

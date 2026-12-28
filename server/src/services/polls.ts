@@ -57,12 +57,14 @@ export async function insertPoll(
 export async function listPollsForMessages(
   messageIds: string[],
   viewerId?: string,
+  /** A transaction's own client, to read a poll that is not committed yet. */
+  db: Pick<PoolClient, "query"> = getPool(),
 ): Promise<Map<string, Poll>> {
   const out = new Map<string, Poll>();
   if (messageIds.length === 0) {
     return out;
   }
-  const polls = await getPool().query<PollRow>(
+  const polls = await db.query<PollRow>(
     `SELECT p.message_id, p.question, p.allow_multiselect, p.closes_at, p.closed_at,
             m.author_id
        FROM polls p
@@ -73,7 +75,7 @@ export async function listPollsForMessages(
   if (polls.rows.length === 0) {
     return out;
   }
-  const options = await getPool().query<OptionRow>(
+  const options = await db.query<OptionRow>(
     `SELECT o.id, o.message_id, o.position, o.label,
             COUNT(v.user_id)::int AS votes,
             BOOL_OR(v.user_id = $2) AS voted
@@ -84,7 +86,7 @@ export async function listPollsForMessages(
       ORDER BY o.position ASC`,
     [messageIds, viewerId ?? "00000000-0000-4000-8000-000000000000"],
   );
-  const voters = await getPool().query<VoterRow>(
+  const voters = await db.query<VoterRow>(
     `SELECT v.option_id, v.user_id,
             COALESCE(NULLIF(sm.nickname, ''), u.display_name) AS display_name,
             u.avatar_url

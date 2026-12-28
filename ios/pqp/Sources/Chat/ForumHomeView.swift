@@ -156,12 +156,12 @@ struct ForumHomeView: View {
                         Image(systemName: "bubble.left.and.bubble.right")
                             .font(.system(size: 12, weight: .semibold))
                         Text(verbatim: forum.name)
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(Typography.text(16, .semibold))
                             .lineLimit(1)
                     }
                     .foregroundStyle(Palette.paper)
                     Text(verbatim: subtitle)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(Typography.text(11, .medium))
                         .foregroundStyle(Palette.paperMuted)
                         .lineLimit(1)
                 }
@@ -481,7 +481,7 @@ struct ForumHomeView: View {
                     .frame(width: 28, height: 28)
                     .background(Palette.signal.opacity(0.14), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 Text("Forum guidelines")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(Typography.text(15, .medium))
                     .foregroundStyle(Palette.paper)
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
@@ -634,12 +634,12 @@ struct ForumHomeView: View {
                 Image(systemName: "plus")
                     .font(.system(size: 17, weight: .bold))
                 Text("New post")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(Typography.text(17, .semibold))
             }
-            .foregroundStyle(Palette.inkDeep)
+            .foregroundStyle(Palette.onSignal)
             .padding(.horizontal, 20)
             .frame(height: 54)
-            .background(Capsule().fill(Palette.signal))
+            .background(Capsule().fill(Palette.signalFill))
             .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
         }
         .buttonStyle(ForumCardButtonStyle())
@@ -656,10 +656,10 @@ struct ForumHomeView: View {
                 Text("Refresh").fontWeight(.bold)
             }
             .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(Palette.inkDeep)
+            .foregroundStyle(Palette.onSignal)
             .padding(.horizontal, 16)
             .frame(height: 38)
-            .background(Capsule().fill(Palette.signal))
+            .background(Capsule().fill(Palette.signalFill))
             .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
         }
         .buttonStyle(.plain)

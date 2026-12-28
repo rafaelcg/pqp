@@ -63,14 +63,14 @@ struct ChannelRow: View {
     private var nameColor: Color {
         if isCurrentCall { return Palette.signal }
         if mark.isUnread { return Palette.paper }
-        return isQuietRoom ? Palette.paperMuted.opacity(0.75) : Palette.paperMuted
+        return isQuietRoom ? Palette.paperQuiet : Palette.paperMuted
     }
 
     var body: some View {
         HStack(spacing: 10) {
             icon
             Text(channel.name)
-                .font(.system(size: 16, weight: mark.isUnread || isCurrentCall ? .semibold : .regular))
+                .font(Typography.text(16, mark.isUnread || isCurrentCall ? .semibold : .regular))
                 .foregroundStyle(nameColor)
                 .lineLimit(1)
 
@@ -84,10 +84,10 @@ struct ChannelRow: View {
             trailing
         }
         .padding(.horizontal, 10)
-        .frame(height: 40)
+        .lookRowHeight(40)
         .background(
             RoundedRectangle(cornerRadius: Metrics.cornerRadiusSmall, style: .continuous)
-                .fill(isCurrentCall ? Palette.signal.opacity(0.16) : .clear)
+                .fill(isCurrentCall ? Palette.selected : .clear)
         )
         .overlay(alignment: .leading) {
             if mark.isUnread {
@@ -144,12 +144,12 @@ struct ChannelRow: View {
                 .accessibilityHidden(true)
         } else if channel.isVoice && occupantCount > 0 {
             Text(verbatim: "\(occupantCount)")
-                .font(.system(size: 13, weight: .medium).monospacedDigit())
+                .font(Typography.text(13, .medium).monospacedDigit())
                 .foregroundStyle(Palette.paperMuted)
                 .accessibilityHidden(true)
         } else if channel.isJam, let jam, jam.songCount > 0 {
             Text(verbatim: jam.countText)
-                .font(.system(size: 13, weight: .medium).monospacedDigit())
+                .font(Typography.text(13, .medium).monospacedDigit())
                 .foregroundStyle(mark.isUnread ? Palette.paper : Palette.paperMuted)
                 .accessibilityHidden(true)
         }
@@ -167,17 +167,18 @@ struct ChannelRow: View {
     }
 }
 
-/// The lime "@3". Lime because `UnreadBadge(isMention:)` already is.
+/// The lime "@3". Lime because `UnreadBadge(isMention:)` already is; coral in
+/// the new look, for both.
 struct MentionPill: View {
     let count: Int
 
     var body: some View {
         Text(verbatim: count > 99 ? "@99+" : "@\(count)")
-            .font(.system(size: 12, weight: .bold).monospacedDigit())
-            .foregroundStyle(Palette.inkDeep)
+            .font(Typography.text(12, .bold).monospacedDigit())
+            .foregroundStyle(Palette.onCount)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(Capsule().fill(Palette.signal))
+            .background(Capsule().fill(Palette.countFill))
     }
 }
 
@@ -187,10 +188,10 @@ struct LiveBadge: View {
         Text("LIVE")
             .font(Typography.label)
             .tracking(0.8)
-            .foregroundStyle(Palette.paper)
+            .foregroundStyle(Palette.onLiveBadge)
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
-            .background(Palette.danger, in: RoundedRectangle(cornerRadius: 4))
+            .background(Palette.dangerFill, in: RoundedRectangle(cornerRadius: 4))
     }
 }
 
@@ -242,11 +243,11 @@ struct VoiceOccupantList: View {
                 }
             }
             Text("+\(summary.overflowCount) people")
-                .font(.system(size: 14))
+                .font(Typography.text(14))
                 .foregroundStyle(Palette.paperMuted)
             Spacer(minLength: 0)
         }
-        .frame(height: 30)
+        .lookRowHeight(30)
         .accessibilityElement(children: .combine)
     }
 }
@@ -270,7 +271,7 @@ struct VoiceOccupantLine: View {
                         .foregroundStyle(Palette.paperMuted)
                 }
             }
-            .font(.system(size: 15))
+            .font(Typography.text(15))
             .lineLimit(1)
             Spacer(minLength: 8)
             HStack(spacing: 6) {
@@ -291,7 +292,7 @@ struct VoiceOccupantLine: View {
             .foregroundStyle(Palette.paperMuted)
         }
         .padding(.trailing, 10)
-        .frame(height: 30)
+        .lookRowHeight(30)
         .accessibilityElement(children: .combine)
     }
 }
@@ -314,14 +315,12 @@ struct ChannelSectionHeader: View {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .bold))
                     .rotationEffect(.degrees(isCollapsed ? -90 : 0))
-                Text(title.uppercased())
-                    .font(Typography.label)
-                    .tracking(1.2)
+                SectionLabelText(text: title)
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 if isCollapsed {
                     Text("\(summary.channelCount) channels")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(Typography.text(11, .medium))
                         .transition(.opacity)
                     if summary.mentions > 0 {
                         // Somebody named you in there: the channel rows' own
@@ -339,7 +338,7 @@ struct ChannelSectionHeader: View {
             }
             .foregroundStyle(Palette.paperMuted)
             .padding(.horizontal, 4)
-            .frame(height: 32)
+            .lookRowHeight(32)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -370,12 +369,12 @@ struct CreateWatchPartyRow: View {
                 }
                 .frame(width: 22, height: 22)
                 Text("Create watch party")
-                    .font(.system(size: 16))
+                    .font(Typography.text(16))
                 Spacer(minLength: 8)
             }
             .foregroundStyle(Palette.paperMuted)
             .padding(.horizontal, 10)
-            .frame(height: 40)
+            .lookRowHeight(40)
         }
         .buttonStyle(ChannelRowButtonStyle())
         .disabled(isCreating)
@@ -397,12 +396,12 @@ struct CreateCategoryRow: View {
                     .font(.system(size: 15, weight: .medium))
                     .frame(width: 22, height: 22)
                 Text("Create category")
-                    .font(.system(size: 16))
+                    .font(Typography.text(16))
                 Spacer(minLength: 8)
             }
             .foregroundStyle(Palette.paperMuted)
             .padding(.horizontal, 10)
-            .frame(height: 40)
+            .lookRowHeight(40)
         }
         .buttonStyle(ChannelRowButtonStyle())
         .accessibilityIdentifier("channels.createCategory")

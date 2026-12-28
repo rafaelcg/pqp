@@ -1,3 +1,4 @@
+import { ownRequest } from "./pool-hold.js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -60,6 +61,8 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
     return value === "true" || value === "1" || value === "on";
   },
   // New with the flag, so there was no old reader: this is its definition.
+  // New with the flag, so there was no old reader: this is its definition.
+  audience_set_query: offWords,
   sfu_region_scoped_calls: offWords,
   // New with the flag, so there was no old reader: this is its definition.
   sfu_video_budget_per_box: offWords,
@@ -67,6 +70,7 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   sfu_video_price_calibrated: offWords,
   voice_mesh_resume_requires_cap: (raw) => raw === "true",
   turn_prefer_static: (raw) => raw === "true",
+  member_status_previous_read: (raw) => raw === "true",
   read_cache: offWords,
   // New with the flag, so there was no old reader: this is its definition.
   user_stats: offWords,
@@ -77,6 +81,8 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   // New with the flag, so there was no old reader: this is its definition.
   voice_calm_detector: offWords,
   // New with the flag, so there was no old reader: this is its definition.
+  desktop_hidden_video_pause: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
   clean_voice_default: offWords,
   // New with the flag, so there was no old reader: this is its definition.
   voice_gate: offWords,
@@ -86,6 +92,17 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   message_list_windowing: offWords,
   // New with the flag, so there was no old reader: this is its definition.
   ws_auth_admission: offWords,
+  push_fanout_pacing: offWords,
+  // New with the flag, so there was no old reader: this is its definition.
+  ws_shared_deflate: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
+  presence_lean_fanout: (raw) => raw === "true",
+  rust_server_settings: (raw) => raw === "true",
+  rust_server_settings_shadow: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
+  rust_config_reads: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
+  rust_config_reads_shadow: (raw) => raw === "true",
   community_home: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   forward_messages: (raw) => raw === "true",
@@ -111,6 +128,7 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   // New with the flag, so there was no old reader: this is its definition.
   watch_camera_sync: (raw) => raw === "true",
   watch_party_server_audience: (raw) => raw === "true",
+  watch_party_keep_recording: (raw) => raw === "true",
   client_force_update: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   client_force_update_in_call: (raw) => raw === "true",
@@ -138,6 +156,7 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   // New with the flag, so there was no old reader: this is its definition.
   voice_notes: (raw) => raw === "true",
   soundboard: (raw) => raw === "true",
+  attachment_pin_copy: (raw) => raw === "true",
   custom_bots: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   bot_test_chat: (raw) => raw === "true",
@@ -159,6 +178,8 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   // New with the flag, so there was no old reader: this is its definition.
   jam_channels: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
+  jam_beta_notice: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
   report_attachment_preview: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   emulator_room: (raw) => raw === "true",
@@ -168,6 +189,8 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   // New with the flag, so there was no old reader: this is its definition.
   community_listing_nudge: offWords,
   retro_look: offWords,
+  // New with the flag, so there was no old reader: this is its definition.
+  pqp_look: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   stories: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
@@ -187,6 +210,8 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   // New with the flag, so there was no old reader: this is its definition.
   hint_budget: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
+  redesign: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
   apps: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   app_pane_layout_v2: offWords,
@@ -199,6 +224,26 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   locadora_saves_announced: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   jam_public: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
+  jam_public_default_in_communities: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
+  jam_public_new_account_review: (raw) =>
+    !["false", "0", "off"].includes((raw ?? "").trim().toLowerCase()),
+  // New with the flag, so there was no old reader: this is its definition.
+  jam_announcement: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
+  jam_teaser: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
+  jam_site_inbox: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
+  jam_take_notices: (raw) =>
+    !["false", "0", "off"].includes((raw ?? "").trim().toLowerCase()),
+  // New with the flag, so there was no old reader: this is its definition.
+  jam_audio_copy: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
+  jam_funnel_events: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
+  jam_phone_video: (raw) => raw === "true",
 };
 
 const SAMPLES = [
@@ -486,8 +531,8 @@ describeDb("runtime flags against Postgres", () => {
   it("serialises two first writes to one flag, so the audit's `previous` is true to what happened", async () => {
     await flags.startFeatureFlags();
     await Promise.all([
-      flags.setGlobalFlag("live_hls_voice_track", true, { kind: "dashboard" }),
-      flags.setGlobalFlag("live_hls_voice_track", false, { kind: "dashboard" }),
+      ownRequest(() => flags.setGlobalFlag("live_hls_voice_track", true, { kind: "dashboard" })),
+      ownRequest(() => flags.setGlobalFlag("live_hls_voice_track", false, { kind: "dashboard" })),
     ]);
     const { rows } = await getPool().query<{ previous: boolean | null; next: boolean | null }>(
       `SELECT previous, next FROM feature_flag_audit ORDER BY id`,
@@ -507,7 +552,9 @@ describeDb("runtime flags against Postgres", () => {
       "read_cache",
     ] as const;
     await Promise.all(
-      keys.map((key) => flags.setGlobalFlag(key, key !== "read_cache", { kind: "dashboard" })),
+      keys.map((key) =>
+        ownRequest(() => flags.setGlobalFlag(key, key !== "read_cache", { kind: "dashboard" })),
+      ),
     );
     // Commit order is observable through the row's xmin; with the table-wide
     // lock it must match id order exactly.

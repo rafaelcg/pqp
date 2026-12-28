@@ -723,23 +723,67 @@ device has to show: the phone stays in the call, the participant count does not
 flicker, audio comes back, and the notice reads *Essa call virou uma sala
 grande…*.
 
-### Audio goes to the speaker, and that is not a preference
+### Audio goes to a headset if one is connected, else the speaker
 
 `MODE_IN_COMMUNICATION` on its own routes to the **earpiece**. That is right for
 a phone call held against a face and completely wrong for a voice channel
 somebody joined while doing something else: the audio is technically playing, at
 a volume nobody more than three centimetres away can hear, and it presents as
-"voice does not work". This cost the previous session nothing only because that
-session never got as far as audible audio.
+"voice does not work". So with no headset the call goes to the loudspeaker.
 
-The call therefore asks for the built-in speaker explicitly
-(`setCommunicationDevice` on API 31+, `isSpeakerphoneOn` below it), and the call
-bar carries a toggle. Asking for the speaker *only when it is the device we
-mean* leaves the platform's own preference order intact, which is what routes a
-wired headset or a Bluetooth device correctly without this code knowing headsets
-exist.
+**A headset was never handled, and the old comment said it was.** The call used
+to ask for the loudspeaker unconditionally (`setCommunicationDevice(TYPE_BUILTIN_SPEAKER)`
+on API 31+, `isSpeakerphoneOn = true` below) on the theory that "a headset
+still wins". It does not: an explicit communication device or speakerphone
+request beats the platform's own preference, so a person with a wired, USB or
+Bluetooth headset heard the call on the loudspeaker and was heard through the
+phone's microphone. A user reported exactly that.
 
-Confirmed with `adb shell dumpsys audio` during a live call:
+Now the route is a preference, decided by pure functions in
+`voice/AudioRoutePolicy.kt` (pinned by `AudioRoutePolicyTest`) and applied by
+`voice/CallAudioRouter.kt`:
+
+- **Auto** (the default): a connected headset, in the order Bluetooth (SCO, LE
+  audio, hearing aid), USB headset, wired headset or headphones; the
+  loudspeaker when none is connected, which is what every call did before.
+- **Speaker**: the loudspeaker even with a headset connected.
+- **Earpiece**: a headset if one is connected, else the earpiece.
+
+The call bar's button reads where the sound **is** and moves it: headset to
+loudspeaker, loudspeaker back to the headset, and with no headset loudspeaker
+to earpiece and back (the old toggle, unchanged). Its icon and label are the
+real route. A headset connected mid-call takes the call in Auto and also ends
+an earlier forced loudspeaker; unplugging falls back to the loudspeaker. A
+forced loudspeaker does not carry into the next call; the earpiece choice does,
+as it always did.
+
+How it is applied, per API level and per actor:
+
+- **A live Telecom connection** (the usual case, see
+  [`ANDROID_TELECOM.md`](./ANDROID_TELECOM.md)): the route is asked of Telecom
+  with `Connection.setAudioRoute`, never set underneath it, because Telecom
+  runs its own route state machine for a self-managed call. Its
+  `onCallAudioStateChanged` route is read back for the button below API 31.
+- **No connection** (Telecom refused the account, or has not built the
+  connection yet): API 31+ picks from `availableCommunicationDevices` and calls
+  `setCommunicationDevice`, and `clearCommunicationDevice` on hangup. Below 31
+  it is `isSpeakerphoneOn` plus `startBluetoothSco`/`stopBluetoothSco`, with
+  `ACTION_SCO_AUDIO_STATE_UPDATED` deciding whether SCO actually came up; a
+  wired or USB headset needs neither switch. When the connection arrives,
+  the route is handed to Telecom and the direct request is released.
+- An `AudioDeviceCallback` re-decides on every device change, and on API 31+ an
+  `OnCommunicationDeviceChangedListener` keeps the button truthful. A route
+  report is shown, never answered with another request, so nothing here pulls
+  against Telecom or the system output switcher. Everything is unregistered on
+  hangup.
+
+`BLUETOOTH_CONNECT` is still not requested at runtime: none of these calls need
+it (`AudioManager` and Telecom do the Bluetooth work themselves).
+
+**Not verified on hardware** beyond the unit tests: plugging a headset during a
+call, Bluetooth SCO below API 31, and whether every OEM's Telecom honours
+`setAudioRoute` for a self-managed call. With no headset,
+`adb shell dumpsys audio` during a live call should still show:
 
 ```
 Active communication device: AudioDeviceAttributes: role:output type:speaker
@@ -3706,8 +3750,11 @@ own** ("Gravar minha parte" on a song, "Gravar" on the wall for a first take of
 a new song; see "Recording a part" below). Code is `app/.../jam/` (the studio is
 `jam/record/`); iOS drew the playing scope (`docs/IOS.md`), and where a choice
 was arbitrary (the tile sizes, "falta voz", the unread rule, the audition)
-Android follows it so the two phones agree. Not here: recording a camera video
-(the studio is audio only), editing a cover, and the public jam site.
+Android follows it so the two phones agree. It also **edits a song** (name, artist
+and cover) and **adjusts a take** of its own (volume, place in time, cuts); see
+"Editing a song and adjusting a take" below. Not here: recording a camera video
+(the studio is audio only), framing a cover photo (the phone sends the centred
+square), and the public jam site.
 
 ### Invisible without the flag
 
@@ -3929,6 +3976,29 @@ stops itself five seconds before ten minutes.
   that was not calibrated says so on the review, and the microphone permission is asked
   when the studio opens, with *Abrir configurações* for a refusal that stuck.
 
+**Scrub, mute and solo in the studio** (`jam/JamListenRules.kt`, `jam/ui/JamSeekSurface.kt`, `JamStudioScreen`).
+Before a take and in the review the band can be heard (the setup step has a play button, the clock and a slim bar,
+the same `JamPlayer` the review uses, loaded with the band alone) and moved through: a tap or a sideways drag on any
+lane, or on the 48 dp bar beside the clock (an `android.widget.SeekBar` for TalkBack, "0:04 de 0:28", five seconds a
+step). A song that is playing goes quiet under the finger and goes on where it lets go; a release on the last
+millisecond stays on the end instead of starting over (`JamScrubSession`); a tick of haptics on reaching either end.
+A drag that starts up or down is left to the scroll view. Recording always starts from the beginning of the song and
+the lanes are not seekable while a take is made (the setup says so once the playhead is past a second). Every lane has
+a 48 dp speaker: a tap mutes it, a long-press hears only that lane (TalkBack gets "Ouvir só" as an action). Solo wins
+over that lane's own mute, which comes back when the solo ends (`JamListenMix`, the web's rule; iOS drops the mute on
+solo). The person's own take is a lane too, so the band can be muted to hear the take and the take to hear the band.
+It is all local listening (a stem's level in the player, and in the recorder's mixer on headphones) and never changes
+the file recorded or sent. **Over the phone's speaker the band always plays in full while a take is made**, the
+microphone would otherwise carry the change into the take, so the speakers are not drawn on the recording screen
+there (the route is re-read from the live stream on the first tick). The line "Só pra ti ouvir. Não muda a música."
+shows until the studio has been closed once with lanes on screen (`JamListenHintStore`). On the open song the same
+seek component drives the lanes and the bar, a seek made while the stems are still loading is kept and applied when
+they are in (`pendingSeekMs`, measured against the tracks' own numbers), and the speaker and solo buttons are 48 dp
+under a 36 dp disc. Pinned by `JamListenRulesTest` and eight cases in `JamStudioViewModelTest` (a muted band is silent
+in the take on headphones and in full on the speaker). Not verified without a real phone: how the hold-and-resume
+sounds on a real output (the emulator's audio was not listened to), TalkBack's adjust gesture on the bar (the node
+is a `SeekBar`, the step arithmetic is a unit test).
+
 **Tested without a phone** (`jam/record/`, 100+ cases): `JamRecordPlacementTest` runs a
 simulated phone (`SimulatedWorld`: an output and an input with their own latency, two
 streams that start apart, and timestamps that are wrong by a constant) through the real
@@ -3981,6 +4051,164 @@ under 45 ms is left alone, up to 350 ms is eased out with a 4 % speed change, pa
 that a seek (`JamVideoPlan`); at most four play, and before its slice starts a
 video waits on its first frame. File time is `song - offset` (kept inside the heard
 slice), one `offsetMs` for picture and sound, as on the web.
+
+### Editing a song and adjusting a take
+
+Both are the web's (`jam-edit-sheet.tsx`, `jam-track-adjust.tsx`, `jam-clip-editor.tsx`) with its words, ranges,
+steps and rounding, and both are **client only**: `PATCH /api/jam-songs/:id`, `POST /api/jam-songs/:id/uploads` with
+`kind: "cover"`, `PUT` and `DELETE /api/jam-songs/:id/cover`, and `PATCH /api/jam-tracks/:id`, all of which existed.
+Every one of these writes respects the per-server `jam_channels` flag the way the other Jam writes do: a 403
+`jam_channels_off` is said as "Gravar tá pausado neste servidor", and the controls are not drawn at all when
+`GET /api/jam/config` says the flag is off. A 403 that is **not** the flag is a permission ("Tu não pode editar essa
+música") and the screen reads what the person may do again (`refreshPermissions`).
+
+**Who sees what.** The song's author or a moderator (`viewer.isAuthor || viewer.canModerate`, flag on) sees a pencil
+in the song's top bar and "Editar música" in its menu (`JamEditPermissions.canEditSong`). A take's AUTHOR alone, flag
+on, sees the faders icon on that take's row (`canAdjustTrack`): the contract gives `gain`, `offsetMs` and the trims to the
+track's author only, so the song's author and a moderator do not nudge somebody else's take, they leave it out of the
+mix or delete it. Removing a cover is the one edit the flag does not gate, as on the server.
+
+**The edit sheet** (`JamEditSheet`, logic in `JamSongEditor`, tested without a screen): the song as the wall will draw it
+(the photo, square, with the name and artist as they are typed), a photo button, and the two fields. The text is
+checked with the server's own rule (`JamText`: bidi controls stripped, whitespace collapsed, something visible left,
+100 characters), so "Salvar" is never offered for a name the server refuses and a name of zero-width spaces says so.
+An untouched field follows the song (a name changed elsewhere is never written back over), only what changed is sent
+(`artist` cleared with an explicit `null`, which the app's JSON would otherwise omit), and a save that got halfway
+(the name went, the picture did not) asked again sends only the picture. The photo comes from the system photo picker
+(`PickVisualMedia.ImageOnly`, no storage permission). It is judged before it is decoded in full (no size or a side under
+400 px is refused in words, the web's `JAM_COVER_MIN_SIDE`), decoded at the smallest power-of-two subsample that keeps
+the 1024 square, made upright (`ImageDecoder` applies EXIF, the API 26 to 27 path does it by hand), cropped to the
+centred square, flattened onto the near-white of `--color-on-media` and sent as a 1024 x 1024 JPEG, under the 4 MiB
+`JAM_COVER_MAX_BYTES` (lower qualities are tried before it is refused). The bytes go to the presigned URL with exactly the
+signed `Content-Type` and `Content-Length` **when the photo is picked**, and are claimed (`PUT .../cover`) **when the
+person saves**, so closing the sheet leaves the old cover exactly as it was. A swipe or a tap outside does not throw away
+what was typed or picked: it asks first. Differences from the web, all deliberate: no framing step (the phone sends the
+centred square and the tile above the button shows exactly that), and the "too large" line says the photo and its 4 MB
+limit where the web reuses the recording's.
+
+**Adjusting a take** (`JamAdjustPanel`, arithmetic in `JamTrackEdit` and `JamClip`, state in `JamAdjust`): the faders
+icon opens an editor under the take's lane, with the transport still at the bottom so the take is **heard while it is
+moved**. It is a clip on the song's timeline with the band's waveform on its own row above it: drag an end to cut, drag
+the middle to move it, or step it earlier and later (a tap is 10 ms, holding repeats after 400 ms every 90 ms and
+speeds up to 50 and then 100 ms a step), one volume from 0 to 200 % in a box that says it is what everybody hears, a
+zoom between the whole song and its first three seconds, and "Voltar ao automático". The numbers are the web's, pinned to
+its source by `JamTrackEditTest`: a nudge is whole milliseconds within +-500 and is **added to the stored `offsetMs`**
+(the song time of the file's first sample, #1595) and nothing else; the head trim may go back to 0, neither trim leaves
+less than 500 ms to hear; the gain is clamped to 0..2, rounded to a hundredth, and a difference under 0.005 is no
+change; only the fields that changed are sent (`patchFor`), JavaScript's `Math.round` is reproduced (a half goes up, also
+below zero). Nothing is sent until "Salvar".
+
+*Heard at once.* While the editor is open the engine and the lanes read `JamSongUi.liveTracks`, the stored tracks with
+the unsaved edits laid on the one being adjusted. A volume is a level and changes the next buffer; a trim or a nudge
+re-places the mix, at most every 60 ms during a drag (each re-placement restarts the buffer), and the transport keeps
+its place in **song** time when the origin moves (`rebuild`). Closing without saving puts the stored numbers back.
+Adjusting a take that is not in the mix listens to it first (the row's own audition), so what is adjusted can be heard.
+
+*Against the live frames.* The edits are laid on a baseline, the stored numbers they started from
+(`JamAdjusting.reconcile`). A frame that leaves the stored numbers alone (a vote, a label) keeps them. Stored numbers that
+moved under the editor (the same person adjusting on another device) start the edits again from the new ones, because
+"so many ms on top of the stored offset" means something else once the offset moved, and the editor says so. While a
+save is out the editor is left alone (its own echo is about to say the same); the answer closes it and is applied like a
+frame, unless something newer already landed (`accepts`). A track deleted under the editor closes it. The one playhead
+across the lanes skips the open editor, which has one of its own on a different scale.
+
+*Staying reachable.* Save and the way out of the editor are a bar pinned over the transport (`JamAdjustBar`), with the
+error of a refused save directly above them, so they are on screen however far the editor is scrolled; the editor scrolls
+itself up under the top bar when it opens. Unsaved edits are never dropped silently: system Back, the back arrow, another
+take's editor and the studio all ask "Descartar as mudanças?" first (`JamSongUi.adjustDirty`). Every row of actions (the
+expanded controls, a competing take's Ouvir, Colocar na mix, faders and Apagar a faixa) is a `FlowRow` of whole buttons, so
+none disappears or breaks mid-word between 320 and 430 dp and from font scale 1.0 to 2.0; from 1.4 the lane's four
+controls drop under its title, the timing buttons stack and the volume readout sits above its slider. The stage reacts
+to horizontal drags only, so a vertical swipe that starts on it still scrolls the list. A flag that goes off under an
+open sheet leaves the sheet and its typed changes with an error, and the flag is read again when the screen comes back to
+the front or a write is refused for it, so the pencil and the faders follow it in both directions.
+
+**Motion** is a spring on the editor opening and closing, a handle that widens while it is held, a photo that lands
+with a small spring and a progress ring while it goes up; all of it is skipped under "remove animations"
+(`rememberReduceMotion`). The cut parts of a take are the instrument's colour pulled toward the stage by a fixed share
+(a flat shape), never a translucent wash. TalkBack gets each handle as an adjustable slider, and every control has
+a label.
+
+**Verified on an emulator** (Pixel 10 Pro profile, Android 17, local API with the dev bypass, `jam_channels` on, MinIO,
+device in pt-BR, light and dark, two accounts): the pencil and "Editar música" for the song's author and no faders icon on
+somebody else's take; a name and an artist edited, a photo from the system picker (a 1600 x 1200 JPEG) uploaded and
+claimed on Save, the song on the server read back as `title`, `artist` and a 1024 x 1024 JPEG of 75 KB at the cover's
+URL; a take nudged by holding "Mais tarde" (clamped at 500 ms), both ends dragged, the volume dragged to +62 %,
+playback continuing under it and the editor's clip and lane moving, then "Salvar": the server read back
+`offsetMs 500, trimStartMs 1546, trimEndMs 1099, gain 1.62`; another client changing the same take's offset and gain while the
+editor was open (the editor started again from the new numbers, said so, and showed the new volume); "Voltar ao guardado"
+closing with nothing sent; 403 from the API for another person editing the song or a moderator adjusting a take. **Not
+verified, needs a person or a real phone**: that the adjusted audio is actually audible and lines up by ear (the
+emulator's output was not listened to; the evidence is the engine's own mix length, the playhead and the lanes), a swipe
+on a small phone with a 2.0 font scale, TalkBack on the handles, the flag turned off while a sheet is open (the 403
+`jam_channels_off` mapping is unit-tested and was not driven on a device), and a non-moderator member (the local owner is
+always a moderator, so "no pencil for people who may not" is a unit test of `canEditSong`, not a screenshot).
+
+### Parts that wait for the starter, and "tua parte entrou" (take notices)
+
+The phone half of "Telling the starter" (`docs/JAM_PUBLIC.md`, `jam_take_notices`): a stranger sends a part to a song that is
+public, it waits out of the mix, and the server tells the song's starter, and tells the sender how it went. **Client only**:
+`GET /api/jam-public/config`, `/inbox`, `/notices`, `POST /notices/ack`, `GET /api/jam-songs/:id` and
+`PATCH`/`DELETE /api/jam-tracks/:id` all existed. Code: `jam/JamNotices.kt` (wire models and the two frames),
+`JamNoticeStore.kt` (the state), `JamNoticeRules.kt` (pure rules), `JamRequests.kt` (accept, undo, decline),
+`jam/ui/JamNoticeCard.kt`, `JamRequestsBlock.kt`, `JamWaitingStrip.kt`. Pinned by `JamPublicContractTest` (every field against
+the zod schemas, both frames, kinds), `WireProtocolTest` (the two frames are in its floor), `JamNoticeStoreTest`,
+`JamNoticeRulesTest`, `JamRequestsTest`, `DeepLinkTest`, `JamApiTest`.
+
+- **The push.** Its path is `/app/jam/<songId>` (no server, no channel). `DeepLink.target` reads it as
+  `DeepLinkTarget.JamPublicSong` (a UUID only: `/app/jam/mine`, `/app/jam/new` and anything else open nothing). Before this
+  the path parsed to null and the push's `tag` (`jam-take:<song>:<kind>`) fell through to `Conversation(tag)`, a conversation
+  screen on an id that is not one. The router asks the server where the song lives (`openJamSongById`, one read of
+  `GET /api/jam-songs/:id`, decoded as `JamSongPlace` because a standalone song has a null channel that `JamSongSummary` cannot
+  hold) and `JamSongOpening.of` turns it into: the wall of its channel with the song open (a server this account is in), the
+  web in a Custom Tab (`/app/jam/<id>`: a standalone public jam, or a channel of a server the account is not in, which the
+  phone has no screen for), "gone" (404, said in a line) or "failed" (nothing changes, said in a line).
+- **Frames.** `jam-public-notice` (kind `take` only is drawn: the other kinds are the public jam's takedown and review
+  notices, which the phone has no screen for) and `jam-take-decision` are nudges that read the durable lists again
+  (`JamNoticeStore`), exactly as the web: a take frame whose song has no card after the read becomes a small toast
+  (`jam_take_notices` off on the server writes no item), `admitted: true` is a toast that says it joined by itself. Reads are
+  coalesced, a read that did not fully arrive keeps the old list and is asked again 3, 10 and 30 seconds later, a socket that
+  comes back reads again, and another account signing in empties everything.
+- **The card.** One at a time, the newest, with "Mais N esperando depois dessa", in the FLOW above the screen (it moves the
+  content down, it never covers a control) and held back while a song or the studio is open (`JamNoticeStore.hold`, taken by
+  `JamScreen`). "Ver e responder" (a take) or "Ver a música" (accepted, refused) spends the item (`ack`) and opens the song; the X
+  spends it without opening.
+- **On the wall.** A row "N partes esperando tua resposta" with "Ver" (one song: opens it; several: a sheet listing them) and a
+  "N esperando" pill on the tile, from the starter's inbox, for the songs the wall holds. They read the STATE, not the notice,
+  so they stay with `jam_take_notices` off.
+- **In the song.** The block is the first thing on the page, above the stage, with the waiting parts oldest first: "Ouvir com a
+  banda" (the take heard in place of the mix's of its instrument, playing as soon as its file is ready), "Aceitar" and "Recusar"
+  (asks first: the recording is deleted). Accepting says what the public sees now and offers "Desfazer" for 8 seconds (the same
+  take goes back out of the mix, back in the queue); declining says the part was refused and the sender is told, with no undo.
+  A refused write is said directly under the part it is about and the part stays where it was. Anything that arrives or answers
+  while the list is scrolled down is brought back to the top. Rows are `FlowRow`s of whole buttons (nothing is pushed off or
+  broken mid-word from 320 dp at font scale 2.0). A waiting part is not drawn a second time under "Outras versões".
+- **The sender.** Needs nothing of their own on the phone beyond the card: "Tua parte de bateria entrou em ..." or "... não
+  entrou". The durable item and the live frame arrive wherever the part was sent from (web, another phone).
+
+**What only makes sense with a public jam on the phone, and is not here.** The phone has no public song view. So: a starter of a
+STANDALONE public jam (no channel) gets the card and the push, and "Ver e responder" opens the web, where the waiting parts are
+answered; the wall strip and pill exist for songs of a channel this account is in; a sender who is not in the song's server sees
+"Ver a música" open the web too. The consent notices (`consent`, `removed`, `unpublished`, `part-removed`, `approved`, `rejected`
+on `jam-public-notice`) and "Tuas músicas" are not drawn.
+
+**Sharing a song.** The song's menu "Compartilhar link" hands out the web's "chama a galera" message through the system share
+sheet (`JamShare`, `jamShareMessage`): it asks for the instruments the song still needs (`stillNeeds`: what it asks for, minus the
+band, minus the parts the sender sent that wait for the starter, which the message says are waiting), and the link is the song's
+PUBLIC page with `ref=share` (`jam.pqp.gg/m/<id>` on the hosted instance, `<origin>/jam/m/<id>` elsewhere), only for a song that
+really has one: `jam_public` on for the account and the song's publication `live` (read for its starter and anybody with a part in
+it). "Copiar link" copies the same link. A private channel song keeps today's behaviour (the app's own link). Not here: sending a
+song into a chat channel as a card (see the PR for what is deferred).
+
+**Verified on an emulator** (Pixel 10 Pro profile, Android 17, dev bypass, `jam_public` and `jam_channels` on, MinIO, a second
+account sending parts over the API): the card arriving live on the wall (pt-BR, 360 dp and font 1.3), the wall's strip and pill,
+"Ver e responder" opening the song with the part first, Aceitar then Desfazer, Recusar with its confirmation and the sender's
+"refused" item on the server, a refused decline with the server down (said under the part, the part kept), the sender's "entrou"
+card live on the phone, a push tap fired as the same intent on a cold start (the song opens), a missing song (the line), a
+standalone song (Chrome opens), the share sheet's text and link, 320 dp at font scale 2.0 and English. **Not verified**: a real
+push (FCM is not configured for an emulator; the tap was driven by firing the intent the push carries), TalkBack, dark mode on
+these surfaces, a phone with a notification permission or a Custom Tab with a signed-in browser, and the emulator's audio output
+was not listened to (a take was heard "with the band" by its transport and its lane, not by ear).
 
 ### Audio focus, calls and the background
 

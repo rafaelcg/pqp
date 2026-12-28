@@ -1,5 +1,5 @@
 import pg from "pg";
-import { pgSslConfig } from "../db.js";
+import { pgSslConfig } from "./db-tls.js";
 
 /**
  * A poll loop that is fast while there is work and backs off while there is

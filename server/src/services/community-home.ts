@@ -1582,6 +1582,7 @@ export async function createCommunityHomePost(
 
   const pool = getPool();
   const client = await pool.connect();
+  let createdId: string;
   try {
     await client.query("BEGIN");
     const inserted = await client.query<{ id: string }>(
@@ -1690,19 +1691,21 @@ export async function createCommunityHomePost(
       ],
     );
     await client.query("COMMIT");
-    if (status === "published") {
-      // After COMMIT, and not awaited: the translation is a network call and
-      // a publish never waits for it or fails because of it.
-      void scheduleCommunityHomeTranslation(postId, serverId);
-      void scheduleCommunityHomeCaptions(postId, serverId);
-    }
-    return getCommunityHomePost(serverId, postId, authorId);
+    createdId = postId;
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
   } finally {
     client.release();
   }
+  // After the release: all three read through the pool.
+  if (status === "published") {
+    // After COMMIT, and not awaited: the translation is a network call and
+    // a publish never waits for it or fails because of it.
+    void scheduleCommunityHomeTranslation(createdId, serverId);
+    void scheduleCommunityHomeCaptions(createdId, serverId);
+  }
+  return getCommunityHomePost(serverId, createdId, authorId);
 }
 
 export type UpdateHomePostInput = {
@@ -1746,6 +1749,11 @@ export async function updateCommunityHomePost(
 
   const pool = getPool();
   const client = await pool.connect();
+  let committed: {
+    dropped: Awaited<ReturnType<typeof handOffStoredMedia>>;
+    published: boolean;
+    videoChanged: boolean;
+  };
   try {
     await client.query("BEGIN");
     const existing = await client.query<{
@@ -1950,23 +1958,25 @@ export async function updateCommunityHomePost(
       await forgetCommunityHomeCaptions(client, postId);
     }
     await client.query("COMMIT");
-    // Not awaited: the author's answer does not wait on the bucket.
-    void forgetStoredMedia(dropped);
-    if (row.status === "published") {
-      // An edit of a live post: the old translations are now stale by hash
-      // (readers get the original in the meantime); make new ones.
-      void scheduleCommunityHomeTranslation(postId, serverId);
-      if (videoChanged) {
-        void scheduleCommunityHomeCaptions(postId, serverId);
-      }
-    }
-    return getCommunityHomePost(serverId, postId, actorId);
+    committed = { dropped, published: row.status === "published", videoChanged };
   } catch (error) {
     await client.query("ROLLBACK");
     throw error;
   } finally {
     client.release();
   }
+  // After the release: these take their own pooled connections.
+  // Not awaited: the author's answer does not wait on the bucket.
+  void forgetStoredMedia(committed.dropped);
+  if (committed.published) {
+    // An edit of a live post: the old translations are now stale by hash
+    // (readers get the original in the meantime); make new ones.
+    void scheduleCommunityHomeTranslation(postId, serverId);
+    if (committed.videoChanged) {
+      void scheduleCommunityHomeCaptions(postId, serverId);
+    }
+  }
+  return getCommunityHomePost(serverId, postId, actorId);
 }
 
 export async function publishCommunityHomePost(

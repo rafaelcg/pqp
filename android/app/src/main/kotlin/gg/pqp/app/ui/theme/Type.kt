@@ -68,6 +68,27 @@ val Gabarito = FontFamily(
 )
 
 /**
+ * The new pqp look's two faces ([AppLook.Pqp]), the pair `client/src/index.css`
+ * sets for `data-appearance="pqp"`. Same rules as the two above: upstream
+ * `google/fonts` binaries byte for byte (`ofl/onest`, `ofl/parkinsans`), OFL
+ * 1.1, licences in `android/app/licenses/`. 189 KB and 91 KB. Not converted
+ * from the web's WOFF2 files: those are latin subsets split in two.
+ */
+val Onest = FontFamily(
+    variableFont(R.font.onest, FontWeight.Normal),
+    variableFont(R.font.onest, FontWeight.Medium),
+    variableFont(R.font.onest, FontWeight.SemiBold),
+    variableFont(R.font.onest, FontWeight.Bold),
+)
+
+/** Titles only. Its axis ends at 800, so there is no Black. */
+val Parkinsans = FontFamily(
+    variableFont(R.font.parkinsans, FontWeight.SemiBold),
+    variableFont(R.font.parkinsans, FontWeight.Bold),
+    variableFont(R.font.parkinsans, FontWeight.ExtraBold),
+)
+
+/**
  * Line height is set as a number rather than left to the font, and the extra
  * leading is distributed evenly rather than dumped under the last line. Without
  * this every one-line row in the app sits a pixel or two above its own centre,
@@ -84,8 +105,9 @@ private fun sans(
     lineHeight: Int,
     weight: FontWeight = FontWeight.Normal,
     tracking: Double = 0.0,
+    family: FontFamily = InstrumentSans,
 ) = TextStyle(
-    fontFamily = InstrumentSans,
+    fontFamily = family,
     fontWeight = weight,
     fontSize = size.sp,
     lineHeight = lineHeight.sp,
@@ -99,8 +121,9 @@ private fun display(
     lineHeight: Int,
     weight: FontWeight = FontWeight.ExtraBold,
     tracking: Double = 0.0,
+    family: FontFamily = Gabarito,
 ) = TextStyle(
-    fontFamily = Gabarito,
+    fontFamily = family,
     fontWeight = weight,
     fontSize = size.sp,
     lineHeight = lineHeight.sp,
@@ -168,6 +191,43 @@ val PqpTypography = Typography(
     labelMedium = sans(12, 15, FontWeight.SemiBold, tracking = 0.2),
     labelSmall = sans(11, 13, FontWeight.Bold, tracking = 1.1),
 )
+
+/**
+ * The same scale in the new look. Parkinsans sets wider than Gabarito, so the
+ * titles are a step smaller to hold the same words. `labelSmall` is not a
+ * capitals rule here, because this look sets section names as words
+ * ([PqpNovoSection]), so it loses the tracking.
+ */
+val PqpNovoTypography = Typography(
+    displayLarge = novoTitle(40, 46, tracking = -0.8),
+    displayMedium = novoTitle(35, 41, tracking = -0.6),
+    displaySmall = novoTitle(31, 37, tracking = -0.5),
+
+    headlineLarge = novoTitle(27, 33, tracking = -0.4),
+    headlineMedium = novoTitle(24, 30, tracking = -0.3),
+    headlineSmall = novoTitle(20, 26, tracking = -0.2),
+
+    titleLarge = novoTitle(18, 24, tracking = -0.1),
+    titleMedium = novoText(16, 21, FontWeight.SemiBold),
+    titleSmall = novoText(15, 20, FontWeight.SemiBold),
+
+    bodyLarge = novoText(15, 22),
+    bodyMedium = novoText(14, 19),
+    bodySmall = novoText(13, 17),
+
+    labelLarge = novoText(14, 18, FontWeight.SemiBold),
+    labelMedium = novoText(12, 15, FontWeight.Medium),
+    labelSmall = novoText(12, 15, FontWeight.SemiBold),
+)
+
+/** A section's name in a list: "Texto", "Fixadas". */
+val PqpNovoSection = novoText(13, 17, FontWeight.SemiBold)
+
+private fun novoText(size: Int, lineHeight: Int, weight: FontWeight = FontWeight.Normal) =
+    sans(size, lineHeight, weight, family = Onest)
+
+private fun novoTitle(size: Int, lineHeight: Int, tracking: Double) =
+    display(size, lineHeight, FontWeight.Bold, tracking, family = Parkinsans)
 
 /**
  * Numbers that do not dance.

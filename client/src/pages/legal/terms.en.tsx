@@ -8,11 +8,11 @@ import type { LegalDocument } from "./document";
 export const termsEn: LegalDocument = {
   locale: "en",
   path: "/terms",
-  title: "Terms of Service — pqp",
+  title: "Terms of Service · pqp",
   description:
     "Terms for using the hosted pqp.gg service: what pqp actually is, eligibility (18+), acceptable use, moderation, reporting and takedowns.",
   heading: "Terms of Service",
-  updated: "5 November 2026",
+  updated: "27 December 2026",
   sections: [
     {
       id: "intro",
@@ -431,8 +431,8 @@ export const termsEn: LegalDocument = {
           keeps nothing: no ordinary call is recorded by us or stored by us on
           either path. A call in a server can move from the direct path to the
           relayed path while it is running. A watch party is different. It is a broadcast that we
-          stream to its audience and record, and the recording is kept for 30
-          days. Which rooms are which, and what relaying and recording mean for
+          stream to its audience and record, and the recording is deleted after
+          a few hours unless it is kept, then for 30 days. Which rooms are which, and what relaying and recording mean for
           your data, is set out in the{" "}
           <Link to="/privacy">Privacy Policy</Link>. The music queue in a voice
           call plays a YouTube video on each person&apos;s device; we do not

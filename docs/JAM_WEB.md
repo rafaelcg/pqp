@@ -189,6 +189,27 @@ row of dots. Every tile has a small caption with the person and the
 instrument's mark (a dark pill over a video, plain text on a flat ground; the name goes
 below 120 px of tile), and dims when its lane is muted or another lane is soloed.
 
+**Seeking and the listener's own mix are one component and one model on every surface** (the open song, the
+studio's setup and review, an in-app public song, and the public site). `lib/jam-seek.ts` is the arithmetic
+(fraction under a pointer, the 5 s arrow step, Home and End, `holdForScrub`), `lib/jam-seek-surface.tsx` the two
+components: `JamSeekSurface` (a box a pointer taps or drags: the ruler and every lane's waveform) and `JamSeekBar`
+(the slim bar under each transport, the one `role="slider"`: arrows seek 5 s, Home, End, the page keys a seventh of
+the song; `aria-valuetext` "0:03 de 0:10"; a 44 px tall hit area). A mouse seeks on the press and follows; a touch
+seeks on lift or once it has gone sideways past a few pixels, and `touch-action: pan-y` leaves vertical scrolling to
+the browser. While a pointer is down the engine is paused, so the playheads (which follow its clock) follow the
+pointer, and letting go plays on from the new spot when it was playing (a release on the last millisecond leaves it
+paused on the end, like a song that finished, instead of starting over). A seek made while the stems are still loading is
+kept (`pendingSeek` in `useJamPlayback`, the player's `parked` on the site), shown at once through `JamClock.preview` and applied
+when they are in. `lib/jam-listen-mix.ts` is the mute and solo
+model (while anything is soloed only the soloed lanes are heard, and solo wins over that lane's own mute, which comes
+back when the solo ends; the engine's own rule lets a mute win, so `enginePatch` hands it `muted: false` for a soloed lane; one test pins it),
+`lib/jam-listen-controls.tsx` the buttons (a speaker for mute, "S" for solo, 44 px under a finger) and the line "Só
+pra ti ouvir. Não muda a música." that shows the first time a device mutes or solos anything (its line is kept in the layout
+from the start of a visit that will show it, so the first press does not move the buttons). Muted and pushed-back
+lanes are dimmed; the state resets with the song (the studio's with the studio). In the studio's review the person's
+own take and the band can each be muted (the "Tua gravação" and "A banda" chips, and per lane). Usage is counted by
+the funnel as `scrubbed`, `track_muted` and `video_chosen`, once per person per day each (`docs/JAM_BETA.md`).
+
 **One tile look for the app and the public site.** The ground, ink, caption, level strip,
 person mark and "+N" tile are `lib/jam-tile-look.ts` and `lib/jam-tile-parts.tsx` (and
 `lib/jam-tile.css`), drawn by this stage and by `jam-site/` alike. The colours are the
@@ -255,7 +276,10 @@ otherwise. Finishing and deleting the song are in the header's menu.
 
 **One sound at a time.** The engine is shared, so opening the studio stops
 whatever the song panel was playing (`use-jam-studio.ts`, at boot) and the
-panel's autoplay never starts under the studio. The studio has its own play and
+panel's autoplay never starts under the studio. (And opening a song never plays
+it at all: `JamSongPanel`'s `autoplay` is false unless the wall's round play
+button asked, a take just posted lands on a paused song, and a play on a public
+song is counted only when a person started it. `docs/JAM_SITE.md` "Playing".) The studio has its own play and
 pause for the band before recording and for the take after.
 
 ## Mixing: one take per instrument
@@ -287,6 +311,27 @@ press the big button, play, stop, listen with the band, send. Each phase says
 what it is asking in one heading ("O que tu vai tocar?", "Gravando voz", "Ficou
 bom? Manda pra banda."). Everything else on the screen (input, level, latency,
 count-in, camera, adjusting) is for when something is wrong.
+
+**The finished screen stays, and for a public song it helps bring people in.**
+"Música criada" and "Mandada" no longer move on by themselves (the 6.5 s timer
+took the share button away from whoever was about to press it); the person leaves
+with "Ver a música". For a song a stranger can open (a public jam, or a channel
+song its starter published and that is `live`; `jamShareOffered`) the screen carries
+`JamInviteCard` (`components/jam/jam-invite.tsx`): the song's picture and title, the
+message that will go out, one primary action and a quiet copy. On a phone the primary
+is the system share sheet; on a desktop it is "Copiar link" with WhatsApp, X and
+Telegram beside it. A private channel song gets none of this, as before. The same
+card opens from the song's own share button (`Compartilhar` in the header of a public
+view, an entry in the `...` menu of a live channel song). Every address it hands out
+comes from `jamPublicSongLink` (`ref=share`); see `docs/JAM_SITE.md`.
+
+**Audio only, or audio and video, is a choice made before recording** (`RecordModeChoice`): a two-option segmented
+control on the setup step, "Só áudio" (the default, no camera) and "Áudio e vídeo", with a line under it that says why
+the camera is asked for ("A câmera é pedida agora, pra tu ver o enquadramento"). The camera opens, and the browser
+asks, only when video is picked; one that cannot open puts the choice back on audio and says so. It sits right under
+the instrument picker, so it is on the first screen of a phone at 390 x 700. (It used to be a "Gravar vídeo também"
+switch that defaulted off and said nothing when off.) A recorded video uploads with the take and the part carries
+`videoUrl`; mp4 is the Safari fallback of `lib/jam/video-take.ts`.
 
 **No tempo, no BPM.** The count-in is a switch, "Contar antes de começar" (four
 clicks at a fixed speed, then the band), on by default. Its speed was a BPM field
@@ -350,6 +395,17 @@ spread, the browser's own estimate, and a field to type the round trip
 (`JamEngine.setManualLatency`, kept per pair of devices, cleared with "Voltar ao
 medido"). After recording, the review says what the take was corrected by and
 from which source. The per-take nudge ("Empurrar o tempo") sits under "Ajustar".
+
+**Plain words on the chip** (user test round 3, m1): the chip says "Atraso do fone
+medido" or "Atraso do fone: o navegador chutou" and no longer "Fone · uns 32 ms
+(estimado)", and the take's line says "confere de ouvido" instead of "aproximado".
+The milliseconds are in the tooltip, for whoever wants them. **The recording clock**
+(`RecordingClock`) has a dot beside it that breathes while the take is made (still
+under reduced motion): the clock counts whole seconds and sat on 0:00 for the first
+one, which read as a stall (round 3, n13). Measured with the fake device, the
+count-in beats come about 600 ms apart and recording starts one beat after the
+fourth, so there was no dead moment, only a clock that did not move; the band and
+the microphone were running the whole time.
 
 ## Taps
 

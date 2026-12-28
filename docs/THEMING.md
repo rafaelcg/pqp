@@ -152,15 +152,14 @@ A second axis, not a second `data-theme` value. Brightness stays
 ported `ocean | catppuccin | everforest` (and the seasonal looks, stage 5.5), stored as
 `pqp-appearance` and `user_preferences.settings.appearance`.
 
-`signal` is the default pqp look (labelled Classic / Clássico in the picker). `harmony` and `hearth` retint role tokens only.
+`signal` is the default pqp look (labelled "pqp (classic)" / "pqp (clássico)" in the picker). `harmony` and `hearth` retint role tokens only.
 `night` is a near-black look (true black page and rail, lifted panels). It is
 dark-only: picking it pins brightness to dark, and Light / System stay off
 until another look is chosen. They do not change layout. They do not use another product's
 name or brand hex values. The exception is the three ported looks, credited copies
 of MIT palettes (see `DECISIONS.md`); they follow light and dark like the others.
 Hearth tints the rail; it does not paint a two-tone
-sidebar, because that needs an `--color-on-sidebar` token the message pane does
-not share.
+sidebar. The tokens for that exist since stage 5.6, and only `pqp` uses them.
 
 ## Modo 2005 (hidden look)
 
@@ -217,6 +216,86 @@ deploy. The enum values are permanent: a stored pick keeps working all year.
 `chooseLook` in `lib/choose-look.ts` is the one way to pick a look. It notes
 the mode before a dark-only look and gives it back on the way out, also when
 the person moves between two dark-only looks first.
+
+## Stage 5.6: the new pqp look
+
+`pqp`, labelled "pqp (novo)" / "pqp (new)" / "pqp (nuevo)". Colours and type
+only: no layout, no shapes, no logo. `signal` stays the default and nobody is
+moved.
+
+**Green is the frame, never the page.** The server rail and the channel or
+conversation list are green. Everything somebody reads is neutral: charcoal in
+dark, near-white in light. The rail stays dark in light mode.
+
+**How the frame is painted.** The columns carry `data-frame="rail"` or
+`data-frame="sidebar"`. Under this look, `index.css` points the surface, text
+and border roles at the `--color-sidebar*`, `--color-on-sidebar*`,
+`--color-rail-*` and `--color-on-rail*` tokens inside those columns, so the
+components keep their classes. In every other look the tokens default to the
+roles they stand for and no rule matches. A menu or dialog drawn inside a frame
+goes back to the page's colours. A new green column needs only the attribute.
+
+**With the redesign.** This look and the redesign (`docs/DESIGN.md`, "The
+redesign (Salas)") are one thing to a person. While `pqp` is the look on screen
+the redesign is on, always, and it follows the account to other devices.
+
+- Picking "pqp (novo)" in Aparência gives the full new look.
+- Picking any other look gives that look in its normal layout.
+- The palette button on the rail and Settings > Beta > Novo visual move between
+  "pqp (novo)" and the look used before it (`pqp:look-before-pqp`, this browser;
+  the default look when nothing was noted).
+- A `pqp-redesign` value stored by an older build decides none of this, so it
+  cannot leave new shapes with old colours or the reverse.
+- `?redesign=1` / `?redesign=0` win for one visit. A click on the switch drops
+  them from the address.
+- Where the runtime flag `redesign` alone is on, every look has the new layout,
+  and the switch turns the layout off and on for this device without touching
+  the look. It is called "Layout novo" there. On `pqp`, which only exists in
+  the new layout, off also brings back the look before it, and the switch says so.
+
+`isRedesignOn` in `lib/redesign.ts` is the rule, and the boot script in
+`index.html` repeats it.
+
+A custom property is resolved where it is declared. A redesign token derived
+from a role on `:root` (`--card-bg`, `--button-*`, `--menu-*`) would carry the
+page's colour into a green column. So the redesign's own token blocks list the
+frame as an extra selector (first, tests look for the plain one last), and are declared again inside it. A new redesign
+token block needs that selector too. The bench measures both columns
+(`FRAME_PAIRS` in `client/bench/theme-tokens.mjs`).
+
+**Mentions and role names.** A message that pings you and its `@name` chip use
+the warning yellow, never a green. In light, a role's name is drawn no lighter
+than `--role-ink-l` and no stronger than `--role-ink-c`, with its own hue. The
+stored colour does not change. The bench sweeps every hue against each ground
+a name sits on (4.5:1).
+
+**Type.** Onest for text and Parkinsans for headings, self-hosted, latin and
+latin-ext. A browser fetches a face when something on screen uses it, so other
+looks never download them; they are left out of the service worker's precache.
+
+**The flag.** `pqp_look` (`PQP_LOOK`, global, default off) decides who is
+offered the tile and nothing else. Somebody who picked the look keeps it, and
+keeps the tile, with the flag off. To try it in one browser first, run this in
+the console and reopen Aparência:
+
+```js
+localStorage.setItem("pqp:look-preview", "1")
+```
+
+**Deploy order.** The server has to accept `appearance: "pqp"` before a client
+sends it, or the PATCH is a 400. The tile follows a field only the new server
+sends, so the order takes care of itself; the console key skips that check, so
+use it after the API deploy. An older web tab draws an unknown look as
+`signal`.
+
+**On Android.** The native app reads `appearance` from `GET /api/me` and paints
+two looks: this one for `"pqp"`, and its own look for every other value,
+unknown ones included. Builds from before that ignore the key. How it works:
+[`ANDROID_DESIGN.md`](./ANDROID_DESIGN.md), "The new pqp look".
+
+**On iOS.** The same rule: `"pqp"` paints this look, every other value today's
+app, and older builds ignore the key. Two colours are one step off the web's so
+small text reaches 4.5:1. How it works: [`IOS.md`](./IOS.md), "The look".
 
 ## Later stages (upside, not scoped here)
 

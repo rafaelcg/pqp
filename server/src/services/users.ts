@@ -1,3 +1,5 @@
+import { isEnabled } from "../lib/flags.js";
+import type pg from "pg";
 import { createHash } from "node:crypto";
 import {
   FORUM_UNREAD_CAP,
@@ -29,8 +31,10 @@ import { stampTurma1000 } from "./badges.js";
 import { isBusEnabled, publishToCluster, subscribeToCluster } from "../lib/bus.js";
 import {
   coalesce,
+  MAX_CACHEABLE_ROWS,
   invalidate as invalidateReadCache,
   invalidateExact as invalidateReadCacheExact,
+  peekCached,
 } from "../lib/read-cache.js";
 
 /** Every column of `DbUser`, single-sourced so the reads cannot drift apart. */
@@ -141,8 +145,11 @@ export function slugifyUsername(input: string): string {
  * The random probe is kept for the common case: allocating sequentially would
  * make handles guessable and leak signup order.
  */
-async function allocateDiscriminator(username: string): Promise<string | null> {
-  const result = await getPool().query<{ discriminator: string }>(
+async function allocateDiscriminator(
+  username: string,
+  db: Pick<pg.Pool, "query"> = getPool(),
+): Promise<string | null> {
+  const result = await db.query<{ discriminator: string }>(
     `SELECT discriminator FROM users
      WHERE username = $1 AND discriminator IS NOT NULL`,
     [username],
@@ -229,6 +236,8 @@ function isTagConflict(error: unknown): boolean {
  */
 export async function deriveHandle(
   displayName: string,
+  /** Pass the client when the caller holds one: never a second checkout. */
+  db: Pick<pg.Pool, "query"> = getPool(),
 ): Promise<{ username: string; discriminator: string }> {
   const base = slugifyUsername(displayName);
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -236,7 +245,7 @@ export async function deriveHandle(
       attempt === 0
         ? base
         : `${base.slice(0, 28)}_${Math.random().toString(36).slice(2, 5)}`;
-    const discriminator = await allocateDiscriminator(username);
+    const discriminator = await allocateDiscriminator(username, db);
     if (discriminator) {
       return { username, discriminator };
     }
@@ -288,7 +297,7 @@ export async function toPublicUser(user: DbUser) {
 }
 
 /** Columns every public-shaped read selects. */
-const PUBLIC_USER_COLUMNS = `id, display_name, username, discriminator, avatar_url, custom_status`;
+const PUBLIC_USER_COLUMNS = `id, display_name, username, discriminator, avatar_url, custom_status, handle`;
 
 interface PublicUserRow {
   id: string;
@@ -302,6 +311,8 @@ interface PublicUserRow {
    * reserve layout for, which is what the `?? null` below is doing.
    */
   custom_status?: string | null;
+  /** Optional for the same reason; absent reads as "none". */
+  handle?: string | null;
 }
 
 /**
@@ -323,6 +334,9 @@ export function toPublicUserSummary(row: PublicUserRow): PublicUser {
     // this shape: a recado is written to be read by the people around you. See
     // the note on `publicUserSchema`.
     customStatus: row.custom_status ?? null,
+    // Public by definition, and what lets the profile card offer the public
+    // page from a friend row or a conversation. See `publicUserSchema`.
+    handle: row.handle ?? null,
   };
 }
 
@@ -1142,6 +1156,10 @@ function memberListCacheKey(serverId: string): string {
   return `members:server:${serverId}`;
 }
 
+function memberPresenceCacheKey(serverId: string): string {
+  return `member-presence:server:${serverId}`;
+}
+
 /**
  * Drop a server's cached member list. Call after any write that changes who
  * is in it or how they are labelled there: join, leave, kick, ban, a role
@@ -1152,10 +1170,12 @@ function memberListCacheKey(serverId: string): string {
  * of write paths to keep in sync.
  */
 export function invalidateServerMemberList(serverId: string): void {
-  // The full key, not a prefix: `invalidateExact` drops it in O(1) rather
-  // than scanning the whole cache for a string match that can only ever be
-  // this one key.
+  // The only place either entry is dropped, and it always drops both
+  // (`member-cache-keys.test.ts` fails on a second one). Full keys, not a
+  // prefix: `invalidateExact` drops one in O(1) rather than scanning the
+  // whole cache for a string match.
   invalidateReadCacheExact(memberListCacheKey(serverId));
+  invalidateReadCacheExact(memberPresenceCacheKey(serverId));
 }
 
 /**
@@ -1182,6 +1202,15 @@ export async function invalidateMemberListsForUser(userId: string): Promise<void
   }
 }
 
+/**
+ * Member list order, for every read that has to agree on it. The id last, so
+ * two people with the same role and name never swap places between reads.
+ */
+const MEMBER_LIST_ORDER = `ORDER BY
+  CASE sm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,
+  COALESCE(sm.nickname, u.display_name) ASC,
+  u.id ASC`;
+
 async function fetchServerMembers(serverId: string): Promise<ServerMemberRow[]> {
   const result = await getPool().query<ServerMemberRow>(
     `SELECT u.id, u.display_name, u.username, u.discriminator, u.avatar_url, sm.role,
@@ -1206,9 +1235,7 @@ async function fetchServerMembers(serverId: string): Promise<ServerMemberRow[]> 
      FROM server_members sm
      JOIN users u ON u.id = sm.user_id
      WHERE sm.server_id = $1
-     ORDER BY
-       CASE sm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,
-       COALESCE(sm.nickname, u.display_name) ASC`,
+     ${MEMBER_LIST_ORDER}`,
     [serverId],
   );
   return result.rows;
@@ -1246,6 +1273,85 @@ export async function listServerMembers(serverId: string) {
     // the person is offline.
     customStatus: row.custom_status ?? null,
   }));
+}
+
+export interface MemberPresence {
+  members: ReadonlyArray<{ id: string; isCharacter: boolean }>;
+  /** Whether `members` is in member list order. False for a list too big to
+   *  cache, where sorting every name cost more than reading it. */
+  ordered: boolean;
+}
+
+async function readPresenceRows(serverId: string, order: string) {
+  const result = await getPool().query<{ id: string; isCharacter: boolean }>(
+    `SELECT u.id, COALESCE(u.is_character, FALSE) AS "isCharacter"
+       FROM server_members sm
+       JOIN users u ON u.id = sm.user_id
+      WHERE sm.server_id = $1 ${order}`,
+    [serverId],
+  );
+  return result.rows;
+}
+
+/**
+ * Who is in a server and which of them are characters: all
+ * `GET /members/status` needs. Every open member panel asks every 15 s, and a
+ * list over `MAX_CACHEABLE_ROWS` is never cached, so reading the whole list
+ * here cost a large server every name, avatar and role on every poll. Pollers
+ * that arrive together share one read.
+ *
+ * A full list already in the cache is used instead, so this and `/members` on
+ * the same instance do not answer from two different memberships.
+ *
+ * The flag `member_status_previous_read` reads the whole list, as before.
+ */
+export async function listServerMemberPresence(
+  serverId: string,
+): Promise<MemberPresence> {
+  if (isEnabled("member_status_previous_read")) {
+    const members = await listServerMembers(serverId);
+    return { members, ordered: true };
+  }
+  const full = peekCached<ServerMemberRow[]>(
+    memberListCacheKey(serverId),
+    MEMBER_LIST_TTL_MS,
+  );
+  if (full) {
+    return {
+      members: full.map((row) => ({ id: row.id, isCharacter: row.is_character })),
+      ordered: true,
+    };
+  }
+  return coalesce<MemberPresence>(
+    memberPresenceCacheKey(serverId),
+    MEMBER_LIST_TTL_MS,
+    async () => {
+      const members = await readPresenceRows(serverId, "");
+      return members.length > MAX_CACHEABLE_ROWS
+        ? { members, ordered: false }
+        : { members: await readPresenceRows(serverId, MEMBER_LIST_ORDER), ordered: true };
+    },
+    (presence) => presence.members.length <= MAX_CACHEABLE_ROWS,
+  );
+}
+
+/**
+ * These members, in member list order. Sorting the few who are not offline
+ * costs far less than sorting a large server's whole list.
+ */
+export async function sortAsMemberList(
+  serverId: string,
+  userIds: readonly string[],
+): Promise<string[]> {
+  const result = await getPool().query<{ id: string }>(
+    `SELECT u.id
+       FROM server_members sm
+       JOIN users u ON u.id = sm.user_id
+      WHERE sm.server_id = $1 AND sm.user_id = ANY($2::uuid[])
+      ${MEMBER_LIST_ORDER}`,
+    [serverId, userIds],
+  );
+  return result.rows.map((row) => row.id);
 }
 
 export async function updateMemberRole(

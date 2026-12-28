@@ -150,14 +150,22 @@ enum BauShare {
     }
 
     /// Where a tap on a same-instance permalink URL goes, or nil for any other
-    /// link (which Safari keeps).
+    /// link (which Safari keeps). Two kinds: a Baú post, and a jam song (a tap
+    /// inside the app; outside it the apple-app-site-association file claims
+    /// the song path, so a tap in Safari or Messages reaches the app only once
+    /// that file is live and cached by Apple's CDN).
     static func inAppTarget(for url: URL, currentOrigin: String? = currentWebOrigin) -> DeepLinkTarget? {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let origin = origin(of: components),
-              isOwnInstanceOrigin(origin, currentOrigin: currentOrigin),
-              let ref = parsePostPath(components.path)
+              isOwnInstanceOrigin(origin, currentOrigin: currentOrigin)
         else { return nil }
-        return .bauPost(serverId: ref.serverId, postId: ref.postId)
+        if let ref = parsePostPath(components.path) {
+            return .bauPost(serverId: ref.serverId, postId: ref.postId)
+        }
+        if let target = DeepLink.target(path: components.path), case .jamSong = target {
+            return target
+        }
+        return nil
     }
 
     /// The language the server writes a card's teaser in: the app's own

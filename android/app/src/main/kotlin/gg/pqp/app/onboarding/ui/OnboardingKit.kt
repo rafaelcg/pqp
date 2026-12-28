@@ -72,6 +72,7 @@ import gg.pqp.app.ui.theme.Palette
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -216,12 +217,12 @@ fun PrimaryButton(
     quiet: Boolean = false,
 ) {
     val container by animateColorAsState(
-        targetValue = if (quiet) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.primary,
+        targetValue = if (quiet) MaterialTheme.colorScheme.surfaceContainerHigh else lookTokens.accentFill,
         animationSpec = tween(260),
         label = "primary-container",
     )
     val content by animateColorAsState(
-        targetValue = if (quiet) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary,
+        targetValue = if (quiet) MaterialTheme.colorScheme.onSurface else lookTokens.onAccentFill,
         animationSpec = tween(260),
         label = "primary-content",
     )

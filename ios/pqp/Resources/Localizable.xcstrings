@@ -61,6 +61,16 @@
         }
       }
     },
+    "%@ is not in this server anymore, so the report could not be sent from here. Email us instead." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ não está mais neste servidor, então não deu pra enviar a denúncia por aqui. Manda pra gente por e-mail."
+          }
+        }
+      }
+    },
     "%@ is presenting" : {
       "localizations" : {
         "pt-BR" : {
@@ -121,12 +131,32 @@
         }
       }
     },
+    "%@ of %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ de %2$@"
+          }
+        }
+      }
+    },
     "%@ open" : {
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ livre"
+          }
+        }
+      }
+    },
+    "%@ s cut" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ s cortados"
           }
         }
       }
@@ -201,12 +231,52 @@
         }
       }
     },
+    "%lld ms earlier" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld ms mais cedo"
+          }
+        }
+      }
+    },
+    "%lld ms later" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld ms mais tarde"
+          }
+        }
+      }
+    },
     "Add my part" : {
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gravar minha parte"
+          }
+        }
+      }
+    },
+    "Adjust" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajustar"
+          }
+        }
+      }
+    },
+    "Adjust my recording" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajustar minha gravação"
           }
         }
       }
@@ -221,12 +291,32 @@
         }
       }
     },
+    "Adjusting your %@ recording" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajustando tua gravação de %@"
+          }
+        }
+      }
+    },
     "Anybody on the server records on top" : {
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Qualquer pessoa do servidor grava por cima"
+          }
+        }
+      }
+    },
+    "Artist" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artista"
           }
         }
       }
@@ -251,12 +341,42 @@
         }
       }
     },
+    "Audio and video" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Áudio e vídeo"
+          }
+        }
+      }
+    },
+    "Audio only" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só áudio"
+          }
+        }
+      }
+    },
     "Back to automatic" : {
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Voltar ao automático"
+          }
+        }
+      }
+    },
+    "Back to saved" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voltar ao salvo"
           }
         }
       }
@@ -301,6 +421,16 @@
         }
       }
     },
+    "Change photo" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trocar a foto"
+          }
+        }
+      }
+    },
     "Could not get your recording ready. Free some space on the phone and try again." : {
       "localizations" : {
         "pt-BR" : {
@@ -321,12 +451,42 @@
         }
       }
     },
+    "Could not open the camera. Recording sound only." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não deu pra abrir a câmera. Grava só o áudio."
+          }
+        }
+      }
+    },
     "Count in before starting" : {
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Contar antes de começar"
+          }
+        }
+      }
+    },
+    "Cut the end" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cortar o final"
+          }
+        }
+      }
+    },
+    "Cut the start" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cortar o começo"
           }
         }
       }
@@ -361,6 +521,26 @@
         }
       }
     },
+    "Discard your changes?" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descartar as mudanças?"
+          }
+        }
+      }
+    },
+    "Drag the ends to trim. Drag the middle to move it." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrasta as pontas pra cortar. Arrasta o meio pra mover."
+          }
+        }
+      }
+    },
     "Easy, that is a lot at once. Try again in a moment." : {
       "localizations" : {
         "pt-BR" : {
@@ -391,6 +571,26 @@
         }
       }
     },
+    "Edit song" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Editar música"
+          }
+        }
+      }
+    },
+    "Email %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escrever para %@"
+          }
+        }
+      }
+    },
     "Estimated delay %lld ms" : {
       "localizations" : {
         "pt-BR" : {
@@ -407,6 +607,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Atraso estimado em %lld ms. Se a tua parte ficar fora do tempo, calibra."
+          }
+        }
+      }
+    },
+    "Everybody hears it like this" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todo mundo ouve assim"
+          }
+        }
+      }
+    },
+    "Flip the camera" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Virar a câmera"
           }
         }
       }
@@ -501,6 +721,36 @@
         }
       }
     },
+    "Hear everyone again" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvir todo mundo de novo"
+          }
+        }
+      }
+    },
+    "Hear only %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvir só %@"
+          }
+        }
+      }
+    },
+    "Hold a button to go faster." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segura o botão pra ir mais rápido."
+          }
+        }
+      }
+    },
     "Hold a headphone cup against the microphone, or measure on the speaker, so the microphone hears the clicks." : {
       "localizations" : {
         "pt-BR" : {
@@ -511,12 +761,82 @@
         }
       }
     },
+    "Hold the phone upright. The picture does not turn with the phone." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segura o celular em pé. A imagem não gira junto com o celular."
+          }
+        }
+      }
+    },
+    "How do you want to record?" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como tu quer gravar?"
+          }
+        }
+      }
+    },
+    "How it shows in the list" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como aparece na lista"
+          }
+        }
+      }
+    },
+    "How much to show" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quanto mostrar"
+          }
+        }
+      }
+    },
     "It has not been sent to the band yet." : {
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ela ainda não foi mandada pra banda."
+          }
+        }
+      }
+    },
+    "It only counts once you save." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só vale depois de salvar."
+          }
+        }
+      }
+    },
+    "It only goes away once you save." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só sai depois de salvar."
+          }
+        }
+      }
+    },
+    "Just the start" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só o começo"
           }
         }
       }
@@ -541,12 +861,32 @@
         }
       }
     },
+    "Leave empty if it is yours" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vazio se a música é tua"
+          }
+        }
+      }
+    },
     "Leave the call to record" : {
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sai da call pra gravar"
+          }
+        }
+      }
+    },
+    "Line it up" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alinhar"
           }
         }
       }
@@ -863,7 +1203,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fale com a gente ou denuncie abuso"
+            "value" : "Fala com a gente ou denuncia abuso"
           }
         }
       }
@@ -894,6 +1234,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Não deu pra carregar essa música"
+          }
+        }
+      }
+    },
+    "Could not open that song. Try again in a moment." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não deu pra abrir essa música. Tenta de novo daqui a pouco."
           }
         }
       }
@@ -1128,6 +1478,26 @@
         }
       }
     },
+    "Move the recording in time" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mover a gravação no tempo"
+          }
+        }
+      }
+    },
+    "Mute %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mutar %@"
+          }
+        }
+      }
+    },
     "Mute, deafen and volume per person." : {
       "localizations" : {
         "pt-BR" : {
@@ -1238,6 +1608,26 @@
         }
       }
     },
+    "normal" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "normal"
+          }
+        }
+      }
+    },
+    "Nothing changes for everyone until you press Save." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só vale pra todo mundo depois de Salvar."
+          }
+        }
+      }
+    },
     "Nothing here" : {
       "localizations" : {
         "pt-BR" : {
@@ -1288,6 +1678,36 @@
         }
       }
     },
+    "Only the sound shows." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só o som aparece."
+          }
+        }
+      }
+    },
+    "Only this one" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só essa"
+          }
+        }
+      }
+    },
+    "Only you hear this. It does not change the song. Press and hold the speaker to hear one track alone." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só pra ti ouvir. Não muda a música. Segura o alto-falante pra ouvir só uma faixa."
+          }
+        }
+      }
+    },
     "Only you record on this song" : {
       "localizations" : {
         "pt-BR" : {
@@ -1318,6 +1738,16 @@
         }
       }
     },
+    "Original" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original"
+          }
+        }
+      }
+    },
     "other" : {
       "localizations" : {
         "pt-BR" : {
@@ -1334,6 +1764,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Outros takes"
+          }
+        }
+      }
+    },
+    "Pick a JPG, PNG or WebP image." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolhe uma imagem JPG, PNG ou WebP."
           }
         }
       }
@@ -1508,6 +1948,16 @@
         }
       }
     },
+    "Recording always starts from the beginning of the song." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A gravação sempre começa do começo da música."
+          }
+        }
+      }
+    },
     "Recording is on the computer for now" : {
       "localizations" : {
         "pt-BR" : {
@@ -1538,6 +1988,56 @@
         }
       }
     },
+    "Remove photo" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remover a foto"
+          }
+        }
+      }
+    },
+    "Report the part by %@ in %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denunciar a parte de %1$@ em %2$@"
+          }
+        }
+      }
+    },
+    "Report the song %@ by %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denunciar a música %1$@, de %2$@"
+          }
+        }
+      }
+    },
+    "Reset" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desfazer"
+          }
+        }
+      }
+    },
+    "Right on time" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tempo"
+          }
+        }
+      }
+    },
     "Send anyway" : {
       "localizations" : {
         "pt-BR" : {
@@ -1558,6 +2058,16 @@
         }
       }
     },
+    "Send the sound only" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mandar só o áudio"
+          }
+        }
+      }
+    },
     "Send to the band" : {
       "localizations" : {
         "pt-BR" : {
@@ -1568,12 +2078,42 @@
         }
       }
     },
+    "Send with the video" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mandar com o vídeo"
+          }
+        }
+      }
+    },
+    "Sending the photo" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviando a foto"
+          }
+        }
+      }
+    },
     "Sending to the band" : {
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mandando pra banda"
+          }
+        }
+      }
+    },
+    "Sent. The video did not go up, so your part went with the sound only." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mandou. O vídeo não subiu, então tua parte foi só com o áudio."
           }
         }
       }
@@ -1608,6 +2148,16 @@
         }
       }
     },
+    "Show my video" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar meu vídeo"
+          }
+        }
+      }
+    },
     "Shows the mix controls" : {
       "localizations" : {
         "pt-BR" : {
@@ -1624,6 +2174,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Solo"
+          }
+        }
+      }
+    },
+    "Some of the text has nothing to read: the song's name or the artist. Go back and fix it." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parte do texto não tem nada pra ler: o nome da música ou o artista. Volta e arruma."
           }
         }
       }
@@ -1654,6 +2214,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alguém excluiu essa música. Tua gravação tá guardada: manda como música nova, ou descarta."
+          }
+        }
+      }
+    },
+    "Somebody took it down while you were adjusting it." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alguém apagou ela enquanto tu ajustavas."
           }
         }
       }
@@ -1714,6 +2284,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ficou bom?"
+          }
+        }
+      }
+    },
+    "start" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "início"
           }
         }
       }
@@ -2628,6 +3208,26 @@
         }
       }
     },
+    "Swipe up to move it later, down to move it earlier." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desliza pra cima pra mover mais tarde, pra baixo pra mover mais cedo."
+          }
+        }
+      }
+    },
+    "Swipe up to move the handle right, down to move it left." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desliza pra cima pra mover a alça pra direita, pra baixo pra esquerda."
+          }
+        }
+      }
+    },
     "Thanks for answering honestly. The date of birth you gave is under %lld, so this account is closed. That is a rule about the service, not a judgement about you, pqp is built for adults and we are not able to make exceptions to it." : {
       "localizations" : {
         "pt-BR" : {
@@ -2678,6 +3278,16 @@
         }
       }
     },
+    "That artist has nothing to read. Use letters or numbers, or leave it empty." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esse artista não tem nada pra ler. Usa letras ou números, ou deixa vazio."
+          }
+        }
+      }
+    },
     "That is not a date we can read. Check the day, month and year." : {
       "localizations" : {
         "pt-BR" : {
@@ -2694,6 +3304,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Está certo"
+          }
+        }
+      }
+    },
+    "That name has nothing to read. Use letters or numbers." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esse nome não tem nada pra ler. Usa letras ou números."
+          }
+        }
+      }
+    },
+    "That photo came out too large to send (the limit is 4 MB). Pick a smaller one." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essa foto ficou grande demais pra enviar (o limite é 4 MB). Escolhe uma menor."
+          }
+        }
+      }
+    },
+    "That photo is too small (%lld x %lld). Pick one at least %lld px on each side." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essa foto é pequena demais (%lld x %lld). Escolhe uma com pelo menos %lld px de lado."
+          }
+        }
+      }
+    },
+    "That song is gone." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essa música sumiu."
           }
         }
       }
@@ -2718,6 +3368,16 @@
         }
       }
     },
+    "the band" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "a banda"
+          }
+        }
+      }
+    },
     "The band plays in your ears and your recording lands in time." : {
       "localizations" : {
         "pt-BR" : {
@@ -2734,6 +3394,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A banda vai vazar pro microfone. Liga um fone, ou grava assim mesmo."
+          }
+        }
+      }
+    },
+    "The camera is blocked. Allow it in Settings to record video. For now the recording is sound only." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A câmera tá bloqueada. Libera nas Configurações pra gravar vídeo. Por enquanto grava só o áudio."
+          }
+        }
+      }
+    },
+    "The camera stays off. It is only asked for if you pick video." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A câmera fica desligada. Ela só é pedida se tu escolher vídeo."
           }
         }
       }
@@ -2858,12 +3538,52 @@
         }
       }
     },
+    "The photo did not go up. Pick it again." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A foto não subiu. Escolhe ela de novo."
+          }
+        }
+      }
+    },
     "The room stays yours: kicks, bans and private channels work the same. But reports about a public community go to the people who run pqp, who can take the page and the listing down." : {
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "A sala continua sendo tua: expulsar, banir e canal privado funcionam igual. Mas denúncia sobre comunidade pública vai pra quem cuida do pqp, que pode tirar do ar a página e a listagem."
+          }
+        }
+      }
+    },
+    "The song's name and link go with your report." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O nome e o link da música vão junto com a tua denúncia."
+          }
+        }
+      }
+    },
+    "The video came out too large to send, so only the sound goes. Record a shorter part to send the video too." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O vídeo ficou grande demais pra mandar, então vai só o áudio. Grava um trecho mais curto pra mandar o vídeo também."
+          }
+        }
+      }
+    },
+    "The video did not come out. The sound is kept." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O vídeo não saiu. O áudio tá guardado."
           }
         }
       }
@@ -3058,6 +3778,16 @@
         }
       }
     },
+    "This jam is public. Your recording can show at jam.pqp.gg, with your name." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essa jam é pública. Tua gravação pode aparecer em jam.pqp.gg, com teu nome."
+          }
+        }
+      }
+    },
     "This name cannot become a web address. Type one below." : {
       "localizations" : {
         "pt-BR" : {
@@ -3078,12 +3808,52 @@
         }
       }
     },
+    "This phone cannot open that image. Try another one." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esse celular não consegue abrir essa imagem. Tenta outra."
+          }
+        }
+      }
+    },
     "This recording has no sound" : {
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Essa gravação está sem som"
+          }
+        }
+      }
+    },
+    "This recording is gone" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essa gravação sumiu"
+          }
+        }
+      }
+    },
+    "This recording was updated from another device." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essa gravação foi atualizada em outro aparelho."
+          }
+        }
+      }
+    },
+    "This report was not sent" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essa denúncia não foi enviada"
           }
         }
       }
@@ -3168,12 +3938,22 @@
         }
       }
     },
-    "To report a message, a Baú post or comment, a person or a community, open its menu and choose Report." : {
+    "This song is not available. It may have been deleted, or it is in a server you are not in." : {
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para denunciar uma mensagem, um post ou comentário do Baú, uma pessoa ou uma comunidade, abra o menu e escolha Denunciar."
+            "value" : "Essa música não está disponível. Pode ter sido apagada, ou está num servidor em que tu não estás."
+          }
+        }
+      }
+    },
+    "To report a message, a Baú post or comment, a Jam song or part, a person or a community, open its menu and choose Report." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para denunciar uma mensagem, um post ou comentário do Baú, uma música ou parte da Jam, uma pessoa ou uma comunidade, abre o menu e escolhe Denunciar."
           }
         }
       }
@@ -3248,6 +4028,16 @@
         }
       }
     },
+    "Unmute %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tirar o mute de %@"
+          }
+        }
+      }
+    },
     "Version" : {
       "localizations" : {
         "pt-BR" : {
@@ -3318,6 +4108,16 @@
         }
       }
     },
+    "We ask for the camera now so you can frame yourself. Your video shows on your track, in place of your photo." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A câmera é pedida agora, pra tu ver o enquadramento. Teu vídeo aparece na tua faixa, no lugar da tua foto."
+          }
+        }
+      }
+    },
     "What are you looking for?" : {
       "localizations" : {
         "pt-BR" : {
@@ -3358,6 +4158,16 @@
         }
       }
     },
+    "Whole song" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inteira"
+          }
+        }
+      }
+    },
     "Wireless audio" : {
       "localizations" : {
         "pt-BR" : {
@@ -3373,7 +4183,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "(você)"
+            "value" : "(tu)"
           }
         }
       }
@@ -3703,7 +4513,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A staff mutou você. Você só volta a falar quando desmutarem."
+            "value" : "A staff mutou tu. Tu só volta a falar quando desmutarem."
           }
         }
       }
@@ -3943,7 +4753,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adiciona alguém pelo @ dele. O seu é %@, sai distribuindo."
+            "value" : "Adiciona alguém pelo @ dele. O teu é %@, sai distribuindo."
           }
         }
       }
@@ -4043,7 +4853,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qualquer comunidade que seja só sua, sem mais ninguém dentro."
+            "value" : "Qualquer comunidade que seja só tua, sem mais ninguém dentro."
           }
         }
       }
@@ -4073,7 +4883,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quem abrir seu perfil vai ler, com o nome de %@ embaixo. Dá pra tirar depois."
+            "value" : "Quem abrir teu perfil vai ler, com o nome de %@ embaixo. Dá pra tirar depois."
           }
         }
       }
@@ -4273,7 +5083,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Os bans que você deu. Tirar eles deixaria todo mundo que você baniu voltar pra comunidades com as quais você não tem mais nada a ver."
+            "value" : "Os bans que tu deu. Tirar eles deixaria todo mundo que tu baniu voltar pra comunidades com as quais tu não tem mais nada a ver."
           }
         }
       }
@@ -4503,7 +5313,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Por padrão, o aviso não diz quem te mandou mensagem nem o que foi dito. Você pode mudar isso nos Ajustes."
+            "value" : "Por padrão, o aviso não diz quem te mandou mensagem nem o que foi dito. Tu pode mudar isso nos Ajustes."
           }
         }
       }
@@ -4613,7 +5423,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O acesso à câmera está desligado. Ative nos Ajustes."
+            "value" : "O acesso à câmera está desligado. Ativa nos Ajustes."
           }
         }
       }
@@ -4693,7 +5503,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cancelar seu pedido para %@?"
+            "value" : "Cancelar teu pedido para %@?"
           }
         }
       }
@@ -4763,7 +5573,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escolha"
+            "value" : "Escolhe"
           }
         }
       }
@@ -4793,7 +5603,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escolha alguém"
+            "value" : "Escolhe alguém"
           }
         }
       }
@@ -4803,7 +5613,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Garanta seu link público. Qualquer um abre, mesmo sem conta."
+            "value" : "Garante teu link público. Qualquer um abre, mesmo sem conta."
           }
         }
       }
@@ -4813,7 +5623,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Garantir seu link"
+            "value" : "Garantir teu link"
           }
         }
       }
@@ -4993,7 +5803,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As comunidades que são suas estão no caminho."
+            "value" : "As comunidades que são tuas estão no caminho."
           }
         }
       }
@@ -5033,7 +5843,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Confirme sua idade"
+            "value" : "Confirma tua idade"
           }
         }
       }
@@ -5133,7 +5943,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não deu pra montar sua exportação"
+            "value" : "Não deu pra montar tua exportação"
           }
         }
       }
@@ -5143,7 +5953,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não deu pra conectar ao servidor da transmissão. Verifique a sua conexão e tente de novo."
+            "value" : "Não deu pra conectar ao servidor da transmissão. Verifica a tua conexão e tenta de novo."
           }
         }
       }
@@ -5153,7 +5963,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não deu pra apagar sua conta"
+            "value" : "Não deu pra apagar tua conta"
           }
         }
       }
@@ -5273,7 +6083,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não deu pra falar com o servidor de voz, então você não entrou nesta call. Verifique a sua conexão e tente de novo."
+            "value" : "Não deu pra falar com o servidor de voz, então tu não entrou nesta call. Verifica a tua conexão e tenta de novo."
           }
         }
       }
@@ -5293,7 +6103,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não deu pra voltar pra essa call. Entre de novo."
+            "value" : "Não deu pra voltar pra essa call. Entra de novo."
           }
         }
       }
@@ -5303,7 +6113,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não deu para ligar a câmera. Feche o que estiver usando a câmera e tente de novo."
+            "value" : "Não deu para ligar a câmera. Fecha o que estiver usando a câmera e tenta de novo."
           }
         }
       }
@@ -5513,7 +6323,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Crie um e compartilhe o código com quem você quiser dentro."
+            "value" : "Cria um e compartilha o código com quem tu quiser dentro."
           }
         }
       }
@@ -5523,7 +6333,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Crie um para a sua turma, ou entre com um código de convite."
+            "value" : "Cria um para a tua turma, ou entra com um código de convite."
           }
         }
       }
@@ -5753,7 +6563,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apagar sua conta"
+            "value" : "Apagar tua conta"
           }
         }
       }
@@ -5813,7 +6623,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Depoimentos esperando você"
+            "value" : "Depoimentos esperando por ti"
           }
         }
       }
@@ -5853,7 +6663,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As mensagens diretas que você começar aparecem aqui."
+            "value" : "As mensagens diretas que tu começar aparecem aqui."
           }
         }
       }
@@ -5903,7 +6713,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Faça uma destas primeiro, pra cada comunidade que é sua"
+            "value" : "Faz uma destas primeiro, pra cada comunidade que é tua"
           }
         }
       }
@@ -6153,7 +6963,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cada mensagem que você escreveu, em todo lugar, inclusive nas mensagens diretas. As outras pessoas vão ver buracos onde estavam suas mensagens."
+            "value" : "Cada mensagem que tu escreveu, em todo lugar, inclusive nas mensagens diretas. As outras pessoas vão ver buracos onde estavam tuas mensagens."
           }
         }
       }
@@ -6253,7 +7063,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Acha sua gente"
+            "value" : "Acha tua gente"
           }
         }
       }
@@ -6553,7 +7363,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Os pedidos de amizade esperando você, e os que você mandou, aparecem aqui."
+            "value" : "Os pedidos de amizade esperando por ti, e os que tu mandou, aparecem aqui."
           }
         }
       }
@@ -6599,7 +7409,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Amigos, %lld esperando você"
+            "value" : "Amigos, %lld esperando por ti"
           }
         }
       }
@@ -6779,7 +7589,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chat em grupo que é seu de verdade. Texto que voa, voz que não falha."
+            "value" : "Chat em grupo que é teu de verdade. Texto que voa, voz que não falha."
           }
         }
       }
@@ -7059,7 +7869,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vem com seu perfil, suas configurações, cada mensagem que você escreveu, as comunidades em que você está e quem você bloqueou. Não vem com mensagens que outras pessoas escreveram, nem o lado delas nas suas mensagens diretas. Aquilo é o que elas falaram, não é seu dado, e você continua lendo tudo aqui no app."
+            "value" : "Vem com teu perfil, tuas configurações, cada mensagem que tu escreveu, as comunidades em que tu tá e quem tu bloqueou. Não vem com mensagens que outras pessoas escreveram, nem o lado delas nas tuas mensagens diretas. Aquilo é o que elas falaram, não é teu dado, e tu continua lendo tudo aqui no app."
           }
         }
       }
@@ -7069,7 +7879,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tá no seu perfil."
+            "value" : "Tá no teu perfil."
           }
         }
       }
@@ -7209,7 +8019,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saiba quando alguém precisa de você"
+            "value" : "Fica sabendo quando alguém precisa de ti"
           }
         }
       }
@@ -7319,7 +8129,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Só ouvindo. Você não tem permissão para falar neste canal."
+            "value" : "Só ouvindo. Tu não tem permissão para falar neste canal."
           }
         }
       }
@@ -7369,7 +8179,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Segure uma mensagem e escolha Criar tópico para puxar um assunto fora do canal principal."
+            "value" : "Segura uma mensagem e escolhe Criar tópico para puxar um assunto fora do canal principal."
           }
         }
       }
@@ -7379,7 +8189,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Segure uma mensagem e fixe para guardar aqui."
+            "value" : "Segura uma mensagem e fixa pra guardar aqui."
           }
         }
       }
@@ -7409,7 +8219,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cria um pra sua turma. Convites abrem neste app também."
+            "value" : "Cria um pra tua turma. Convites abrem neste app também."
           }
         }
       }
@@ -7569,7 +8379,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mensagem oculta. Você bloqueou essa pessoa."
+            "value" : "Mensagem oculta. Tu bloqueou essa pessoa."
           }
         }
       }
@@ -7599,7 +8409,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O acesso ao microfone está desligado. Ative nos Ajustes para ligar."
+            "value" : "O acesso ao microfone está desligado. Ativa nos Ajustes para ligar."
           }
         }
       }
@@ -7609,7 +8419,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O acesso ao microfone está desligado. Ative nos Ajustes para falar."
+            "value" : "O acesso ao microfone está desligado. Ativa nos Ajustes para falar."
           }
         }
       }
@@ -7629,7 +8439,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Registros de moderação do que você fez em comunidades dos outros, sem o seu nome. Apagar uma conta não pode apagar o registro de como ela foi usada pra moderar outra pessoa."
+            "value" : "Registros de moderação do que tu fez em comunidades dos outros, sem o teu nome. Apagar uma conta não pode apagar o registro de como ela foi usada pra moderar outra pessoa."
           }
         }
       }
@@ -7999,7 +8809,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Neste canal você não liga câmera nem compartilha tela."
+            "value" : "Neste canal tu não liga câmera nem compartilha tela."
           }
         }
       }
@@ -8099,7 +8909,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nenhum resultado. Tente o identificador completo, tipo nome#1234."
+            "value" : "Nenhum resultado. Tenta o identificador completo, tipo nome#1234."
           }
         }
       }
@@ -8409,7 +9219,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você não está conectado."
+            "value" : "Tu não tá conectado."
           }
         }
       }
@@ -8429,7 +9239,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nada com esse nome. Comunidade recém-criada só aparece se você digitar igualzinho."
+            "value" : "Nada com esse nome. Comunidade recém-criada só aparece se tu digitar igualzinho."
           }
         }
       }
@@ -8459,7 +9269,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nada por aqui ainda. Diga alguma coisa."
+            "value" : "Nada por aqui ainda. Diz alguma coisa."
           }
         }
       }
@@ -8599,7 +9409,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uma escolha só, valendo para a sua câmera e para o compartilhamento de tela. Automático pede 720p da câmera e deixa a conexão decidir a partir daí. Uma escolha fixa pede aquele tamanho e envia a sua tela nesse tamanho também. No celular a tela é capturada em 720p, escolha o que escolher, então 1080p e 720p enviam a mesma imagem, com mais bits por trás. A imagem ainda cai abaixo da sua escolha quando o link não dá conta."
+            "value" : "Uma escolha só, valendo para a tua câmera e para o compartilhamento de tela. Automático pede 720p da câmera e deixa a conexão decidir a partir daí. Uma escolha fixa pede aquele tamanho e envia a tua tela nesse tamanho também. No celular a tela é capturada em 720p, escolha o que escolher, então 1080p e 720p enviam a mesma imagem, com mais bits por trás. A imagem ainda cai abaixo da tua escolha quando o link não dá conta."
           }
         }
       }
@@ -8659,7 +9469,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Só você vê isso aqui. Ninguém fica sabendo, aceite ou não."
+            "value" : "Só tu vê isso aqui. Ninguém fica sabendo, aceite ou não."
           }
         }
       }
@@ -8739,7 +9549,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Código aberto. Faça self-host ou use o hospedado. O mesmo produto dos dois jeitos."
+            "value" : "Código aberto. Faz self-host ou usa o hospedado. O mesmo produto dos dois jeitos."
           }
         }
       }
@@ -8769,7 +9579,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ou entre em um com um código de convite."
+            "value" : "Ou entra em um com um código de convite."
           }
         }
       }
@@ -8809,7 +9619,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ainda tem gente nessas comunidades, então a gente não vai apagar elas por baixo das pessoas. Nas configurações de cada comunidade, passe ela pra outro membro ou apague você mesmo."
+            "value" : "Ainda tem gente nessas comunidades, então a gente não vai apagar elas por baixo das pessoas. Nas configurações de cada comunidade, passa ela pra outro membro ou apaga tu mesmo."
           }
         }
       }
@@ -8829,7 +9639,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cole o convite que você recebeu, ou digite o código."
+            "value" : "Cola o convite que tu recebeu, ou digita o código."
           }
         }
       }
@@ -9219,7 +10029,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Publicar isso no seu perfil?"
+            "value" : "Publicar isso no teu perfil?"
           }
         }
       }
@@ -9604,6 +10414,16 @@
         }
       }
     },
+    "Every song here is by somebody you blocked." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todas as músicas daqui são de gente que tu bloqueou."
+          }
+        }
+      }
+    },
     "Report" : {
       "localizations" : {
         "pt-BR" : {
@@ -9709,7 +10529,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Denúncias que outras pessoas fizeram sobre você, sem o seu nome. A gente não pode deixar apagar a conta virar um jeito de limpar a própria ficha."
+            "value" : "Denúncias que outras pessoas fizeram sobre ti, sem o teu nome. A gente não pode deixar apagar a conta virar um jeito de limpar a própria ficha."
           }
         }
       }
@@ -10129,7 +10949,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O compartilhamento começou, mas nenhuma imagem está chegando. Pare a transmissão e comece de novo."
+            "value" : "O compartilhamento começou, mas nenhuma imagem está chegando. Para a transmissão e começa de novo."
           }
         }
       }
@@ -10309,7 +11129,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Serviço temporariamente indisponível. Tente de novo em instantes."
+            "value" : "Serviço temporariamente indisponível. Tenta de novo em instantes."
           }
         }
       }
@@ -10369,7 +11189,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compartilhar sua tela"
+            "value" : "Compartilhar tua tela"
           }
         }
       }
@@ -10479,7 +11299,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sessão encerrada. Entre de novo para continuar."
+            "value" : "Sessão encerrada. Entra de novo para continuar."
           }
         }
       }
@@ -10659,7 +11479,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Comece o papo"
+            "value" : "Começa o papo"
           }
         }
       }
@@ -11039,7 +11859,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A câmera ligou, mas nenhuma imagem está chegando. Desligue e ligue de novo."
+            "value" : "A câmera ligou, mas nenhuma imagem está chegando. Desliga e liga de novo."
           }
         }
       }
@@ -11069,7 +11889,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A conexão com o servidor da transmissão caiu, então a transmissão parou. Tente de novo pra voltar."
+            "value" : "A conexão com o servidor da transmissão caiu, então a transmissão parou. Tenta de novo pra voltar."
           }
         }
       }
@@ -11129,7 +11949,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O handle completo é o único jeito de achar quem não está numa comunidade com você."
+            "value" : "O handle completo é o único jeito de achar quem não está numa comunidade contigo."
           }
         }
       }
@@ -11149,7 +11969,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Perde o acesso e não volta até você desbanir."
+            "value" : "Perde o acesso e não volta até tu desbanir."
           }
         }
       }
@@ -11179,7 +11999,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A pessoa não fica sabendo. Vocês podem se adicionar de novo depois."
+            "value" : "A pessoa não fica sabendo. Dá pra adicionar de novo depois."
           }
         }
       }
@@ -11219,7 +12039,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Essa call virou uma sala grande e o servidor de voz não respondeu, então a call caiu. Entre de novo pra voltar."
+            "value" : "Essa call virou uma sala grande e o servidor de voz não respondeu, então a call caiu. Entra de novo pra voltar."
           }
         }
       }
@@ -11229,7 +12049,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Essa call virou uma sala grande e esta versão do app não conseguiu acompanhar. Entre de novo pra voltar."
+            "value" : "Essa call virou uma sala grande e esta versão do app não conseguiu acompanhar. Entra de novo pra voltar."
           }
         }
       }
@@ -11299,7 +12119,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Isso não pode ser desfeito. Digite \"%@\" para confirmar."
+            "value" : "Isso não pode ser desfeito. Digita \"%@\" para confirmar."
           }
         }
       }
@@ -11309,7 +12129,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Isso não tem volta. A gente não guarda backup pra te restaurar, e ninguém no pqp consegue trazer sua conta de volta."
+            "value" : "Isso não tem volta. A gente não guarda backup pra te restaurar, e ninguém no pqp consegue trazer tua conta de volta."
           }
         }
       }
@@ -11359,7 +12179,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esse é você."
+            "value" : "Esse é tu."
           }
         }
       }
@@ -11579,7 +12399,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Muitas requisições. Tente de novo em %llds."
+            "value" : "Muitas requisições. Tenta de novo em %llds."
           }
         }
       }
@@ -11589,7 +12409,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Muitas requisições. Tente de novo daqui a pouco."
+            "value" : "Muitas requisições. Tenta de novo daqui a pouco."
           }
         }
       }
@@ -11739,7 +12559,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ligue sua câmera ou compartilhe sua tela durante uma chamada para ver o que está saindo de verdade."
+            "value" : "Liga tua câmera ou compartilha tua tela durante uma chamada para ver o que está saindo de verdade."
           }
         }
       }
@@ -11759,7 +12579,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Digite o nome da comunidade"
+            "value" : "Digita o nome da comunidade"
           }
         }
       }
@@ -11769,7 +12589,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Digite seu identificador pra confirmar"
+            "value" : "Digita teu identificador pra confirmar"
           }
         }
       }
@@ -12029,7 +12849,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voz desligada. Sua tela vai ao ar, seu microfone não."
+            "value" : "Voz desligada. Tua tela vai ao ar, teu microfone não."
           }
         }
       }
@@ -12039,7 +12859,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voz ligada. Seu microfone entra desligado."
+            "value" : "Voz ligada. Teu microfone entra desligado."
           }
         }
       }
@@ -12099,7 +12919,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esperando você"
+            "value" : "Esperando por ti"
           }
         }
       }
@@ -12404,6 +13224,16 @@
         }
       }
     },
+    "You already have an open report about %@, and this one was not added to it. Email us about this one." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu já tem uma denúncia aberta sobre %@, e essa não entrou nela. Manda essa pra gente por e-mail."
+          }
+        }
+      }
+    },
     "You already sent too many tracks to this song." : {
       "localizations" : {
         "pt-BR" : {
@@ -12429,7 +13259,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você está apresentando"
+            "value" : "Tu tá apresentando"
           }
         }
       }
@@ -12439,7 +13269,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você pode trocar de novo a partir de %@."
+            "value" : "Tu pode trocar de novo a partir de %@."
           }
         }
       }
@@ -12499,7 +13329,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agora você pode ligar a câmera ou compartilhar a tela."
+            "value" : "Agora tu pode ligar a câmera ou compartilhar a tela."
           }
         }
       }
@@ -12509,7 +13339,27 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agora você pode falar. Ligue o microfone quando quiser."
+            "value" : "Agora tu pode falar. Liga o microfone quando quiser."
+          }
+        }
+      }
+    },
+    "You cannot adjust this recording." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu não pode ajustar essa gravação."
+          }
+        }
+      }
+    },
+    "You cannot edit this song." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu não pode editar essa música."
           }
         }
       }
@@ -12549,7 +13399,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você não pode mandar mensagem neste canal"
+            "value" : "Tu não pode mandar mensagem neste canal"
           }
         }
       }
@@ -12560,6 +13410,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tu não pode mandar mensagem aqui."
+          }
+        }
+      }
+    },
+    "You changed this recording and have not saved." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu mexeu nessa gravação e não salvou."
+          }
+        }
+      }
+    },
+    "You changed this song and have not saved." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu mexeu nessa música e não salvou."
           }
         }
       }
@@ -12579,7 +13449,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você não pode compartilhar sua tela neste canal."
+            "value" : "Tu não pode compartilhar tua tela neste canal."
           }
         }
       }
@@ -12599,7 +13469,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você entrou em outra sala de voz, então saiu desta."
+            "value" : "Tu entrou em outra sala de voz, então saiu desta."
           }
         }
       }
@@ -12609,7 +13479,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você saiu da sala, então sua tela não está indo ao ar. Volte pra continuar transmitindo."
+            "value" : "Tu saiu da sala, então tua tela não tá indo ao ar. Volta pra continuar transmitindo."
           }
         }
       }
@@ -12699,7 +13569,17 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você vai precisar de um novo convite para voltar."
+            "value" : "Tu vai precisar de um novo convite para voltar."
+          }
+        }
+      }
+    },
+    "your recording" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tua gravação"
           }
         }
       }
@@ -12739,7 +13619,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você está aqui"
+            "value" : "Tu tá aqui"
           }
         }
       }
@@ -12759,7 +13639,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vocês são amigos agora."
+            "value" : "Agora são amigos."
           }
         }
       }
@@ -12769,7 +13649,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você tá mandando rápido demais"
+            "value" : "Tu tá mandando rápido demais"
           }
         }
       }
@@ -12779,7 +13659,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Só você por aqui"
+            "value" : "Só tu por aqui"
           }
         }
       }
@@ -12799,7 +13679,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você, perfil e ajustes"
+            "value" : "Tu, perfil e ajustes"
           }
         }
       }
@@ -12839,7 +13719,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sua transmissão parou, mas o servidor não confirmou o fim da watch party. Ela pode continuar aparecendo como ao vivo."
+            "value" : "Tua transmissão parou, mas o servidor não confirmou o fim da watch party. Ela pode continuar aparecendo como ao vivo."
           }
         }
       }
@@ -12869,7 +13749,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seus dados"
+            "value" : "Teus dados"
           }
         }
       }
@@ -12879,7 +13759,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seus arquivos e imagens, e as reações que você deixou."
+            "value" : "Teus arquivos e imagens, e as reações que tu deixou."
           }
         }
       }
@@ -12889,7 +13769,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seu pedido de amizade foi aceito."
+            "value" : "Teu pedido de amizade foi aceito."
           }
         }
       }
@@ -12899,7 +13779,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seus amigos aparecem aqui quando ficarem online."
+            "value" : "Teus amigos aparecem aqui quando ficarem online."
           }
         }
       }
@@ -12909,7 +13789,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sua turma.\nSua comunidade.\nSua bagunça."
+            "value" : "Tua turma.\nTua comunidade.\nTua bagunça."
           }
         }
       }
@@ -12919,7 +13799,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Suas participações em comunidades, suas conversas e a lista de quem você bloqueou."
+            "value" : "Tuas participações em comunidades, tuas conversas e a lista de quem tu bloqueou."
           }
         }
       }
@@ -12929,7 +13809,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não deu pra ligar o seu microfone no servidor de voz, então a call terminou. Tente de novo."
+            "value" : "Não deu pra ligar o teu microfone no servidor de voz, então a call terminou. Tenta de novo."
           }
         }
       }
@@ -12939,7 +13819,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não deu pra ligar o seu microfone, então ninguém está te ouvindo. A transmissão continua. Toque em ativar microfone pra tentar de novo."
+            "value" : "Não deu pra ligar o teu microfone, então ninguém está te ouvindo. A transmissão continua. Toca em ativar microfone pra tentar de novo."
           }
         }
       }
@@ -12949,7 +13829,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não deu pra ligar o seu microfone, então ninguém está te ouvindo. Você ainda consegue escutar. Toque em ativar microfone pra tentar de novo."
+            "value" : "Não deu pra ligar o teu microfone, então ninguém está te ouvindo. Tu ainda consegue escutar. Toca em ativar microfone pra tentar de novo."
           }
         }
       }
@@ -12959,7 +13839,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A conexão com o servidor de voz caiu, então a call terminou. Entre de novo pra voltar."
+            "value" : "A conexão com o servidor de voz caiu, então a call terminou. Entra de novo pra voltar."
           }
         }
       }
@@ -12969,7 +13849,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não deu pra ligar o seu microfone, então a transmissão parou. Tente de novo."
+            "value" : "Não deu pra ligar o teu microfone, então a transmissão parou. Tenta de novo."
           }
         }
       }
@@ -12979,7 +13859,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seu perfil, seu identificador, seu avatar e suas configurações."
+            "value" : "Teu perfil, teu identificador, teu avatar e tuas configurações."
           }
         }
       }
@@ -12999,7 +13879,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seu login. Você não vai conseguir entrar de novo."
+            "value" : "Teu login. Tu não vai conseguir entrar de novo."
           }
         }
       }
@@ -13034,6 +13914,16 @@
         }
       }
     },
+    "Your video shows, with your name." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teu vídeo aparece, com teu nome."
+          }
+        }
+      }
+    },
     "your-address" : {
       "localizations" : {
         "pt-BR" : {
@@ -13049,7 +13939,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seu para sempre."
+            "value" : "Teu pra sempre."
           }
         }
       }
@@ -13239,7 +14129,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "limitado pela sua conexão"
+            "value" : "limitado pela tua conexão"
           }
         }
       }
@@ -13279,7 +14169,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O pqp pode avisar no seu celular sobre mensagens diretas, menções, respostas e chamadas, só isso, e só quando você não estiver online em outro lugar. Sem aviso para cada mensagem de cada canal."
+            "value" : "O pqp pode avisar no teu celular sobre mensagens diretas, menções, respostas e chamadas, só isso, e só quando tu não estiver online em outro lugar. Sem aviso para cada mensagem de cada canal."
           }
         }
       }
@@ -13289,7 +14179,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O pqp é para maiores de 18 anos. Informe sua data de nascimento para continuar. Você só pode responder uma vez."
+            "value" : "O pqp é para maiores de 18 anos. Informa tua data de nascimento pra continuar. Tu só pode responder uma vez."
           }
         }
       }
@@ -13655,7 +14545,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Um nome nas mensagens, um @ pra te acharem. Os dois mudam quando você quiser."
+            "value" : "Um nome nas mensagens, um @ pra te acharem. Os dois mudam quando tu quiser."
           }
         }
       }
@@ -13695,7 +14585,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Veio da sua conta. Se não é como te chamam, troca."
+            "value" : "Veio da tua conta. Se não é como te chamam, troca."
           }
         }
       }
@@ -14275,7 +15165,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escolhe um canal e dá um oi. Ninguém sabe que você chegou até você falar."
+            "value" : "Escolhe um canal e dá um oi. Ninguém sabe que tu chegou até tu falar."
           }
         }
       }
@@ -14385,7 +15275,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Guardando seu lugar…"
+            "value" : "Guardando teu lugar…"
           }
         }
       }
@@ -14425,7 +15315,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esse já tinha dono. Você ficou com %@."
+            "value" : "Esse já tinha dono. Tu ficou com %@."
           }
         }
       }
@@ -14625,7 +15515,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voz, tela compartilhada e chat. Pra sua galera, do seu jeito."
+            "value" : "Voz, tela compartilhada e chat. Pra tua galera, do teu jeito."
           }
         }
       }
@@ -14695,7 +15585,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você entrou em %@"
+            "value" : "Tu entrou em %@"
           }
         }
       }
@@ -14705,7 +15595,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você foi convidado pra %@"
+            "value" : "Tu foi convidado pra %@"
           }
         }
       }
@@ -14715,7 +15605,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seu @"
+            "value" : "Teu @"
           }
         }
       }
@@ -14735,7 +15625,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sua sala"
+            "value" : "Tua sala"
           }
         }
       }
@@ -14855,7 +15745,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sua câmera"
+            "value" : "Tua câmera"
           }
         }
       }
@@ -14885,7 +15775,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você é responsável pelo que transmite. Nada de conteúdo pirata ou que viole direitos de outras pessoas."
+            "value" : "Tu é responsável pelo que transmite. Nada de conteúdo pirata ou que viole direitos de outras pessoas."
           }
         }
       }
@@ -14895,7 +15785,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ligar seu microfone?"
+            "value" : "Ligar teu microfone?"
           }
         }
       }
@@ -14945,7 +15835,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sua tela está no ar. Seu microfone ainda está desligado, então a sala não consegue te ouvir comentando."
+            "value" : "Tua tela tá no ar. Teu microfone ainda está desligado, então a sala não consegue te ouvir comentando."
           }
         }
       }
@@ -14975,7 +15865,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dê um nome pra sua watch party"
+            "value" : "Dá um nome pra tua watch party"
           }
         }
       }
@@ -14995,7 +15885,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não há pré-visualização antes de você ir ao vivo. O que você compartilhar é o que a audiência vê."
+            "value" : "Não há pré-visualização antes de tu ir ao vivo. O que tu compartilhar é o que a audiência vê."
           }
         }
       }
@@ -15015,7 +15905,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você está ao vivo"
+            "value" : "Tu tá ao vivo"
           }
         }
       }
@@ -15035,7 +15925,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você ainda não está compartilhando a tela. Toque para compartilhar."
+            "value" : "Tu ainda não tá compartilhando a tela. Toca pra compartilhar."
           }
         }
       }
@@ -15045,7 +15935,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não foi possível ir ao vivo. O servidor não confirmou. Tente de novo."
+            "value" : "Não foi possível ir ao vivo. O servidor não confirmou. Tenta de novo."
           }
         }
       }
@@ -15055,7 +15945,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não foi possível iniciar a transmissão. A watch party foi encerrada. Tente de novo."
+            "value" : "Não foi possível iniciar a transmissão. A watch party foi encerrada. Tenta de novo."
           }
         }
       }
@@ -15065,7 +15955,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não foi possível iniciar a transmissão, e também não foi possível encerrar a watch party. Ela pode continuar aparecendo como ao vivo. Tente de novo daqui a pouco."
+            "value" : "Não foi possível iniciar a transmissão, e também não foi possível encerrar a watch party. Ela pode continuar aparecendo como ao vivo. Tenta de novo daqui a pouco."
           }
         }
       }
@@ -15075,7 +15965,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Algo deu errado. Tente de novo."
+            "value" : "Algo deu errado. Tenta de novo."
           }
         }
       }
@@ -15215,7 +16105,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Segure pra gravar um áudio"
+            "value" : "Segura pra gravar um áudio"
           }
         }
       }
@@ -15235,7 +16125,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deslize pra cancelar"
+            "value" : "Desliza pra cancelar"
           }
         }
       }
@@ -15335,7 +16225,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você está em uma call. Saia dela pra gravar um áudio."
+            "value" : "Tu tá numa call. Sai dela pra gravar um áudio."
           }
         }
       }
@@ -15345,7 +16235,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O acesso ao microfone está desligado. Ative nos Ajustes pra gravar áudios."
+            "value" : "O acesso ao microfone está desligado. Ativa nos Ajustes pra gravar áudios."
           }
         }
       }
@@ -15355,7 +16245,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não deu pra começar a gravar. Tente de novo."
+            "value" : "Não deu pra começar a gravar. Tenta de novo."
           }
         }
       }
@@ -15365,7 +16255,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Segure o microfone pra gravar um áudio."
+            "value" : "Segura o microfone pra gravar um áudio."
           }
         }
       }
@@ -17542,6 +18432,684 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quatro cliques, e aí a gravação começa. Não muda nada na música."
+          }
+        }
+      }
+    },
+    "A %@ part arrived in \"%@\"." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chegou uma parte de %@ em \"%@\"."
+          }
+        }
+      }
+    },
+    "%lld parts are waiting for your answer in \"%@\" (%@)." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld partes esperando tua resposta em \"%@\" (%@)."
+          }
+        }
+      }
+    },
+    "Your %@ part is in \"%@\"." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tua parte de %@ entrou em \"%@\"."
+          }
+        }
+      }
+    },
+    "%lld of your parts are in \"%@\"." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld partes tuas entraram em \"%@\"."
+          }
+        }
+      }
+    },
+    "Your %@ part in \"%@\" did not make it in." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tua parte de %@ em \"%@\" não entrou."
+          }
+        }
+      }
+    },
+    "%lld of your parts in \"%@\" did not make it in." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld partes tuas em \"%@\" não entraram."
+          }
+        }
+      }
+    },
+    "another instrument" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "outro instrumento"
+          }
+        }
+      }
+    },
+    "See and answer" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver e responder"
+          }
+        }
+      }
+    },
+    "Open the song" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver a música"
+          }
+        }
+      }
+    },
+    "%lld more after this one." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mais %lld esperando depois dessa."
+          }
+        }
+      }
+    },
+    "%lld parts waiting for your answer" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld part waiting for your answer"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld parts waiting for your answer"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld parte esperando tua resposta"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld partes esperando tua resposta"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld waiting" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld waiting"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld waiting"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld esperando"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld esperando"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "People outside sent these parts. They only join the mix when you accept." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visitantes mandaram essas partes. Elas só entram na mix quando tu aceitar."
+          }
+        }
+      }
+    },
+    "Listen with the band" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvir com a banda"
+          }
+        }
+      }
+    },
+    "Accept %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aceitar %@"
+          }
+        }
+      }
+    },
+    "Decline %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recusar %@"
+          }
+        }
+      }
+    },
+    "Decline this request?" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recusar esse pedido?"
+          }
+        }
+      }
+    },
+    "The recording is deleted. It never joined the song." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A gravação é apagada. Ela nunca entrou na música."
+          }
+        }
+      }
+    },
+    "%@: the %@ part is in the song. It already shows for anyone who opens it, on the site and in the app." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: a parte de %2$@ entrou na música. Já aparece pra quem abre ela, no site e no app."
+          }
+        }
+      }
+    },
+    "Back in the queue. %@'s %@ part is still waiting for your answer." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voltou pra fila. A parte de %2$@ de %1$@ continua esperando tua resposta."
+          }
+        }
+      }
+    },
+    "Part declined. %@'s %@ part stays out of the song, and %@ is told." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parte recusada. A parte de %2$@ de %1$@ não entra na música, e %3$@ recebe o aviso."
+          }
+        }
+      }
+    },
+    "See" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver"
+          }
+        }
+      }
+    },
+    "Hearing and deciding happens in the song itself, with the band playing, so each row opens it." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvir e decidir acontece na própria música, com a banda tocando. Cada linha abre ela."
+          }
+        }
+      }
+    },
+    "Parts waiting for you" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partes esperando tua resposta"
+          }
+        }
+      }
+    },
+    "This is a public jam, and public jams open on the web for now. Open it at pqp.gg." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essa é uma jam pública, e por enquanto as jams públicas abrem na web. Abre em pqp.gg."
+          }
+        }
+      }
+    },
+    "jam.share.text.needsOne" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: it needs %2$@. Record your part:"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: falta %2$@ nessa. Grava a tua parte:"
+          }
+        }
+      }
+    },
+    "jam.share.text.needsMany" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: it needs %2$@. Record your part:"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: faltam %2$@ nessa. Grava a tua parte:"
+          }
+        }
+      }
+    },
+    "jam.share.text.open" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: a jam open to anyone. Come record a part:"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: jam aberta pra quem quiser. Entra e grava a tua parte:"
+          }
+        }
+      }
+    },
+    "jam.share.text.listen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: give this jam a listen:"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: dá uma ouvida nessa jam:"
+          }
+        }
+      }
+    },
+    "jam.share.textSent.needsOne" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: I sent my %3$@ part, it joins once whoever started the jam accepts it. It still needs %2$@. Record yours:"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: mandei a minha parte de %3$@, ela entra quando quem começou aceitar. Ainda falta %2$@. Grava a tua parte:"
+          }
+        }
+      }
+    },
+    "jam.share.textSent.needsMany" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: I sent my %3$@ part, it joins once whoever started the jam accepts it. It still needs %2$@. Record yours:"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: mandei a minha parte de %3$@, ela entra quando quem começou aceitar. Ainda faltam %2$@. Grava a tua parte:"
+          }
+        }
+      }
+    },
+    "jam.share.textSent.open" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: I sent my %3$@ part, it joins once whoever started the jam accepts it. A jam open to anyone, come record yours:"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: mandei a minha parte de %3$@, ela entra quando quem começou aceitar. Jam aberta pra quem quiser, entra e grava a tua parte:"
+          }
+        }
+      }
+    },
+    "jam.share.textSent.listen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: I sent my %3$@ part, it joins once whoever started the jam accepts it. Give the jam a listen:"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: mandei a minha parte de %3$@, ela entra quando quem começou aceitar. Dá uma ouvida nessa jam:"
+          }
+        }
+      }
+    },
+    "Copy public link" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiar link público"
+          }
+        }
+      }
+    },
+    "Share the song" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartilhar a música"
+          }
+        }
+      }
+    },
+    "No song found" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhuma música achada"
+          }
+        }
+      }
+    },
+    "Nothing in this jam matches \"%@\", by title or artist." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada nessa jam combina com \"%@\", no título ou no artista."
+          }
+        }
+      }
+    },
+    "Search songs" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar músicas"
+          }
+        }
+      }
+    },
+    "Could not search right now. Check your connection and try again." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não deu pra buscar agora. Confere a conexão e tenta de novo."
+          }
+        }
+      }
+    },
+    "Open on the site" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir no site"
+          }
+        }
+      }
+    },
+    "This jam opens on the site" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essa jam abre no site"
+          }
+        }
+      }
+    },
+    "That jam link cannot be opened in the app." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esse link de jam não abre no app."
+          }
+        }
+      }
+    },
+    "That part no longer exists." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essa parte não existe mais."
+          }
+        }
+      }
+    },
+    "Decline %@'s %@ part?" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recusar a parte de %2$@ de %1$@?"
+          }
+        }
+      }
+    },
+    "See all (%lld)" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver todas (%lld)"
+          }
+        }
+      }
+    },
+    "New pqp look" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visual novo do pqp"
+          }
+        }
+      }
+    },
+    "Green lists, new type and light or dark. It changes on the web too." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listas verdes, letra nova e claro ou escuro. Muda na web também."
+          }
+        }
+      }
+    },
+    "Brightness" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claro ou escuro"
+          }
+        }
+      }
+    },
+    "Same as the phone" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Igual ao celular"
+          }
+        }
+      }
+    },
+    "Light" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claro"
+          }
+        }
+      }
+    },
+    "Dark" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escuro"
+          }
+        }
+      }
+    },
+    "Couldn't save the look. Try again." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não deu pra salvar o visual. Tenta de novo."
+          }
+        }
+      }
+    },
+    "Appearance" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aparência"
+          }
+        }
+      }
+    },
+    "connecting" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "conectando"
+          }
+        }
+      }
+    },
+    "connected" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "conectado"
+          }
+        }
+      }
+    },
+    "failed" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "falhou"
+          }
+        }
+      }
+    },
+    "Missed call" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chamada perdida"
           }
         }
       }

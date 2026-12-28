@@ -240,6 +240,7 @@ import {
   otherLeasesTrustworthy,
   consumeOwnHeartbeatRecovery,
   retireVoicePeerId,
+  sweepRetiredVoicePeerIds,
   setVoiceRaisedHand as setVoiceRaisedHandRow,
   setVoiceServerMute,
   sweepOwnStaleVoicePeers,
@@ -255,6 +256,7 @@ import {
   voiceRegistryBatchMetrics,
   type VoiceRegistryBatchMetrics,
 } from "../voice/registry-batch.js";
+import { resetUnsavedRetirementsForTests } from "../voice/retired-peers.js";
 import {
   countAuthenticatedSockets,
   forEachAuthenticatedSocket,
@@ -265,9 +267,8 @@ import {
 import {
   coalesceWindowFor,
   createCoalescer,
+  broadcastEncoded,
   encodeFrame,
-  sendEncoded,
-  sendEncodedDroppable,
 } from "./fanout.js";
 import { createHlsAudience, pickHlsSharer } from "./hls-audience.js";
 import {
@@ -907,8 +908,9 @@ async function readClusterRoom(
 const socketToPeerId = new Map<WebSocket, string>();
 /**
  * Peer ids removed in this process (leave / kick / TTL). Blocks reconstruct
- * for the token's life so a hangup cannot resurrect the id. With the
- * registry on this map is never written: `voice_retired_peers` is the one
+ * for the token's life so a hangup cannot resurrect the id. Each is also
+ * written to `voice_retired_peers`, which the token route reads after a
+ * restart (`isVoiceSeatRetired`). With the registry on this map is never written: `voice_retired_peers` is the one
  * store, and it answers for every instance and across a restart.
  */
 const retiredPeerIds = new Map<string, ReturnType<typeof setTimeout>>();
@@ -1686,6 +1688,60 @@ function retirePeerId(peerId: string, voiceChannelId: string): void {
       retiredPeerIds.delete(peerId);
     }, VOICE_RESUME_TOKEN_TTL_MS),
   );
+  void rememberRetiredPeerId(peerId);
+}
+
+const RETIRED_SWEEP_MS = 10 * 60_000;
+let retiredSweptAt = 0;
+
+/**
+ * The map above is lost with the process and the resume token is not, so the
+ * id is written down too, for the token route to read after a restart. Best
+ * effort: the map answers for as long as this process lives.
+ */
+async function rememberRetiredPeerId(peerId: string): Promise<void> {
+  // A failed write is kept and tried again (`voice/retired-peers.ts`).
+  await retireVoicePeerId(peerId);
+  // No instance heartbeat runs with the registry off, so nothing else drops
+  // the ids whose token has expired. Those live for hours: now and then does.
+  const now = Date.now();
+  if (now - retiredSweptAt < RETIRED_SWEEP_MS) {
+    return;
+  }
+  retiredSweptAt = now;
+  try {
+    await sweepRetiredVoicePeerIds();
+  } catch (error) {
+    logEvent("voice.registryWriteFailed", {
+      op: "sweepRetired",
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/**
+ * Has this seat been given up (a hangup, a disconnect, a lapsed hold)? For
+ * the SFU token route, whose caller proves itself with the resume token.
+ *
+ * A seat that is held now is not given up, whatever the retired store says: an
+ * instance that was out of touch can have its seats retired by the other one
+ * and then write them back when it recovers, and those people are in the call.
+ */
+export async function isVoiceSeatRetired(
+  peerId: string,
+  voiceChannelId: string,
+): Promise<boolean> {
+  if (peers.has(peerId)) {
+    return false;
+  }
+  if (!registryOn()) {
+    return retiredPeerIds.has(peerId) || (await isVoicePeerRetired(peerId));
+  }
+  await settledRowWrites(voiceChannelId);
+  return (
+    (await isVoicePeerRetired(peerId)) &&
+    (await getVoicePeerRow(peerId)) === null
+  );
 }
 
 /**
@@ -2384,12 +2440,13 @@ function broadcastToRoom(
   message: VoiceSignalingMessage,
   excludePeerId?: string,
 ) {
-  const encoded = encodeFrame(message);
+  const targets: WebSocket[] = [];
   for (const peer of getRoomPeers(voiceChannelId)) {
     if (peer.id !== excludePeerId) {
-      sendEncoded(peer.socket, encoded);
+      targets.push(peer.socket);
     }
   }
+  broadcastEncoded(targets, encodeFrame(message));
 }
 
 /**
@@ -5668,6 +5725,13 @@ async function sendRoster(voiceChannelId: string): Promise<void> {
           } satisfies VoiceSignalingMessage)
         : null;
 
+      // Sorted first, sent after, so each frame is ONE fan-out
+      // (`broadcastEncoded`, which can compress it once for the lot). Every
+      // socket gets exactly one of the two frames from this pass, so the
+      // order of frames on any one socket is what it was.
+      const deltaTargets: WebSocket[] = [];
+      const snapshotTargets: WebSocket[] = [];
+      const snapshotInRoom: boolean[] = [];
       forEachAuthenticatedSocket((socket, user, caps) => {
         if (!audience.has(user.id)) {
           return;
@@ -5678,17 +5742,28 @@ async function sendRoster(voiceChannelId: string): Promise<void> {
         const inRoom = socketIsInRoom(socket, voiceChannelId);
         const owedSnapshot = inRoom ? roomSnapshot : audienceSnapshot;
         if (deltaFrame && !owedSnapshot && caps.has(SOCKET_CAPS.voiceRosterDelta)) {
-          sendEncoded(socket, deltaFrame);
-          rosterFramesSent.deltas += 1;
+          deltaTargets.push(socket);
           return;
         }
-        if (sendEncodedDroppable(socket, fullFrame())) {
-          rosterFramesSent.snapshots += 1;
-          if (!inRoom) {
-            rosterFramesSent.audienceSnapshots += 1;
-          }
-        }
+        snapshotTargets.push(socket);
+        snapshotInRoom.push(inRoom);
       });
+      if (deltaFrame && deltaTargets.length > 0) {
+        // Counted per socket that was owed it, open or not, as before.
+        rosterFramesSent.deltas += deltaTargets.length;
+        broadcastEncoded(deltaTargets, deltaFrame);
+      }
+      if (snapshotTargets.length > 0) {
+        broadcastEncoded(snapshotTargets, fullFrame(), {
+          droppable: true,
+          onSent: (_socket, index) => {
+            rosterFramesSent.snapshots += 1;
+            if (!snapshotInRoom[index]) {
+              rosterFramesSent.audienceSnapshots += 1;
+            }
+          },
+        });
+      }
     }
   }
   // After the local pass, whatever the audience lookup did: a `left` that
@@ -6867,6 +6942,8 @@ export function resetVoicePeers(): void {
   resetAudienceTimersForTests();
   rosterAccessInvalidateAll();
   resetMusicForTests();
+  resetUnsavedRetirementsForTests();
+  retiredSweptAt = 0;
 }
 
 /** Whether a socket currently holds a voice peer (for disconnect diagnostics). */
@@ -10131,15 +10208,13 @@ function sendToUserSockets(
   if (userIds.size === 0) {
     return 0;
   }
-  const encoded = JSON.stringify(frame);
-  let sent = 0;
+  const targets: WebSocket[] = [];
   forEachAuthenticatedSocket((socket, user) => {
     if (socket.readyState === 1 && userIds.has(user.id)) {
-      socket.send(encoded);
-      sent += 1;
+      targets.push(socket);
     }
   });
-  return sent;
+  return broadcastEncoded(targets, encodeFrame(frame));
 }
 
 /**
@@ -10597,7 +10672,7 @@ async function postMissedCallMessage(ring: ConversationRing): Promise<void> {
     if (!audience) {
       return;
     }
-    const activity = JSON.stringify({
+    const activity = encodeFrame({
       type: "channel-activity",
       // Null by construction — a conversation has no server. Asserted rather
       // than assumed: a server id here would file this badge into a sidebar.
@@ -10606,6 +10681,7 @@ async function postMissedCallMessage(ring: ConversationRing): Promise<void> {
       channelId: ring.conversationId,
       mention: false,
     });
+    const activityTargets: WebSocket[] = [];
     forEachAuthenticatedSocket((socket, socketUser) => {
       if (
         socket.readyState !== 1 ||
@@ -10615,8 +10691,9 @@ async function postMissedCallMessage(ring: ConversationRing): Promise<void> {
       ) {
         return;
       }
-      socket.send(activity);
+      activityTargets.push(socket);
     });
+    broadcastEncoded(activityTargets, activity);
 
     // The Web Push leg the socket loop above cannot reach: the missed-call
     // record is created here, not through chat's message handler, so without

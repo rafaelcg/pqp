@@ -104,6 +104,8 @@ export function acquisitionFromLocation(
     campaign: clip(params.get("utm_campaign"), FIELD_MAX),
     gclid: clip(params.get("gclid"), GCLID_MAX),
     ref: clip(params.get("ref"), FIELD_MAX),
+    // The public Jam site's own marker (`lib/jam-intent.ts`): the one value it can be.
+    site: params.get("site") === "jam" ? ("jam" as const) : undefined,
   };
   const carriesSomething = Object.values(acquisition).some(
     (value) => value !== undefined,
@@ -244,6 +246,9 @@ function readStored(
       if (typeof value === "string" && value !== "") {
         fields[key] = value;
       }
+    }
+    if ((stored as { site?: unknown }).site === "jam") {
+      fields.site = "jam";
     }
     if (Object.keys(fields).length === 0) {
       return null;

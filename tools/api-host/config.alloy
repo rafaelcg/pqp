@@ -197,6 +197,55 @@ prometheus.relabel "caddy" {
   }
 }
 
+// The Rust server's own counters, on a port that is not published, reached the
+// way Caddy's are. No such container, no target: nothing is scraped and
+// nothing is wrong. docs/plans/RUST_STEP_1_RUNBOOK.md.
+discovery.relabel "api_rust" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "api-rust"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_network_ip"]
+    regex         = "(.+)"
+    replacement   = "$1:9464"
+    target_label  = "__address__"
+  }
+
+  rule {
+    target_label = "instance"
+    replacement  = "api-pqp"
+  }
+}
+
+prometheus.scrape "api_rust" {
+  targets         = discovery.relabel.api_rust.output
+  job_name        = "api-rust"
+  scrape_interval = "60s"
+  forward_to      = [prometheus.relabel.api_rust.receiver]
+}
+
+// Everything it counts, without the histogram's buckets.
+prometheus.relabel "api_rust" {
+  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+
+  rule {
+    source_labels = ["__name__"]
+    regex         = "pqp_.*_bucket"
+    action        = "drop"
+  }
+
+  rule {
+    source_labels = ["__name__"]
+    regex         = "pqp_.*"
+    action        = "keep"
+  }
+}
+
 prometheus.remote_write "grafana_cloud" {
   external_labels = {
     box = "api-pqp",

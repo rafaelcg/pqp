@@ -35,6 +35,8 @@ export interface MemberSidebarControls {
   open: boolean;
   /** Whether it is a column beside the chat (true) or a drawer over it. */
   wide: boolean;
+  /** Somebody pressed the toggle once; otherwise the width decides. */
+  chosen: boolean;
   toggle: () => void;
   close: () => void;
   /**
@@ -83,5 +85,5 @@ export function useMemberSidebar(): MemberSidebarControls {
   const close = useCallback(() => set(false), [set]);
   const suspend = useCallback((on: boolean) => setSuspended(on), []);
 
-  return { open, wide, toggle, close, suspend };
+  return { open, wide, chosen: preference !== null, toggle, close, suspend };
 }

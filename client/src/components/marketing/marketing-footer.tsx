@@ -10,6 +10,7 @@ import {
 import { CONTACT_EMAIL } from "@/lib/help-contact";
 import { useTranslation } from "@/lib/i18n";
 import { playStoreUrl } from "@/lib/play-store";
+import { jamSiteLink } from "@/lib/jam-site-link";
 import { isSupportPageEnabled, supportPagePath } from "@/lib/support-links";
 
 const FOOTER_LINK =
@@ -25,6 +26,9 @@ export function MarketingFooter() {
   // that hides the Play badge with a single space never claims a listing it
   // does not have.
   const hasPlay = Boolean(playStoreUrl());
+
+  // Hosted-only too, so a self-hosted build does not send people to our Jam.
+  const jamUrl = jamSiteLink();
 
   return (
     <footer className="border-t border-ink-4/40 bg-ink px-5 py-10 sm:px-8">
@@ -98,6 +102,11 @@ export function MarketingFooter() {
             <Link to="/android" className={FOOTER_LINK}>
               {t(hasPlay ? "footer.androidBeta.play" : "footer.androidBeta")}
             </Link>
+            {jamUrl && (
+              <a href={jamUrl} className={FOOTER_LINK}>
+                pqp jam
+              </a>
+            )}
             <Link to="/blog" className={FOOTER_LINK}>
               {t("nav.blog")}
             </Link>

@@ -430,12 +430,12 @@ struct BauYoutubeVideo: View {
                 .clipped()
                 .overlay {
                     Circle()
-                        .fill(Palette.signal)
+                        .fill(Palette.signalFill)
                         .frame(width: 56, height: 56)
                         .overlay(
                             Image(systemName: "play.fill")
                                 .font(.system(size: 22, weight: .bold))
-                                .foregroundStyle(Palette.inkDeep)
+                                .foregroundStyle(Palette.onSignal)
                                 .offset(x: 1)
                         )
                         .shadow(color: Palette.signal.opacity(0.35), radius: 14, y: 6)

@@ -44,10 +44,11 @@ import gg.pqp.app.communities.ui.PublicBadge
 import gg.pqp.app.core.Backend
 import gg.pqp.app.ui.components.ChromeDivider
 import gg.pqp.app.ui.components.monogramColor
-import gg.pqp.app.ui.theme.Palette
+import gg.pqp.app.ui.theme.AppLook
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 
 /** The banner at rest, below the status bar. */
 val ServerBannerHeight = 132.dp
@@ -90,7 +91,14 @@ fun ServerBanner(
                 .graphicsLayer { translationY = scrolledPx() * 0.5f }
                 .background(
                     Brush.verticalGradient(
-                        listOf(monogramColor(serverId).copy(alpha = 0.55f), colors.background),
+                        listOf(
+                            if (lookTokens.look == AppLook.Pqp) {
+                                colors.surfaceContainer
+                            } else {
+                                monogramColor(serverId).copy(alpha = 0.55f)
+                            },
+                            colors.background,
+                        ),
                     ),
                 ),
         ) {
@@ -152,7 +160,7 @@ fun ServerBanner(
 fun ActivityLine(activity: ServerActivity, modifier: Modifier = Modifier) {
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         if (activity.inCall > 0) {
-            Dot(Palette.Signal)
+            Dot(if (lookTokens.look == AppLook.Pqp) lookTokens.online else lookTokens.speaking)
             Text(
                 text = pluralStringResource(R.plurals.channels_activity_in_call, activity.inCall, activity.inCall),
                 style = MaterialTheme.typography.labelMedium,
@@ -161,7 +169,7 @@ fun ActivityLine(activity: ServerActivity, modifier: Modifier = Modifier) {
         }
         if (activity.live > 0) {
             if (activity.inCall > 0) Spacer(Modifier.width(Spacing.sm))
-            Dot(MaterialTheme.colorScheme.error)
+            Dot(lookTokens.dangerFill)
             Text(
                 text = pluralStringResource(R.plurals.channels_activity_live, activity.live, activity.live),
                 style = MaterialTheme.typography.labelMedium,
@@ -180,6 +188,18 @@ private fun Dot(color: Color) {
             .clip(CircleShape)
             .background(color),
     )
+}
+
+/**
+ * What a button over the banner sits on, gone once the bar is there. Ink today;
+ * the new look has no colour wash under it, so a step of the green is enough
+ * and stays legible in light, where the glyph is dark.
+ */
+@Composable
+internal fun bannerDisc(shown: Float): Color = if (lookTokens.look == AppLook.Pqp) {
+    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f * (1f - shown))
+} else {
+    Color.Black.copy(alpha = 0.35f * (1f - shown))
 }
 
 /**
@@ -229,7 +249,7 @@ fun CompactServerBar(
                         Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.35f * (1f - shown))),
+                            .background(bannerDisc(shown)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(

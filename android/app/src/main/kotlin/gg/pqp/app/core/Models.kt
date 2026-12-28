@@ -89,6 +89,12 @@ data class MePreferences(
      * pin first. The same key the web rail writes, replaced whole on a write.
      */
     val pinnedConversations: List<String>? = null,
+    /**
+     * The look (`APPEARANCE_PREFERENCES`), the web's key. Only `"pqp"` means anything
+     * here; every other value paints today's app. See `gg.pqp.app.look`.
+     */
+    @Serializable(with = gg.pqp.app.look.LenientAppearance::class)
+    val appearance: String? = null,
 )
 
 /**
@@ -423,6 +429,9 @@ data class Message(
      * everything a person writes.
      */
     val webhookEmbeds: List<WebhookEmbed> = emptyList(),
+    /** `@everyone` / `@here` that the author was allowed to send, resolved by the server. */
+    val mentionEveryone: Boolean = false,
+    val mentionHere: Boolean = false,
     /**
      * On the wire but absent from `messageSchema` in `@pqp/shared`: the server
      * adds it in `mapMessage` so a blocked author's row still travels and

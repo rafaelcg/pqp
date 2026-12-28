@@ -456,6 +456,45 @@ describe("macOS system audio", () => {
   });
 });
 
+/**
+ * Feedback #134 (2026-11-30, CachyOS, AppImage and Flatpak, 0.2.11 / 0.2.12):
+ * pick a screen, get asked "select a window", then "the window you picked
+ * closed before the share started". On Wayland `getSources` IS the portal
+ * picker, and the `source-gone` re-check (#1634) called it a second time.
+ */
+describe("shouldRecheckWindow", () => {
+  const { shouldRecheckWindow } = require("./display-sources");
+  const wayland = { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" };
+  const x11 = { XDG_SESSION_TYPE: "x11", DISPLAY: ":0" };
+
+  it("never asks a Wayland session twice: the second listing is a second portal dialog", () => {
+    assert.equal(shouldRecheckWindow({ platform: "linux", env: wayland }), false);
+    assert.equal(shouldRecheckWindow({ platform: "linux", env: { XDG_SESSION_TYPE: "Wayland" } }), false);
+    // An XWayland-only environment that still exports the socket (the Flatpak).
+    assert.equal(shouldRecheckWindow({ platform: "linux", env: { WAYLAND_DISPLAY: "wayland-1" } }), false);
+  });
+
+  it("never re-checks a surface that was just auto-picked", () => {
+    assert.equal(shouldRecheckWindow({ platform: "linux", autoPicked: true, env: x11 }), false);
+    assert.equal(shouldRecheckWindow({ platform: "win32", autoPicked: true, env: {} }), false);
+  });
+
+  it("keeps the check where the listing is a plain read: X11, Windows, macOS", () => {
+    assert.equal(shouldRecheckWindow({ platform: "linux", env: x11 }), true);
+    assert.equal(shouldRecheckWindow({ platform: "linux", env: {} }), true);
+    assert.equal(shouldRecheckWindow({ platform: "win32", env: wayland }), true);
+    assert.equal(shouldRecheckWindow({ platform: "darwin", env: {} }), true);
+  });
+
+  it("is what the share path asks before listing again", () => {
+    const main = require("node:fs").readFileSync(new URL("../main.js", import.meta.url), "utf8");
+    assert.match(
+      main,
+      /choice\.id\.startsWith\("window:"\)\s*&&\s*shouldRecheckWindow\(\{[^}]*\}\)\s*&&\s*!\(await windowStillListed\(choice\.id\)\)/,
+    );
+  });
+});
+
 describe("sourceIsListed", () => {
   const now = [{ id: "screen:1:0" }, { id: "window:42:0" }];
 

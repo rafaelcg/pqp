@@ -2,7 +2,6 @@ import type { CreateJamSongRequest, JamInstrument, JamTrack } from "@pqp/shared"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   listInputs,
-  prepareStemUpload,
   tapTempo,
   type JamEngine,
   type JamInput,
@@ -11,11 +10,19 @@ import {
   type LatencyStatus,
   type RecordingHandle,
 } from "@/lib/jam";
+import { phaseHoldsUnsentWork, useLeaveGuard } from "@/hooks/use-leave-guard";
 import { createJamSong, deleteJamSong, jamErrorKind, updateJamTrack, type JamErrorKind } from "@/lib/jam-api";
-import { createPublicJam } from "@/lib/jam-public-api";
+import {
+  createPublicJam,
+  jamPublicErrorKind,
+  publishJamSong,
+  type JamPublicErrorKind,
+} from "@/lib/jam-public-api";
+import { loadJamPublicWaiting } from "@/lib/jam-public-store";
+import { takePublicConsent, type PublicTakeChoice } from "@/lib/jam-take-consent";
 import { blockPeaks, isSilentTake, silentIn } from "@/lib/jam-take-silence";
 import { forgetCheckSkipped, isCheckSkipped, rememberCheckSkipped } from "@/lib/jam-latency-skip";
-import { replaceInMix, takeToReplace } from "@/lib/jam-mix";
+import { postedOutcome, replaceInMix, takeToReplace, type PostedOutcome } from "@/lib/jam-mix";
 import { createLevelMeter, type JamLevelMeter } from "@/lib/jam-level";
 import { getJamEngine, syncJamStems, TAKE_STEM_ID } from "@/lib/jam-session";
 import { applyJamWrite, jamStoreEpoch, putJamSongOnWall, putJamTrackInSong, rereadJamTracks } from "@/lib/jam-store";
@@ -31,6 +38,7 @@ import {
 } from "@/lib/jam-take-edit";
 import {
   postTake,
+  prepareStemWithinLimit,
   startJamPost,
   withoutVideo,
   type JamPostProgress,
@@ -59,8 +67,17 @@ export type StudioPhase =
   | "posting"
   | "done";
 
-/** `lost`: the input was working and went away (unplugged, permission taken back). */
-export type MicState = "opening" | "ready" | "denied" | "none" | "error" | "lost";
+/**
+ * `waiting`: the browser has not been asked for the microphone yet and will not
+ * be until the person presses record. A first visitor who just pressed "start a
+ * song" gets a studio first and the permission prompt at the moment the take
+ * begins, with a line above the button saying why. Where the permission is
+ * already decided (granted, or refused) the input opens at once as before, so
+ * the meter works and a refusal is said up front.
+ *
+ * `lost`: the input was working and went away (unplugged, permission taken back).
+ */
+export type MicState = "waiting" | "opening" | "ready" | "denied" | "none" | "error" | "lost";
 
 /** The first-use latency screen: not asked yet, measuring, measured, or skipped. */
 export type CheckState =
@@ -79,6 +96,11 @@ export interface NewSongDraft {
   wantedInstruments: JamInstrument[];
   /** One per draft, so a retried create lands on the same song. */
   nonce: string;
+  /**
+   * The start sheet's "Aparecer no jam.pqp.gg" switch was on (and the song an original, in a channel the server
+   * offered it for): the song is published right after its first part is sent, through the ordinary publish.
+   */
+  publishPublic?: boolean;
 }
 
 export interface StudioCountIn {
@@ -108,7 +130,26 @@ export interface UseJamStudioArgs {
   /** The song's public state could not be read yet: a take waits (a retry is offered) instead of posting without its consent. */
   publicUnknown?: boolean;
   standalone?: boolean;
+  /**
+   * Asked right before a take is posted on a channel song that did not look public: did it become public
+   * since this studio read it? `public` after it has made the studio read it again, so the person is asked the
+   * question (their own answer for their part) before the part goes; `unknown` when the read failed, which
+   * holds the part (a retry is offered) rather than sending it without the question.
+   */
+  recheckPublic?: () => Promise<"public" | "private" | "unknown">;
 }
+
+/**
+ * Where the song the start sheet asked to publish stands once its first part is sent.
+ * `live` and `review` are the two answers of a publish that worked (`review`: a new account's first
+ * public jam waits for an operator), `failed` leaves the song on the server with `kind` saying why and
+ * the done screen's button to try again.
+ */
+export type PublicPublishState =
+  | { state: "idle" }
+  | { state: "busy" }
+  | { state: "live" | "review" }
+  | { state: "failed"; kind: JamPublicErrorKind };
 
 const DEFAULT_BPM = 100;
 const BEATS_PER_BAR = 4;
@@ -117,11 +158,43 @@ const MIN_KEPT_MS = 1000;
 /** A take stops itself a few seconds before the server's ten-minute ceiling. */
 const AUTO_STOP_MS = JAM_TRACK_MAX_DURATION_MS - 5000;
 
+/**
+ * Whether opening the microphone now would put the browser's permission prompt
+ * on screen. Asked of the Permissions API; a browser that cannot answer for
+ * "microphone" (Safari, Firefox) is treated as one that would ask, which is the
+ * safe side: the prompt then comes with the press of the record button.
+ */
+export async function micWouldAsk(): Promise<boolean> {
+  try {
+    const status = await navigator.permissions?.query({ name: "microphone" as PermissionName });
+    return !status || status.state === "prompt";
+  } catch {
+    return true;
+  }
+}
+
 export function useJamStudio(args: UseJamStudioArgs) {
   const { channelId, songId, backing, draft, viewerId, canSwitchMix, standalone = false } = args;
   const publicTake = args.publicTake === true || standalone;
   /** On a public jam: the recorded picture goes public too (`yes`), or only the sound (`audio_only`). */
   const [shareVideo, setShareVideo] = useState(true);
+  /** A channel member's answer for their part on a public song (`takePublicConsent`): "yes" until they say otherwise, or their earlier answer. */
+  const [publicChoice, setPublicChoiceState] = useState<PublicTakeChoice>("yes");
+  const publicChoiceTouched = useRef(false);
+  const setPublicChoice = useCallback((choice: PublicTakeChoice) => {
+    publicChoiceTouched.current = true;
+    setPublicChoiceState(choice);
+  }, []);
+  /** The answer the person already gave on this song, offered as the starting point; never over a choice they made now. */
+  const seedPublicChoice = useCallback((choice: PublicTakeChoice) => {
+    if (!publicChoiceTouched.current) {
+      setPublicChoiceState(choice);
+    }
+  }, []);
+  const shareVideoRef = useRef(true);
+  shareVideoRef.current = shareVideo;
+  const publicChoiceRef = useRef<PublicTakeChoice>("yes");
+  publicChoiceRef.current = publicChoice;
   const [phase, setPhase] = useState<StudioPhase>("boot");
   const [engine, setEngine] = useState<JamEngine | null>(null);
   const [mic, setMic] = useState<MicState>("opening");
@@ -154,12 +227,24 @@ export function useJamStudio(args: UseJamStudioArgs) {
   const [progress, setProgress] = useState<JamPostProgress>({ stage: "uploading", fraction: 0 });
   const [postError, setPostError] = useState<JamErrorKind | null>(null);
   const [posted, setPosted] = useState<{ songId: string; trackId: string } | null>(null);
+  /** A standalone jam this studio just created: where it stands publicly (only `live` can be shared with a stranger). */
+  const [createdStatus, setCreatedStatus] = useState<string | null>(null);
+  /** The start sheet's switch was on: the new channel song is published after its first part (`publishAfterFirstPart`). */
+  const [publicPublish, setPublicPublish] = useState<PublicPublishState>({ state: "idle" });
+  /** The song turned public while this take waited to be sent: the question is asked again before it goes. */
+  const [publicJustOn, setPublicJustOn] = useState(false);
+  const publishAttempted = useRef(false);
+  const publicPublishRef = useRef<PublicPublishState>({ state: "idle" });
+  const recheckRef = useRef(args.recheckPublic);
+  recheckRef.current = args.recheckPublic;
   const [startError, setStartError] = useState<string | null>(null);
   /** The song went away under a take: post it as a song of its own instead. */
   const [detached, setDetached] = useState<NewSongDraft | null>(null);
   const [goneOnPost, setGoneOnPost] = useState(false);
   const [wantsReplace, setWantsReplace] = useState(true);
   const [swapFailed, setSwapFailed] = useState(false);
+  /** What the take became, for the "done" screen to say it (`postedOutcome`). */
+  const [outcome, setOutcome] = useState<PostedOutcome | null>(null);
   /** The input went away mid-recording: what happened to the take, for the screen to say. */
   const [micLost, setMicLost] = useState<"kept" | "empty" | null>(null);
   /** The song was closed to new takes while this one waited: it can never be sent there. */
@@ -174,6 +259,8 @@ export function useJamStudio(args: UseJamStudioArgs) {
   const grid = useRef<{ t0: number; f0: number; beatSec: number; total: number } | null>(null);
   const taps = useRef<number[]>([]);
   const job = useRef<{ state: JamPostState; take: JamPostTake } | null>(null);
+  /** "Send the sound only" was chosen for this take: the picture is not part of any later try. */
+  const videoSkipped = useRef(false);
   const createdSongId = useRef<string | null>(null);
   const cameraRef = useRef<MediaStream | null>(null);
   const takeUrl = useRef<string | null>(null);
@@ -201,8 +288,9 @@ export function useJamStudio(args: UseJamStudioArgs) {
     }
   }, []);
 
+  /** Opens the input; true when it is open and ready to record from. */
   const openMic = useCallback(
-    async (live: JamEngine, wanted?: string | null) => {
+    async (live: JamEngine, wanted?: string | null): Promise<boolean> => {
       setMic("opening");
       let opened: JamInput;
       try {
@@ -216,7 +304,7 @@ export function useJamStudio(args: UseJamStudioArgs) {
               ? "none"
               : "error",
         );
-        return;
+        return false;
       }
       // The studio went away while the browser was asking: nobody is left to close
       // what has just opened, so it is closed here (only if it is still the one
@@ -226,12 +314,12 @@ export function useJamStudio(args: UseJamStudioArgs) {
           opened.close();
           live.input = null;
         }
-        return;
+        return false;
       }
       const input = live.input;
       if (!input) {
         setMic("error");
-        return;
+        return false;
       }
       meter.current?.close();
       meter.current = createLevelMeter(live.context, input.stream);
@@ -250,6 +338,7 @@ export function useJamStudio(args: UseJamStudioArgs) {
         // Skipped before on this very pair: only the chip and the quiet "Calibrar".
         setCheck("skipped");
       }
+      return true;
     },
     [refreshLatency],
   );
@@ -285,12 +374,22 @@ export function useJamStudio(args: UseJamStudioArgs) {
         live.player.stop();
         setEngine(live);
         setPhase((before) => (before === "boot" ? "setup" : before));
+        // Never `listen`: the studio records against the originals (FLAC), so a song that was being
+        // heard from the Opus listening copies is put back on them here (`syncJamStems`), and
+        // `startRecording` below waits for that before the take starts.
         void syncJamStems(live, backingRef.current);
         detach = live.onDevicesChanged((status) => {
           setLatency(status);
           setDeviceId(live.input?.deviceId ?? null);
           void listInputs().then(setDevices, () => undefined);
         });
+        if (await micWouldAsk()) {
+          // Nothing is asked until the person presses record (`startRecording`).
+          if (!cancelled) {
+            setMic("waiting");
+          }
+          return;
+        }
         await openMic(live);
       } catch {
         if (!cancelled) {
@@ -418,12 +517,16 @@ export function useJamStudio(args: UseJamStudioArgs) {
 
   const startRecording = useCallback(async () => {
     const live = engine;
-    if (!live || mic !== "ready") {
+    if (!live || (mic !== "ready" && mic !== "waiting")) {
       return;
     }
     setStartError(null);
     setMicLost(null);
     clearReviewTimer();
+    if (mic === "waiting" && !(await openMic(live))) {
+      // Refused, or no microphone: `mic` now says which, and the studio says it in words.
+      return;
+    }
     try {
       // The click that got us here is the gesture the audio needs.
       await live.context.resume();
@@ -451,7 +554,7 @@ export function useJamStudio(args: UseJamStudioArgs) {
     } catch {
       setStartError("start");
     }
-  }, [engine, mic, countIn, wantsVideo, resetPeaks, clearReviewTimer]);
+  }, [engine, mic, openMic, countIn, wantsVideo, resetPeaks, clearReviewTimer]);
 
   /** A finished take goes on the song, on screen, and plays with the band. */
   const acceptTake = useCallback(
@@ -560,6 +663,7 @@ export function useJamStudio(args: UseJamStudioArgs) {
     resetPeaks();
     setElapsedMs(0);
     job.current = null;
+    videoSkipped.current = false;
     setPostError(null);
     setMicLost(null);
     setPhase("setup");
@@ -616,6 +720,46 @@ export function useJamStudio(args: UseJamStudioArgs) {
     [backing, instrument, viewerId, canSwitchMix],
   );
 
+  /**
+   * Publish the song this studio just made (`draft.publishPublic`). Never throws: a refusal leaves the song on
+   * the server and says why on the done screen, which offers the button again. With the picture kept private
+   * ("Mostrar meu vídeo" off) the starter's answer is "só o áudio" before anything else can read the song.
+   */
+  const publishAfterFirstPart = useCallback(
+    async (newSongId: string, audioOnly: boolean): Promise<void> => {
+      if (publishAttempted.current && publicPublishRef.current.state !== "failed") {
+        return;
+      }
+      publishAttempted.current = true;
+      const next = (value: PublicPublishState) => {
+        publicPublishRef.current = value;
+        if (!torn.current) setPublicPublish(value);
+      };
+      next({ state: "busy" });
+      try {
+        // The picture choice rides on the publish itself: one transaction makes the song public with the
+        // starter's answer already in it, so there is no instant when a private picture could be read.
+        const answer = await publishJamSong(newSongId, undefined, {
+          fromStart: true,
+          consent: audioOnly ? "audio_only" : "yes",
+        });
+        const status = answer.publication?.status;
+        void loadJamPublicWaiting();
+        next({ state: status === "review" ? "review" : "live" });
+      } catch (failure) {
+        next({ state: "failed", kind: jamPublicErrorKind(failure) });
+      }
+    },
+    [],
+  );
+  /** The done screen's "Tentar de novo" after a publish that failed. */
+  const retryPublish = useCallback(() => {
+    const target = createdSongId.current;
+    if (target) {
+      void publishAfterFirstPart(target, job.current?.take.video != null && !shareVideoRef.current);
+    }
+  }, [publishAfterFirstPart]);
+
   const posting = useRef(false);
   /** The upload in flight, so leaving the studio stops it instead of letting it finish into a song nobody asked for. */
   const postAbort = useRef<AbortController | null>(null);
@@ -631,6 +775,30 @@ export function useJamStudio(args: UseJamStudioArgs) {
       setPostError("network");
       return;
     }
+    // A channel song that did not look public when this studio opened may have been published since (its
+    // starter pressed "Publicar" while this person recorded): a part sent now would leave without their
+    // answer. Ask the server again and, if so, stay on the review with the question drawn.
+    if (songId && !standalone && !publicTake && !detached && recheckRef.current) {
+      posting.current = true;
+      let verdict: "public" | "private" | "unknown" = "unknown";
+      try {
+        verdict = await recheckRef.current();
+      } catch {
+        verdict = "unknown";
+      }
+      posting.current = false;
+      if (verdict === "public") {
+        setPublicJustOn(true);
+        return;
+      }
+      if (verdict === "unknown") {
+        // Fail closed: a part sent while this cannot be verified could leave without the contributor's answer.
+        setPhase("posting");
+        setPostError("network");
+        return;
+      }
+    }
+    setPublicJustOn(false);
     posting.current = true;
     postAbort.current = new AbortController();
     // The identity this post is made under: its answers are not written into the
@@ -640,36 +808,18 @@ export function useJamStudio(args: UseJamStudioArgs) {
     setPhase("posting");
     setProgress({ stage: "uploading", fraction: 0 });
     try {
-      let targetSong = detached ? createdSongId.current : (songId ?? createdSongId.current);
-      if (!targetSong) {
-        const source = detached ?? draft;
-        if (!source) {
-          throw new Error("jam: no song to post into");
-        }
-        const body: CreateJamSongRequest = {
-          title: source.title,
-          artist: source.artist,
-          joinMode: source.joinMode,
-          wantedInstruments: source.joinMode === "wanted" ? source.wantedInstruments : [],
-          nonce: source.nonce,
-        };
-        const { song } = standalone
-          ? await createPublicJam(body).then((created) => ({ song: created.song }))
-          : await createJamSong(channelId, body);
-        createdSongId.current = song.id;
-        targetSong = song.id;
-        putJamSongOnWall(channelId, song, asked);
-      }
+      // Encoded BEFORE the song is created: a take that cannot fit (`prepareStemWithinLimit` throws the
+      // server's own 413 without a request) must not leave an empty song behind it.
       if (!job.current) {
         const at = placed(take, edits);
-        const upload = await prepareStemUpload(
+        const upload = await prepareStemWithinLimit(
           {
             samples: take.samples,
             sampleRate: take.sampleRate,
             offsetMs: at.offsetMs,
             trimStartMs: at.trimStartMs,
             trimEndMs: at.trimEndMs,
-            video: take.video,
+            video: videoSkipped.current ? null : take.video,
           },
           { gain: at.gain },
         );
@@ -685,6 +835,29 @@ export function useJamStudio(args: UseJamStudioArgs) {
         };
         job.current = { state: startJamPost(input), take: input };
       }
+      let targetSong = detached ? createdSongId.current : (songId ?? createdSongId.current);
+      if (!targetSong) {
+        const source = detached ?? draft;
+        if (!source) {
+          throw new Error("jam: no song to post into");
+        }
+        const body: CreateJamSongRequest = {
+          title: source.title,
+          artist: source.artist,
+          joinMode: source.joinMode,
+          wantedInstruments: source.joinMode === "wanted" ? source.wantedInstruments : [],
+          nonce: source.nonce,
+        };
+        const { song } = standalone
+          ? await createPublicJam(body).then((created) => {
+              setCreatedStatus(created.publication.status);
+              return { song: created.song };
+            })
+          : await createJamSong(channelId, body);
+        createdSongId.current = song.id;
+        targetSong = song.id;
+        putJamSongOnWall(channelId, song, asked);
+      }
       const answer = await postTake({
         songId: targetSong,
         instrument,
@@ -692,17 +865,32 @@ export function useJamStudio(args: UseJamStudioArgs) {
         state: job.current.state,
         onProgress: setProgress,
         signal: postAbort.current.signal,
-        ...(publicTake ? { publicConsent: job.current.take.video && !shareVideo ? ("audio_only" as const) : ("yes" as const) } : {}),
+        ...(publicTake
+          ? {
+              publicConsent: takePublicConsent({
+                choice: publicChoiceRef.current,
+                hasVideo: job.current.take.video != null,
+                shareVideo,
+              }),
+            }
+          : {}),
       });
       // The take is on the song from here on, whatever the optional steps below do or
       // however soon the studio closes: its song is never cleaned up as empty.
       postedRef.current = true;
       putJamTrackInSong(channelId, answer.song, answer.track, asked);
+      // The start sheet's switch: the new song goes to the public site right after its first part, through the
+      // ordinary publish (the server keeps every rule of it: the starter, the flag, a blocked account, a
+      // cover, a channel @everyone cannot view, the daily limit, a new account's review).
+      if (draft?.publishPublic === true && !detached && !standalone && createdSongId.current === targetSong) {
+        await publishAfterFirstPart(targetSong, job.current.take.video != null && !shareVideo);
+      }
       // A new take of an instrument the poster already has in the mix replaces it
       // when they said so (the default): the new one in, then the old one out. The
       // take is posted either way, so a failure here is told, never a failed post.
+      let swapped = false;
       if (replaceTake && wantsReplace && !answer.track.inMix) {
-        const outcome = await replaceInMix(
+        const swap = await replaceInMix(
           answer.track.id,
           replaceTake.id,
           async (id, inMix) => {
@@ -715,11 +903,23 @@ export function useJamStudio(args: UseJamStudioArgs) {
           },
           () => rereadJamTracks(channelId, targetSong),
         );
-        if (outcome !== "replaced") {
+        swapped = swap === "replaced";
+        if (!swapped) {
           setSwapFailed(true);
         }
       }
       postedRef.current = true;
+      // Whether this take plays with others is read from the mix as the server has it NOW: the snapshot
+      // this studio held was taken before the upload, and somebody may have posted or left meanwhile.
+      // A read that fails says nothing about the band (`postedOutcome`).
+      const fresh = answer.track.inMix ? await rereadJamTracks(channelId, targetSong).catch(() => null) : null;
+      setOutcome(
+        postedOutcome({
+          inMix: answer.track.inMix,
+          swapped,
+          othersInMix: fresh ? fresh.filter((one) => one.inMix && one.id !== answer.track.id).length : null,
+        }),
+      );
       setPosted({ songId: targetSong, trackId: answer.track.id });
       setPhase("done");
     } catch (failure) {
@@ -735,7 +935,7 @@ export function useJamStudio(args: UseJamStudioArgs) {
     } finally {
       posting.current = false;
     }
-  }, [take, edits, songId, draft, detached, channelId, instrument, replaceTake, wantsReplace, standalone, publicTake, shareVideo, args.publicUnknown]);
+  }, [take, edits, songId, draft, detached, channelId, instrument, replaceTake, wantsReplace, standalone, publicTake, shareVideo, args.publicUnknown, publishAfterFirstPart]);
 
   /**
    * Post the take as a song of its own (the one it was recorded over is gone).
@@ -764,6 +964,7 @@ export function useJamStudio(args: UseJamStudioArgs) {
 
   /** The picture would not go: post the sound alone, which is already stored. */
   const postWithoutVideo = useCallback(() => {
+    videoSkipped.current = true;
     if (job.current) {
       job.current = { ...job.current, state: withoutVideo(job.current.state) };
     }
@@ -877,22 +1078,9 @@ export function useJamStudio(args: UseJamStudioArgs) {
 
   // ---- teardown ------------------------------------------------------------
   // ---- unsent work survives neither a reload nor a closed tab -----------------
-  // A take that is recorded and not sent, or one going up, exists only in this
-  // page. The browser asks before it goes (its own words, never ours). Not in
-  // any other phase: nothing is lost by leaving the setup, and a live recording
-  // has its own question when it is the app that is left.
-  const unsent = phase === "review" || phase === "posting";
-  useEffect(() => {
-    if (!unsent) {
-      return;
-    }
-    const ask = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [unsent]);
+  // A take being recorded (the ten minutes of somebody's playing included), one recorded
+  // and not sent, and one going up exist only in this page: see `phaseHoldsUnsentWork`.
+  useLeaveGuard(phaseHoldsUnsentWork(phase));
 
   useEffect(() => {
     return () => {
@@ -1009,9 +1197,17 @@ export function useJamStudio(args: UseJamStudioArgs) {
     publicTake,
     shareVideo,
     setShareVideo,
+    publicChoice,
+    setPublicChoice,
+    seedPublicChoice,
     setWantsReplace,
     swapFailed,
+    outcome,
     posted,
+    createdStatus,
+    publicPublish,
+    publicJustOn,
+    retryPublish,
     startError,
     levelClock,
     startRecording,

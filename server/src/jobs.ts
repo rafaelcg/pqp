@@ -28,6 +28,7 @@
 import {
   isAttachmentsConfigured,
   sweepOrphanedAttachments,
+  sweepPinnedUploads,
   sweepQuarantinedAttachments,
 } from "./services/attachments.js";
 import { sweepOrphanedCommunityHomeMedia } from "./services/community-home.js";
@@ -50,8 +51,10 @@ import { sweepClientPlatforms } from "./services/client-platforms.js";
 import { sweepForumPostShells } from "./services/forums.js";
 import { sweepSoundboardUploads } from "./services/soundboard.js";
 import { sweepEmptyJamSongs, sweepJamMedia } from "./services/jam.js";
+import { enqueueMissingJamAudioCopies } from "./services/jam-audio-copy.js";
 import { enqueueMissingJamVideoTranscodes } from "./services/jam-video-transcode.js";
 import { sweepJamPublic } from "./services/jam-public.js";
+import { pruneJamFunnelEvents } from "./services/jam-funnel.js";
 import { processJamPublicScans, sweepJamPublicQuarantine } from "./services/jam-public-scan.js";
 import { sweepRateLimitBuckets } from "./lib/cluster-rate-limit.js";
 import { sweepExpiredConnectionStates } from "./services/connections.js";
@@ -273,6 +276,11 @@ export async function sweepAttachments(): Promise<void> {
   } catch (error) {
     console.error("[attachments] sweep failed:", error);
   }
+  try {
+    await sweepPinnedUploads();
+  } catch (error) {
+    console.error("[attachments] upload cleanup failed:", error);
+  }
 }
 
 async function sweepCommunityHomeMedia(): Promise<void> {
@@ -459,6 +467,17 @@ export function startColdJobs(): ColdJobs {
     every(JAM_MEDIA_SWEEP_INTERVAL_MS, "jam-video-backfill", async () => {
       await enqueueMissingJamVideoTranscodes();
     }),
+    // The Opus listening copy of stems recorded before it existed, behind the
+    // runtime flag `jam_audio_copy` (off: the pass does nothing), a few a minute
+    // and never more than ten waiting (`backfillPerPass`, `BACKFILL_QUEUE_CAP`):
+    // rows only, claimed by a worker whose ffmpeg has libopus.
+    every(JAM_MEDIA_SWEEP_INTERVAL_MS, "jam-audio-copy-backfill", async () => {
+      await enqueueMissingJamAudioCopies();
+    }),
+    // The Jam funnel's event log (`services/jam-funnel.ts`): rows past 90 days go.
+    // Runs whatever the flag says, so turning it off never keeps old rows. Nothing
+    // depends on this running: every read filters on its own window.
+    every(DAILY_MS, "jam-funnel", pruneJamFunnelEvents),
     every(JAM_PUBLIC_SCAN_INTERVAL_MS, "jam-public-scan", processJamPublicScansJob),
     every(ATTACHMENT_SWEEP_INTERVAL_MS, "jam-public-quarantine", sweepJamPublicQuarantine),
     every(DAILY_MS, "connections", sweepExpiredConnectionStates),

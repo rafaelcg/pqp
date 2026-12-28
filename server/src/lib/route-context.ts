@@ -11,9 +11,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
  * function several layers down, is then countable against it with no
  * parameter threading.
  *
- * A WS handler, a cold job and anything at boot runs with no route set —
- * `currentRoute()` answers `"other"` for those rather than throwing, so
- * adding this cannot become a new way for either to fail.
+ * A WebSocket frame runs as `ws <type>` (`ws/index.ts`). A cold job, a timer
+ * and anything at boot runs with no route set — `currentRoute()` answers
+ * `"other"` for those rather than throwing, so adding this cannot become a new
+ * way for either to fail.
  */
 const storage = new AsyncLocalStorage<string>();
 
@@ -31,4 +32,12 @@ export function runWithRoute<T>(route: string, fn: () => Promise<T>): Promise<T>
 
 export function currentRoute(): string {
   return storage.getStore() ?? "other";
+}
+
+/**
+ * Is this a read only an operator is waiting for? Those share a few pool slots
+ * (`operatorReadGate` in `db.ts`), so a dashboard never competes with people.
+ */
+export function isOperatorRead(route: string): boolean {
+  return route.startsWith("GET /api/admin/");
 }

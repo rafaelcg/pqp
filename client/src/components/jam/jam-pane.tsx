@@ -1,13 +1,13 @@
-import type { Channel, JamInstrument, JamSongSummary } from "@pqp/shared";
-import { CirclePause, CircleHelp, Headphones, Menu as MenuIcon, Mic, Music2, Plus, RefreshCw, Send, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import type { Channel, JamFunnelSurface, JamInstrument, JamSongSummary } from "@pqp/shared";
+import { CirclePause, CircleHelp, ListMusic, Menu as MenuIcon, Mic, Music2, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FeatureHint, useFeatureHintEnabled } from "@/components/layout/feature-hint";
 import { Button } from "@/components/ui/button";
 import { RadioGroup } from "@/components/ui/radio-group";
 import { Tooltip } from "@/components/ui/tooltip";
-import { useJamConfig } from "@/hooks/use-jam-config";
+import { useJamConfig, useJamConfigRecovery } from "@/hooks/use-jam-config";
 import type { NewSongDraft } from "@/hooks/use-jam-studio";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
 import { JAM_INSTRUMENT_LOOK, JAM_INSTRUMENT_ORDER } from "@/lib/jam-instruments";
@@ -15,7 +15,11 @@ import { isJamStudioOpen, setJamHintContext } from "@/lib/jam-hint-context";
 import { parseAppRoute } from "@/lib/app-route";
 import { jamHistoryState, jamStepOf, type JamRouteMode } from "@/lib/jam-history";
 import { takeHandoffAutoplay, useJamChatSongPlaying } from "@/lib/jam-chat-player";
-import { pickInstrument } from "@/lib/jam-record";
+import { pickInstrument, preselectInstrument } from "@/lib/jam-record";
+import { useJamBetaInstruments } from "@/lib/jam-beta";
+import { jamStartWanted, takeJamStart } from "@/lib/jam-start-intent";
+import { trackJamFunnel } from "@/lib/jam-funnel";
+import { continuableSong, hasOwnSong, isOwnSinglePartSong, nextOwnInstrument } from "@/lib/jam-own-song";
 import { rememberJamSeen } from "@/lib/jam-seen";
 import { releaseJamEngine, unlockJamAudio } from "@/lib/jam-session";
 import { fetchJamSong } from "@/lib/jam-api";
@@ -39,13 +43,19 @@ import {
 } from "@/lib/jam-wall";
 import { escapeOwnedByOverlay } from "@/lib/escape-unless-overlay";
 import { cn } from "@/lib/utils";
+import { isolate } from "@/lib/bidi";
 import "./jam.css";
 import { coverGradient } from "./jam-art";
 import { useElementWidth } from "./jam-bars";
+import { JamEmptyWall } from "./jam-empty-wall";
 import { JamHowToDialog, JamHowToHero } from "./jam-howto";
+import { openMyJams } from "@/lib/jam-public-nav";
+import { useJamPublicOffer } from "@/hooks/use-jam-public-offer";
+import { useJamPublicMe } from "@/lib/jam-public-store";
 import { JamPublicShelf, useJamPublicShelf } from "./jam-public-shelf";
 import { JamPublicWaitingStrip } from "./jam-public-waiting";
 import { JamSongPanel } from "./jam-song-panel";
+import { OpenNavBadge, OpenNavGlyph, useOpenNavLabel } from "@/components/layout/phone-menu";
 import { JamStartSheet, type JamStartResult } from "./jam-start-sheet";
 import { JamStudio } from "./jam-studio";
 import { JamInviteTile, JamTile } from "./jam-tile";
@@ -69,6 +79,8 @@ export interface JamPaneProps {
   channel: Channel;
   server: { id: string; name: string };
   viewerId: string | null;
+  /** Whose name goes on the default title of a new song. */
+  viewerName?: string | null;
   /** SEND_MESSAGES on the jam channel: may start a song or add a track. */
   canPost: boolean;
   /**
@@ -89,6 +101,12 @@ const FILTERS: readonly JamWallFilter[] = ["all", "missing", "ready"];
  */
 const SHOW_CALLS_STRIP: boolean = false;
 
+/** The instruments a song is asking for, none when it asks for nothing. */
+function missingOf(song: JamSongSummary): readonly JamInstrument[] {
+  const need = songNeed(song);
+  return need.kind === "missing" ? need.instruments : [];
+}
+
 type StudioState =
   /** `chosen`: the person picked the instrument (a "falta baixo" call, a missing lane), so it is not re-guessed. */
   | { mode: "over"; songId: string; instrument: JamInstrument; chosen?: boolean }
@@ -98,6 +116,7 @@ export function JamPane({
   channel,
   server,
   viewerId,
+  viewerName = null,
   canPost,
   routeSongId = null,
   onRouteSongChange,
@@ -105,9 +124,13 @@ export function JamPane({
   headerActions,
 }: JamPaneProps) {
   const { t } = useTranslation();
+  const navLabel = useOpenNavLabel(t("chrome.openNav"));
   const channelId = channel.id;
   const state = useJamChannel(channelId);
   const config = useJamConfig(server.id);
+  // A wall drawn as "paused" looks again by itself until the flag is on (`useJamConfigRecovery`).
+  useJamConfigRecovery(server.id, config);
+  const publicMe = useJamPublicMe();
   const [filter, setFilter] = useState<JamWallFilter>("all");
   const [openSongId, setOpenSongIdState] = useState<string | null>(routeSongId);
   const [songGone, setSongGone] = useState(false);
@@ -163,7 +186,16 @@ export function JamPane({
   closeSongRef.current = closeSong;
 
   /** Open the studio: a history step of its own, so Back asks before it throws a take away. */
-  function openStudio(next: StudioState) {
+  function openStudio(next: StudioState, via?: JamFunnelSurface | "retake") {
+    trackJamFunnel("studio_opened", { serverId: server.id, props: { instrument: next.instrument } });
+    // The doors back into a song one started (the funnel's answer to "did the fix work"): the studio opens
+    // over the viewer's own song that has only their own part on it. A retake is not a second part.
+    if (next.mode === "over" && via && via !== "retake") {
+      const own = songs.find((song) => song.id === next.songId);
+      if (own && isOwnSinglePartSong(own, viewerId)) {
+        trackJamFunnel("second_part_started_own_song", { serverId: server.id, props: { surface: via } });
+      }
+    }
     belowStudio.current = stepRef.current === "song" ? "song" : null;
     setStudio(next);
     navigate(pathRef.current, { state: jamHistoryState("studio") });
@@ -259,6 +291,8 @@ export function JamPane({
     navigate(pathRef.current, { state: jamHistoryState("studio") });
   }
   const [startOpen, setStartOpen] = useState(false);
+  // The server's answer to "does this channel's start sheet offer Aparecer no jam.pqp.gg, and does it start on".
+  const publicOffer = useJamPublicOffer(channelId, publicMe.enabled, startOpen);
   const [howToOpen, setHowToOpen] = useState(false);
   const [freshTrackId, setFreshTrackId] = useState<string | null>(null);
   const [entrance, setEntrance] = useState(true);
@@ -294,8 +328,9 @@ export function JamPane({
     if (routeSongId === openSongId) {
       return;
     }
-    // A link or Back opens a song and waits: only a card or its round button, or a take just posted, plays.
-    // (a card in the chat that was playing this very song hands it over, and it goes on)
+    // Opening a song never starts it: a link, Back, a card, a door or a take just posted all open it and
+    // wait. Only the round play button on the song's own tile plays, and a card in the chat that was
+    // already playing this very song hands it over, so what was heard goes on.
     setOpenAutoplay(takeHandoffAutoplay(routeSongId));
     setOpenSongIdState(routeSongId);
     setSongGone(false);
@@ -433,7 +468,7 @@ export function JamPane({
       return;
     }
     setFreshSongs((current) => new Set([...current, ...arrived.map((song) => song.id)]));
-    setAnnouncement(t("jam.wall.arrived", { title: arrived[0]!.title }));
+    setAnnouncement(t("jam.wall.arrived", { title: isolate(arrived[0]!.title) }));
     const timer = window.setTimeout(() => {
       setFreshSongs((current) => {
         const next = new Set(current);
@@ -555,9 +590,66 @@ export function JamPane({
   const studioSongDeleted =
     studio?.mode === "over" && !liveStudioSong && remembered !== null && state.status === "ready";
 
+  /**
+   * A part was sent: land on the song it went into (never playing it: the studio's review was the listen).
+   * "Ver a música" and "Gravar outra parte" on the done screen both start here.
+   */
+  function landOnPosted({ songId, trackId }: { songId: string; trackId: string }) {
+    setFreshTrackId(trackId);
+    setOpenAutoplay(false);
+    if (studio?.mode === "new") {
+      // A new song: the studio's entry becomes the song's, so Back from
+      // the song is the wall and not a studio that no longer exists.
+      popping.current = stepRef.current === "studio";
+      setStudio(null);
+      setOpenSongId(songId, stepRef.current === "studio" ? "swap" : "push");
+    } else {
+      closeStudio();
+      setOpenSongId(songId);
+    }
+    void loadJamDetail(channelId, songId, { force: true });
+  }
+
   function beginSong() {
     setStartOpen(true);
   }
+
+  // "Criar a Jam e gravar" made this channel a moment ago and wanted to land on the start sheet
+  // (`lib/jam-start-intent.ts`): open it as soon as the pane may start a song. One-shot, so a
+  // later visit to the channel never reopens it.
+  // The wish is spent when the person answers the sheet (closes it or starts), not when it opens:
+  // the pane can be mounted twice while the channel opens, and a wish spent by the first mount
+  // would leave the second with nothing.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (canCreate && jamStartWanted(channelId)) {
+      autoStarted.current = true;
+      setStartOpen(true);
+    }
+  }, [canCreate, channelId]);
+
+  // The funnel (`lib/jam-funnel.ts`): the empty channel was drawn for somebody who can start a
+  // song. Not when the start sheet was opened for them on arrival: they were never asked to tap it.
+  const empty0 = state.status === "ready" && songs.length === 0;
+  useEffect(() => {
+    if (empty0 && canCreate && !autoStarted.current) {
+      trackJamFunnel("empty_state_shown", { serverId: server.id, props: { surface: "empty_wall" } });
+    }
+  }, [empty0, canCreate, server.id]);
+
+  // A song somebody else started was opened (the second person's door into the Jam).
+  // `openSong` is looked up in the wall's list, which a chat-link open reloads and refills several
+  // times (the song is read by id, then the list arrives, then the frames), so it flips between
+  // null and the song: the effect would fire for each. One note per song per pane, by id; the funnel
+  // keeps one per person per song per day on top of that (`songId` is only the key, never stored).
+  const openedByOther = openSong && viewerId && openSong.authorId !== viewerId ? openSong.id : null;
+  const notedOpen = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (openedByOther && !notedOpen.current.has(openedByOther)) {
+      notedOpen.current.add(openedByOther);
+      trackJamFunnel("song_opened_by_other", { serverId: server.id, songId: openedByOther });
+    }
+  }, [openedByOther, server.id]);
 
   /**
    * A tile opens its song, and the tile's cover travels into the panel's (a
@@ -569,16 +661,17 @@ export function JamPane({
     // sound: unlock the audio right here, not later from an effect.
     unlockJamAudio();
     if (songId === openSongId) {
-      // Already open. The round button plays or pauses it; the card plays it unless it is
-      // playing already (then it has nothing left to do).
-      if (via === "play" || !openPlaying) {
+      // Already open. The round button plays or pauses it; the card has nothing left to do.
+      if (via === "play") {
         setPlayNonce((before) => before + 1);
       }
       return;
     }
     const go = () => {
       setFreshTrackId(null);
-      setOpenAutoplay(true);
+      // The round play button is that song's own play tap: it opens the song and plays it. A tap on
+      // the card is only opening it.
+      setOpenAutoplay(via === "play");
       setOpenSongId(songId, stepRef.current === "song" ? "swap" : "push");
     };
     const doc = document as Document & { startViewTransition?: (update: () => void) => { finished: Promise<void> } };
@@ -601,11 +694,11 @@ export function JamPane({
   }
 
   /** "Falta voz em In Bloom": the song opens behind, the studio over it, on that instrument. One click. */
-  function answerCall(songId: string, instrument: JamInstrument) {
+  function answerCall(songId: string, instrument: JamInstrument, via?: JamFunnelSurface) {
     setFreshTrackId(null);
     setOpenSongId(songId);
     void loadJamDetail(channelId, songId);
-    openStudio({ mode: "over", songId, instrument, chosen: true });
+    openStudio({ mode: "over", songId, instrument, chosen: true }, via);
   }
 
   const calls = useMemo(
@@ -625,9 +718,81 @@ export function JamPane({
     return ids.size;
   }, [songs]);
 
-  function onStart(result: JamStartResult) {
+  // What the person said they play when they joined the beta list: the studio's first choice,
+  // changeable there. "Só ouvir" and no answer leave the default (`preselectInstrument`).
+  const played = useJamBetaInstruments();
+  // The person's own songs on this wall, so the start sheet's pre-filled title is not a copy of one.
+  const ownTitles = useMemo(
+    () => (viewerId ? songs.filter((song) => song.authorId === viewerId).map((song) => song.title) : []),
+    [songs, viewerId],
+  );
+
+  // Another part on a song the viewer started (a card on the wall, the start sheet's "continue" line, the
+  // done screen after a part): the studio opens over THAT song, on an instrument it does not have yet.
+  function addPartTo(song: JamSongSummary, via: JamFunnelSurface, instrumentsOnIt: readonly JamInstrument[] = song.instruments) {
+    unlockJamAudio();
+    answerCall(song.id, nextOwnInstrument(instrumentsOnIt, played), via);
+  }
+  const continueTarget = viewerId ? continuableSong(songs, viewerId) : null;
+  function continueOwnSong(songId: string) {
+    const song = songs.find((one) => one.id === songId);
+    if (!song) {
+      return;
+    }
+    trackJamFunnel("continue_prompt_clicked", { serverId: server.id, props: { surface: "start_sheet" } });
+    takeJamStart(channelId);
     setStartOpen(false);
-    openStudio({ mode: "new", draft: result.draft, instrument: result.instrument });
+    addPartTo(song, "start_sheet");
+  }
+  // "Gravar outra parte" on the done screen. The part is on the song: land on it exactly as "Ver a música"
+  // does, then open the studio over it as soon as the pane has the song and its parts (the reads that follow
+  // a post). A wish that never finds them is dropped, and the person is left on the song, where the same
+  // button is the dock.
+  const [anotherPart, setAnotherPart] = useState<{ songId: string; trackId: string } | null>(null);
+  const anotherSong = anotherPart ? (songs.find((song) => song.id === anotherPart.songId) ?? null) : null;
+  const anotherDetail = anotherPart ? state.details[anotherPart.songId] : undefined;
+  // Ready only once the song as it is AFTER the post is in the store: a song that was loaded before still
+  // holds its old parts until the reads that follow the post land, and opening the studio on that would
+  // leave the part just sent out of the band in the person's ear and could pick the instrument just recorded.
+  const anotherPosted = anotherDetail?.tracks.find((one) => one.id === anotherPart?.trackId) ?? null;
+  useEffect(() => {
+    if (!anotherPart) {
+      return;
+    }
+    const timer = setTimeout(() => setAnotherPart(null), 8000);
+    return () => clearTimeout(timer);
+  }, [anotherPart]);
+  useEffect(() => {
+    if (
+      !anotherPart ||
+      studio !== null ||
+      step === "studio" ||
+      openSongId !== anotherPart.songId ||
+      !anotherSong ||
+      !anotherDetail ||
+      !anotherPosted
+    ) {
+      return;
+    }
+    setAnotherPart(null);
+    // The instruments on the song are read from the parts themselves, which are what the check above waited for.
+    addPartTo(anotherSong, "done_screen", [...new Set([...anotherSong.instruments, ...anotherDetail.tracks.map((one) => one.instrument)])]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `addPartTo` is a fresh closure each render; this waits on the reads above
+  }, [anotherPart, studio, step, openSongId, anotherSong, anotherDetail, anotherPosted]);
+
+  function onStart(result: JamStartResult) {
+    takeJamStart(channelId);
+    setStartOpen(false);
+    // A song asking for instruments (`wanted`) keeps the author off the ones they are asking
+    // for, which is what `result.instrument` already guarantees; their own answer only
+    // replaces it when it is not one of those.
+    const asking = result.draft.joinMode === "wanted" ? result.draft.wantedInstruments : [];
+    const instrument = preselectInstrument({
+      played: played.filter((one) => !asking.includes(one as JamInstrument)),
+      addable: JAM_INSTRUMENT_ORDER,
+      fallback: result.instrument,
+    });
+    openStudio({ mode: "new", draft: result.draft, instrument });
   }
 
   const filterLabels: Record<JamWallFilter, string> = {
@@ -637,6 +802,8 @@ export function JamPane({
   };
 
   const panelOpen = openSong !== null;
+  // Somebody who already has a song on this wall is starting ANOTHER one: the button says it is a new song.
+  const startsAnother = hasOwnSong(songs, viewerId);
   const recordButton = canCreate ? (
     <Button
       onClick={beginSong}
@@ -644,8 +811,8 @@ export function JamPane({
       data-jam-new-song=""
     >
       <Mic className="h-4 w-4" aria-hidden />
-      <span className={cn("max-sm:hidden", panelOpen && "lg:hidden")}>{t("jam.wall.record")}</span>
-      <span className={cn("sm:hidden", panelOpen && "lg:inline")}>{t("jam.wall.recordShort")}</span>
+      <span className={cn("max-sm:hidden", panelOpen && "lg:hidden")}>{t(startsAnother ? "jam.wall.recordNew" : "jam.wall.record")}</span>
+      <span className={cn("sm:hidden", panelOpen && "lg:inline")}>{t(startsAnother ? "jam.wall.recordNewShort" : "jam.wall.recordShort")}</span>
     </Button>
   ) : null;
 
@@ -667,11 +834,14 @@ export function JamPane({
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-[var(--radius-control)] hover:bg-surface-2 md:hidden"
-              aria-label={t("chrome.openNav")}
+              className="relative grid h-11 w-11 shrink-0 place-items-center rounded-[var(--radius-control)] hover:bg-surface-2 md:hidden"
+              aria-label={navLabel}
               onClick={onOpenNav}
             >
-              <MenuIcon className="h-5 w-5" aria-hidden />
+              <OpenNavGlyph>
+                <MenuIcon className="h-5 w-5" aria-hidden />
+              </OpenNavGlyph>
+              <OpenNavBadge />
             </button>
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <span
@@ -694,6 +864,19 @@ export function JamPane({
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1">
+              {publicMe.enabled && (
+                <Tooltip label={t("jam.mine.door")}>
+                  <button
+                    type="button"
+                    onClick={openMyJams}
+                    aria-label={t("jam.mine.door")}
+                    data-jam-mine-door=""
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-[var(--radius-control)] text-text-secondary outline-none hover:bg-surface-2 hover:text-text focus-visible:ring-2 focus-visible:ring-focus-ring"
+                  >
+                    <ListMusic className="h-5 w-5" aria-hidden />
+                  </button>
+                </Tooltip>
+              )}
               <Tooltip label={t("jam.wall.howItWorks")}>
                 <button
                   type="button"
@@ -795,7 +978,7 @@ export function JamPane({
                 className="pointer-events-auto flex max-w-[min(32rem,100%)] animate-toast-in items-center gap-2.5 rounded-full bg-surface-3 py-1.5 pl-3.5 pr-1.5 text-sm font-semibold text-text shadow-[var(--shadow-2)]"
               >
                 <Trash2 className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden />
-                <span className="min-w-0 truncate">{t("jam.wall.songDeleted", { title: deletedTitle })}</span>
+                <span className="min-w-0 truncate">{t("jam.wall.songDeleted", { title: isolate(deletedTitle) })}</span>
                 <button
                   type="button"
                   onClick={() => setDeletedTitle(null)}
@@ -837,7 +1020,15 @@ export function JamPane({
             </div>
           )}
 
-          {empty && <JamEmptyWall canCreate={canCreate} onRecord={beginSong} />}
+          {empty && (
+            <JamEmptyWall
+              canCreate={canCreate}
+              onRecord={() => {
+                trackJamFunnel("empty_state_start_clicked", { serverId: server.id });
+                beginSong();
+              }}
+            />
+          )}
 
           {SHOW_CALLS_STRIP && !loading && !failed && !empty && canCreate && calls.length > 0 && filter !== "ready" && (
             <section aria-labelledby="jam-calls-title" className="mb-5 rounded-[var(--radius-panel)] bg-surface-1/60 px-3 pb-3 pt-2.5 ring-1 ring-inset ring-border" data-jam-calls="">
@@ -894,10 +1085,11 @@ export function JamPane({
                         onOpen={() => openFromTile(tile.song.id, "card")}
                         onPlay={() => openFromTile(tile.song.id, "play")}
                         compact={compact}
+                        onAddPart={canCreate && isOwnSinglePartSong(tile.song, viewerId) ? () => addPartTo(tile.song, "wall_card") : undefined}
                       />,
                       // The invitation sits right after the first card, where it is seen, not at the very end
                       ...(hasInvite && index === 0
-                        ? [<JamInviteTile key="invite" index={1} entrance={entrance} onRecord={beginSong} compact={compact} />]
+                        ? [<JamInviteTile key="invite" index={1} entrance={entrance} onRecord={beginSong} compact={compact} another={startsAnother} />]
                         : []),
                     ])}
                   </ul>
@@ -937,7 +1129,8 @@ export function JamPane({
             autoplay={openAutoplay}
             playNonce={playNonce}
             originName={server.name}
-            onRecord={(instrument, chosen) => openStudio({ mode: "over", songId: openSong.id, instrument, chosen })}
+            onRecord={(instrument, chosen) => openStudio({ mode: "over", songId: openSong.id, instrument, chosen }, "song_view")}
+            onRetake={(instrument) => openStudio({ mode: "over", songId: openSong.id, instrument, chosen: true }, "retake")}
             onPlayingChange={setOpenPlaying}
             onClose={() => {
               setOpenPlaying(false);
@@ -963,32 +1156,43 @@ export function JamPane({
           }
           initialInstrument={
             studio.mode === "over" && !studio.chosen && studioSong && studioDetail
-              ? (pickInstrument(studioSong, studioDetail.viewer.addableInstruments, []) ?? studio.instrument)
+              ? preselectInstrument({
+                  played,
+                  addable: studioDetail.viewer.addableInstruments,
+                  fallback:
+                    pickInstrument(studioSong, studioDetail.viewer.addableInstruments, []) ?? studio.instrument,
+                  needed: missingOf(studioSong),
+                })
               : studio.instrument
           }
+          serverId={server.id}
           onClose={() => closeStudio()}
           onLeaveToWall={() => closeStudio({ toWall: true })}
           leaveTick={leaveTick}
           onStay={stayInStudio}
-          onPosted={({ songId, trackId }) => {
-            setFreshTrackId(trackId);
-            setOpenAutoplay(true);
-            if (studio.mode === "new") {
-              // A new song: the studio's entry becomes the song's, so Back from
-              // the song is the wall and not a studio that no longer exists.
-              popping.current = stepRef.current === "studio";
-              setStudio(null);
-              setOpenSongId(songId, stepRef.current === "studio" ? "swap" : "push");
-            } else {
-              closeStudio();
-              setOpenSongId(songId);
-            }
-            void loadJamDetail(channelId, songId, { force: true });
+          onPosted={landOnPosted}
+          onRecordAnother={(posted) => {
+            landOnPosted(posted);
+            setAnotherPart({ songId: posted.songId, trackId: posted.trackId });
           }}
         />
       )}
 
-      <JamStartSheet open={startOpen} onClose={() => setStartOpen(false)} onStart={onStart} />
+      <JamStartSheet
+        open={startOpen}
+        onClose={() => {
+          takeJamStart(channelId);
+          setStartOpen(false);
+        }}
+        onStart={onStart}
+        publicOffer={publicOffer}
+        serverId={server.id}
+        viewerId={viewerId}
+        viewerName={viewerName}
+        ownTitles={ownTitles}
+        continueSong={continueTarget ? { id: continueTarget.id, title: continueTarget.title } : null}
+        onContinue={continueOwnSong}
+      />
       <JamHowToDialog open={howToOpen} onClose={() => setHowToOpen(false)} />
     </div>
   );
@@ -1030,63 +1234,12 @@ function JamCallCard({
       </span>
       <span className="flex min-w-0 flex-1 flex-col leading-tight">
         <span className={cn("truncate text-sm font-extrabold first-letter:uppercase", look.ink)}>{t(look.missingKey as MessageKey)}</span>
-        <span className="truncate text-[13px] font-semibold text-text-secondary">{t("jam.calls.in", { title: song.title })}</span>
+        <span className="truncate text-[13px] font-semibold text-text-secondary">{t("jam.calls.in", { title: isolate(song.title) })}</span>
       </span>
       <Mic
         className="h-4 w-4 shrink-0 text-text-tertiary transition-[color,transform] duration-[var(--duration-base)] group-hover:text-accent motion-safe:group-hover:scale-110"
         aria-hidden
       />
     </button>
-  );
-}
-
-/**
- * The first visit: no songs yet. The picture of what a Jam is (lanes stacking
- * up), the one button, and three steps in plain words.
- */
-function JamEmptyWall({ canCreate, onRecord }: { canCreate: boolean; onRecord: () => void }) {
-  const { t } = useTranslation();
-  const steps = [
-    { icon: Headphones, title: t("jam.howto.one.title"), body: t("jam.howto.one.body") },
-    { icon: Mic, title: t("jam.howto.two.title"), body: t("jam.howto.two.body") },
-    { icon: Send, title: t("jam.howto.three.title"), body: t("jam.howto.three.body") },
-  ];
-  return (
-    <div className="mx-auto flex min-h-[60vh] w-full max-w-3xl flex-col items-center justify-center gap-7 py-6 text-center" data-jam-empty="">
-      <JamHowToHero className="w-full max-w-lg rounded-[var(--radius-panel)] shadow-[var(--shadow-2)] ring-1 ring-inset ring-border" big />
-      <div className="flex max-w-xl flex-col gap-2">
-        <h2 className="font-display text-3xl font-extrabold tracking-[-0.01em] text-text [text-wrap:balance] sm:text-4xl">
-          {t("jam.wall.empty.title")}
-        </h2>
-        <p className="text-base leading-relaxed text-text-secondary [text-wrap:pretty]">{t("jam.wall.empty.body")}</p>
-      </div>
-      {canCreate ? (
-        <Button className="h-14 gap-2.5 rounded-full px-8 text-base font-bold shadow-[var(--shadow-2)]" onClick={onRecord} data-jam-empty-record="">
-          <Mic className="h-5 w-5" aria-hidden />
-          {t("jam.wall.empty.cta")}
-        </Button>
-      ) : null}
-      <ol className="grid w-full gap-3 text-left sm:grid-cols-3">
-        {steps.map((step, index) => {
-          const Icon = step.icon;
-          return (
-            <li
-              key={step.title}
-              style={{ "--jam-i": index + 3 } as CSSProperties}
-              className="jam-tile-in flex flex-col gap-2 rounded-[var(--radius-panel)] bg-surface-1 p-4 ring-1 ring-inset ring-border"
-            >
-              <span className="flex items-center gap-2">
-                <span className="grid h-8 w-8 place-items-center rounded-full bg-accent-soft text-on-accent-soft">
-                  <Icon className="h-4 w-4" aria-hidden />
-                </span>
-                <span className="font-display text-sm font-extrabold tabular-nums text-text-tertiary">{index + 1}</span>
-              </span>
-              <h3 className="text-sm font-bold text-text">{step.title}</h3>
-              <p className="text-sm leading-snug text-text-secondary [text-wrap:pretty]">{step.body}</p>
-            </li>
-          );
-        })}
-      </ol>
-    </div>
   );
 }

@@ -11,6 +11,7 @@ struct JamSongView: View {
     @Environment(CallModel.self) private var call
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var model: JamSongModel
@@ -18,6 +19,9 @@ struct JamSongView: View {
     @State private var confirmingDeleteSong = false
     @State private var trackToDelete: JamTrack?
     @State private var scrubbing = false
+    @State private var editing = false
+    @State private var personAction: JamPersonAction?
+    @State private var leavingAfterBlock = false
     let zoomSpace: Namespace.ID
     let wall: JamWallModel?
 
@@ -28,6 +32,7 @@ struct JamSongView: View {
     }
 
     private var callActive: Bool { voice.holdsSeat || call.phase.isInRoom }
+    private var starterIsBlocked: Bool { model.song.authorId.map(session.blocked.contains) ?? false }
     private var songLink: URL? {
         JamLinks.song(serverId: model.server.id, channelId: model.channel.id, songId: model.song.id)
     }
@@ -38,7 +43,7 @@ struct JamSongView: View {
             content
             if model.isSongGone { goneOverlay }
         }
-        .navigationTitle(model.song.title)
+        .navigationTitle(JamBidi.clean(model.song.title))
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Palette.ink, for: .navigationBar)
         .toolbar { toolbar }
@@ -51,6 +56,18 @@ struct JamSongView: View {
                 Task { await model.resumeAfterRecording() }
             }
         }
+        .sheet(isPresented: $editing) {
+            JamEditSongSheet(song: model)
+        }
+        .sheet(
+            item: Binding(
+                get: { model.adjustingTrack },
+                set: { if $0 == nil { model.endAdjust() } }
+            )
+        ) { track in
+            JamAdjustSheet(song: model, track: track)
+        }
+        .modifier(JamPersonSheets(action: $personAction, server: model.server))
         .confirmationDialog("Delete this song?", isPresented: $confirmingDeleteSong, titleVisibility: .visible) {
             Button("Delete song", role: .destructive) {
                 Task { if await model.deleteSong() { dismiss() } }
@@ -72,8 +89,40 @@ struct JamSongView: View {
             model.callActive = callActive
             await model.start(session: session)
         }
+        // Asked again every time a song opens, even when something is held: a push
+        // that brought the person here may have beaten the first read.
+        .task {
+            await session.jamPublic.refresh()
+            // Spent only if this song is still on screen: a push that was dropped
+            // (the task is cancelled with the view) must not spend a card.
+            guard !Task.isCancelled else { return }
+            session.jamPublic.ackNotices(forSong: model.song.id)
+        }
         .onChange(of: callActive) { _, now in model.callActive = now }
-        .onDisappear { model.stop() }
+        .onChange(of: session.blocked.ids) { model.dropBlockedAuditions() }
+        // The starter was blocked with their song open: it stops, and once the
+        // profile is closed (an unblock there undoes it) it goes back to the wall.
+        // Only a CHANGE does this: a link to a song by somebody already blocked opens.
+        .onChange(of: starterIsBlocked) { _, blocked in
+            leavingAfterBlock = blocked
+            if blocked { model.pause() }
+        }
+        .task(id: leavingAfterBlock && personAction == nil) {
+            guard leavingAfterBlock, personAction == nil else { return }
+            await NavigationSettle.untilIdle()
+            guard !Task.isCancelled else { return }
+            dismiss()
+        }
+        // The flag is flipped per server with no deploy: back in the foreground, an
+        // open song asks again whether it may still be edited.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await model.refreshConfig() } }
+        }
+        .onAppear { session.jamPublic.songOpened(model.song.id) }
+        .onDisappear {
+            model.stop()
+            session.jamPublic.songClosed(model.song.id)
+        }
         .sensoryFeedback(.impact(weight: .medium), trigger: model.isPlaying)
     }
 
@@ -95,12 +144,24 @@ struct JamSongView: View {
         case .ready:
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    // The parts people outside sent come FIRST, above the stage.
+                    // Not drawn, like the other takes, until the block list is known.
+                    if session.blocked.hasLoaded {
+                        JamRequestsView(model: model, onPerson: { personAction = $0 })
+                    }
                     JamStageView(model: model)
                     header
                     if let progress = model.loading { loadingRow(progress) }
                     if model.downloadFailed { retryRow }
-                    JamStackView(model: model, scrubbing: $scrubbing, onDelete: { trackToDelete = $0 })
-                    JamOtherTakesView(model: model, onDelete: { trackToDelete = $0 })
+                    JamStackView(
+                        model: model, scrubbing: $scrubbing, onDelete: { trackToDelete = $0 },
+                        onPerson: { personAction = $0 }
+                    )
+                    if session.blocked.hasLoaded {
+                        JamOtherTakesView(
+                            model: model, onDelete: { trackToDelete = $0 }, onPerson: { personAction = $0 }
+                        )
+                    }
                     Color.clear.frame(height: 8)
                 }
                 .padding(.bottom, 12)
@@ -124,24 +185,48 @@ struct JamSongView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text(verbatim: model.song.title)
+                Text(verbatim: JamBidi.clean(model.song.title))
                     .font(JamFont.title(26))
                     .foregroundStyle(Palette.paper)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(verbatim: headerLine)
                     .font(JamFont.text(14))
                     .foregroundStyle(Palette.paperMuted)
-                JamInstrumentChips(song: model.song, tracks: model.tracks)
+                    .accessibilityLabel(Text(verbatim: JamBidi.clean(headerLine)))
+                JamInstrumentChips(song: model.song, tracks: model.settledTracks)
+            }
+            Spacer(minLength: 0)
+            if model.canEditSong {
+                Button {
+                    Haptics.selection()
+                    editing = true
+                } label: {
+                    Image(systemName: "pencil")
+                        .font(JamFont.text(16, .semibold))
+                        .foregroundStyle(Palette.paper)
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(Palette.surfaceRaised))
+                        .overlay(Circle().strokeBorder(Palette.border, lineWidth: 1))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(JamTilePressStyle(reduceMotion: reduceMotion))
+                .accessibilityLabel(Text("Edit song"))
+                .accessibilityIdentifier("jam.song.edit")
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
             }
         }
+        .animation(.jam(reduceMotion: reduceMotion), value: model.canEditSong)
         .padding(.horizontal, Metrics.hPadding)
         .accessibilityElement(children: .contain)
     }
 
     private var headerLine: String {
+        // artist and author share a line with the app's own dot: isolate each
         var parts: [String] = []
-        if let artist = model.song.artist, !artist.isEmpty { parts.append(artist) }
-        parts.append(model.song.authorName ?? String(localized: "Deleted account"))
+        let artist = JamBidi.isolateOpt(model.song.artist)
+        if !artist.isEmpty { parts.append(artist) }
+        let author = JamBidi.isolateOpt(model.song.authorName)
+        parts.append(author.isEmpty ? String(localized: "Deleted account") : author)
         return parts.joined(separator: " \u{00B7} ")
     }
 
@@ -180,9 +265,42 @@ struct JamSongView: View {
                     } label: {
                         Label("Copy link", systemImage: "link")
                     }
-                    ShareLink(item: songLink) {
-                        Label("Share link", systemImage: "square.and.arrow.up")
+                    if let publicLink = model.publicShareLink {
+                        // A song a stranger can open: the message asks for what is
+                        // still missing, and the link is its public page.
+                        // ONE string, the message and then the link, the way the web
+                        // composes it for WhatsApp: every app inserts it as it is, where a
+                        // separate message beside a URL is dropped by some of them.
+                        ShareLink(
+                            item: JamShare.shareItem(text: model.shareText, link: publicLink),
+                            subject: Text(verbatim: JamBidi.clean(model.song.title)),
+                            preview: SharePreview(JamBidi.clean(model.song.title))
+                        ) {
+                            Label("Share the song", systemImage: "person.2.wave.2")
+                        }
+                        .accessibilityIdentifier("jam.song.sharePublic")
+                        Button {
+                            UIPasteboard.general.string = publicLink.absoluteString
+                            Haptics.selection()
+                        } label: {
+                            Label("Copy public link", systemImage: "globe")
+                        }
+                        .accessibilityIdentifier("jam.song.copyPublic")
+                    } else {
+                        ShareLink(item: songLink) {
+                            Label("Share link", systemImage: "square.and.arrow.up")
+                        }
                     }
+                }
+                if model.canEditSong {
+                    Divider()
+                    Button { editing = true } label: {
+                        Label("Edit song", systemImage: "pencil")
+                    }
+                }
+                if let subject = model.reportSubject {
+                    Divider()
+                    JamPersonMenuItems(subject: subject) { personAction = $0 }
                 }
                 if model.canDeleteSong {
                     Divider()
@@ -229,7 +347,9 @@ struct JamSongView: View {
 
     /// "Gravar minha parte": the way into the studio. When this viewer cannot
     /// record here the same slot says why, in the web's words, instead of a
-    /// button that does nothing.
+    /// button that does nothing. The label is chosen by the WIDTH there is
+    /// (`ViewThatFits`): the whole sentence, then one word, then the icon, so it
+    /// is never cut mid-word at any phone width, type size or language.
     @ViewBuilder
     private var recordButton: some View {
         if model.phase == .ready {
@@ -238,39 +358,44 @@ struct JamSongView: View {
                     Haptics.selection()
                     model.say(Self.reasonText(reason))
                 } label: {
-                    Label("Add my part", systemImage: "mic.slash")
-                        .labelStyle(JamCompactLabelStyle(iconOnly: typeSize.isAccessibilitySize))
-                        .lineLimit(1)
-                        .font(JamFont.text(13, .semibold))
-                        .foregroundStyle(Palette.paperMuted)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
-                        .overlay(Capsule().strokeBorder(Palette.border, lineWidth: 1))
-                        .contentShape(Capsule())
+                    ViewThatFits(in: .horizontal) {
+                        Label("Add my part", systemImage: "mic.slash").fixedSize()
+                        Label("Add my part", systemImage: "mic.slash").labelStyle(.iconOnly).fixedSize()
+                    }
+                    .lineLimit(1)
+                    .font(JamFont.text(13, .semibold))
+                    .foregroundStyle(Palette.paperMuted)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .overlay(Capsule().strokeBorder(Palette.border, lineWidth: 1))
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Add my part"))
                 .accessibilityHint(Text(Self.reasonKey(reason)))
                 .accessibilityIdentifier("jam.song.record")
             } else {
+                let first = model.tracks.isEmpty
                 Button {
                     Haptics.selection()
                     model.suspendForRecording()
                     studio = JamStudioRoute(draft: nil)
                 } label: {
-                    Label(model.tracks.isEmpty ? "Record the first part" : "Add my part", systemImage: "mic.fill")
-                        .labelStyle(JamCompactLabelStyle(iconOnly: typeSize.isAccessibilitySize))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .font(JamFont.text(14, .bold))
-                        .foregroundStyle(Palette.paper)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 48)
-                        .background(Capsule().fill(Palette.danger.opacity(0.9)))
-                        .contentShape(Capsule())
+                    ViewThatFits(in: .horizontal) {
+                        Label(first ? "Record the first part" : "Add my part", systemImage: "mic.fill").fixedSize()
+                        Label("Record", systemImage: "mic.fill").fixedSize()
+                        Image(systemName: "mic.fill").fixedSize()
+                    }
+                    .lineLimit(1)
+                    .font(JamFont.text(14, .bold))
+                    .foregroundStyle(Palette.paper)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 48)
+                    .background(Capsule().fill(Palette.danger.opacity(0.9)))
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(JamTilePressStyle(reduceMotion: reduceMotion))
-                .accessibilityLabel(Text(model.tracks.isEmpty ? "Record the first part" : "Add my part"))
+                .accessibilityLabel(Text(first ? "Record the first part" : "Add my part"))
                 .accessibilityIdentifier("jam.song.record")
             }
         }
@@ -372,6 +497,7 @@ struct JamInstrumentChips: View {
                     Circle().fill(instrument.color).frame(width: 8, height: 8)
                     Text(verbatim: JamTrackNaming.chip(instrument: instrument, tracks: tracks))
                         .lineLimit(1)
+                        .accessibilityLabel(Text(verbatim: JamBidi.clean(JamTrackNaming.chip(instrument: instrument, tracks: tracks))))
                 }
                 .font(JamFont.text(12, .bold))
                 .foregroundStyle(Palette.paper)
@@ -440,7 +566,7 @@ struct FlowLayout: Layout {
 }
 
 
-/// At accessibility text sizes the transport has no room for the words: the
+/// From xxLarge up (in pt-BR "Gravar minha parte" is cut mid-word at xxLarge) the transport has no room for the words: the
 /// icon alone stays (the button keeps its spoken label).
 struct JamCompactLabelStyle: LabelStyle {
     let iconOnly: Bool

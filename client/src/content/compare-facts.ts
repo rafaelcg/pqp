@@ -152,9 +152,9 @@ export const FACTS: readonly Fact[] = [
     status: "yes",
     value: {
       "pt-BR":
-        "No navegador e no app de desktop, até 1080p; a taxa de quadros se adapta à conexão. Duas telas ao mesmo tempo em sala pequena, quatro em sala grande.",
-      en: "In the browser and the desktop app, up to 1080p; the frame rate adapts to the connection. Two screens at once in a small room, four in a large one.",
-      es: "En el navegador y en la app de escritorio, hasta 1080p; la tasa de cuadros se adapta a la conexión. Dos pantallas a la vez en una sala chica, cuatro en una grande.",
+        "No navegador e no app de desktop, até 1080p; a taxa de quadros se adapta à conexão. Duas telas ao mesmo tempo numa call direta, mais no servidor de voz.",
+      en: "In the browser and the desktop app, up to 1080p; the frame rate adapts to the connection. Two screens at once in a direct call, more on the voice server.",
+      es: "En el navegador y en la app de escritorio, hasta 1080p; la tasa de cuadros se adapta a la conexión. Dos pantallas a la vez en una llamada directa, más en el servidor de voz.",
     },
     sources: ["https://pqp.gg/blog/qualidade-de-video", "https://pqp.gg/tela"],
     checked: C,
@@ -165,9 +165,9 @@ export const FACTS: readonly Fact[] = [
     status: "partial",
     value: {
       "pt-BR":
-        "Leva o som da aba no Chrome e no Edge, e da tela inteira no Windows. Tela inteira no Mac, Firefox e Safari não levam som.",
-      en: "Carries tab sound in Chrome and Edge, and whole-screen sound on Windows. A whole screen on a Mac, Firefox and Safari do not carry sound.",
-      es: "Lleva el sonido de la pestaña en Chrome y Edge, y el de la pantalla completa en Windows. Pantalla completa en Mac, Firefox y Safari no llevan sonido.",
+        "Leva o som da aba no Chrome e no Edge, e da tela inteira no Windows. No navegador do Mac a tela inteira não leva som, nem no Firefox ou Safari. O app de desktop leva o som do computador no Windows 11, macOS 14.2+ e Linux.",
+      en: "Carries tab sound in Chrome and Edge, and whole-screen sound on Windows. In the browser, a whole screen on a Mac has no sound, nor do Firefox and Safari. The desktop app sends the computer's sound on Windows 11, macOS 14.2+ and Linux.",
+      es: "Lleva el sonido de la pestaña en Chrome y Edge, y el de la pantalla completa en Windows. En el navegador de Mac la pantalla completa va sin sonido, igual que en Firefox y Safari. La app de escritorio lleva el sonido de la computadora en Windows 11, macOS 14.2+ y Linux.",
     },
     sources: ["https://pqp.gg/blog/som-na-tela"],
     checked: C,

@@ -18,7 +18,8 @@ import {
   Users,
   Video,
 } from "lucide-react";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 // Second-screen surfaces: each is its own chunk, fetched when first drawn.
 import {
   BotWizard,
@@ -49,9 +50,12 @@ import {
   WatchPartyHistoryDialog,
   WatchPartyPanel,
   WatchPartyWaitlistDialog,
+  JamBetaDialog,
   WhatsNewView,
 } from "@/components/deferred-panels";
 import { Menu as ActionMenu } from "@/components/ui/menu";
+import { ChannelBellButton, ChannelMoreButton, ChannelPinsButton } from "@/components/chat/channel-header-tools";
+import { TypingLine } from "@/components/chat/typing-line";
 import { WatchPartyBarSlot } from "@/components/watch-party/watch-party-bar";
 import type { ContextMenuItemDef } from "@/components/ui/context-menu";
 import { createPortal } from "react-dom";
@@ -59,6 +63,7 @@ import { useAppShellDocument } from "@/lib/app-shell-document";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   WATCH_PARTY_MAX_GUESTS,
+  JAM_BETA_REFS,
   connectionProviderFromPath,
   joinIntentFromSearch,
   normalizeHandle,
@@ -127,7 +132,7 @@ import {
 import type { ReportTarget } from "@/components/chat/report-dialog";
 import {
   AppBootstrapError,
-  AppLoadingShell,
+  BootShellHold,
 } from "@/components/layout/app-loading-shell";
 import { ChannelIcon } from "@/components/layout/channel-icon";
 import { dispatchForumFrame, dispatchForumReconnected } from "@/lib/forum-frames";
@@ -135,13 +140,23 @@ import { dispatchJamFrame, dispatchJamReconnected } from "@/lib/jam-frames";
 import {
   dispatchJamPublicNotice,
   isJamPublicNotice,
+  canRecordOnFeatured,
   jamPublicReconnected,
+  loadJamPublicMe,
+  openPublicJamsDoor,
+  useJamPublicMe,
+  useJamPublicTop,
 } from "@/lib/jam-public-store";
 import { JamPane } from "@/components/jam/jam-pane";
 import { createJamOnce } from "@/lib/jam-create";
 import { setJamViewer } from "@/lib/jam-store";
 import { useJamHintContext } from "@/lib/jam-hint-context";
-import { useJamConfig } from "@/hooks/use-jam-config";
+import {
+  jamBetaOnInKnownServers,
+  refreshJamConfig,
+  refreshJamConfigWithin,
+  useJamConfig,
+} from "@/hooks/use-jam-config";
 import { useJamSidebar } from "@/hooks/use-jam-sidebar";
 import { emitBauPlusUpdate, onBauPayRequest } from "@/lib/bau-plus/updates";
 import { ChannelList } from "@/components/layout/channel-list";
@@ -165,7 +180,15 @@ import {
   type ProfileWatchPartyContext,
 } from "@/components/user/user-profile-popover";
 import type { ProfileModerationContext } from "@/components/user/profile-relations";
+import { HeaderSearch } from "@/components/search/header-search";
 import { ServerRail } from "@/components/layout/server-rail";
+import {
+  OpenNavBadge,
+  openNavLabel,
+  PhoneMenuProvider,
+  usePhoneMenu,
+  type PhoneMenuNav,
+} from "@/components/layout/phone-menu";
 import { AgeGateDialog } from "@/components/user/age-gate-dialog";
 import { CargosHint } from "@/components/layout/cargos-hint";
 import {
@@ -267,9 +290,11 @@ import { ConnectionCallbackOverlay } from "@/components/connections/connection-c
 import { VoiceAudioSinks } from "@/components/voice/voice-audio-sinks";
 import type { AudienceModeHostControls } from "@/components/voice/audience-mode";
 import { useVoiceConfig } from "@/hooks/use-voice-config";
+import { useNarrowText } from "@/hooks/use-narrow-text";
 import { useForumConfig } from "@/hooks/use-forum-config";
 import { useAppsSessionsSync } from "@/hooks/use-apps-sessions-sync";
-import { AppLauncher } from "@/components/apps/app-launcher";
+import { AppLauncher, type AppLauncherMenuTrigger } from "@/components/apps/app-launcher";
+import { CallAppsProvider } from "@/components/apps/call-apps";
 import { AppsHint } from "@/components/layout/apps-hint";
 import { isAppsHintSeen } from "@/lib/apps/apps-hint";
 import { ForumAnnouncementHint } from "@/components/layout/forum-announcement-hint";
@@ -314,6 +339,7 @@ import {
 } from "@/lib/watch-party-history-access";
 import { useWatchPartyHistoryAvailability } from "@/lib/use-watch-party-history-availability";
 import { useWatchParties } from "@/hooks/use-watch-parties";
+import { FRAME_REDESIGN, PANE_MAIN_REDESIGN, PANE_ROW_REDESIGN } from "@/components/ui/pane";
 import {
   claimWatchPartyHost as apiClaimWatchPartyHost,
   createServerWatchParty as apiCreateServerWatchParty,
@@ -380,6 +406,10 @@ import { useVoiceStateSync } from "@/components/voice/voice-state-sync";
 import { VoiceStatusBar } from "@/components/voice/voice-status-bar";
 import { MusicMiniPlayer } from "@/components/voice/music-mini-player";
 import { MusicComposer } from "@/components/voice/music-composer";
+import {
+  composerDrawsMusic,
+  useStageMusicPanel,
+} from "@/components/voice/music-stage-panel-store";
 import { setMusicOpen, useMusicDock } from "@/lib/music-store";
 import {
   isCameraAtCap,
@@ -391,8 +421,35 @@ import { CallRatingPrompt } from "@/components/voice/call-rating-prompt";
 import { useCallRating } from "@/hooks/use-call-rating";
 import { usePermissions } from "@/hooks/use-permissions";
 import { ShareHandleButton } from "@/components/handle/share-handle-button";
+import { BANNER_FILL_REDESIGN, Banner, BannerAction, BannerText } from "@/components/ui/banner";
+import {
+  CalendarPlus as HeaderCalendarIcon,
+  CaretLeft as HeaderBackIcon,
+  ClockCounterClockwise as HeaderHistoryIcon,
+  DotsThree as HeaderMoreIcon,
+  GearSix as HeaderSettingsIcon,
+  List as HeaderMenuIcon,
+  Lock as HeaderLockIcon,
+  Phone as HeaderPhoneIcon,
+  PushPin as HeaderPinIcon,
+  Users as HeaderMembersIcon,
+  VideoCamera as HeaderVideoIcon,
+  CheckCircle as BannerCheckIcon,
+  Code as BannerCodeIcon,
+  HourglassMedium as BannerIdleIcon,
+  WarningCircle as BannerErrorIcon,
+} from "@phosphor-icons/react";
 import { BetaTag } from "@/components/ui/beta-tag";
+import { Icon } from "@/components/ui/icon";
+import {
+  PANE_HEADER_ACTION_ON_REDESIGN,
+  PANE_HEADER_ACTION_REDESIGN,
+  PANE_HEADER_DETAIL_REDESIGN,
+  PANE_HEADER_REDESIGN,
+  PANE_HEADER_TITLE_REDESIGN,
+} from "@/components/ui/pane-header";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { deleteDialogCopy } from "@/lib/channel-delete-copy";
 import { PromptDialog } from "@/components/ui/prompt-dialog";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { Seo } from "@/components/marketing/seo";
@@ -482,19 +539,71 @@ import {
   jamIntentFromSearch,
   takeJamIntent,
 } from "@/lib/jam-intent";
-import { parsePublicJamPath } from "@/lib/jam-public-links";
-import { openPublicJam } from "@/lib/jam-public-nav";
+import { noteJamHandover, useJamArrival } from "@/lib/jam-handover";
+import { jamBornHere, jamModeState, rememberJamBorn } from "@/lib/jam-mode";
+import { ensureJamSiteToken, signOutOfJam } from "@/lib/jam-site-session";
+import { jamSiteSignedOutUrl, parsePublicJamPath } from "@/lib/jam-public-links";
+import { forgetSignedIn, rememberSignedIn } from "@/lib/jam-signed-in";
+import {
+  listenToPublicJam,
+  openPublicJam,
+  recordOnPublicJam,
+  startPublicJam,
+} from "@/lib/jam-public-nav";
+import { JamAnnouncementHint } from "@/components/layout/jam-announcement-hint";
+import { JamTeaserHint } from "@/components/layout/jam-teaser-hint";
+import {
+  jamTeaserSeenPatch,
+  jamTeaserWanted,
+  setJamBetaOwner,
+  shouldLoadJamBeta,
+  useJamBeta,
+} from "@/lib/jam-beta";
+import {
+  isJamAnnouncementSeen,
+  jamAnnouncementWanted,
+  rememberJamAnnouncement,
+} from "@/lib/jam-announcement";
+import { JamBetaNoticeHint } from "@/components/layout/jam-beta-notice-hint";
+import {
+  JamBetaApprovedToasts,
+  type JamBetaApprovedCard,
+} from "@/components/jam/jam-beta-approved-toasts";
+import {
+  ackJamBetaApproval,
+  fetchJamBetaApprovals,
+  hasJamBetaApprovalCard,
+  jamBetaApprovedFrame,
+  jamBetaApprovalGo,
+  withJamBetaApprovalCard,
+} from "@/lib/jam-beta-approval";
+import { requestJamStart } from "@/lib/jam-start-intent";
+import { setJamFunnelEnabled } from "@/lib/jam-funnel";
+import {
+  isJamBetaNoticeSeen,
+  jamBetaNoticeAction,
+  openJamBetaChannel,
+  rememberJamBetaNotice,
+} from "@/lib/jam-beta-notice";
+import { JamArrivalCard } from "@/components/onboarding/jam-arrival-card";
+import { JamHoldingScreen } from "@/components/onboarding/jam-holding-screen";
+import { JamModeApp } from "@/components/jam/jam-mode-app";
 import { JamPublicHost } from "@/components/jam/jam-public-host";
 import {
   addIntentFromSearch,
   CREATE_INTENT_PARAMS,
   createIntentFromSearch,
   INTENT_PARAM,
+  jamBetaIntentFromSearch,
+  jamBetaRefFor,
   peekCreateIntent,
   stashCreateIntent,
   stashInviteRef,
+  stashJamBetaIntent,
   stashWaitlistIntent,
   takeAddIntent,
+  takeJamBetaIntent,
+  takeJamBetaIntentWithRef,
   takeCreateIntent,
   takeHandleClaim,
   takeInviteRef,
@@ -534,7 +643,12 @@ import {
   type WatchPartyApprovedCard,
 } from "@/components/watch-party/waitlist/watch-party-approved-toasts";
 import { sendFriendRequest } from "@/components/friends/friends-api";
-import { onboardingPath, shouldRunOnboarding } from "@/lib/onboarding";
+import {
+  inviteJoinErrorKey,
+  onboardingPath,
+  screensFor,
+  shouldRunOnboarding,
+} from "@/lib/onboarding";
 import {
   copyInvitePaste,
   inviteCodeFor,
@@ -543,7 +657,8 @@ import {
 import { bringCrewStrip } from "@/lib/bring-crew";
 import { useBringCrew } from "@/lib/use-bring-crew";
 import { track, trackFirstAction } from "@/lib/track";
-import { firstRunDismissedPatch } from "@/lib/first-run";
+import { FirstRunCard } from "@/components/onboarding/first-run-card";
+import { firstRunDismissedPatch, shouldShowFirstRun } from "@/lib/first-run";
 import {
   favoritesCollapseKey,
   favoritesForServer,
@@ -597,11 +712,13 @@ import {
 import {
   arrivedForPerson,
   landingPhoneTab,
+  phoneTabAfterNarrowing,
   readStoredPhoneTab,
   storePhoneTab,
   usePhoneWidth,
   type PhoneTab,
 } from "@/lib/phone-tabs";
+import { menuWaiting } from "@/lib/phone-menu";
 import { PhoneTabBar } from "@/components/conversations/phone-tab-bar";
 import {
   PhoneServersScreen,
@@ -648,6 +765,7 @@ import {
   conversationUnreadTotals,
   sortConversations,
   touchConversation,
+  unknownRingingConversationIds,
   unreadFromConversations,
   upsertConversation,
 } from "@/lib/conversations";
@@ -675,6 +793,7 @@ import {
   createChannelListTickets,
   vanishedChannelDecision,
 } from "@/lib/channel-list-refresh";
+import { useShowVideoEachCall } from "@/hooks/use-show-video-each-call";
 import { useCollapsedCategories } from "@/lib/collapsed-categories";
 import {
   onConnectionCheckRequest,
@@ -752,6 +871,7 @@ import { applyMemberStatuses, mergeMemberStatuses } from "@/lib/member-roster";
 import {
   useChannelNotifications,
   useNotifyOfferReady,
+  useNotificationState,
 } from "@/hooks/use-notifications";
 import { useCustomStatus } from "@/hooks/use-custom-status";
 import { useUserStatus } from "@/hooks/use-status";
@@ -781,6 +901,8 @@ import { adoptThemePreference, themeToAdopt } from "@/lib/theme";
 import { isMeshForced } from "@/lib/voice-backend";
 import type { VideoQuality } from "@/lib/video-quality";
 import { cn } from "@/lib/utils";
+import { markRedesignAppDrawn, useRedesign, useRedesignUnsettled } from "@/lib/redesign";
+import { useThreadTakesOver } from "@/lib/thread-layout";
 import { shouldJoinMuted } from "@/lib/join-muted";
 import { setInCall, setWatchingParty } from "@/lib/in-call-state";
 import { useUpdateOffered } from "@/lib/update-prompt-state";
@@ -856,14 +978,43 @@ import { openStoryComposer } from "@/lib/stories/ui-store";
 import { useStoriesEnabledFor } from "@/lib/stories/use-story-strip";
 import { EmulatorRoom } from "@/components/emulator/emulator-room";
 import { useEmulatorEnabledFor } from "@/lib/emulator/use-emulator-enabled";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export type TokenResolver = (options?: {
   forceRefresh?: boolean;
 }) => Promise<string | null>;
 
 /** Equal-width icon tiles in the chat header (pins, channel settings, call, roster). */
-const HEADER_ACTION_TILE =
-  "flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-paper-muted hover:bg-ink-3 hover:text-paper";
+/** Apple keyboards label the same chord differently. */
+const IS_APPLE_KEYBOARD =
+  typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.userAgent);
+
+const HEADER_ACTION_TILE = cn(
+  "flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-paper-muted hover:bg-ink-3 hover:text-paper",
+  PANE_HEADER_ACTION_REDESIGN,
+);
+
+/** A header tile's glyph: the Lucide one with the toggle off, Phosphor under the redesign. */
+function HeaderGlyph({ off, on, kind = "object" }: { off: ReactNode; on: PhosphorIcon; kind?: "object" | "symbol" }) {
+  return (
+    <>
+      <span className="contents redesign:hidden">{off}</span>
+      <Icon icon={on} kind={kind} size="sm" className="hidden h-[1.125rem] w-[1.125rem] redesign:block" />
+    </>
+  );
+}
+
+/** A green "join the call" pill in a header. */
+/**
+ * On a phone the join pill is its glyph alone (the button keeps its
+ * `aria-label`): the pill's words took the width the channel name needed, and
+ * the hamburger was crushed to 18px beside it.
+ */
+const HEADER_JOIN_PHONE_REDESIGN =
+  "redesign:max-sm:w-8 redesign:max-sm:justify-center redesign:max-sm:gap-0 redesign:max-sm:px-0";
+
+const HEADER_JOIN_REDESIGN =
+  "redesign:mr-1.5 redesign:h-8 redesign:rounded-full redesign:px-3.5 redesign:py-0 redesign:text-[13px] redesign:focus-visible:outline-none redesign:focus-visible:ring-2 redesign:focus-visible:ring-accent redesign:focus-visible:ring-offset-2 redesign:focus-visible:ring-offset-pane-main";
 
 /**
  * A reconnect's message refetch (`transport.onReady`, `reconnected` branch)
@@ -979,10 +1130,11 @@ function useSignedOutInvitePreview(
 }
 
 function ClerkAppGate() {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const { isLoaded, isSignedIn } = useAuth();
   const { signIn, setActive } = useSignIn();
   const location = useLocation();
+  const jamArrivalAtGate = useJamArrival();
   stashConnectionCallbackFromWindow(location.pathname, location.search);
   /**
    * Come back to the URL they were trying to open, not to `/app`.
@@ -1185,8 +1337,27 @@ function ClerkAppGate() {
     setMfaCode("");
   }, [desktop]);
 
+  // Clerk answered and there is nobody: whatever the public jam site was told
+  // about this browser (`lib/jam-signed-in.ts`) is stale now.
+  const clerkSaysSignedOut = isLoaded && !isSignedIn;
+  useEffect(() => {
+    if (clerkSaysSignedOut) {
+      forgetSignedIn();
+      // Already signed out when "Sair" arrived from the Jam site: nothing to end, the site is where they go.
+      if (new URLSearchParams(location.search).get("jamout") === "1") {
+        window.location.replace(jamSiteSignedOutUrl(window.location, locale));
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clerkSaysSignedOut]);
+
   if (!isLoaded) {
-    return <AppLoadingShell label={t("app.loading.signingIn")} />;
+    // Somebody who came from the Jam site is waiting for a song, not for chat.
+    return jamArrivalAtGate ? (
+      <JamHoldingScreen handover={jamArrivalAtGate} />
+    ) : (
+      <BootShellHold label={t("app.loading.signingIn")} />
+    );
   }
 
   if (!isSignedIn) {
@@ -1502,6 +1673,8 @@ function MainAppContent({
   clerkAccount = null,
 }: MainAppContentProps) {
   const { t, locale } = useTranslation();
+  const redesign = useRedesign();
+  useNarrowText();
   const [user, setUser] = useState<User | null>(null);
   // The voice note player remembers its speed per account.
   useEffect(() => {
@@ -1628,6 +1801,7 @@ function MainAppContent({
         Clerk?: { signOut?: (options?: { redirectUrl?: string }) => Promise<void> };
       }
     ).Clerk;
+    forgetSignedIn();
     if (!isDevAuthBypassEnabled() && clerk?.signOut) {
       const home = desktopSignedOutPath();
       void clerk.signOut({ redirectUrl: home }).catch(() => {
@@ -1720,6 +1894,10 @@ function MainAppContent({
    * pathname there answered "no" every time and the dead step showed anyway.
    */
   const [arrivedOnInviteLink, setArrivedOnInviteLink] = useState(false);
+  // Somebody who came from the public jam site (`lib/jam-handover.ts`): the
+  // first run counts its own screens, closing their song leaves for the site,
+  // and the Jam card does not repeat what they just came from.
+  const jamArrival = useJamArrival();
   /**
    * The server this session just walked into from an invite link, if the banner
    * for it has not been shown on this device before.
@@ -1827,6 +2005,13 @@ function MainAppContent({
   // per-server stamp after one is written.
   const [forumNewsShowing, setForumNewsShowing] = useState(false);
   const [, setForumNewsStamps] = useState(0);
+  // "A Jam abriu" (`lib/jam-announcement.ts`), the same two.
+  const [jamNewsShowing, setJamNewsShowing] = useState(false);
+  const [, setJamNewsStamps] = useState(0);
+  // "A Jam tá no {servidor}" (`lib/jam-beta-notice.ts`): on screen or not, and
+  // a tick for the per-server stamp.
+  const [jamBetaShowing, setJamBetaShowing] = useState(false);
+  const [, setJamBetaStamps] = useState(0);
   // The seasonal look invite (Halloween, Christmas): which look it is for, or
   // null out of season, once seen this season, or once dismissed this load.
   const [seasonalLookOffer, setSeasonalLookOffer] = useState(seasonalLookToOffer);
@@ -1838,11 +2023,11 @@ function MainAppContent({
     () => !isAutomatedBrowser() && !isNotifyOfferSeen(),
   );
   const notifyOfferReady = useNotifyOfferReady();
+  const [wantsJamWallHint] = useState(() => featureHintEligible("jamWall"));
   const [wantsChannelPinHint] = useState(() =>
     featureHintEligible("channelPin"),
   );
   const [wantsForumHint] = useState(() => featureHintEligible("forum"));
-  const [wantsJamWallHint] = useState(() => featureHintEligible("jamWall"));
   const [wantsShortcutsHint, setWantsShortcutsHint] = useState(() =>
     featureHintEligible("shortcuts") && supportsKeyBinding(),
   );
@@ -1997,10 +2182,14 @@ function MainAppContent({
       // The seated surface and the audience surface share that one answer
       // (see `isWatchPartySplit`): a person who flips it while watching
       // should not have it flip back the moment they take a seat.
+      // A server voice call under the redesign keeps its own answer too: its
+      // default is the chat beside the cards, a DM call's is stacked.
       const next: CallSplitPreference =
         kind === "watch" || kind === "watch-audience"
           ? { ...previous, watchOrientation: flipped }
-          : { ...previous, orientation: flipped };
+          : kind === "room"
+            ? { ...previous, roomOrientation: flipped }
+            : { ...previous, orientation: flipped, orientationChosen: true };
       saveCallSplit(next);
       return next;
     });
@@ -2103,6 +2292,8 @@ function MainAppContent({
     [],
   );
   const jamCreating = useRef(false);
+  // "Criar Jam" asks first: it adds a permanent channel to a shared server.
+  const [jamCreateAsk, setJamCreateAsk] = useState<{ parentId: string | null } | null>(null);
   const jamCreateUnsure = useRef<{ serverId: string; known: Set<string> } | null>(null);
   const refreshChannelListRef = useRef<
     (serverId: string, confirmingVanishedId?: string | null) => void
@@ -2212,6 +2403,7 @@ function MainAppContent({
       kind: "message",
       messageId: message.id,
       subjectName: message.authorName,
+      authorId: message.authorId,
     });
   }, []);
   const [pinsOpen, setPinsOpen] = useState(false);
@@ -2336,6 +2528,30 @@ function MainAppContent({
   const [waitlistApprovals, setWaitlistApprovals] = useState<
     WatchPartyApprovedCard[]
   >([]);
+  /** "A Jam chegou no {servidor}" (`lib/jam-beta-approval.ts`): servers the account asked Jam for that got it. */
+  const [jamBetaApprovals, setJamBetaApprovals] = useState<JamBetaApprovedCard[]>([]);
+  /** Does each notice's server already have a Jam channel? It decides the button's words ("Abrir a Jam" or "Criar a Jam e gravar"). */
+  const [jamBetaApprovalHasJam, setJamBetaApprovalHasJam] = useState<Record<string, boolean>>({});
+  const jamBetaApprovalProbed = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const card of jamBetaApprovals.slice(0, 3)) {
+      if (jamBetaApprovalProbed.current.has(card.serverId)) {
+        continue;
+      }
+      jamBetaApprovalProbed.current.add(card.serverId);
+      void fetchChannels(card.serverId)
+        .then(({ channels: list }) => {
+          setJamBetaApprovalHasJam((current) => ({
+            ...current,
+            [card.serverId]: list.some((one) => one.type === "jam"),
+          }));
+        })
+        .catch(() => {
+          // Unknown reads as "create"; the tap reads the list again and does the right thing.
+          jamBetaApprovalProbed.current.delete(card.serverId);
+        });
+    }
+  }, [jamBetaApprovals]);
   /**
    * The draft THIS TAB opened and has not published yet, plus whether its
    * setup surface was ever actually on screen. See `watch-party-draft.ts`:
@@ -2393,6 +2609,15 @@ function MainAppContent({
     defaultLocalSettings,
   );
   const [bootstrapReady, setBootstrapReady] = useState(false);
+  // The public jam site reads this to know the visitor is signed in
+  // (`lib/jam-signed-in.ts`): a boolean and a first name, written whenever an
+  // account is ready, and taken away when the session ends.
+  const hintedName = user?.displayName ?? null;
+  useEffect(() => {
+    if (bootstrapReady && user) {
+      rememberSignedIn(hintedName);
+    }
+  }, [bootstrapReady, user, hintedName]);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const [bootstrapAttempt, setBootstrapAttempt] = useState(0);
   /**
@@ -2677,11 +2902,40 @@ function MainAppContent({
     watchParties.byChannel[selectedChannelId]?.state === "live" &&
     voiceState.voiceChannelId === selectedChannelId &&
     voiceState.isSharingScreen;
+  /**
+   * THE SAME FOR A PICTURE IN A VOICE CALL, under the redesign: the chat is a
+   * column beside it there, and a second column of people the call already
+   * shows cost the picture 250 px. Only for somebody who never touched the
+   * roster's toggle; an answer they gave wins, in a call or out of one.
+   */
+  const callPictureLive =
+    voiceState.status === "connected" &&
+    (voiceState.screenSharePeerIds.length > 0 ||
+      voiceState.isSharingScreen ||
+      voiceState.isCameraOn ||
+      voiceState.remotePeers.some((peer) => peer.cameraStream !== null));
+  // A dropped call goes back to "joining" with nobody in it. The column would
+  // come back for those seconds and push everything about, so the last answer
+  // of the live call stands until it is back or over.
+  const [callHadPicture, setCallHadPicture] = useState(false);
   useEffect(() => {
-    memberSidebar.suspend(watchingAParty || presentingAParty);
+    if (voiceState.status !== "joining") {
+      setCallHadPicture(callPictureLive);
+    }
+  }, [voiceState.status, callPictureLive]);
+  const callPictureWantsRoom =
+    redesign &&
+    !memberSidebar.chosen &&
+    selectedChannelId !== null &&
+    voiceState.voiceChannelId === selectedChannelId &&
+    (callPictureLive || (voiceState.status === "joining" && callHadPicture));
+  const suspendMembers =
+    watchingAParty || presentingAParty || callPictureWantsRoom;
+  useEffect(() => {
+    memberSidebar.suspend(suspendMembers);
     // `memberSidebar.suspend` is a stable callback from the hook.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watchingAParty, presentingAParty]);
+  }, [suspendMembers]);
   const wasPresenting = useRef(false);
   useEffect(() => {
     const rose = presentingAParty && !wasPresenting.current;
@@ -2692,6 +2946,10 @@ function MainAppContent({
     // Only the rising edge matters; the split is read at that instant.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [presentingAParty]);
+  useShowVideoEachCall(
+    voiceState.voiceChannelId ?? `view:${selectedChannelId}`,
+    setCallSplit,
+  );
   /**
    * "ATIVAR O MIC?" ONCE, AT GO-LIVE. The host always joins muted (see
    * `handleWatchPartyGoLive`), which used to leave a permanent red strip
@@ -3561,9 +3819,10 @@ function MainAppContent({
   );
   const stableOnCreateChannel = useStableCallback(
     (type: ChannelType, isPrivate: boolean, parentId?: string | null) => {
-      // A Jam is an app you add, not a channel you name: one click, called "jam".
+      // A Jam is an app you add, not a channel you name: called "jam", after one
+      // question, because it lands in a server other people share.
       if (type === "jam") {
-        void handleCreateJam(parentId ?? null);
+        setJamCreateAsk({ parentId: parentId ?? null });
         return;
       }
       setChannelPrompt({ mode: "create", type, isPrivate, parentId: parentId ?? null });
@@ -3725,6 +3984,15 @@ function MainAppContent({
         setConversations((prev) => upsertConversation(prev, conversation));
         setWhatsNewOpen(false);
         await selectConversation(conversation.channelId);
+        if (redesign && !phoneWidth) {
+          // "Mensagem" means write one: the box is ready, so the first words
+          // are not lost. Not on a phone, where it would raise the keyboard.
+          requestAnimationFrame(() =>
+            document
+              .querySelector<HTMLElement>("[data-chat-composer] textarea")
+              ?.focus({ preventScroll: true }),
+          );
+        }
       } catch (error) {
         if (userIdRef.current !== askedBy) {
           return;
@@ -3782,6 +4050,15 @@ function MainAppContent({
   useEffect(() => {
     setAuthTokenProvider(resolveToken);
   }, [resolveToken]);
+
+  // "Sair" from the Jam site (`?jamout=1`, `lib/jam-site-session.ts`): declared AFTER the token provider above, so the
+  // request that ends the site's tokens leaves with the session's Authorization.
+  const jamSignOutRequested = new URLSearchParams(location.search).get("jamout") === "1";
+  useEffect(() => {
+    if (jamSignOutRequested) {
+      void signOutOfJam(locale);
+    }
+  }, [jamSignOutRequested, locale]);
 
   // `null` until the config probe answers; unknown is not the same as off.
   // DECLARED AFTER the token provider effect above on purpose: effects run in
@@ -4127,6 +4404,20 @@ function MainAppContent({
   const loadConversationsRef = useRef(loadConversations);
   loadConversationsRef.current = loadConversations;
 
+  // A first call from somebody this account has never talked to rings before
+  // the conversation is in this device's list: the server created it for the
+  // caller, and nothing told us. Fetch it as the ring arrives, so Atender lands
+  // on a thread that exists and the sidebar already lists it.
+  const ringingUnknownConversations = unknownRingingConversationIds(
+    voiceState.incomingCalls,
+    conversations,
+  ).join(",");
+  useEffect(() => {
+    if (ringingUnknownConversations) {
+      void loadConversationsRef.current();
+    }
+  }, [ringingUnknownConversations]);
+
   /**
    * The people the open channel can name. A conversation is closed: everyone
    * who could be mentioned in one is already in it, so there is nobody to fetch
@@ -4231,6 +4522,24 @@ function MainAppContent({
     }
     const extra: MentionCandidate[] = [];
     const canMass = perms.can(Permission.MENTION_EVERYONE);
+    // How many each mass or role mention reaches, not counting the sender:
+    // the @ list says so under the redesign.
+    // One pass for every count, not one per role.
+    let total = 0;
+    let online = 0;
+    const roleReach = new Map<string, number>();
+    for (const member of serverMembers) {
+      if (member.id === user?.id) {
+        continue;
+      }
+      total += 1;
+      if (member.status && member.status !== "offline") {
+        online += 1;
+      }
+      for (const roleId of member.roleIds ?? []) {
+        roleReach.set(roleId, (roleReach.get(roleId) ?? 0) + 1);
+      }
+    }
     if (canMass) {
       extra.push({
         id: "mention:everyone",
@@ -4238,6 +4547,7 @@ function MainAppContent({
         displayName: t("composer.mentionEveryone"),
         avatarUrl: null,
         mentionKind: "mass",
+        reach: total,
       });
       extra.push({
         id: "mention:here",
@@ -4245,6 +4555,7 @@ function MainAppContent({
         displayName: t("composer.mentionHere"),
         avatarUrl: null,
         mentionKind: "mass",
+        reach: online,
       });
     }
     for (const role of mentionableRoles) {
@@ -4258,6 +4569,7 @@ function MainAppContent({
           displayName: role.name,
           avatarUrl: null,
           mentionKind: "role",
+          reach: roleReach.get(role.id) ?? 0,
         });
       }
     }
@@ -4274,6 +4586,7 @@ function MainAppContent({
     mentionableRoles,
     perms,
     t,
+    user?.id,
   ]);
 
   // The roster above is the whole server once it has loaded, so a message
@@ -4302,11 +4615,12 @@ function MainAppContent({
       }
       map.set(person.id, {
         username: person.username,
+        handle: redesign ? (person.handle ?? null) : undefined,
         customStatus: person.customStatus ?? null,
       });
     }
     return map;
-  }, [conversationParticipants, serverMembers]);
+  }, [conversationParticipants, redesign, serverMembers]);
 
   const authorGoneCheck = useConfirmedGoneAuthors(
     conversationParticipants ? null : selectedServerId,
@@ -4829,13 +5143,24 @@ function MainAppContent({
   openThreadChannelIdRef.current = openThread?.thread.channelId ?? null;
   const openThreadRef = useRef<typeof openThread>(null);
   openThreadRef.current = openThread;
+  // Under the redesign, between md and xl, an open thread takes the chat
+  // column's place instead of squeezing it (`lib/thread-layout.ts`). `<main>`
+  // stays mounted and hidden, so a draft, the scroll and a call survive.
+  const threadLayoutTakesOver = useThreadTakesOver({
+    redesign,
+    voiceRoom: isVoiceRoomChannelType(
+      channels.find((one) => one.id === selectedChannelId)?.type ?? "",
+    ),
+  });
+  const threadTakeover = openThread !== null && threadLayoutTakesOver;
   // Anything that covers the chat pane while it stays mounted: What's New,
   // the Communities directory (an opaque full-screen overlay), and the thread
-  // panel where it sits on top of the transcript instead of beside it.
+  // panel where it sits on top of the transcript instead of beside it, or
+  // has taken the transcript's place.
   const transcriptObscured =
     whatsNewOpen ||
     (directoryOpen && communitiesEnabled) ||
-    (openThread !== null && !columnLayout);
+    (openThread !== null && (!columnLayout || threadTakeover));
   transcriptObscuredRef.current = transcriptObscured;
   useEffect(() => {
     if (!transcriptObscured) {
@@ -6087,6 +6412,19 @@ function MainAppContent({
             return;
           }
 
+          // --- "A Jam chegou no {servidor}" --- an operator switched Jam on for
+          // a server this account asked it for. Not a chat frame either.
+          const jamBetaFrame = jamBetaApprovedFrame(message);
+          if (jamBetaFrame) {
+            const card = { serverId: jamBetaFrame.serverId, serverName: jamBetaFrame.serverName };
+            setJamBetaApprovals((current) => withJamBetaApprovalCard(current, card));
+            // The flag just moved for this server: whatever Jam config this tab holds for it says
+            // "off" until a focus or a slow timer, and a wall that reads it shows "paused" and never
+            // offers the start sheet. Read it again now, before anybody taps.
+            void refreshJamConfig(jamBetaFrame.serverId).catch(() => {});
+            return;
+          }
+
           // --- jam --- songs and tracks of the open jam: straight to the jam
           // store, which applies each frame by id.
           if (
@@ -7192,18 +7530,29 @@ function MainAppContent({
    * overlay, where nobody reads it. Only what fails after the dialog closed
    * still goes to the banner.
    */
-  async function handleCreateJam(parentId: string | null) {
-    if (!selectedServerId || jamCreating.current) {
-      return;
+  async function handleCreateJam(
+    parentId: string | null,
+    opts: {
+      /** The server to make it in, when it is not the one on screen (the owner's notice opens it first). */
+      serverId?: string;
+      /** That server's channels as the caller just read them, so "new" means new to them. */
+      known?: readonly Channel[];
+      /** "Criar a Jam e gravar": land on the start-a-song sheet in the new channel (`lib/jam-start-intent.ts`). */
+      thenStart?: boolean;
+    } = {},
+  ): Promise<boolean> {
+    const targetServerId = opts.serverId ?? selectedServerId;
+    if (!targetServerId || jamCreating.current) {
+      return false;
     }
     // One create at a time, and no second one until the first is settled: a retry
     // that races an answer still on its way is how a second channel gets made.
     jamCreating.current = true;
-    const serverId = selectedServerId;
+    const serverId = targetServerId;
     try {
       const unsure = jamCreateUnsure.current?.serverId === serverId ? jamCreateUnsure.current.known : null;
       const result = await createJamOnce<Channel>({
-        known: new Set(channels.map((one) => one.id)),
+        known: new Set((opts.known ?? channels).map((one) => one.id)),
         unsure,
         create: async () => (await createChannel(serverId, "jam", "jam", false, undefined, parentId)).channel,
         list: async () => (await fetchChannels(serverId)).channels,
@@ -7227,7 +7576,7 @@ function MainAppContent({
                 : "Channel action failed",
           );
         }
-        return;
+        return false;
       }
       channelListTickets.created(made);
       setChannels((before) =>
@@ -7236,9 +7585,16 @@ function MainAppContent({
           : [...before, made].sort((a, b) => a.position - b.position),
       );
       setAppError(null);
-      await selectChannel(made.id);
+      if (opts.thenStart) {
+        // Before the channel opens, so the pane that draws it finds the wish waiting.
+        requestJamStart(made.id);
+      }
+      // The latest selection, not this render's: the server may have been opened a moment ago.
+      await selectChannelRef.current(made.id, serverId);
+      return true;
     } catch (error) {
       setAppError(error instanceof Error ? error.message : "Channel action failed");
+      return false;
     } finally {
       jamCreating.current = false;
     }
@@ -8733,6 +9089,112 @@ function MainAppContent({
   setJamViewer(user?.id ?? null);
   const jamSidebar = useJamSidebar(channels);
   const jamHintContext = useJamHintContext();
+  // `jam_public` and `jam_announcement` for this account (`lib/jam-public-store.ts`).
+  // Asked once per identity, as soon as the account is ready; off or an older API
+  // reads as nothing. The top song is only looked up while the card could be drawn.
+  const jamPublicMe = useJamPublicMe(bootstrapReady);
+  // The Jam funnel (`lib/jam-funnel.ts`, flag `jam_funnel_events`): the client sends its steps only
+  // while the server says it wants them.
+  useEffect(() => {
+    setJamFunnelEnabled(jamPublicMe.funnel);
+  }, [jamPublicMe.funnel]);
+  const jamNewsPending = jamPublicMe.announce && !isJamAnnouncementSeen();
+  const jamTop = useJamPublicTop(jamNewsPending);
+  // The Jam site's inbox (`jam_site_inbox`, `docs/JAM_SITE.md`): with the flag on the app hands the
+  // site its read-only token, and an account that came to jam through a Jam link is shown the Jam
+  // view and nothing of the chat app (`lib/jam-mode.ts`).
+  const jamSiteAccountId = user?.id ?? null;
+  useEffect(() => {
+    if (bootstrapReady && jamSiteAccountId && jamPublicMe.siteInbox) {
+      ensureJamSiteToken(jamSiteAccountId);
+    }
+  }, [bootstrapReady, jamSiteAccountId, jamPublicMe.siteInbox]);
+  // The server says this account came from the Jam site: this browser remembers it (for ONE account id), so the next
+  // visit through a Jam link is held for the config instead of showing a flash of the app (`lib/jam-mode.ts`).
+  useEffect(() => {
+    if (jamPublicMe.siteOrigin && jamSiteAccountId) {
+      rememberJamBorn(jamSiteAccountId);
+    }
+  }, [jamPublicMe.siteOrigin, jamSiteAccountId]);
+  const jamModeRoute = parsePublicJamPath(location.pathname);
+  const jamModeWaiting = bootstrapReady && !jamPublicMe.loaded && (jamArrival !== null || jamModeRoute !== null);
+  // What the wait is for: a different Jam link is a different wait, with its own six seconds.
+  const jamModeTarget = jamModeRoute
+    ? jamModeRoute.kind === "song"
+      ? jamModeRoute.songId
+      : jamModeRoute.kind
+    : (jamArrival?.target ?? null);
+  const [jamModeGaveUpFor, setJamModeGaveUpFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!jamModeWaiting || jamModeTarget === null) {
+      return;
+    }
+    // The answer never came (a network failure): the app is shown as it was rather than held for good.
+    const timer = window.setTimeout(() => setJamModeGaveUpFor(jamModeTarget), 6000);
+    return () => window.clearTimeout(timer);
+  }, [jamModeWaiting, jamModeTarget]);
+  const jamMode = jamModeState({
+    configLoaded: jamPublicMe.loaded,
+    siteInbox: jamPublicMe.siteInbox,
+    siteOrigin: jamPublicMe.siteOrigin,
+    bornHere: jamBornHere(jamSiteAccountId),
+    handover: jamArrival,
+    route: jamModeRoute,
+    gaveUp: jamModeTarget !== null && jamModeGaveUpFor === jamModeTarget,
+  });
+  // The Jam beta list (`jam_teaser`, `lib/jam-beta.ts`, `docs/JAM_BETA.md`): this
+  // account's row, asked once while the flag is on. A different account empties
+  // the store. Off, nothing is asked and nothing below draws.
+  const jamBetaUserId = user?.id ?? null;
+  useEffect(() => {
+    setJamBetaOwner(jamBetaUserId);
+  }, [jamBetaUserId]);
+  const jamBeta = useJamBeta(
+    shouldLoadJamBeta({
+      teaser: jamPublicMe.teaser,
+      ready: bootstrapReady && !ageGate && !needsOnboarding,
+    }),
+  );
+  const [jamBetaOpen, setJamBetaOpen] = useState(false);
+  /** The door that opened the popup (`JAM_BETA_REFS`, or the link's own tag): sent with the row. */
+  const [jamBetaRef, setJamBetaRef] = useState<string | null>(null);
+  /** `?intent=jam-beta` waiting for the account and onboarding (the waitlist's shape). */
+  const [pendingJamBeta, setPendingJamBeta] = useState<{ ref: string | null } | null>(null);
+  const [jamTeaserClosed, setJamTeaserClosed] = useState(false);
+  const markJamTeaserSeen = useCallback(() => {
+    // The server only: patching the local `user` would read as "already shown"
+    // and pull the card off the screen the moment it painted.
+    void updatePreferences(jamTeaserSeenPatch()).catch(() => {
+      // Worst case the card is offered once more on the next load.
+    });
+  }, []);
+  // Being in Jam by any route (a jam channel, a public jam) is the "A Jam abriu"
+  // card done: nobody needs to be told about what they are looking at. Only while
+  // the card is live, so with the flag off nothing is stored at all.
+  const inJam =
+    (selection.kind === "server" &&
+      channels.find((c) => c.id === selectedChannelId)?.type === "jam") ||
+    (bootstrapReady && parsePublicJamPath(location.pathname) !== null);
+  useEffect(() => {
+    if (jamNewsPending && inJam) {
+      rememberJamAnnouncement();
+      setJamNewsStamps((n) => n + 1);
+    }
+  }, [jamNewsPending, inJam]);
+  // Opening the server's Jam by any route is the beta card done for that server,
+  // like the forum's. Only while the card is live: with the flag off nothing is stored.
+  const openJamBetaServerId =
+    selection.kind === "server" &&
+    jamConfig.betaNotice &&
+    channels.find((c) => c.id === selectedChannelId)?.type === "jam"
+      ? selection.serverId
+      : null;
+  useEffect(() => {
+    if (openJamBetaServerId && !isJamBetaNoticeSeen(openJamBetaServerId)) {
+      rememberJamBetaNotice(openJamBetaServerId);
+      setJamBetaStamps((n) => n + 1);
+    }
+  }, [openJamBetaServerId]);
   // Opening a forum by any route (the list, a link, the card) is the "O fórum
   // abriu" card done for that server: nobody needs to be told about a forum
   // they are reading. Only while the card is live: with the flag off nothing
@@ -9001,6 +9463,12 @@ function MainAppContent({
   ) {
     voiceServerIdRef.current = null;
     pendingVideoCallRef.current = withVideo ? channelId : null;
+    // Answering a first call from a stranger: the conversation may not be in the
+    // list yet (the ring can beat the fetch above). The thread opens only once
+    // the list has it; selecting an unknown id lands on Amigos instead.
+    if (!conversationsRef.current.some((one) => one.channelId === channelId)) {
+      await loadConversations();
+    }
     void selectConversation(channelId);
     refreshIceServers();
     const options = {
@@ -9813,9 +10281,7 @@ function MainAppContent({
         setInviteJoin("failed");
         setInviteCodeFromUrl(code);
         setInviteErrorFromUrl(
-          error instanceof ApiError
-            ? error.message
-            : t("invite.join.failed"),
+          t(inviteJoinErrorKey(error)),
         );
         setInviteMode("join");
       }
@@ -9958,6 +10424,57 @@ function MainAppContent({
   }, [bootstrapReady, needsOnboarding, pendingWaitlist, selectedServerId]);
 
   /**
+   * `?intent=jam-beta&ref=jam-teaser` (the closed jam.pqp.gg's button, or a
+   * clip's link): the beta popup, once the account exists, onboarding is done
+   * and the config has said whether the list is open. The stash is spent when
+   * it opens (or when the list turns out to be closed), so a reload within the
+   * hour while onboarding still gets there and a later visit never does.
+   */
+  useEffect(() => {
+    if (!bootstrapReady || needsOnboarding || !pendingJamBeta || !jamPublicMe.loaded) {
+      return;
+    }
+    takeJamBetaIntent(browserStorage());
+    setPendingJamBeta(null);
+    if (jamPublicMe.teaser) {
+      setJamBetaRef(pendingJamBeta.ref);
+      setJamBetaOpen(true);
+    }
+  }, [bootstrapReady, needsOnboarding, pendingJamBeta, jamPublicMe.loaded, jamPublicMe.teaser]);
+
+  /**
+   * "A Jam chegou no {servidor}" for anybody who was offline when the operator
+   * switched Jam on. Read once per load; the live frame covers the rest.
+   */
+  useEffect(() => {
+    if (!bootstrapReady) {
+      return;
+    }
+    let cancelled = false;
+    void fetchJamBetaApprovals()
+      .then(({ approvals }) => {
+        if (!cancelled && approvals.length > 0) {
+          setJamBetaApprovals((current) =>
+            approvals.reduce<JamBetaApprovedCard[]>(
+              (cards, approval) =>
+                withJamBetaApprovalCard(cards, {
+                  serverId: approval.serverId,
+                  serverName: approval.serverName,
+                }),
+              current,
+            ),
+          );
+        }
+      })
+      .catch(() => {
+        // A missed card is shown on the next load; not worth a banner.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bootstrapReady]);
+
+  /**
    * "Watch party liberada!" for anybody who was offline when the operator
    * pressed Ativar. Read once per load; the live frame covers the rest.
    */
@@ -10039,6 +10556,7 @@ function MainAppContent({
     const jamIntent = jamIntentFromSearch(location.search) ?? takeJamIntent(storage);
     takeJamIntent(storage);
     if (jamIntent) {
+      noteJamHandover(jamIntent);
       openPublicJam(jamIntent);
     }
     // Both stashes are consumed unconditionally, even when the URL also carries
@@ -10048,6 +10566,7 @@ function MainAppContent({
     const stashedJoin = takeJoinIntent(storage);
     const stashedCreate = takeCreateIntent(storage);
     const stashedWaitlist = takeWaitlistIntentWithSource(storage);
+    const stashedJamBeta = takeJamBetaIntentWithRef(storage);
     // Consumed in the same breath as the intents and for the same reason: a
     // stash that outlives the request it causes is a request that repeats.
     // Read, not consumed: cleared only once the server has answered (below),
@@ -10079,6 +10598,12 @@ function MainAppContent({
       // Kept until the dialog opens, like the create intent above.
       stashWaitlistIntent(storage, Date.now(), source);
     }
+    // The Jam beta's popup, the same way: kept until it opens, with its tag.
+    if (jamBetaIntentFromSearch(location.search) || stashedJamBeta !== null) {
+      const ref = jamBetaRefFor(location.search, stashedJamBeta);
+      setPendingJamBeta({ ref });
+      stashJamBetaIntent(storage, Date.now(), ref);
+    }
     /**
      * Create community, for somebody who came to make one (a `/vem` CTA, a
      * `?import=discord` link). The import also tells the onboarding to skip
@@ -10098,6 +10623,7 @@ function MainAppContent({
       params.has("add") ||
       params.has("join") ||
       waitlistIntentFromSearch(location.search) ||
+      jamBetaIntentFromSearch(location.search) ||
       CREATE_INTENT_PARAMS.some((name) => params.has(name)) ||
       (jamIntent !== null && JAM_INTENT_PARAMS.some((name) => params.has(name)))
     ) {
@@ -10112,6 +10638,12 @@ function MainAppContent({
       if (waitlistIntentFromSearch(location.search)) {
         params.delete(INTENT_PARAM);
         params.delete(WAITLIST_SOURCE_PARAM);
+      }
+      if (jamBetaIntentFromSearch(location.search)) {
+        // The intent and its tag are in the state and the stash now; a reload
+        // must not open the popup again or send the tag twice.
+        params.delete(INTENT_PARAM);
+        params.delete("ref");
       }
       for (const name of CREATE_INTENT_PARAMS) {
         params.delete(name);
@@ -10133,7 +10665,16 @@ function MainAppContent({
      */
     if (acquisition) {
       void updateMe({ acquisition })
-        .then(() => acknowledgeAcquisition(storage, true))
+        .then((updated) => {
+          acknowledgeAcquisition(storage, true);
+          // Made from the Jam site (`site=jam` on every link it hands over): this browser knows it a
+          // moment before the config read can say so, so the account is marked here (`lib/jam-mode.ts`)
+          // and the config is read again for the durable answer (`users.jam_site_origin_at`).
+          if (acquisition.site === "jam" && typeof updated?.id === "string") {
+            rememberJamBorn(updated.id);
+            void loadJamPublicMe({ force: true });
+          }
+        })
         .catch((error: unknown) => {
           // A refusal for good (a 4xx) is cleared so it cannot loop; a
           // transient failure keeps the stash for the next load. Not worth a
@@ -10265,32 +10806,74 @@ function MainAppContent({
     setMembersOpen(true);
   }
 
+  // After a block: re-read blocks, conversations and friends. One run at a
+  // time; a block during a run asks for one more pass after it, so an older
+  // read can never land after a newer one.
+  const blockRefreshRef = useRef({ running: false, again: false });
+  const refreshAfterBlock = useCallback(async () => {
+    const state = blockRefreshRef.current;
+    if (state.running) {
+      state.again = true;
+      return;
+    }
+    state.running = true;
+    try {
+      do {
+        state.again = false;
+        try {
+          await loadBlocks();
+          // A blocked author's messages stop counting towards unread on the
+          // server, so the conversation's badge is now wrong by however much
+          // they had said. Refetching is what settles it. The row itself
+          // stays, since blocking somebody does not erase what was said.
+          await loadConversations({ trustSnapshot: true });
+          // A block also ended a friendship, if there was one: the schema's
+          // trigger deletes the pair's row in both directions, a pending
+          // request included. Nothing tells us, so re-read the friends list
+          // to make that visible on every surface at once.
+          await friendsRef.current.refresh();
+        } catch {
+          // The block itself landed; only the re-read failed.
+          setAppError(translateMessage("report.blockedRefreshFailed"));
+        }
+      } while (state.again);
+    } finally {
+      state.running = false;
+    }
+  }, [loadBlocks, loadConversations]);
   const handleBlockUser = useCallback(
-    async (userId: string) => {
+    async (userId: string): Promise<boolean> => {
       try {
         await blockUser(userId);
-        await loadBlocks();
-        // A blocked author's messages stop counting towards unread on the
-        // server, so the conversation's badge is now wrong by however much they
-        // had said. Refetching is what settles it — the row itself stays, since
-        // blocking somebody does not erase what was already said to you.
-        await loadConversations({ trustSnapshot: true });
-        // A BLOCK ALSO ENDED A FRIENDSHIP, if there was one: the schema's
-        // trigger deletes the pair's row the moment the block lands, in both
-        // directions and including a pending request. Nothing tells us that
-        // happened, so every surface drawing the friends list — the badge, the
-        // list itself, any open profile card — kept showing a friendship the
-        // database no longer has. Re-reading here is what makes the trigger's
-        // effect visible everywhere at once.
-        await friendsRef.current.refresh();
       } catch (error) {
         setAppError(
           error instanceof Error ? error.message : "Failed to block that person",
         );
+        return false;
       }
+      // The block landed: say so now. A slow refresh never holds the report
+      // dialog's confirmation.
+      void refreshAfterBlock();
+      return true;
     },
-    [loadBlocks, loadConversations],
+    [refreshAfterBlock],
   );
+  // Stable, so the memoized message list keeps its memo: the channel
+  // intro's two buttons (`channel-intro.tsx`).
+  const introCopyInvite = useStableCallback(() =>
+    selectedServerId
+      ? copyInvitePaste({ serverId: selectedServerId, locale }).then(() => undefined)
+      : Promise.resolve(),
+  );
+  const introEditChannel = useStableCallback(() => {
+    if (selectedChannelId) {
+      setChannelSettings({
+        channelId: selectedChannelId,
+        section: "overview",
+        forceAdvanced: false,
+      });
+    }
+  });
 
   const handleUnblockUser = useCallback(
     async (userId: string) => {
@@ -10606,6 +11189,15 @@ function MainAppContent({
     () => (newcomerInviteUserId ? startHintConfig() : undefined),
     [newcomerInviteUserId],
   );
+  // The same answer says which layout this app has (`lib/redesign.ts`). A device
+  // that was never told waits for it behind the boot screen, up to two seconds;
+  // once the app is on screen the layout holds still.
+  const layoutPending = useRedesignUnsettled() && !hintConfigSettled;
+  useLayoutEffect(() => {
+    if (bootstrapReady && !layoutPending) {
+      markRedesignAppDrawn();
+    }
+  }, [bootstrapReady, layoutPending]);
   // "Aparecer no diretório" (`community_listing_nudge`, `lib/community-
   // listing-nudge.ts`): asked once per page for an owner whose room has a
   // public address and no listing. The server picks the room (or none) and
@@ -10923,6 +11515,36 @@ function MainAppContent({
     }),
   );
   const [phoneServersOpen, setPhoneServersOpen] = useState(false);
+  /** The checklist on the phone list asked Amigos to open its add field. */
+  const [friendsAddRequest, setFriendsAddRequest] = useState(0);
+
+  /**
+   * THE PHONE MENU (the redesign, below `md`): the rail leaves the page and
+   * lives in the menu, beside the channel list. With the bottom tabs on, that
+   * same menu IS the Servidores tab, so there is one way to the servers and
+   * not two (`docs/DESIGN.md`, "The phone").
+   */
+  const phoneMenu = redesign && phoneWidth;
+  const notificationsNow = useNotificationState();
+  const phoneShellRef = useRef<HTMLDivElement | null>(null);
+  /** Where the Servidores tab returns to from the conversations. */
+  const lastServerIdRef = useRef<string | null>(null);
+  if (selectedServerId) {
+    lastServerIdRef.current = selectedServerId;
+  }
+  const phoneMenuServerId =
+    servers.find((server) => server.id === lastServerIdRef.current)?.id ??
+    servers[0]?.id ??
+    null;
+
+  // The empty servers screen did its job: the server just made or joined shows,
+  // not the screen it was joined from.
+  const hasServers = servers.length > 0;
+  useEffect(() => {
+    if (redesign && hasServers) {
+      setPhoneServersOpen(false);
+    }
+  }, [redesign, hasServers]);
 
   /** A tab was tapped: remember it, and show that tab's root screen. */
   const selectPhoneTab = useCallback(
@@ -10937,6 +11559,13 @@ function MainAppContent({
           selectHome();
         }
         setMobileNavOpen(true);
+      } else if (tab === "servidores" && phoneMenu && phoneMenuServerId) {
+        setPhoneServersOpen(false);
+        if (selection.kind !== "server") {
+          setSelection({ kind: "server", serverId: phoneMenuServerId });
+          void loadChannels(phoneMenuServerId);
+        }
+        setMobileNavOpen(true);
       } else if (tab === "servidores") {
         setPhoneServersOpen(true);
         setMobileNavOpen(false);
@@ -10945,7 +11574,7 @@ function MainAppContent({
         setMobileNavOpen(false);
       }
     },
-    [selection.kind, selectHome],
+    [selection.kind, selectHome, phoneMenu, phoneMenuServerId, loadChannels],
   );
 
   // The first time the phone shell is on screen, open the landing tab on its
@@ -10954,6 +11583,8 @@ function MainAppContent({
   // boot to finish its own first navigation (the first server's landing
   // channel opens on the first ready socket), or that would land on top.
   const phoneLandedRef = useRef(false);
+  /** The same fact as state: until it lands, Back is nobody's. */
+  const [phoneLanded, setPhoneLanded] = useState(false);
   // Set further down, once the party facts are known: a live party's own
   // phone layout outranks the tabs, so the landing must not open a list on
   // top of the film.
@@ -10963,6 +11594,55 @@ function MainAppContent({
   const phoneOpenedPathRef = useRef(
     typeof window === "undefined" ? "" : window.location.pathname,
   );
+  /** The app ran wide since it was last a phone (redesign). */
+  const ranWideRef = useRef(false);
+  const leftPhoneRef = useRef<string | null>(null);
+  const onScreen = `${selection.kind}|${selectedServerId ?? ""}|${selectedChannelId ?? ""}|${voiceState.voiceChannelId ?? ""}`;
+  useEffect(() => {
+    if (!redesign || !bootstrapReady) {
+      return;
+    }
+    if (!phoneWidth) {
+      if (!ranWideRef.current) {
+        ranWideRef.current = true;
+        leftPhoneRef.current = phoneLandedRef.current ? onScreen : null;
+      }
+      return;
+    }
+    if (!ranWideRef.current) {
+      return;
+    }
+    ranWideRef.current = false;
+    const next = phoneTabAfterNarrowing({
+      left: leftPhoneRef.current,
+      now: onScreen,
+      onServer: selection.kind === "server",
+      conversationOpen: selectedChannelId !== null,
+    });
+    phoneLandedRef.current = true;
+    setPhoneLanded(true);
+    if (next.kind === "keep") {
+      return;
+    }
+    if (next.kind === "list" && phoneShellAllowed) {
+      selectPhoneTab("conversas");
+      return;
+    }
+    setPhoneServersOpen(false);
+    setMobileNavOpen(false);
+    if (next.kind === "stay") {
+      setPhoneTab(next.tab);
+    }
+  }, [
+    redesign,
+    bootstrapReady,
+    phoneWidth,
+    phoneShellAllowed,
+    onScreen,
+    selection.kind,
+    selectedChannelId,
+    selectPhoneTab,
+  ]);
   useEffect(() => {
     if (
       !phoneShellAllowed ||
@@ -10978,6 +11658,7 @@ function MainAppContent({
         return;
       }
       phoneLandedRef.current = true;
+      setPhoneLanded(true);
       // The path the page was OPENED on, not where the app has routed since.
       const opened = phoneOpenedPathRef.current;
       const openedOnConversation = /^\/app\/dm\/[^/]+/.test(opened);
@@ -10986,7 +11667,16 @@ function MainAppContent({
         setPhoneTab(openedOnConversation ? "conversas" : "servidores");
         return;
       }
-      selectPhoneTab(phoneTab);
+      selectPhoneTab(
+        landingPhoneTab({
+          stored: phoneTab,
+          arrivedForPerson: false,
+          firstSteps:
+            redesign &&
+            servers.length === 0 &&
+            !user?.preferences?.firstRunDismissedAt,
+        }),
+      );
     }, 300);
     return () => window.clearTimeout(timer);
     // Once, when the shell and the boot are both ready; later tabs are taps.
@@ -11007,6 +11697,44 @@ function MainAppContent({
         });
       }
     : null;
+
+  // A live party's phone layout has no tabs; the menu is a drawer there.
+  const phoneMenuTabs = phoneShellAllowed && !phonePartyLayout;
+  /** One of the tabs' own root screens is up: nothing to go back to. */
+  const phoneAtRoot =
+    !directoryOpen &&
+    !whatsNewOpen &&
+    (phoneTab === "tu" || phoneServersOpen || mobileNavOpen);
+  usePhoneMenu({
+    root: phoneShellRef,
+    enabled: phoneMenu && bootstrapReady,
+    open: mobileNavOpen,
+    tabs: phoneMenuTabs,
+    holdsBack: phoneMenuTabs ? phoneLanded && !phoneAtRoot : mobileNavOpen,
+    routed: () => routeRef.current ?? "",
+    onOpen: () => setMobileNavOpen(true),
+    onClose: () => setMobileNavOpen(false),
+    onBack: () => {
+      if (directoryOpen) {
+        setDirectoryOpen(false);
+      } else if (whatsNewOpen) {
+        setWhatsNewOpen(false);
+        if (phoneMenuTabs && phoneTab === "tu") {
+          setMobileNavOpen(false);
+        }
+      } else {
+        setMobileNavOpen(phoneMenuTabs);
+      }
+    },
+  });
+
+  // Read before the early returns below, for `musicBarInComposer`.
+  const stageDrawsMusic = useStageMusicPanel(voiceState.voiceChannelId);
+
+  if (jamSignOutRequested) {
+    // Leaving: nothing of the app is drawn on the way out.
+    return <div data-jam-signing-out="" aria-busy="true" className="h-full min-h-dvh bg-surface-0" />;
+  }
 
   if (bootstrapError) {
     return (
@@ -11049,6 +11777,9 @@ function MainAppContent({
       pendingCreate?.mode === "import" ||
       createIntentFromSearch(location.search)?.mode === "import" ||
       peekCreateIntent(browserStorage())?.mode === "import",
+    // The jam site's hand-over: the address, the boot-time stash, or the
+    // session record the arrival effect writes once it has spent both.
+    jam: jamArrival !== null,
   });
 
   // The gate, and then the gate again in its saving state while the app loads
@@ -11056,10 +11787,19 @@ function MainAppContent({
   // stays put until the wizard takes it over.
   if (ageGate || (gateHandoff && !(bootstrapReady && user))) {
     return (
+      <>
+      {firstRunPath === "jam" && jamArrival ? (
+        <JamHoldingScreen handover={jamArrival} behindSheet />
+      ) : null}
       <AgeGateDialog
         status={ageGate ?? "pending"}
-        stepsTotal={firstRunPath === "cold" ? 4 : 2}
+        stepsTotal={screensFor(firstRunPath).length}
         path={firstRunPath}
+        context={
+          firstRunPath === "jam" && jamArrival ? (
+            <JamArrivalCard handover={jamArrival} />
+          ) : undefined
+        }
         handingOff={gateHandoff}
         readback={ageGateReadback}
         // Passing re-runs the whole bootstrap from the top, which is exactly
@@ -11075,11 +11815,17 @@ function MainAppContent({
           setBootstrapAttempt((n) => n + 1);
         }}
       />
+      </>
     );
   }
 
-  if (!bootstrapReady) {
-    return <AppLoadingShell label={t("app.loading.servers")} />;
+  if (!bootstrapReady || layoutPending) {
+    // Jam's own holding state for a visitor from the Jam site, not a chat skeleton.
+    return jamArrival ? (
+      <JamHoldingScreen handover={jamArrival} />
+    ) : (
+      <BootShellHold label={t("app.loading.servers")} />
+    );
   }
 
   /**
@@ -11098,9 +11844,14 @@ function MainAppContent({
         ? servers.find((server) => server.id === roomJoin.serverId)
         : undefined;
     return (
+      <>
+      {firstRunPath === "jam" && jamArrival ? (
+        <JamHoldingScreen handover={jamArrival} behindSheet />
+      ) : null}
       <OnboardingFlow
         user={user}
         path={firstRunPath}
+        jam={jamArrival}
         entrance={!gateHandoff}
         arrival={
           firstRunPath !== "invite"
@@ -11153,7 +11904,28 @@ function MainAppContent({
           setGateHandoff(false);
         }}
       />
+      </>
     );
+  }
+
+  // Somebody who came to jam is shown the Jam and nothing of the chat app (`lib/jam-mode.ts`).
+  if (jamMode === "wait") {
+    return (
+      <JamHoldingScreen
+        handover={
+          jamArrival ?? {
+            target: jamModeRoute ? (jamModeRoute.kind === "song" ? jamModeRoute.songId : jamModeRoute.kind) : "mine",
+            record: false,
+            instrument: null,
+            title: null,
+            at: Date.now(),
+          }
+        }
+      />
+    );
+  }
+  if (jamMode === "on") {
+    return <JamModeApp viewerId={user?.id ?? null} handover={jamArrival} onClosed={closePublicJam} />;
   }
 
   const activeConversation =
@@ -11411,7 +12183,8 @@ function MainAppContent({
     }
     // A newcomer alone in a public community: the one thing that changes that
     // is bringing somebody, so this strip takes the arrival strip's place.
-    if (surface !== "party" && newcomerInvite) {
+    // The old look's: the redesign draws no unsolicited strip.
+    if (surface !== "party" && newcomerInvite && !redesign) {
       return (
         <NewcomerInviteStrip
           onInvite={openNewcomerInviteCreate}
@@ -11482,7 +12255,40 @@ function MainAppContent({
       ? inSelectedWatchPartyCall
         ? "watch"
         : "watch-audience"
-      : "call";
+      : redesign &&
+          selectedChannel?.kind === "server" &&
+          voiceState.voiceChannelId === selectedChannel.id &&
+          voiceState.status !== "idle"
+        ? "room"
+        : redesign && selectedChannel && selectedChannel.kind !== "server"
+          ? "dm"
+          : "call";
+  /** What the redesign's stage needs to talk about the call itself. */
+  const callStageStatus = {
+    connection,
+    onRetryConnection: () => transport.retryNow(),
+    // The old share comes down first, then the picker, as the watch party's
+    // "Trocar" does. Closing the picker leaves the share stopped. The capture
+    // is let go before anything there can fail, so a failure telling the
+    // others is no reason to withhold the picker the button promised.
+    onShareAgain: () => {
+      void voice
+        .stopScreenShare()
+        .catch((error: unknown) => {
+          console.warn("[voice] stopping the share before a new one", error);
+        })
+        .then(() => requestScreenShare());
+    },
+  };
+  // The stage draws the reconnecting message itself, beside the picture it is
+  // about. Not hidden, and not a watch party's, where the banner still says it.
+  const stageSaysReconnecting =
+    connection === "reconnecting" &&
+    (splitKind === "room" || splitKind === "dm") &&
+    voiceState.voiceChannelId === selectedChannelId &&
+    voiceState.status !== "idle" &&
+    (stageShape === "expanded" || stageShape === "fullscreen") &&
+    !splitState.stageHidden;
   /** Either watch-party pane kind — the one distinction most of the chrome
    * around the split actually cares about is "is this a watch party room at
    * all", not which of its two surfaces is currently up. */
@@ -11524,7 +12330,36 @@ function MainAppContent({
       (phoneTab === "servidores" && (phoneServersOpen || mobileNavOpen)) ||
       (phoneTab === "conversas" && mobileNavOpen));
 
-  const partyNewcomerStrip = partyNewcomerStripVisible(partyNewcomerFacts);
+  // The Conversas tab is the conversations' own screen: the list alone, with
+  // no rail beside it. Everywhere else the menu is rail and list together.
+  const phoneListAlone =
+    phoneShell && selection.kind === "dm" && !whatsNewOpen;
+  const phoneMenuNav: PhoneMenuNav | null = phoneMenu
+    ? {
+        back: phoneShell,
+        waiting: menuWaiting({
+          serverIds: servers.map((server) => server.id),
+          openServerId: selectedServerId,
+          serverUnread,
+          serverBauUnread: communityHomeUnreadByServer,
+          isServerMuted: (serverId) =>
+            resolveNotificationLevel(notificationsNow, serverId, null) === "none",
+          conversations,
+          conversationUnread: unread,
+          openConversationId: selection.kind === "dm" ? selectedChannelId : null,
+          isConversationMuted: (channelId) =>
+            resolveNotificationLevel(notificationsNow, null, channelId) === "none",
+          requests: waitingOnYou({
+            friendRequests: friends.data.incoming.length,
+            pendingDepoimentos: friends.pendingDepoimentos.length,
+          }),
+        }),
+      }
+    : null;
+
+  // The old look's: the redesign draws no unsolicited strip.
+  const partyNewcomerStrip =
+    !redesign && partyNewcomerStripVisible(partyNewcomerFacts);
   const hideDownloadHintForNewcomer =
     suppressAppInviteForNewcomer(partyNewcomerFacts);
   /**
@@ -11621,6 +12456,12 @@ function MainAppContent({
   );
   const musicInComposer =
     voiceState.status === "connected" && viewingThisCall;
+  // The room stage draws the player itself under the redesign (call-stage's
+  // `musicPanel`), and then the composer leaves its bar out.
+  const musicBarInComposer = composerDrawsMusic(
+    musicInComposer,
+    stageDrawsMusic,
+  );
   // The two things the apps launcher offers as shortcuts rather than apps: the
   // music queue (it lives in the call this person is in) and the server's
   // watch party channel (open the one there is, or create it where allowed).
@@ -11676,6 +12517,9 @@ function MainAppContent({
     justOnboarded ||
     isNewcomerAccount(user?.preferences?.onboardedAt);
   const attachedFeatureHint = winningFeatureHint({
+    // Every entry in this spread is the old look's: the redesign shows no unsolicited
+    // hints (docs/redesign/LOG.md, Brand delta item 6).
+    ...(redesign ? {} : {
     // Under the watch-now strip, once ever, for somebody who just arrived.
     watchNow: shouldOfferWatchNowHint({
       seen: !wantsWatchNowHint,
@@ -11730,6 +12574,7 @@ function MainAppContent({
       Boolean(selectedServerId),
     // The pane gates it further (posts on screen, may post, not paused).
     forum: wantsForumHint && selectedChannel?.type === "forum",
+    }),
     // The wall and the studio say when they are on screen (`lib/jam-hint-context.ts`).
     jamWall: wantsJamWallHint && jamHintContext.wall && !jamHintContext.studio,
   });
@@ -11844,6 +12689,179 @@ function MainAppContent({
       void selectChannel(forumNewsChannelId);
     }
   };
+  /**
+   * "A Jam abriu" (`lib/jam-announcement.ts`): wanted or not. Its own gate holds
+   * it in a call, a share, an app, over a party and the watch-now strip; the
+   * queue below still decides whether it gets the corner (`hint_budget`).
+   */
+  const jamNewsWanted = jamAnnouncementWanted({
+    announce: jamPublicMe.announce,
+    topReady: jamTop.status === "ready",
+    seen: isJamAnnouncementSeen(),
+    inJam,
+    automated: isAutomatedBrowser(),
+    inCall: voiceState.status !== "idle",
+    sharing: voiceState.isSharingScreen || watchingAShare,
+    appRunning: hintQuietSources.appRunning,
+    campaignsYield,
+    // A visitor who came from the Jam site already has the Jam on screen (their song,
+    // or "Tuas músicas"): one instruction, not two.
+    arriving:
+      (arrivalServerId !== null && arrivalServerId === selectedServerId) ||
+      jamArrival !== null,
+    typing: hintQuietSources.composerBusy,
+    showing: jamNewsShowing,
+  });
+  const jamNewsSong = jamTop.status === "ready" ? jamTop.song : null;
+  const jamNewsCanRecord = canRecordOnFeatured(jamNewsSong, jamPublicMe);
+  /** What the first-run checklist needs, wherever it is drawn. */
+  const firstRun = user
+    ? {
+        user,
+        // With `newcomer_invite_moment` on, a public community you were placed
+        // in (the QG) is not "a server": the row stays open and keeps offering
+        // Criar.
+        serverCount: newcomerInviteMomentOn
+          ? ownRoomCount(servers, user.id)
+          : servers.length,
+        onCreateServer: () => setShowCreateServer(true),
+        onJoinServer: () => setInviteMode("join"),
+        onImportDiscord: () =>
+          setPendingCreate({ mode: "import", source: null }),
+        // The avatar picker's only home is the profile section of settings,
+        // three clicks in and behind a gear nothing points at. The card is the
+        // first thing in the product that does.
+        onPickAvatar: () => {
+          setSettingsSection("profile");
+          setSettingsOpen(true);
+        },
+        onSettled: settleFirstRun,
+      }
+    : undefined;
+  const firstRunOnHome =
+    firstRun !== undefined &&
+    selection.kind === "dm" &&
+    !selectedChannel &&
+    !friends.loading &&
+    shouldShowFirstRun({
+      user: firstRun.user,
+      serverCount: firstRun.serverCount,
+      friendCount: friends.data.friends.length,
+    });
+  /** On a phone the empty Conversas list is the whole tab, so it goes there. */
+  const firstRunOnPhoneList =
+    firstRunOnHome &&
+    phoneShell &&
+    redesign &&
+    !conversationsLoading &&
+    conversations.length === 0;
+  /**
+   * The Jam beta's corner card (`lib/jam-beta.ts`): wanted or not. Every stop
+   * condition is read live, so it goes the moment the account joins, a server it
+   * is in gets Jam, or the launch card takes over.
+   */
+  const jamTeaserWantedNow = jamTeaserWanted({
+    teaser: jamPublicMe.teaser,
+    ready: bootstrapReady && !ageGate && !needsOnboarding,
+    listAnswered: jamBeta.loaded && jamBeta.enabled,
+    listed: jamBeta.entry !== null,
+    inBetaServer: jamBeta.inBetaServer || jamConfig.enabled || jamBetaOnInKnownServers(),
+    announced: jamPublicMe.announce,
+    seen: Boolean(user?.preferences?.jamTeaserAt),
+    closed: jamTeaserClosed,
+    automated: isAutomatedBrowser(),
+    campaignsYield,
+    // Not for a brand-new account: `justOnboarded` covers the session the wizard
+    // finishes in, whose local `user` does not carry `onboardedAt` yet.
+    newAccount:
+      justOnboarded || isNewcomerAccount(user?.preferences?.onboardedAt),
+    // The checklist is drawn by the friends home under exactly these terms
+    // (`FriendsView`: `!loading && shouldShowFirstRun`); the gate's hand-off is
+    // the other first-run sheet.
+    firstRunOnScreen:
+      gateHandoff ||
+      firstRunOnHome,
+  });
+  /**
+   * The card's actions. Every one stamps the card (somebody who acted on it
+   * has nothing left to be told) and opens through `lib/jam-public-nav.ts`,
+   * which never starts the music.
+   */
+  const closeJamNews = (action: "listen" | "record" | "start" | "dismiss") => {
+    rememberJamAnnouncement();
+    setJamNewsStamps((n) => n + 1);
+    if (action === "dismiss") {
+      return;
+    }
+    if (action === "start" || !jamNewsSong) {
+      startPublicJam();
+    } else if (action === "record") {
+      recordOnPublicJam(jamNewsSong.id);
+    } else {
+      listenToPublicJam(jamNewsSong.id);
+    }
+  };
+  /**
+   * "A Jam tá no {servidor}" (`lib/jam-beta-notice.ts`): what its button does,
+   * or null when it must not want the corner. The public launch's card owns the
+   * moment while `jam_announcement` is on (and the card waits for that answer).
+   */
+  const jamBetaServerId =
+    selection.kind === "server" && jamConfig.betaNotice ? selection.serverId : null;
+  const jamBetaAction = jamBetaServerId
+    ? jamBetaNoticeAction({
+        betaNotice: jamConfig.betaNotice,
+        jamEnabled: jamConfig.enabled,
+        publicReady: jamPublicMe.loaded,
+        publicAnnounce: jamPublicMe.announce,
+        member: servers.some((s) => s.id === jamBetaServerId),
+        jamChannelId: channels.find((c) => c.type === "jam")?.id ?? null,
+        canCreate: canManageChannels,
+        viewingJam: selectedChannel?.type === "jam",
+        seen: isJamBetaNoticeSeen(jamBetaServerId),
+        automated: isAutomatedBrowser(),
+        inCall: voiceState.status !== "idle",
+        sharing: voiceState.isSharingScreen || watchingAShare,
+        appRunning: hintQuietSources.appRunning,
+        campaignsYield,
+        arriving: arrivalServerId === jamBetaServerId,
+        // "A Jam chegou no {servidor}" says the same thing with the same button: one at a time.
+        approvalPending: hasJamBetaApprovalCard(jamBetaApprovals, jamBetaServerId),
+        typing: hintQuietSources.composerBusy,
+        showing: jamBetaShowing,
+      })
+    : null;
+  const jamBetaServerName = servers.find((s) => s.id === jamBetaServerId)?.name ?? "";
+  /** Every way out stamps the server, except an "Abrir a Jam" that failed to open it. */
+  const closeJamBeta = (act: boolean) => {
+    if (!jamBetaServerId) {
+      return;
+    }
+    const action = jamBetaAction;
+    const serverId = jamBetaServerId;
+    const stamp = () => {
+      rememberJamBetaNotice(serverId);
+      setJamBetaStamps((n) => n + 1);
+    };
+    if (act && action?.kind === "open") {
+      // Stamped once the Jam opened: a failed open keeps the card for a retry.
+      void openJamBetaChannel(() => selectChannel(action.channelId), stamp);
+      return;
+    }
+    if (act && action?.kind === "create") {
+      // "Criar a Jam e gravar": the button says what it does, so no confirmation in between. It makes
+      // the channel (`createJamOnce`, which never makes two) and lands on the start sheet in it.
+      // Stamped once it worked: a refusal (no right, Jam switched off) leaves the card where it was,
+      // with the reason in the banner.
+      void openJamBetaChannel(async () => {
+        if (!(await handleCreateJam(null, { thenStart: true }))) {
+          throw new Error("jam create failed");
+        }
+      }, stamp);
+      return;
+    }
+    stamp();
+  };
   const cornerHint = winningCornerHint(
     {
       communityHomePost: Boolean(
@@ -11866,6 +12884,7 @@ function MainAppContent({
       // yielding to a campaign for the whole film.
       // A moment, not a campaign, but still a nudge: not over a live film.
       notifyOffer: wantsNotifyOfferCard && notifyOfferReady && !campaignsYield,
+      jamTeaser: jamTeaserWantedNow,
       qg: qgHintWanted && !campaignsYield,
       listingNudge: wantsListingNudge({
         hasCandidate: listingNudge !== null,
@@ -11873,6 +12892,8 @@ function MainAppContent({
         campaignsYield,
       }),
       forumNews: forumNewsChannelId !== null && qgHintReady,
+      jamNews: jamNewsWanted && qgHintReady,
+      jamBeta: jamBetaAction !== null && qgHintReady,
       voiceClean: wantsVoiceCleanHint,
       seasonalLook:
         seasonalLookOffer !== null && qgHintReady && !campaignsYield,
@@ -11895,11 +12916,23 @@ function MainAppContent({
         Boolean(canManageRoles && selectedServerId),
       shortcuts:
         wantsShortcutsHint &&
+        // A keyboard hint is for a window big enough to have a keyboard beside it: not a phone, and not a
+        // narrow desktop window either (launch screenshots, problem 8: "Aperta Cmd + /" at 390 px).
+        voiceCleanDesktopViewport &&
         shortcutsQuietReady &&
         !campaignsYield &&
         attachedFeatureHint === null,
     },
-    { quiet: hintsQuiet },
+    {
+      quiet: hintsQuiet,
+      redesign,
+      // A new account is invited to the QG before it is told "A Jam abriu"; a
+      // member is told the news first (`cornerOrder`, `lib/corner-hints.ts`).
+      // `justOnboarded` for the session the wizard finishes in, whose local
+      // `user` does not carry `onboardedAt` yet.
+      newcomer:
+        justOnboarded || isRecentNewcomer(user?.preferences?.onboardedAt),
+    },
   );
   // A DM arrival card and the bottom-right onboarding queue would collide on
   // a phone, so a toast up wins the corner for its duration — same yield the
@@ -11909,9 +12942,16 @@ function MainAppContent({
   // Nothing in the corner while the Jam studio is open: a standing card there can
   // sit over the end of "Mandar pra banda" (and the studio says its own first-run
   // words inline).
-  const effectiveCornerHint = dmToastActive || jamHintContext.studio ? null : cornerHint;
+  // No corner card over a public jam either: the song view covers the app, and
+  // a card under it would still take the Escape that closes the song.
+  const publicJamOpen =
+    bootstrapReady && parsePublicJamPath(location.pathname) !== null;
+  const effectiveCornerHint =
+    dmToastActive || jamHintContext.studio || jamHintContext.notice || publicJamOpen ? null : cornerHint;
   const liveAttachedHint =
     !hintsQuiet &&
+    !publicJamOpen &&
+    !jamHintContext.notice &&
     (effectiveCornerHint === null || effectiveCornerHint === "shortcuts")
       ? attachedFeatureHint
       : null;
@@ -12024,6 +13064,14 @@ function MainAppContent({
         compact={compact}
         chrome={!musicInComposer}
         embed={false}
+        onOpenRadio={
+          redesign
+            ? () => {
+                setMusicOpen(true);
+                void openVoiceChannel();
+              }
+            : undefined
+        }
       />
       {voiceState.status !== "idle" && !seatedInLiveParty && (
         <VoiceStatusBar
@@ -12228,12 +13276,70 @@ function MainAppContent({
       !appPaneOnScreen,
   );
 
+  // Under the redesign, below `sm`, a server channel's tools fold into one
+  // tile (`ChannelMoreButton`): beside the title there is room for three
+  // tiles, and with five the last two were off the right edge.
+  const foldHeaderTools = redesign && selectedChannel?.kind === "server";
+  const foldOnPhone = (node: ReactNode) =>
+    foldHeaderTools ? <span className="contents max-sm:hidden">{node}</span> : node;
+  const canScheduleSession =
+    isChannelSessionScheduleEnabled() &&
+    canManageChannels &&
+    selectedChannel?.kind === "server" &&
+    selectedChannel.type === "voice";
+  const canOpenChannelSettings =
+    (canManageChannels || canManageRoles) && selectedChannel?.kind === "server";
+  const openChannelSettings = () => {
+    if (selectedChannel) {
+      setChannelSettings({
+        channelId: selectedChannel.id,
+        section: canManageChannels ? "overview" : "permissions",
+        forceAdvanced: false,
+      });
+    }
+  };
+
+  // The apps launcher for the open channel, built once and opened from two
+  // places: the composer, and (new look) the bar of the call in this channel.
+  const appsLauncher =
+    selectedChannel &&
+    selectedChannel.kind === "server" &&
+    selectedServerId &&
+    (selectedChannel.type === "text" || selectedChannel.type === "voice") &&
+    !isWatchPartySplit
+      ? (buttonClassName: string | undefined, menu?: AppLauncherMenuTrigger) => (
+          <AppLauncher
+            key={selectedChannel.id}
+            menuTrigger={menu}
+            serverId={selectedServerId}
+            channelId={selectedChannel.id}
+            channelName={selectedChannel.name}
+            channelType={selectedChannel.type as "text" | "voice"}
+            viewerId={user?.id ?? null}
+            canStart={
+              perms.serverBits === 0n ||
+              perms.can(Permission.USE_APPS, selectedChannel.id)
+            }
+            canManageChannels={
+              perms.serverBits === 0n ||
+              perms.can(Permission.MANAGE_CHANNELS, selectedChannel.id)
+            }
+            canManageServer={canManageServer}
+            people={messageAuthors}
+            buttonClassName={buttonClassName}
+            disabled={!selectedChannelId || messagesLoading}
+            builtIns={appLauncherBuiltIns}
+            onRequestAccess={() => {
+              setSettingsSection("feedback");
+              setSettingsOpen(true);
+            }}
+          />
+        )
+      : undefined;
+
   const channelHeaderTools = selectedChannel ? (
     <>
-          {isChannelSessionScheduleEnabled() &&
-            canManageChannels &&
-            selectedChannel.kind === "server" &&
-            selectedChannel.type === "voice" && (
+          {canScheduleSession && foldOnPhone(
             <Tooltip label={t("watchPartySchedule.header.schedule")}>
               <button
                 type="button"
@@ -12242,20 +13348,60 @@ function MainAppContent({
                 aria-label={t("watchPartySchedule.header.schedule")}
                 onClick={() => setScheduleSheetOpen(true)}
               >
-                <CalendarClock className="h-4 w-4" />
+                <HeaderGlyph off={<CalendarClock className="h-4 w-4" />} on={HeaderCalendarIcon} />
               </button>
-            </Tooltip>
+            </Tooltip>,
           )}
-          <Tooltip label={t("chrome.pins")}>
-            <button
-              type="button"
-              className={HEADER_ACTION_TILE}
-              onClick={() => setPinsOpen(true)}
-            >
-              <Pin className="h-4 w-4" />
-            </button>
-          </Tooltip>
-          {canViewWatchPartyHistory && selectedChannel.kind === "server" && (
+          {(() => {
+            const pinTile = (
+              <Tooltip label={t("chrome.pins")}>
+                <button
+                  type="button"
+                  data-channel-header-pins=""
+                  className={HEADER_ACTION_TILE}
+                  onClick={() => setPinsOpen(true)}
+                >
+                  <HeaderGlyph off={<Pin className="h-4 w-4" />} on={HeaderPinIcon} />
+                </button>
+              </Tooltip>
+            );
+            // Under the redesign a channel with pins says so in words,
+            // "Fixadas 2", and the bell sits beside it.
+            return redesign ? (
+              <>
+                {selectedChannel.kind === "server" && selectedServer && selectedChannel.type === "text" && (
+                  <HeaderSearch
+                    serverId={selectedServer.id}
+                    serverName={selectedServer.name}
+                    channel={selectedChannel}
+                    members={serverMembers}
+                    channels={channels.filter((c) => c.type === "text" || c.type === "forum")}
+                    shortcutKey={conversationsHome ? "f" : "k"}
+                    shortcut={`${IS_APPLE_KEYBOARD ? "⌘" : "Ctrl "}${conversationsHome ? "F" : "K"}`}
+                    tileClassName={HEADER_ACTION_TILE}
+                  />
+                )}
+                {foldOnPhone(
+                  <ChannelPinsButton
+                    channelId={selectedChannel.id}
+                    messages={chat.getMessages()}
+                    onOpen={() => setPinsOpen(true)}
+                    fallback={pinTile}
+                  />,
+                )}
+                {selectedChannel.kind === "server" && foldOnPhone(
+                  <ChannelBellButton
+                    channel={selectedChannel}
+                    inherits={selectedServer?.name ?? null}
+                    className={HEADER_ACTION_TILE}
+                  />,
+                )}
+              </>
+            ) : (
+              pinTile
+            );
+          })()}
+          {canViewWatchPartyHistory && selectedChannel.kind === "server" && foldOnPhone(
             <Tooltip label={t("chrome.watchPartyHistory")}>
               <button
                 type="button"
@@ -12266,29 +13412,43 @@ function MainAppContent({
                   setWatchPartyHistoryChannelId(selectedChannel.id)
                 }
               >
-                <History className="h-4 w-4" />
+                <HeaderGlyph off={<History className="h-4 w-4" />} on={HeaderHistoryIcon} />
               </button>
-            </Tooltip>
+            </Tooltip>,
           )}
-          {(canManageChannels || canManageRoles) &&
-            selectedChannel.kind === "server" && (
+          {canOpenChannelSettings && foldOnPhone(
             <Tooltip label={t("chrome.channelSettings")}>
               <button
                 type="button"
                 className={HEADER_ACTION_TILE}
                 data-channel-header-settings=""
                 aria-label={t("chrome.channelSettings")}
-                onClick={() =>
-                  setChannelSettings({
-                    channelId: selectedChannel.id,
-                    section: canManageChannels ? "overview" : "permissions",
-                    forceAdvanced: false,
-                  })
-                }
+                onClick={openChannelSettings}
               >
-                <Settings className="h-4 w-4" />
+                <HeaderGlyph off={<Settings className="h-4 w-4" />} on={HeaderSettingsIcon} />
               </button>
-            </Tooltip>
+            </Tooltip>,
+          )}
+          {foldHeaderTools && selectedChannel.kind === "server" && (
+            <span className="contents sm:hidden">
+              <ChannelMoreButton
+                channel={selectedChannel}
+                inherits={selectedServer?.name ?? null}
+                onOpenPins={() => setPinsOpen(true)}
+                actions={[
+                  ...(canOpenChannelSettings
+                    ? [{ id: "channel-more-settings", label: t("chrome.channelSettings"), icon: Settings, glyph: HeaderSettingsIcon, onSelect: openChannelSettings }]
+                    : []),
+                  ...(canViewWatchPartyHistory
+                    ? [{ id: "channel-more-history", label: t("chrome.watchPartyHistory"), icon: History, glyph: HeaderHistoryIcon, onSelect: () => setWatchPartyHistoryChannelId(selectedChannel.id) }]
+                    : []),
+                  ...(canScheduleSession
+                    ? [{ id: "channel-more-schedule", label: t("watchPartySchedule.header.schedule"), icon: CalendarClock, glyph: HeaderCalendarIcon, onSelect: () => setScheduleSheetOpen(true) }]
+                    : []),
+                ]}
+                className={HEADER_ACTION_TILE}
+              />
+            </span>
           )}
           {/* The roster toggle, last in the row — the same position and the
               same icon Discord puts it in, because that is where the muscle
@@ -12304,6 +13464,7 @@ function MainAppContent({
                 className={cn(
                   HEADER_ACTION_TILE,
                   memberSidebar.open && !openThread && "text-paper",
+                  memberSidebar.open && !openThread && PANE_HEADER_ACTION_ON_REDESIGN,
                 )}
                 onClick={() => {
                   // A thread occupies the same right column as the roster. The
@@ -12319,7 +13480,7 @@ function MainAppContent({
                   memberSidebar.toggle();
                 }}
               >
-                <Users className="h-4 w-4" />
+                <HeaderGlyph off={<Users className="h-4 w-4" />} on={HeaderMembersIcon} />
               </button>
             </Tooltip>
           )}
@@ -12331,6 +13492,9 @@ function MainAppContent({
       {...nudgeShake}
       className={cn("flex min-h-0 min-w-0 flex-1 flex-col", nudgeShake.className)}
       data-retro-window={retroWindow ? "" : undefined}
+      // A voice room's chat is the call's chat: the smallest avatar
+      // (index.css, `data-message-surface`).
+      data-message-surface={isVoiceRoomChannelType(selectedChannel.type) ? "call" : undefined}
       // The whole conversation is the drop target, not the textarea: dragging a
       // screenshot onto the messages is what people actually do, and a target
       // the size of one input is a target you miss.
@@ -12363,64 +13527,121 @@ function MainAppContent({
         </Suspense>
       )}
       {!partyOwnsHeader && !voiceStageOwnsHeader && !retroWindow && (
-      <header className="flex h-14 shrink-0 items-center border-b border-ink-4/60 px-3 sm:px-4">
+      <header data-chat-header="" className={cn("flex h-14 shrink-0 items-center border-b border-ink-4/60 px-3 sm:px-4", PANE_HEADER_REDESIGN, "redesign:max-sm:px-2")}>
         <button
           type="button"
-          className="relative mr-2 rounded-md p-1.5 hover:bg-ink-3 md:hidden"
-          aria-label={phoneShell ? t("phoneTabs.back") : t("chrome.openNav")}
+          className={cn("relative mr-2 shrink-0 rounded-md p-1.5 hover:bg-ink-3 md:hidden", PANE_HEADER_ACTION_REDESIGN, "redesign:mr-0 redesign:flex redesign:items-center redesign:justify-center redesign:p-0 redesign:md:hidden")}
+          aria-label={openNavLabel(phoneMenuNav, t, phoneShell ? t("phoneTabs.back") : t("chrome.openNav"))}
           data-phone-back={phoneShell ? "" : undefined}
           onClick={() => setMobileNavOpen(true)}
         >
-          {phoneShell ? <ChevronLeft className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          {phoneShell ? (
+            <HeaderGlyph off={<ChevronLeft className="h-5 w-5" />} on={HeaderBackIcon} kind="symbol" />
+          ) : (
+            <HeaderGlyph off={<Menu className="h-5 w-5" />} on={HeaderMenuIcon} kind="symbol" />
+          )}
           {/* On a narrow window without the phone tabs the rail (and the
               update indicator at its foot) is behind this button: a dot says
               there is something in there. */}
-          {!phoneShell && updateOffered && (
+          <OpenNavBadge
+            fallback={!phoneShell && updateOffered && (
             <span
               aria-hidden="true"
               data-update-menu-dot=""
-              className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-signal ring-2 ring-ink"
+              className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-signal ring-2 ring-ink redesign:right-1 redesign:top-1 redesign:bg-accent redesign:ring-pane-main"
             />
-          )}
+            )}
+          />
         </button>
         {/* The channel list's own fold control lives in ITS header now,
             beside settings, members and invite (see `channelSidebarToggle`
             on `ChannelList`). */}
-        <div className="min-w-0">
-          <p className="flex items-center gap-1.5 truncate font-display text-base font-bold">
+        {/* Under the redesign, from `md` up, the topic sits beside the name
+            after a rule, as in the mockup; on a phone it stays under it. */}
+        <div data-chat-title="" className="min-w-0 redesign:max-sm:min-w-[min(4.5rem,72px)] redesign:flex-1 redesign:md:flex redesign:md:items-center redesign:md:gap-3">
+          <p className={cn("flex items-center gap-1.5 truncate font-display text-base font-bold", PANE_HEADER_TITLE_REDESIGN, "redesign:gap-2 redesign:md:shrink-0 redesign:md:max-w-[60%]")}>
             {selectedChannel.imageUrl ? (
               <ChannelIcon channel={selectedChannel} className="h-4 w-4" />
             ) : (
               selectedChannel.isPrivate && (
-                <Lock className="h-3.5 w-3.5 shrink-0 text-warning" />
+                <>
+                  <Lock className="h-3.5 w-3.5 shrink-0 text-warning redesign:hidden" />
+                  <Icon icon={HeaderLockIcon} size="sm" className="hidden shrink-0 text-warning redesign:block" />
+                </>
               )
             )}
             {/* `#` names a channel inside a server. A conversation's title is a
                 person, and hashing it renames them. Skipped once the channel
                 has its own image/emoji — `ChannelIcon` above already carries
                 that identity, and stacking `#` in front of it doubles up. */}
-            {!selectedChannel.imageUrl &&
-            selectedChannel.kind === "server" &&
-            selectedChannel.type === "text" &&
-            !selectedChannel.isPrivate
-              ? "#"
-              : ""}
-            {selectedChannel.name}
+            {redesign ? (
+              <>
+                {!selectedChannel.imageUrl &&
+                selectedChannel.kind === "server" &&
+                selectedChannel.type === "text" &&
+                !selectedChannel.isPrivate ? (
+                  <span className="text-[18px] leading-none font-normal text-text-tertiary">#</span>
+                ) : !selectedChannel.imageUrl &&
+                  selectedChannel.kind === "server" &&
+                  isVoiceRoomChannelType(selectedChannel.type) &&
+                  !selectedChannel.isPrivate ? (
+                  // A voice room's chat carries the room's glyph, as `#`
+                  // marks a text channel.
+                  <span className="inline-flex text-text-tertiary">
+                    <ChannelIcon channel={selectedChannel} className="h-4 w-4" />
+                  </span>
+                ) : null}
+                <span className="truncate">{selectedChannel.name}</span>
+              </>
+            ) : (
+              // With the toggle off, `#` and the name stay one text run.
+              <>
+                {!selectedChannel.imageUrl &&
+                selectedChannel.kind === "server" &&
+                selectedChannel.type === "text" &&
+                !selectedChannel.isPrivate
+                  ? "#"
+                  : ""}
+                {selectedChannel.name}
+              </>
+            )}
           </p>
           {/* A watch party channel with a party on it has its own count on
               the bar ("N assistindo"); a second one here, of the seated
               room, says a different number about the same show. */}
-          {!(isWatchPartySplit && watchParties.byChannel[selectedChannel.id]) && (
-            <p className="truncate text-[11px] text-paper-muted">
+          {!(isWatchPartySplit && watchParties.byChannel[selectedChannel.id]) &&
+            // Under the redesign "N aqui" is dropped while the member list
+            // beside it shows the same people; a topic always shows.
+            !(
+              redesign &&
+              !activeConversation &&
+              !selectedChannel.topic &&
+              memberSidebarAvailable &&
+              memberSidebar.open &&
+              !openThread
+            ) && (
+            <p className={cn("truncate text-[11px] text-paper-muted", PANE_HEADER_DETAIL_REDESIGN, "redesign:max-md:text-xs redesign:md:min-w-0 redesign:md:border-l redesign:md:border-[color:var(--pane-header-rule)] redesign:md:pl-3")}>
               {activeConversation
                 ? conversationSubtitle(activeConversation)
-                : selectedChannel.topic
-                  ? selectedChannel.topic
-                  : `${selectedChannel.isPrivate ? t("chrome.privatePrefix") : ""}${t("chrome.peopleHere", { count: chat.getPresence().length })}`}
+                : redesign
+                  ? // "4 online · Papo geral do Sandbox": the count only while
+                    // the member list is closed, since the list shows the same
+                    // people, then the topic.
+                    [
+                      memberSidebarAvailable && memberSidebar.open && !openThread
+                        ? null
+                        : `${selectedChannel.isPrivate ? t("chrome.privatePrefix") : ""}${t("chrome.peopleOnline", { count: chat.getPresence().length })}`,
+                      selectedChannel.topic || null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : selectedChannel.topic
+                    ? selectedChannel.topic
+                    : `${selectedChannel.isPrivate ? t("chrome.privatePrefix") : ""}${t("chrome.peopleHere", { count: chat.getPresence().length })}`}
             </p>
           )}
         </div>
-        <div className="ml-auto flex items-center gap-0.5 sm:gap-1">
+        <div className="ml-auto flex items-center gap-0.5 sm:gap-1 redesign:shrink-0 redesign:gap-0.5">
           {/* The call entry points live here, always visible — the sidebar's
               hover affordance does not exist on touch, and a call you cannot
               start from your phone is a call that does not happen. */}
@@ -12448,15 +13669,16 @@ function MainAppContent({
                 <button
                   type="button"
                   aria-label={t("voice.join")}
-                  className="flex shrink-0 items-center gap-1.5 rounded-md bg-success/90 px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-success"
+                  className={cn("flex shrink-0 items-center gap-1.5 rounded-md bg-success/90 px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-success", HEADER_JOIN_REDESIGN, HEADER_JOIN_PHONE_REDESIGN)}
                   onClick={() =>
                     guardVoiceJoin(selectedChannel.id, () =>
                       handleJoinVoice(selectedChannel.id),
                     )
                   }
                 >
-                  <Phone className="h-3.5 w-3.5" />
-                  {t("voice.join")}
+                  <Phone className="h-3.5 w-3.5 redesign:hidden" />
+                  <Icon icon={HeaderPhoneIcon} size="sm" className="hidden redesign:block" />
+                  <span className="redesign:max-sm:sr-only">{t("voice.join")}</span>
                 </button>
               </Tooltip>
             )}
@@ -12488,12 +13710,13 @@ function MainAppContent({
                 return (
                   <button
                     type="button"
-                    className="flex shrink-0 items-center gap-1.5 rounded-md bg-success/90 px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-success"
+                    className={cn("flex shrink-0 items-center gap-1.5 rounded-md bg-success/90 px-2.5 py-1.5 text-xs font-semibold text-ink hover:bg-success", HEADER_JOIN_REDESIGN)}
                     onClick={() =>
                       void handleConversationCall(callChannelId, false)
                     }
                   >
-                    <Phone className="h-3.5 w-3.5" />
+                    <Phone className="h-3.5 w-3.5 redesign:hidden" />
+                    <Icon icon={HeaderPhoneIcon} size="sm" className="hidden redesign:block" />
                     {t("call.header.joinCount", { count: liveCount })}
                   </button>
                 );
@@ -12508,7 +13731,7 @@ function MainAppContent({
                         void handleConversationCall(callChannelId, true)
                       }
                     >
-                      <Phone className="h-4 w-4" />
+                      <HeaderGlyph off={<Phone className="h-4 w-4" />} on={HeaderPhoneIcon} />
                     </button>
                   </Tooltip>
                   <Tooltip label={t("call.startVideo")}>
@@ -12519,7 +13742,7 @@ function MainAppContent({
                         void handleConversationCall(callChannelId, true, true)
                       }
                     >
-                      <Video className="h-4 w-4" />
+                      <HeaderGlyph off={<Video className="h-4 w-4" />} on={HeaderVideoIcon} />
                     </button>
                   </Tooltip>
                 </>
@@ -12717,11 +13940,12 @@ function MainAppContent({
               partyOwnsHeader ? (
                 <button
                   type="button"
-                  className="mr-2 rounded-md p-1.5 hover:bg-ink-3 md:hidden"
-                  aria-label={t("chrome.openNav")}
+                  className="relative mr-2 rounded-md p-1.5 hover:bg-ink-3 md:hidden"
+                  aria-label={openNavLabel(phoneMenuNav, t, t("chrome.openNav"))}
                   onClick={() => setMobileNavOpen(true)}
                 >
                   <Menu className="h-5 w-5" />
+                  <OpenNavBadge className="-right-1 -top-1" />
                 </button>
               ) : undefined
             }
@@ -12791,7 +14015,7 @@ function MainAppContent({
                     title={t("chrome.moreActions")}
                     data-channel-header-more=""
                   >
-                    <MoreHorizontal className="h-4 w-4" aria-hidden />
+                    <HeaderGlyph off={<MoreHorizontal className="h-4 w-4" aria-hidden />} on={HeaderMoreIcon} kind="symbol" />
                   </button>
                 </ActionMenu>
               ) : undefined
@@ -12909,6 +14133,13 @@ function MainAppContent({
         chatShortcut={formatBinding(shortcutBindings.toggleAppChat)}
         onPaneChange={setAppPaneOnScreen}
       >
+      <CallAppsProvider
+        value={
+          appsLauncher && voiceState.voiceChannelId === selectedChannel.id
+            ? (trigger) => appsLauncher(undefined, trigger)
+            : null
+        }
+      >
       <CallDockProvider
         viewingChannelId={selectedChannel.id}
         onOccupiedChange={setCallDockOnScreen}
@@ -12928,7 +14159,13 @@ function MainAppContent({
         // chat under it gets its header after all: it is what says where the
         // call ends and the conversation starts.
         chatHeader={stageShape === "compact" && !appPaneOnScreen ? undefined : {
-          title: t("chat.paneTitle"),
+          title: t(
+            // Beside the channel's own tools there is room for one word.
+            (splitKind === "room" && !voiceStageOwnsHeader) ||
+              splitKind === "dm"
+              ? "call.split.chatTitle"
+              : "chat.paneTitle",
+          ),
           actions: voiceStageOwnsHeader ? channelHeaderTools : undefined,
           tabs: partyOwnsHeader
             ? {
@@ -13227,6 +14464,7 @@ function MainAppContent({
             onShareWithoutSound={() => {
               startScreenShareGated(false);
             }}
+            stageStatus={callStageStatus}
             onStopScreenShare={() => void voice.stopScreenShare()}
             onFocusScreenShare={(peerId) => voice.focusScreenShare(peerId)}
             inputMode={voiceState.inputMode}
@@ -13258,6 +14496,14 @@ function MainAppContent({
             onLowerHand={(userId) => void handleLowerOccupantHand(userId)}
             onLowerAllHands={() => void handleLowerAllHands(selectedChannel.id)}
             audienceHost={audienceHostFor(selectedChannel)}
+            occupantModeration={{
+              canServerMute: stableCanMuteIn(selectedChannel.id),
+              canDisconnect: stableCanMoveIn(selectedChannel.id),
+              canKick: stableCanKickUser,
+              onServerMute: stableOnServerMuteOccupant,
+              onDisconnect: stableOnDisconnectVoiceOccupant,
+              onKick: stableOnKickOccupant,
+            }}
             compactPeers={localSettings.compactPeers}
           />
         )}
@@ -13294,6 +14540,7 @@ function MainAppContent({
           onShareWithoutSound={() => {
             startScreenShareGated(false);
           }}
+          stageStatus={callStageStatus}
           onStopScreenShare={() => void voice.stopScreenShare()}
           onFocusScreenShare={(peerId) => voice.focusScreenShare(peerId)}
           onToggleRaisedHand={() => voice.toggleRaisedHand()}
@@ -13358,6 +14605,17 @@ function MainAppContent({
         }
         messages={chat.getMessages()}
         participants={activeConversation?.participants}
+        moderation={cardModeration}
+        introName={
+          selectedChannel.kind === "server" && selectedChannel.type === "text"
+            ? selectedChannel.name
+            : null
+        }
+        introTopic={selectedChannel.topic ?? null}
+        onIntroCopyInvite={
+          perms.can(Permission.CREATE_INVITE) ? introCopyInvite : undefined
+        }
+        onIntroEdit={canManageChannels ? introEditChannel : undefined}
         currentUserId={user?.id ?? null}
         currentUsername={user?.username ?? null}
         serverId={selectedServerId}
@@ -13372,6 +14630,7 @@ function MainAppContent({
         isLoadingOlder={chat.isLoadingOlder()}
         isLoadingNewer={chat.isLoadingNewer()}
         typingUsers={chat.getTypingUsers()}
+        typingInComposer={redesign && !isWatchPartySplit && canSendHere}
         botNotice={chat.getBotNotice()}
         onDismissBotNotice={chat.dismissBotNotice}
         canModerate={canManageMessages}
@@ -13388,6 +14647,7 @@ function MainAppContent({
         onJumpToPresent={jumpToPresent}
         onEditMessage={chat.editMessage}
         onDeleteMessage={chat.deleteMessage}
+        onActionError={setAppError}
         // Server channels only: a conversation has no moderators, and the
         // endpoint refuses one. Offering the mode there would be a menu entry
         // whose confirm ends in a 404.
@@ -13478,7 +14738,7 @@ function MainAppContent({
         // The call dock and music bar still live in this well, so they are
         // drawn here while the composer, which normally holds them, is hidden.
         <div>
-          {musicInComposer ? <MusicComposer voiceState={voiceState} /> : null}
+          {musicBarInComposer ? <MusicComposer voiceState={voiceState} /> : null}
           <CallDockOutlet channelId={selectedChannel.id} />
           <ComposerReadOnlyNotice />
         </div>
@@ -13488,6 +14748,7 @@ function MainAppContent({
       <div hidden={!canSendHere}>
       <MessageComposer
         variant={isWatchPartySplit ? "stream" : "default"}
+        typingLine={redesign ? <TypingLine users={chat.getTypingUsers()} /> : null}
         // Remount per channel: the draft is component state, so without this a
         // half-typed message follows you into the next channel, one Enter away
         // from the wrong audience.
@@ -13566,46 +14827,14 @@ function MainAppContent({
         // Keyed by channel so the composer of any other channel stays plain.
         dock={canSendHere ? <CallDockOutlet channelId={selectedChannel.id} /> : undefined}
         music={
-          musicInComposer && canSendHere ? <MusicComposer voiceState={voiceState} /> : undefined
+          musicBarInComposer && canSendHere ? <MusicComposer voiceState={voiceState} /> : undefined
         }
-        appsLauncher={
-          selectedChannel.kind === "server" &&
-          selectedServerId &&
-          (selectedChannel.type === "text" || selectedChannel.type === "voice") &&
-          !isWatchPartySplit
-            ? (buttonClassName) => (
-                <AppLauncher
-                  key={selectedChannel.id}
-                  serverId={selectedServerId}
-                  channelId={selectedChannel.id}
-                  channelName={selectedChannel.name}
-                  channelType={selectedChannel.type as "text" | "voice"}
-                  viewerId={user?.id ?? null}
-                  canStart={
-                    perms.serverBits === 0n ||
-                    perms.can(Permission.USE_APPS, selectedChannel.id)
-                  }
-                  canManageChannels={
-                    perms.serverBits === 0n ||
-                    perms.can(Permission.MANAGE_CHANNELS, selectedChannel.id)
-                  }
-                  canManageServer={canManageServer}
-                  people={messageAuthors}
-                  buttonClassName={buttonClassName}
-                  disabled={!selectedChannelId || messagesLoading}
-                  builtIns={appLauncherBuiltIns}
-                  onRequestAccess={() => {
-                    setSettingsSection("feedback");
-                    setSettingsOpen(true);
-                  }}
-                />
-              )
-            : undefined
-        }
+        appsLauncher={appsLauncher}
       />
       </div>
       </CallSplit>
       </CallDockProvider>
+      </CallAppsProvider>
       </AppSessionLayout>
     </FileDropZone>
   ) : null;
@@ -13685,8 +14914,12 @@ function MainAppContent({
     >
     {/* `app-shell`, not `overflow-hidden`: see index.css. A hidden box is
         still a scroll container that script can move, and it was moved. */}
+    <PhoneMenuProvider value={phoneMenuNav}>
     <div
-      className="app-shell animate-fade-in relative flex h-full"
+      ref={phoneShellRef}
+      className={cn("app-shell animate-fade-in relative flex h-full", FRAME_REDESIGN)}
+      data-phone-menu={phoneMenu ? (mobileNavOpen ? "open" : "closed") : undefined}
+      data-phone-rail={phoneMenu && !phoneListAlone ? "" : undefined}
       data-phone-tabs={phoneShell ? "" : undefined}
       data-phone-bar={phoneBarVisible ? "" : undefined}
     >
@@ -13731,6 +14964,18 @@ function MainAppContent({
             }
             setDirectoryOpen(false);
             await refreshAfterJoin(serverId);
+          }}
+          onListenJam={(songId) => {
+            setDirectoryOpen(false);
+            listenToPublicJam(songId);
+          }}
+          onRecordJam={(songId) => {
+            setDirectoryOpen(false);
+            recordOnPublicJam(songId);
+          }}
+          onStartJam={() => {
+            setDirectoryOpen(false);
+            startPublicJam();
           }}
           onReport={(community) =>
             setReportTarget({
@@ -13827,6 +15072,63 @@ function MainAppContent({
         servers={servers.map((server) => ({ id: server.id, name: server.name }))}
         initialServerId={selectedServerId}
       />
+      {/* The Jam beta list's popup: at the root, because the closed site's intent
+          opens it wherever the person lands, and the card and the Ctrl/Cmd+K row
+          open it from anywhere. */}
+      <JamBetaDialog
+        open={jamBetaOpen}
+        onClose={() => setJamBetaOpen(false)}
+        openServerId={selectedServerId}
+        refTag={jamBetaRef}
+      />
+      <JamBetaApprovedToasts
+        cards={jamBetaApprovals}
+        hasJam={(serverId) => jamBetaApprovalHasJam[serverId] ?? null}
+        onOpen={(serverId) => {
+          const card = jamBetaApprovals.find((one) => one.serverId === serverId);
+          setJamBetaApprovals((current) => current.filter((one) => one.serverId !== serverId));
+          // The server's own beta card says the same thing again: this is it, answered.
+          rememberJamBetaNotice(serverId);
+          setJamBetaStamps((n) => n + 1);
+          void (async () => {
+            try {
+              // What the server's own card does (`closeJamBeta`): the jam channel when
+              // there is one, otherwise "Criar a Jam e gravar" (the channel, made through
+              // the never-make-two path, and the start sheet in it).
+              // The tap reads the Jam config again BEFORE navigating (the live notice did too, but
+              // the durable card at boot did not, and a read may have been in flight across the
+              // flip): the pane the channel opens in must see Jam on, or it shows "paused" and the
+              // start sheet never opens.
+              const [{ channels: list }] = await Promise.all([
+                fetchChannels(serverId),
+                refreshJamConfigWithin(serverId),
+              ]);
+              const go = jamBetaApprovalGo(list);
+              if (go.kind === "open") {
+                await applyChannelRoute(serverId, go.channelId);
+              } else {
+                await applyChannelRoute(serverId, null);
+                if (!(await handleCreateJam(null, { serverId, known: list, thenStart: true }))) {
+                  throw new Error("jam create failed");
+                }
+              }
+              void ackJamBetaApproval(serverId).catch(() => {});
+            } catch {
+              // Nothing opened or made: the card comes back for another try.
+              if (card) {
+                setJamBetaApprovals((current) => withJamBetaApprovalCard(current, card));
+              }
+            }
+          })();
+        }}
+        onDismiss={(serverId) => {
+          setJamBetaApprovals((current) => current.filter((one) => one.serverId !== serverId));
+          // "Agora não" answers the same message the server's corner card carries: told once.
+          rememberJamBetaNotice(serverId);
+          setJamBetaStamps((n) => n + 1);
+          void ackJamBetaApproval(serverId).catch(() => {});
+        }}
+      />
       <WatchPartyApprovedToasts
         cards={waitlistApprovals}
         onOpen={(serverId) => {
@@ -13877,8 +15179,10 @@ function MainAppContent({
         streamAlertInfo={streamAlerts.byServer}
         onServerMenuOpen={streamAlerts.ensure}
         liveServerIds={watchParties.liveServerIds}
-        phoneHidden={partyPhoneLayout || phoneShell}
-        mobileNavOpen={phoneShell ? false : mobileNavOpen}
+        phoneHidden={partyPhoneLayout || phoneShell || phoneMenu}
+        mobileNavOpen={phoneShell && !phoneMenu ? false : mobileNavOpen}
+        phoneMenu={phoneMenu}
+        conversationsElsewhere={phoneMenu && phoneShell}
         servers={servers}
         selectedServerId={whatsNewOpen ? null : selectedServerId}
         serverUnread={serverUnread}
@@ -13928,6 +15232,10 @@ function MainAppContent({
           setMobileNavOpen(true);
         }}
         onSelectServer={(id) => {
+          // From What's New under the Tu tab, the rail leads to Servidores.
+          if (phoneMenu) {
+            phoneFollowRef.current?.("servidores");
+          }
           setWhatsNewOpen(false);
           setSelection({ kind: "server", serverId: id });
           void loadChannels(id);
@@ -13962,6 +15270,9 @@ function MainAppContent({
             setMobileNavOpen(true);
           }}
           onCreateServer={() => setShowCreateServer(true)}
+          onImportDiscord={() =>
+            setPendingCreate({ mode: "import", source: null })
+          }
           onJoinServer={() => setInviteMode("join")}
           onOpenCommunities={
             communitiesEnabled
@@ -13974,7 +15285,8 @@ function MainAppContent({
           footer={sidebarFooter(false, { userPanel: false })}
         />
       )}
-      {phoneShell && phoneTab === "tu" && (
+      {/* What's New opens from here; under the new look this makes way for it. */}
+      {phoneShell && phoneTab === "tu" && !(phoneMenu && whatsNewOpen) && (
         <PhoneYouScreen
           me={{
             displayName: user?.displayName ?? "",
@@ -14020,11 +15332,16 @@ function MainAppContent({
       <MusicMiniPlayer voiceState={voiceState} chrome={false} />
 
       {/* Stay mounted under Novidades so a half-typed message is still there
-          when Escape puts the app back. `hidden` takes it out of layout. */}
+          when Escape puts the app back. `hidden` takes it out of layout.
+          When a thread takes the chat's place (`threadTakeover`), `<main>`
+          is hidden the same way and this row shrinks to the channel list,
+          so the thread beside it gets the width. */}
       <div
         className={cn(
           "flex min-h-0 min-w-0 flex-1",
+          PANE_ROW_REDESIGN,
           whatsNewOpen && "hidden",
+          threadTakeover && "flex-none",
         )}
       >
       {selection.kind === "dm" && retroOn ? (
@@ -14053,6 +15370,26 @@ function MainAppContent({
         <DmList
           home={conversationsHome}
           phoneShell={phoneShell}
+          phoneLead={
+            firstRun && firstRunOnPhoneList ? (
+              <FirstRunCard
+                user={firstRun.user}
+                serverCount={firstRun.serverCount}
+                friendCount={friends.data.friends.length}
+                onCreateServer={firstRun.onCreateServer}
+                onJoinServer={firstRun.onJoinServer}
+                onImportDiscord={firstRun.onImportDiscord}
+                onAddFriend={() => {
+                  // The field lives on Amigos, the pane under this list.
+                  selectHome();
+                  setMobileNavOpen(false);
+                  setFriendsAddRequest((n) => n + 1);
+                }}
+                onPickAvatar={firstRun.onPickAvatar}
+                onDismiss={firstRun.onSettled}
+              />
+            ) : undefined
+          }
           conversations={conversations}
           selectedChannelId={selectedChannelId}
           unread={unread}
@@ -14214,6 +15551,14 @@ function MainAppContent({
           onInvite={stableOnInvite}
           onOpenMembers={stableOnOpenMembers}
           onOpenServerSettings={stableOnOpenServerSettings}
+          onLeaveServer={
+            selectedServerId
+              ? () => void handleLeaveServer(selectedServerId)
+              : undefined
+          }
+          streamAlertInfo={
+            selectedServerId ? streamAlerts.byServer[selectedServerId] : undefined
+          }
           iconsOnly={sidebarIconsOnly}
           onExpand={stableOnExpand}
           footer={sidebarFooter(sidebarIconsOnly, { userPanel: !phoneShell })}
@@ -14261,13 +15606,26 @@ function MainAppContent({
         />
       )}
 
-      <main className="flex min-w-0 flex-1 flex-col bg-transparent">
+      <main
+        className={cn(
+          "flex min-w-0 flex-1 flex-col bg-transparent",
+          PANE_MAIN_REDESIGN,
+          threadTakeover && "hidden",
+        )}
+      >
         {isDevAuthBypassEnabled() && (
-          <div className="border-b border-warning/30 bg-warning/10 px-3 py-1 text-center text-xs text-warning">
-            {t("chrome.devBypass")}
-          </div>
+          <Banner
+            tone="warning"
+            icon={BannerCodeIcon}
+            // The old strips had no role; the new look announces them.
+            role={redesign ? "note" : null}
+            className="block border-warning/30 px-3 py-1 text-center text-xs"
+          >
+            <BannerText grow={false}>{t("chrome.devBypass")}</BannerText>
+          </Banner>
         )}
 
+        {!stageSaysReconnecting && (
         <ConnectionBanner
           status={connection}
           refusedRepeatedly={transport.getUnauthorizedStreak() >= 2}
@@ -14275,33 +15633,29 @@ function MainAppContent({
           onCheck={() => setDoctorOpen(true)}
           onSignInAgain={signInAgain}
         />
+        )}
 
         {appError && (
-          <div className="flex items-start gap-3 border-b border-danger/40 bg-danger/10 px-4 py-2 text-sm text-danger">
-            <span className="flex-1">{appError}</span>
-            <button
-              type="button"
-              className="shrink-0 text-xs underline underline-offset-2"
-              onClick={() => setAppError(null)}
-            >
+          <Banner tone="danger" icon={BannerErrorIcon} role={redesign ? "status" : null}>
+            <BannerText>{appError}</BannerText>
+            <BannerAction onClick={() => setAppError(null)}>
               {t("connection.dismiss")}
-            </button>
-          </div>
+            </BannerAction>
+          </Banner>
         )}
 
         {idleWarning && (
-          <div className="flex items-start gap-3 border-b border-warning/40 bg-warning/10 px-4 py-2 text-sm text-warning">
-            <span className="flex-1">
+          <Banner tone="warning" icon={BannerIdleIcon} role={redesign ? "status" : null}>
+            <BannerText>
               {t("voice.idle.warning", {
                 count: Math.max(
                   1,
                   Math.round((idleWarning.disconnectAt - Date.now()) / 60_000),
                 ),
               })}
-            </span>
-            <button
-              type="button"
-              className="shrink-0 text-xs underline underline-offset-2"
+            </BannerText>
+            <BannerAction
+              prominent
               onClick={() => {
                 // Send and wait: the banner clears on the server's
                 // `voice-idle-warning-cancelled` confirmation, not on this
@@ -14315,26 +15669,26 @@ function MainAppContent({
               }}
             >
               {t("voice.idle.stillHere")}
-            </button>
-          </div>
+            </BannerAction>
+          </Banner>
         )}
 
         {/* Same slot, same shape, opposite tone — see `appNotice`. */}
         {appNotice && (
-          <div className="flex items-start gap-3 border-b border-success/40 bg-success/10 px-4 py-2 text-sm text-success">
-            <span className="flex-1">{appNotice}</span>
-            {claimedHandle && <ShareHandleButton handle={claimedHandle} />}
-            <button
-              type="button"
-              className="shrink-0 text-xs underline underline-offset-2"
+          <Banner tone="success" icon={BannerCheckIcon} role={redesign ? "status" : null}>
+            <BannerText>{appNotice}</BannerText>
+            {claimedHandle && (
+              <ShareHandleButton handle={claimedHandle} className={BANNER_FILL_REDESIGN} />
+            )}
+            <BannerAction
               onClick={() => {
                 setAppNotice(null);
                 setClaimedHandle(null);
               }}
             >
               {t("connection.dismiss")}
-            </button>
-          </div>
+            </BannerAction>
+          </Banner>
         )}
 
         {/* Home with nothing selected is the Friends view — who is online,
@@ -14360,37 +15714,19 @@ function MainAppContent({
                 : undefined
             }
             currentUserId={user?.id ?? null}
+            conversations={conversations}
+            pinnedChannelIds={pinnedChannelIds}
+            onTogglePin={handleTogglePinnedConversation}
+            onBlockUser={(person) => void handleBlockUser(person.id)}
             onOpenNav={() => setMobileNavOpen(true)}
             onOpenConversation={(conversation) => {
               trackDmOpen("friends");
               setConversations((prev) => upsertConversation(prev, conversation));
               void selectConversation(conversation.channelId);
             }}
-            firstRun={
-              user
-                ? {
-                    user,
-                    // With `newcomer_invite_moment` on, a public community
-                    // you were placed in (the QG) is not "a server": the row
-                    // stays open and keeps offering Criar.
-                    serverCount: newcomerInviteMomentOn
-                      ? ownRoomCount(servers, user.id)
-                      : servers.length,
-                    onCreateServer: () => setShowCreateServer(true),
-                    onJoinServer: () => setInviteMode("join"),
-                    onImportDiscord: () =>
-                      setPendingCreate({ mode: "import", source: null }),
-                    // The avatar picker's only home is the profile section of
-                    // settings, three clicks in and behind a gear nothing points
-                    // at. The card is the first thing in the product that does.
-                    onPickAvatar: () => {
-                      setSettingsSection("profile");
-                      setSettingsOpen(true);
-                    },
-                    onSettled: settleFirstRun,
-                  }
-                : undefined
-            }
+            // One copy at a time: with the phone's list open, it holds it.
+            firstRun={firstRunOnPhoneList && mobileNavOpen ? undefined : firstRun}
+            addRequest={friendsAddRequest}
             extras={
               // A freshly federated account lands here with no servers at all;
               // the SSO suggestions used to live in the old empty state and
@@ -14412,11 +15748,12 @@ function MainAppContent({
           <div className="flex flex-1 flex-col items-start justify-center gap-4 p-8">
             <button
               type="button"
-              className="rounded-md p-2 hover:bg-ink-3 md:hidden"
-              aria-label={t("empty.openNav")}
+              className="relative rounded-md p-2 hover:bg-ink-3 md:hidden"
+              aria-label={openNavLabel(phoneMenuNav, t, t("empty.openNav"))}
               onClick={() => setMobileNavOpen(true)}
             >
               <Menu className="h-6 w-6" />
+              <OpenNavBadge />
             </button>
             <p className="font-display text-3xl font-bold">
               {servers.length === 0
@@ -14514,8 +15851,8 @@ function MainAppContent({
 
         {!selectedChannel && channelsLoading && !communityHomeOpen && (
           <div className="flex min-h-0 flex-1 flex-col">
-            <header className="flex h-14 shrink-0 items-center border-b border-ink-4/60 px-4">
-              <div className="h-5 w-36 animate-pulse rounded-md bg-ink-4/50" />
+            <header className={cn("flex h-14 shrink-0 items-center border-b border-ink-4/60 px-4", PANE_HEADER_REDESIGN)}>
+              <Skeleton className="h-5 w-36 rounded-md bg-ink-4/50" />
             </header>
             <MessageList
               messages={[]}
@@ -14541,6 +15878,7 @@ function MainAppContent({
             channel={selectedChannel}
             server={{ id: selectedServerId, name: selectedServer?.name ?? "" }}
             viewerId={user?.id ?? null}
+            viewerName={user?.displayName ?? user?.username ?? null}
             canPost={canSendHere}
             routeSongId={
               jamRouteSong?.jamId === selectedChannel.id ? jamRouteSong.songId : null
@@ -14642,7 +15980,7 @@ function MainAppContent({
                           })
                         }
                       >
-                        <Settings className="h-4 w-4" />
+                        <HeaderGlyph off={<Settings className="h-4 w-4" />} on={HeaderSettingsIcon} />
                       </button>
                     </Tooltip>
                   )}
@@ -14655,10 +15993,11 @@ function MainAppContent({
                         className={cn(
                           HEADER_ACTION_TILE,
                           memberSidebar.open && "text-paper",
+                          memberSidebar.open && PANE_HEADER_ACTION_ON_REDESIGN,
                         )}
                         onClick={() => memberSidebar.toggle()}
                       >
-                        <Users className="h-4 w-4" />
+                        <HeaderGlyph off={<Users className="h-4 w-4" />} on={HeaderMembersIcon} />
                       </button>
                     </Tooltip>
                   )}
@@ -14724,10 +16063,12 @@ function MainAppContent({
           same slot: overlaying it on the transcript while the roster stayed
           put is what crushed #avisos on the QG. Stay mounted under Novidades
           so a half-typed thread reply survives. `contents` keeps the aside as
-          the flex item when the feed is closed. */}
+          the flex item when the feed is closed. Between md and xl under the
+          redesign it takes `<main>`'s place instead (`takeover`). */}
       {openThread && (
       <div className={whatsNewOpen ? "hidden" : "contents"}>
         <ThreadPanel
+          takeover={threadTakeover}
           thread={openThread.thread}
           origin={openThread.origin}
           controller={threadChat}
@@ -14832,6 +16173,7 @@ function MainAppContent({
               : null
           }
           currentUserId={user?.id ?? null}
+          selfStatus={status.effective}
           role={selectedServer?.role ?? "member"}
           canManageNicknames={canManageNicknames}
           showManageRoster={canStaff}
@@ -15012,6 +16354,10 @@ function MainAppContent({
           rememberArrival(browserStorage(), server.id);
           setArrivalServerId(server.id);
           setServers((prev) => [...prev, server]);
+          if (phoneMenu) {
+            // The new room is the screen now, not the list it was made from.
+            phoneFollowRef.current?.("servidores");
+          }
           setSelection({ kind: "server", serverId: server.id });
           setChannels(newChannels);
           setAppError(null);
@@ -15096,6 +16442,9 @@ function MainAppContent({
       <ReportDialog
         target={reportTarget}
         onClose={() => setReportTarget(null)}
+        onBlock={handleBlockUser}
+        isBlocked={(userId) => blockedUserIds.has(userId)}
+        placeName={selection.kind === "server" ? (selectedServer?.name ?? null) : null}
       />
 
       <StoriesHost
@@ -15309,10 +16658,29 @@ function MainAppContent({
         onClose={() => setMicPromptPartyId(null)}
       />
       <ConfirmDialog
+        open={jamCreateAsk !== null}
+        title={t("jam.createConfirm.title")}
+        description={t("jam.createConfirm.body")}
+        confirmLabel={t("jam.createConfirm.confirm")}
+        cancelLabel={t("jam.createConfirm.cancel")}
+        destructive={false}
+        initialFocus="confirm"
+        onConfirm={() => {
+          const ask = jamCreateAsk;
+          setJamCreateAsk(null);
+          if (ask) {
+            void handleCreateJam(ask.parentId);
+          }
+        }}
+        onClose={() => setJamCreateAsk(null)}
+      />
+      <ConfirmDialog
         open={pendingDeleteChannelId !== null}
-        title={t("chrome.deleteChannel")}
-        description={t("chrome.deleteChannelConfirm")}
-        confirmLabel={t("chrome.deleteChannel")}
+        {...deleteDialogCopy(
+          channels.find((c) => c.id === pendingDeleteChannelId),
+          t,
+          redesign,
+        )}
         onConfirm={() => void confirmDeleteChannel()}
         onClose={() => setPendingDeleteChannelId(null)}
       />
@@ -15401,6 +16769,36 @@ function MainAppContent({
         onShowingChange={setForumNewsShowing}
         onOpen={() => closeForumNews(true)}
         onDismiss={() => closeForumNews(false)}
+      />
+      <JamTeaserHint
+        enabled={effectiveCornerHint === "jamTeaser"}
+        onSeen={markJamTeaserSeen}
+        onJoin={() => {
+          // The card is spent (stamped when it painted) and the popup is the next thing.
+          setJamTeaserClosed(true);
+          setJamBetaRef(JAM_BETA_REFS.card);
+          setJamBetaOpen(true);
+        }}
+        onDismiss={() => setJamTeaserClosed(true)}
+      />
+      <JamBetaNoticeHint
+        enabled={effectiveCornerHint === "jamBeta"}
+        serverName={jamBetaServerName}
+        serverId={jamBetaServerId}
+        action={jamBetaAction}
+        onShowingChange={setJamBetaShowing}
+        onAct={() => closeJamBeta(true)}
+        onDismiss={() => closeJamBeta(false)}
+      />
+      <JamAnnouncementHint
+        enabled={effectiveCornerHint === "jamNews"}
+        hasSong={jamNewsSong !== null}
+        canRecord={jamNewsCanRecord}
+        onShowingChange={setJamNewsShowing}
+        onListen={() => closeJamNews("listen")}
+        onRecord={() => closeJamNews("record")}
+        onStart={() => closeJamNews("start")}
+        onDismiss={() => closeJamNews("dismiss")}
       />
       <AppsHint
         enabled={effectiveCornerHint === "appsNews"}
@@ -15593,6 +16991,22 @@ function MainAppContent({
             channels: selection.kind === "server" ? channels : [],
             openServerName:
               selection.kind === "server" ? (selectedServer?.name ?? null) : null,
+            // Typing "jam" offers the public jams whenever `jam_public` is on,
+            // for every member, with or without a Jam channel in the open server.
+            jamDoor: jamPublicMe.enabled,
+            // Typing "jam" also offers the beta list while it is open: "Entrar no
+            // beta da Jam", or "Tu tá na lista". It retires with the launch card.
+            jamBeta:
+              jamPublicMe.teaser && !jamPublicMe.announce && jamBeta.loaded && jamBeta.enabled
+                ? jamBeta.entry
+                  ? "listed"
+                  : "join"
+                : undefined,
+          }}
+          onOpenJamBeta={() => {
+            setSwitcherOpen(false);
+            setJamBetaRef(JAM_BETA_REFS.search);
+            setJamBetaOpen(true);
           }}
           searchServerName={
             selection.kind === "server" ? (selectedServer?.name ?? null) : null
@@ -15614,6 +17028,14 @@ function MainAppContent({
             void loadChannels(serverId);
           }}
           onSelectChannel={stableOnSelectChannel}
+          onOpenJams={() => {
+            setWhatsNewOpen(false);
+            void openPublicJamsDoor();
+          }}
+          onStartJam={() => {
+            setWhatsNewOpen(false);
+            startPublicJam();
+          }}
           onOpenJamSong={(song) => {
             setWhatsNewOpen(false);
             navigate(jamSongRoutePath(song.serverId, song.channelId, song.id), {
@@ -15641,6 +17063,7 @@ function MainAppContent({
       />
 
     </div>
+    </PhoneMenuProvider>
     </ProfilePopoverProvider>
     </FeatureHintProvider>
     </BringFriendsServerProvider>

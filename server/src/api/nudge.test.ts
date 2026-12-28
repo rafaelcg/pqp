@@ -105,16 +105,18 @@ describeDb("chamar a atenção over HTTP", () => {
     actor = alice;
   });
 
-  it("GET /api/fun/config: nudge off by default, Modo 2005 on by default, each flipped by a row", async () => {
+  it("GET /api/fun/config: nudge off by default, Modo 2005 on by default, the new look off, each flipped by a row", async () => {
     expect(await call("GET", "/api/fun/config")).toEqual({
       status: 200,
-      json: { nudge: false, retroLook: true },
+      json: { nudge: false, retroLook: true, pqpLook: false },
     });
     await setGlobalFlag("nudge", true, { kind: "dashboard" });
     await setGlobalFlag("retro_look", false, { kind: "dashboard" });
+    await setGlobalFlag("pqp_look", true, { kind: "dashboard" });
     expect((await call("GET", "/api/fun/config")).json).toEqual({
       nudge: true,
       retroLook: false,
+      pqpLook: true,
     });
   });
 

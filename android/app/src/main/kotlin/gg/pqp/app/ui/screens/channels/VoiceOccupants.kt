@@ -28,8 +28,10 @@ import androidx.compose.ui.unit.dp
 import gg.pqp.app.R
 import gg.pqp.app.core.VoiceParticipant
 import gg.pqp.app.ui.components.Avatar
+import gg.pqp.app.ui.theme.AppLook
 import gg.pqp.app.ui.theme.PqpIcons
 import gg.pqp.app.ui.theme.Spacing
+import gg.pqp.app.ui.theme.lookTokens
 
 private val OccupantHeight = 30.dp
 private val OccupantAvatar = 22.dp
@@ -75,7 +77,13 @@ fun VoiceOccupantRow(
                 participant.displayName
             },
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurface.copy(alpha = 0.86f),
+            // The ring is 2dp round a 22dp face. In the new look the name
+            // lights up with it, as in the web's list.
+            color = if (speaking && lookTokens.look == AppLook.Pqp) {
+                colors.primary
+            } else {
+                colors.onSurface.copy(alpha = 0.86f)
+            },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),

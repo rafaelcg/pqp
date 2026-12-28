@@ -78,3 +78,27 @@ describe("the apps news card", () => {
     expect(winningCornerHint({ qg: true, appsNews: true })).toBe("qg");
   });
 });
+
+describe("under the redesign", () => {
+  it("skips the retired campaign cards and keeps the moments", () => {
+    const everything = {
+      qg: true,
+      forumNews: true,
+      voiceClean: true,
+      seasonalLook: true,
+      mobileBeta: true,
+      whatsNew: true,
+      appsNews: true,
+      cargos: true,
+      shortcuts: true,
+    };
+    expect(winningCornerHint(everything, { redesign: true })).toBeNull();
+    expect(winningCornerHint(everything)).toBe("qg");
+    expect(
+      winningCornerHint({ ...everything, listingNudge: true }, { redesign: true }),
+    ).toBe("listingNudge");
+    expect(
+      winningCornerHint({ ...everything, notifyOffer: true }, { redesign: true }),
+    ).toBe("notifyOffer");
+  });
+});

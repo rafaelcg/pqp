@@ -43,12 +43,26 @@ export interface PqpDesktop {
    */
   shareSilentRetryArm?(): Promise<boolean>;
   /**
+   * `shareSilentRetryArm` with the reason for a refusal. Only `"no-loopback"`
+   * proves the sound was not what failed. See `capabilities.silentRetryReason`.
+   */
+  shareSilentRetryArmReason?(): Promise<
+    "armed" | "no-loopback" | "expired" | "other-frame" | "unknown"
+  >;
+  /**
    * The share just requested was answered with nothing, which the page sees
    * as `AbortError: Invalid capture constraints` whatever the cause. Which
    * refusal it was, once, or null. See `capabilities.shareRefusalReason` and
    * `lib/share-shell-refusal.ts`.
    */
   shareRefusalReason?(): Promise<string | null>;
+  /**
+   * Is this shell running elevated ("Executar como administrador")? Windows
+   * Graphics Capture refuses an elevated process, so every share fails.
+   * `elevated` is null when the shell could not tell, which is never read as
+   * elevated. See `capabilities.elevationState` and `lib/desktop-elevation.ts`.
+   */
+  elevationState?(): Promise<{ elevated: boolean | null }>;
   /**
    * After `getDisplayMedia`: did the share start a capture? If so its PCM
    * port has been posted to this window as a `message` event first.
@@ -101,7 +115,12 @@ export interface PqpDesktop {
    * Linux share audio: can this machine build the "everything but pqp" bus?
    * `available: false` off Linux and where `pactl` is missing.
    */
-  linuxShareAudioStatus?(): Promise<{ available: boolean; server: string | null }>;
+  linuxShareAudioStatus?(): Promise<{
+    available: boolean;
+    server: string | null;
+    /** `no-pactl` or `no-server` when unavailable. Absent in shells before 0.2.12. */
+    reason?: string | null;
+  }>;
   /**
    * Right before the `getDisplayMedia` of a share the person said yes to
    * sound for: lets the shell build the bus for the next display request only.
@@ -236,8 +255,39 @@ export interface PqpDesktop {
    * close button hides to the tray while this is true. Older shells lack it.
    */
   setSignedIn?(signedIn: boolean): void;
+  /**
+   * Is the window minimised or hidden? Both absent in older shells. See
+   * `lib/shell-window-hidden.ts`.
+   */
+  getWindowHidden?(): Promise<boolean>;
+  onWindowHiddenChange?(cb: (hidden: boolean) => void): () => void;
   /** Mute, deafen and leave requested from the tray menu. */
   onVoiceCommand?(cb: (command: DesktopVoiceCommand) => void): () => void;
+}
+
+/** What the shell's updater is doing (`electron/lib/update-state.js`). */
+export type DesktopUpdateState =
+  | { status: "disabled" }
+  | { status: "idle" }
+  | { status: "checking" }
+  | { status: "up-to-date"; checkedAt: number }
+  | { status: "available"; version: string }
+  | { status: "downloading"; version: string; percent: number }
+  | { status: "downloaded"; version: string }
+  | { status: "error"; context: "check" | "download"; version: string | null };
+
+export interface DesktopUpdateBridge {
+  getState(): Promise<DesktopUpdateState>;
+  check(): Promise<boolean>;
+  download(): Promise<boolean>;
+  /** Restarts the app into the downloaded update. False when there is none. */
+  install(): Promise<boolean>;
+  /**
+   * The page no longer draws the update button (back to the old look): the
+   * shell downloads and asks by itself again. Absent in shells built before it.
+   */
+  release?(): Promise<boolean>;
+  onState(cb: (state: DesktopUpdateState) => void): () => void;
 }
 
 /**
@@ -307,11 +357,19 @@ export interface DesktopShareCapabilities {
   /** The shell answers `fullscreenAppState()` (Windows). Absent before it. */
   fullscreenAppState?: boolean;
   /**
+   * The shell answers `elevationState()` (Windows): whether it runs elevated,
+   * in which case Windows refuses every screen capture. Absent before it and
+   * off Windows.
+   */
+  elevationState?: boolean;
+  /**
    * The shell answers `shareSilentRetryArm()` (PQP-31): a share that failed
    * because its loopback sound would not open can be asked again without
    * sound on the same surface, with no second picker. Absent before it.
    */
   silentRetry?: boolean;
+  /** The shell answers `shareSilentRetryArmReason()`. Absent before it. */
+  silentRetryReason?: boolean;
   /**
    * The shell answers `shareRefusalReason()`: why it answered a share
    * request with nothing (a Cancel, a picker that never loaded, a second

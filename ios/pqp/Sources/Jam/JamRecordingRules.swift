@@ -294,7 +294,7 @@ enum JamUploadPlan {
 
     static func body(
         timing: JamTakeTiming, edits: JamTakeEdits, instrument: JamInstrument, label: String?,
-        audioUploadId: String, peaks: [Double]
+        audioUploadId: String, peaks: [Double], videoUploadId: String? = nil, publicConsent: String? = nil
     ) -> JamAddTrackBody {
         let placed = edits.placed(timing)
         let duration = Int(timing.durationMs.rounded())
@@ -305,7 +305,8 @@ enum JamUploadPlan {
         let end = min(Int(placed.trimEndMs.rounded()), max(0, duration - start - 1))
         return JamAddTrackBody(
             instrument: instrument, label: label, audioUploadId: audioUploadId, durationMs: duration,
-            offsetMs: placed.offsetMs, trimStartMs: start, trimEndMs: end, gain: 1, peaks: peaks
+            offsetMs: placed.offsetMs, trimStartMs: start, trimEndMs: end, gain: 1, peaks: peaks,
+            videoUploadId: videoUploadId, publicConsent: publicConsent
         )
     }
 }

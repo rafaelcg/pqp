@@ -1,5 +1,6 @@
 import type { JamInstrument } from "@pqp/shared";
 import {
+  Camera,
   Check,
   ChevronRight,
   Headphones,
@@ -10,8 +11,9 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { RadioGroup } from "@/components/ui/radio-group";
 import { Tooltip } from "@/components/ui/tooltip";
 import { featureHintEligible, rememberFeatureHint } from "@/lib/feature-hints";
 import type { JamStudio } from "@/hooks/use-jam-studio";
@@ -19,9 +21,11 @@ import type { LatencyConfidence, LatencyMethod } from "@/lib/jam";
 import { useTranslation, type MessageKey } from "@/lib/i18n";
 import { JAM_INSTRUMENT_LOOK } from "@/lib/jam-instruments";
 import { judgeLevel, levelBar, type JamLevelVerdict, type SilenceClock } from "@/lib/jam-level";
+import { latencyChipTitleKey, latencyIsMeasured } from "@/lib/jam-latency-trust";
 import { createLiveBars } from "@/lib/jam-live";
 import { cn } from "@/lib/utils";
 import { JamBars, useBarCount } from "./jam-bars";
+import { JamConsentChoices } from "./jam-public-parts";
 
 /** The small pieces of the studio: the pickers, the meter, the latency screens, the editor. */
 
@@ -91,6 +95,49 @@ export function InstrumentPicker({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/* ----------------------------------------------------------- audio or video */
+
+/**
+ * The choice that decides what the browser will ask for and what the take is:
+ * "Só áudio" (the default, no camera) or "Áudio e vídeo". Two options in one
+ * segmented control, always on screen with the instrument picker, never a
+ * switch whose off state says nothing. The camera is opened (and its permission
+ * asked) only when "Áudio e vídeo" is picked, and the line under the control
+ * says so in either state. A camera that cannot open puts the choice back on
+ * audio and says why.
+ */
+export function RecordModeChoice({ studio, onChoseVideo }: { studio: JamStudio; onChoseVideo?: () => void }) {
+  const { t } = useTranslation();
+  const value = studio.wantsVideo ? "video" : "audio";
+  return (
+    <div data-jam-video="" data-jam-record-mode={value} className="flex flex-col gap-2">
+      <RadioGroup
+        value={value}
+        label={t("jam.studio.mode.label")}
+        options={[
+          { value: "audio", label: t("jam.studio.mode.audio") },
+          { value: "video", label: t("jam.studio.mode.video") },
+        ]}
+        onValueChange={(next) => {
+          studio.setWantsVideo(next === "video");
+          if (next === "video") {
+            onChoseVideo?.();
+          }
+        }}
+      />
+      <p className="flex items-start gap-1.5 px-1 text-[13px] font-medium leading-snug text-text-secondary [text-wrap:pretty]">
+        <Camera className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+        <span>{studio.wantsVideo ? t("jam.studio.mode.videoHint") : t("jam.studio.mode.audioHint")}</span>
+      </p>
+      {studio.cameraError && (
+        <p role="status" className="px-1 text-xs font-semibold text-text-secondary">
+          {t("jam.studio.videoDenied")}
+        </p>
+      )}
     </div>
   );
 }
@@ -186,7 +233,9 @@ export function LatencyChip({ studio }: { studio: JamStudio }) {
     return null;
   }
   const ms = Math.round(current.roundTripMs);
-  const text = t(current.method === "estimate" ? "jam.latency.chipTitleEstimate" : "jam.latency.chipTitle", { ms });
+  // A guess is shown as a guess: "set" and the dot are for a number somebody measured.
+  const measured = latencyIsMeasured(current);
+  const text = t(latencyChipTitleKey(current), { ms });
   return (
     <Tooltip label={text}>
       <span
@@ -197,8 +246,8 @@ export function LatencyChip({ studio }: { studio: JamStudio }) {
         className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-surface-2 px-2.5 text-xs font-semibold tabular-nums text-text-secondary outline-none focus-visible:ring-2 focus-visible:ring-focus-ring max-sm:hidden"
       >
         <Headphones className="h-3.5 w-3.5" aria-hidden />
-        {t("jam.latency.chipLabel", { ms })}
-        {current.method !== "estimate" && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />}
+        {t(measured ? "jam.latency.chipLabel" : "jam.latency.chipLabelEstimate", { ms })}
+        {measured && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-accent" />}
       </span>
     </Tooltip>
   );
@@ -320,6 +369,13 @@ export function LatencyCheck({ studio }: { studio: JamStudio }) {
   const current = Math.round(studio.latency?.current.roundTripMs ?? 0);
   const hasMeasure = studio.latency !== null && studio.latency.current.method !== "estimate";
   const failed = studio.check === "failed";
+  // This card is already the headphone advice ("acertar o tempo do fone", measure it
+  // or skip it). `StudioTip` ("Bota o fone") says the same thing and mounts the
+  // moment this one goes away, so after "Agora não" a second card slid in and moved
+  // the page (user test round 2, n7). Seeing this one is the tip's turn spent.
+  useEffect(() => {
+    spendStudioTip();
+  }, []);
   // One line in the dock, right above the button it is about. A suggestion, not a
   // gate: the red button records either way (with the browser's estimate).
   return (
@@ -341,7 +397,8 @@ export function LatencyCheck({ studio }: { studio: JamStudio }) {
             <span role="alert">{studio.checkMethod === "tap-along" ? t("jam.latency.failed.tap") : t("jam.latency.failed")}</span>
           ) : (
             <>
-              <span className="font-bold">{t("jam.latency.explain.title")}</span> <span className="[@media(max-height:32rem)]:hidden">{t("jam.latency.explain.short")}</span>
+              <span className="block font-semibold">{t("jam.latency.explain.title")}</span>
+              <span className="block text-text-secondary [@media(max-height:32rem)]:hidden">{t("jam.latency.explain.short")}</span>
             </>
           )}
         </p>
@@ -388,15 +445,49 @@ export function LatencyCheck({ studio }: { studio: JamStudio }) {
 /* ---------------------------------------------------------------------- tip */
 
 /**
+ * Spent for this page load as well as remembered: a host that does not persist
+ * hints (localhost, a preview) forgets the stored bit at once, and "this visit"
+ * is exactly what the latency card's "Agora não" has to hold for.
+ */
+let tipSpentThisVisit = false;
+
+function spendStudioTip(): void {
+  tipSpentThisVisit = true;
+  rememberFeatureHint("jamStudio");
+}
+
+/**
  * The studio's first-run guidance, drawn IN the studio rather than through the
  * corner queue. The queue gives its one slot to older standing cards first, and a
  * card that sits over the corner can cover "Mandar pra banda"; this one lives in
  * the page it explains, once, through the same store as every other hint
  * (`lib/feature-hints.ts`, id `jamStudio`).
  */
+/**
+ * The review step's question for a channel member whose part goes to a song that is already public:
+ * "Mostrar minha parte no jam.pqp.gg", with the three answers, "everything" selected, and one line saying
+ * it can be changed later. Nothing is sent to the open web without it having been in front of the person.
+ */
+export function JamPublicTakeChoice({
+  choice,
+  onChoose,
+}: {
+  choice: "yes" | "audio_only" | "no";
+  onChoose: (choice: "yes" | "audio_only" | "no") => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div data-jam-public-choice={choice} className="flex flex-col gap-2">
+      <p className="text-[13px] font-extrabold leading-snug text-text">{t("jam.public.studio.choiceTitle")}</p>
+      <JamConsentChoices current={choice} onChoose={onChoose} />
+      <p className="text-[13px] leading-snug text-text-secondary">{t("jam.public.studio.choiceHint")}</p>
+    </div>
+  );
+}
+
 export function StudioTip() {
   const { t } = useTranslation();
-  const [shown, setShown] = useState(() => featureHintEligible("jamStudio"));
+  const [shown, setShown] = useState(() => !tipSpentThisVisit && featureHintEligible("jamStudio"));
   useEffect(() => {
     if (shown) {
       // Seen is seen: showing it is the impression, as for every other hint.
@@ -487,7 +578,35 @@ export function LiveLane({
 /* ----------------------------------------------------------------- count-in */
 
 /** The big number of the count-in, one swell per beat. */
-export function Countdown({ beat, total, beatMs }: { beat: number; total: number; beatMs: number }) {
+export function formatRecordingTime(ms: number): string {
+  const total = Math.floor(ms / 1000);
+  return `${Math.floor(total / 60)}:${(total % 60).toString().padStart(2, "0")}`;
+}
+
+/**
+ * The clock while recording, with a live dot beside it. User test round 3 (n13): after the
+ * count-in the clock sat on 0:00 for a whole second (it counts seconds, and the first one has
+ * not ended yet) and read as a stall. Nothing was wrong, the band and the microphone were
+ * running, so the screen now says so: a dot that breathes while the take is being made (still,
+ * under reduced motion) and the clock beside it.
+ */
+export function RecordingClock({ elapsedMs }: { elapsedMs: number }) {
+  const { t } = useTranslation();
+  const time = formatRecordingTime(elapsedMs);
+  return (
+    <span
+      role="timer"
+      aria-label={t("jam.studio.recording", { time })}
+      data-jam-recording-clock=""
+      className="inline-flex items-center gap-2 font-display text-3xl font-extrabold tabular-nums text-text"
+    >
+      <span aria-hidden="true" data-jam-rec-dot="" className="h-3 w-3 rounded-full bg-danger motion-safe:animate-pulse" />
+      {time}
+    </span>
+  );
+}
+
+export function Countdown({ beat, beatMs }: { beat: number; beatMs: number }) {
   const { t } = useTranslation();
   return (
     <div
@@ -511,9 +630,11 @@ export function Countdown({ beat, total, beatMs }: { beat: number; total: number
           {t("jam.studio.countdown")}
         </span>
       )}
-      <span className="absolute bottom-6 text-xs tabular-nums text-text-tertiary" aria-hidden>
-        {beat}/{total}
-      </span>
+      {beat > 0 && (
+        <span className="absolute bottom-6 text-sm font-semibold text-text-tertiary" aria-hidden>
+          {t("jam.studio.countdown")}
+        </span>
+      )}
     </div>
   );
 }
@@ -525,35 +646,70 @@ export function DoneOverlay({
   body,
   action,
   onAction,
+  another,
+  children,
 }: {
   title: string;
   body: string;
   action: string;
   onAction: () => void;
+  /**
+   * The one primary step after a part: another part on THIS song. When it is there, the green button is
+   * this, the invite card under it is the quiet one and "see the song" is a plain text button. Without it
+   * (a take somebody may not add to again, a studio opened elsewhere) the screen is what it always was.
+   */
+  another?: { label: string; onClick: () => void };
+  /** The "chama a galera" card, when the song can be shared: it takes the focus and the action turns quiet. */
+  children?: ReactNode;
 }) {
   const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const anotherRef = useRef<HTMLButtonElement | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const hasMore = Boolean(children) || Boolean(another);
   useEffect(() => {
-    buttonRef.current?.focus();
+    const primary = rootRef.current?.querySelector<HTMLElement>("[data-jam-invite-share], [data-jam-invite-copy], [data-jam-chat-invite-send]");
+    (anotherRef.current ?? primary ?? buttonRef.current)?.focus({ preventScroll: true });
   }, []);
   return (
     <div
+      ref={rootRef}
       role="status"
       data-jam-done=""
-      className="absolute inset-0 z-20 grid place-items-center bg-surface-0/90 p-6 backdrop-blur-sm"
+      className="absolute inset-0 z-20 overflow-y-auto bg-surface-0/90 backdrop-blur-sm"
     >
-      <div className="flex max-w-sm flex-col items-center gap-4 text-center">
-        <span className="relative grid h-24 w-24 place-items-center">
-          <span aria-hidden className="jam-confirm-ring absolute inset-0 rounded-full ring-4 ring-accent" />
-          <span className="jam-confirm-pop grid h-20 w-20 place-items-center rounded-full bg-accent text-on-accent">
-            <Check className="h-10 w-10" strokeWidth={3} aria-hidden />
+      <div className="grid min-h-full place-items-center p-6">
+        <div className="flex w-full max-w-sm flex-col items-center gap-4 text-center">
+          <span className={cn("relative grid place-items-center", hasMore ? "h-16 w-16" : "h-24 w-24")}>
+            <span aria-hidden className="jam-confirm-ring absolute inset-0 rounded-full ring-4 ring-accent" />
+            <span className={cn("jam-confirm-pop grid place-items-center rounded-full bg-accent text-on-accent", hasMore ? "h-14 w-14" : "h-20 w-20")}>
+              <Check className={hasMore ? "h-7 w-7" : "h-10 w-10"} strokeWidth={3} aria-hidden />
+            </span>
           </span>
-        </span>
-        <h2 className="font-display text-3xl font-extrabold text-text [text-wrap:balance]">{title}</h2>
-        <p className="text-sm leading-relaxed text-text-secondary [text-wrap:pretty]">{body}</p>
-        <Button ref={buttonRef} className="mt-1 h-12 gap-2 rounded-full px-6 text-base" onClick={onAction} data-jam-done-action="">
-          <Sparkles className="h-4 w-4" aria-hidden />
-          {action}
-        </Button>
+          <h2 className={cn("font-display font-extrabold text-text [text-wrap:balance]", hasMore ? "text-2xl" : "text-3xl")}>{title}</h2>
+          <p className="text-sm leading-relaxed text-text-secondary [text-wrap:pretty]">{body}</p>
+          {another && (
+            <Button
+              ref={anotherRef}
+              className="h-12 w-full gap-2 rounded-full px-6 text-base"
+              onClick={another.onClick}
+              data-jam-done-another=""
+            >
+              <Mic className="h-4 w-4" aria-hidden />
+              {another.label}
+            </Button>
+          )}
+          {children}
+          <Button
+            ref={buttonRef}
+            variant={hasMore ? "ghost" : "default"}
+            className={cn("mt-1 gap-2 rounded-full px-6 text-base", hasMore ? "h-11" : "h-12")}
+            onClick={onAction}
+            data-jam-done-action=""
+          >
+            {!hasMore && <Sparkles className="h-4 w-4" aria-hidden />}
+            {action}
+          </Button>
+        </div>
       </div>
     </div>
   );

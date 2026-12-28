@@ -61,6 +61,10 @@ const { mintHlsViewerToken } = await import("../voice/hls-viewer-token.js");
 const { revokeHlsAccess, resetHlsRevocationsForTests } = await import(
   "../voice/hls-revocation.js"
 );
+const { flushHlsRevocationsForTests, startHlsRevocations } = await import(
+  "../voice/hls-revocation-store.js"
+);
+const { evictUserFromChannels } = await import("../ws/chat.js");
 const {
   resetHlsPlaylistCacheForTests,
   HLS_PLAYLIST_CACHE_TTL_MS,
@@ -178,7 +182,7 @@ describeDb("hls playlist route", () => {
                 server_members, channel_members, server_invites, server_bans,
                 channel_reads, message_mentions, message_reactions,
                 message_attachments, user_blocks, dm_pairs, link_embeds,
-                hls_sessions
+                hls_sessions, hls_revocations
        RESTART IDENTITY CASCADE`,
     );
     owner = await upsertUser({
@@ -685,6 +689,33 @@ describeDb("hls playlist route", () => {
       // without waiting anything out.
       const fresh = tokenFor(owner.id);
       expect((await get(`${path(channelId)}?t=${fresh}`, null)).status).toBe(200);
+    });
+
+    it("a restart keeps a revoked viewer out", async () => {
+      vi.stubEnv("LIVE_HLS_ENABLED", "true");
+      vi.stubEnv("LIVEKIT_URL", "wss://sfu.example.test");
+      vi.stubEnv("LIVEKIT_API_KEY", "key");
+      vi.stubEnv("LIVEKIT_API_SECRET", "secret");
+      let stop = async () => {};
+      try {
+        const t = tokenFor(owner.id, channelId, Date.now() - 5_000);
+        const watch = async () => (await get(`${path(channelId)}?t=${t}`, null)).status;
+        expect(await watch()).toBe(200);
+        evictUserFromChannels(owner.id, new Set([channelId]));
+        await flushHlsRevocationsForTests();
+        expect(await watch()).toBe(404);
+
+        resetHlsRevocationsForTests();
+        expect(await watch()).toBe(200);
+        stop = await startHlsRevocations();
+        expect(await watch()).toBe(404);
+        // The channel page came back with a new token: let in again.
+        const fresh = tokenFor(owner.id);
+        expect((await get(`${path(channelId)}?t=${fresh}`, null)).status).toBe(200);
+      } finally {
+        await stop();
+        vi.unstubAllEnvs();
+      }
     });
 
     it("revoking one viewer does not cut off the rest of the audience", async () => {

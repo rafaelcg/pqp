@@ -273,6 +273,11 @@ describe("GET /api/voice/config against the client that reads it", () => {
   });
 });
 
+/** Fields served for a native client only, and the file that reads each by name. */
+const NATIVE_ONLY_FIELDS: Record<string, string> = {
+  phoneVideo: "ios/pqp/Sources/Jam/JamModels.swift",
+};
+
 describe("every flag that says it reaches the client", () => {
   const withField = Object.entries(FEATURE_FLAGS).flatMap(([key, def]) => {
     const clientVia = "clientVia" in def ? def.clientVia : undefined;
@@ -288,7 +293,13 @@ describe("every flag that says it reaches the client", () => {
     expect(mentions(serverFiles, field), `no server source outside flags.ts mentions ${field}`).toBe(
       true,
     );
-    expect(mentions(clientFiles, field), `no client source mentions ${field}`).toBe(true);
+    // A field only a native app reads (the web studio has no phone camera) is
+    // looked for in that app's source instead.
+    const native = NATIVE_ONLY_FIELDS[field];
+    const read = native
+      ? [{ text: readFileSync(path.resolve(here, "../../..", native), "utf8") }]
+      : clientFiles;
+    expect(mentions(read, field), `no client source mentions ${field}`).toBe(true);
   });
 });
 
@@ -614,7 +625,7 @@ describe("jam_channels against the jam config", () => {
     expect(def.perServer).toBe(true);
     expect(def.codeDefault).toBe(false);
     expect(def.clientVia).toBe("GET /api/jam/config?serverId= (enabled)");
-    expect(Object.keys(jamConfigForServer(null))).toEqual(["enabled", "uploads"]);
+    expect(Object.keys(jamConfigForServer(null))).toEqual(["enabled", "uploads", "betaNotice", "phoneVideo"]);
     expect(jamConfigForServer(null).enabled).toBe(false);
   });
 
@@ -710,16 +721,18 @@ describe("jam_public against the public jam configs", () => {
     );
   });
 
-  it("the shared contract's public config is `{ enabled }` and nothing else, as the route sends it", () => {
+  it("the shared contract's public config is `{ enabled, teaser, inbox }` and nothing else, as the route sends it", () => {
     const shared = readFileSync(
       path.resolve(here, "../../../packages/shared/src/jam-public.ts"),
       "utf8",
     );
     const body = /export const publicJamConfigSchema = z\.object\(\{([\s\S]*?)\n\}\);/.exec(shared)?.[1];
     expect(body, "publicJamConfigSchema not found in jam-public.ts").toBeTruthy();
-    expect([...body!.matchAll(/^ {2}([A-Za-z]\w*):/gm)].map((match) => match[1])).toEqual(["enabled"]);
+    expect([...body!.matchAll(/^ {2}([A-Za-z]\w*):/gm)].map((match) => match[1])).toEqual(["enabled", "teaser", "inbox"]);
     const routes = readFileSync(path.join(serverSrc, "api/jam-public-routes.ts"), "utf8");
-    expect(routes).toContain("sendPublic(req, res, { enabled: jamPublicEnabled() }, 60)");
+    expect(routes).toMatch(
+      /sendPublic\(\s*req,\s*res,\s*\{ enabled: jamPublicEnabled\(\), teaser: jamTeaserEnabled\(\), inbox: jamSiteInboxEnabled\(\) \},\s*60,?\s*\)/,
+    );
     const lib = readFileSync(path.join(serverSrc, "lib/jam-public-config.ts"), "utf8");
     expect(lib).toMatch(/isEnabled\("jam_public"\)/);
   });
@@ -780,6 +793,41 @@ describe("forum_announcement against the forum config the client reads", () => {
       "utf8",
     );
     expect(dashboard).toMatch(/\bforum_announcement:\s*"/);
+  });
+});
+
+/**
+ * `jam_beta_notice`: the one-time "A Jam tá no {servidor}" corner card of the closed
+ * beta. Per server, off by default, served as `betaNotice` on the same jam
+ * config, and only ever true where `jam_channels` is on too.
+ */
+describe("jam_beta_notice against the jam config the client reads", () => {
+  it("is per server, off by default, and served as `betaNotice`", () => {
+    const def = FEATURE_FLAGS.jam_beta_notice;
+    expect(def.perServer).toBe(true);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toBe("GET /api/jam/config?serverId= (betaNotice)");
+    expect(jamConfigForServer(null).betaNotice).toBe(false);
+  });
+
+  it("the server reads it per server and only beside jam_channels", () => {
+    const lib = readFileSync(path.join(serverSrc, "lib/jam-config.ts"), "utf8");
+    expect(lib).toMatch(/enabled &&[\s\S]*?isEnabled\("jam_beta_notice",\s*\{\s*serverId\s*\}\)/);
+  });
+
+  it("the client keeps the field and the card reads it", () => {
+    const hook = readFileSync(path.join(clientSrc, "hooks/use-jam-config.ts"), "utf8");
+    expect(hook).toMatch(/answer\.betaNotice === true/);
+    const app = readFileSync(path.join(clientSrc, "App.tsx"), "utf8");
+    expect(app).toMatch(/jamConfig\.betaNotice/);
+  });
+
+  it("the dashboard has a note for it", () => {
+    const dashboard = readFileSync(
+      path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"),
+      "utf8",
+    );
+    expect(dashboard).toMatch(/\bjam_beta_notice:\s*"/);
   });
 });
 
@@ -1000,5 +1048,244 @@ describe("locadora_guest and locadora_saves_announced against the public apps co
     const dashboard = readFileSync(path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"), "utf8");
     expect(dashboard).toMatch(/\blocadora_guest:\s*"/);
     expect(dashboard).toMatch(/\blocadora_saves_announced:\s*"/);
+  });
+});
+
+/**
+ * `jam_announcement`: the one-time "A Jam abriu" corner card. Global, off by
+ * default, served as `announce` on the signed-in jam-public config, and only
+ * ever true while `jam_public` is on too.
+ */
+describe("jam_announcement against the jam-public config the client reads", () => {
+  it("is global, off by default, and served as `announce`", () => {
+    const def = FEATURE_FLAGS.jam_announcement;
+    expect(def.perServer).toBe(false);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toBe("GET /api/jam-public/config (announce)");
+  });
+
+  it("the server sends it beside jam_public and nowhere else", () => {
+    const lib = readFileSync(path.join(serverSrc, "lib/jam-public-config.ts"), "utf8");
+    expect(lib).toMatch(/jamPublicEnabled\(\) &&\s*isEnabled\("jam_announcement"\)/);
+    const service = readFileSync(path.join(serverSrc, "services/jam-public.ts"), "utf8");
+    expect(service).toMatch(/announce:\s*jamAnnouncementEnabled\(\)/);
+    const shared = readFileSync(
+      path.resolve(here, "../../../packages/shared/src/jam-public.ts"),
+      "utf8",
+    );
+    const body = /export const jamPublicMeConfigSchema = z\.object\(\{([\s\S]*?)\n\}\);/.exec(
+      shared,
+    )?.[1];
+    expect(body, "jamPublicMeConfigSchema not found in jam-public.ts").toBeTruthy();
+    expect([...body!.matchAll(/^ {2}([A-Za-z]\w*):/gm)].map((match) => match[1])).toEqual([
+      "enabled",
+      "publishing",
+      "uploads",
+      "announce",
+      "teaser",
+      "siteInbox",
+      "siteOrigin",
+      "funnel",
+      "defaultInCommunities",
+    ]);
+  });
+
+  it("the client keeps the field and the card reads it", () => {
+    const store = readFileSync(path.join(clientSrc, "lib/jam-public-store.ts"), "utf8");
+    expect(store).toMatch(/answer\.announce === true/);
+    const app = readFileSync(path.join(clientSrc, "App.tsx"), "utf8");
+    expect(app).toMatch(/jamPublicMe\.announce/);
+  });
+});
+
+/**
+ * `jam_public_default_in_communities`: the start sheet's "Aparecer no jam.pqp.gg" switch starts
+ * ON in a public community's channel. Global, off by default, served as `defaultInCommunities` on
+ * the signed-in jam-public config beside `jam_public`; WHERE the switch is offered and starts on is
+ * the server's own answer (`GET /api/jam-public/channel-offer`), which the client only draws.
+ * Behaviour (the rule table, the private-channel refusal, covers) is pinned on a real Postgres in
+ * `api/jam-public-default.test.ts`.
+ */
+describe("jam_public_default_in_communities against the jam-public config and the offer the client reads", () => {
+  it("is global, off by default, and served as `defaultInCommunities`", () => {
+    const def = FEATURE_FLAGS.jam_public_default_in_communities;
+    expect(def.perServer).toBe(false);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toBe("GET /api/jam-public/config (defaultInCommunities)");
+  });
+
+  it("the server sends it beside jam_public, and the offer reads it through the same function", () => {
+    const lib = readFileSync(path.join(serverSrc, "lib/jam-public-config.ts"), "utf8");
+    expect(lib).toMatch(
+      /jamPublicDefaultInCommunitiesOn\(\)[^{]*\{\s*return isEnabled\("jam_public_default_in_communities"\);/,
+    );
+    const service = readFileSync(path.join(serverSrc, "services/jam-public.ts"), "utf8");
+    expect(service).toMatch(/defaultInCommunities:\s*enabled && jamPublicDefaultInCommunitiesOn\(\)/);
+    expect(service).toMatch(/defaultOn:\s*jamPublicDefaultInCommunitiesOn\(\) && publicCommunity/);
+    const routes = readFileSync(path.join(serverSrc, "api/jam-public-routes.ts"), "utf8");
+    expect(routes).toContain('router.get("/api/jam-public/channel-offer"');
+  });
+
+  it("the client reads the flag's field and the server's offer, and draws nothing of its own rule", () => {
+    const store = readFileSync(path.join(clientSrc, "lib/jam-public-store.ts"), "utf8");
+    expect(store).toMatch(/answer\.defaultInCommunities === true/);
+    const api = readFileSync(path.join(clientSrc, "lib/jam-public-api.ts"), "utf8");
+    expect(api).toContain("/api/jam-public/channel-offer");
+  });
+
+  it("the dashboard has a note for it", () => {
+    const dashboard = readFileSync(
+      path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"),
+      "utf8",
+    );
+    expect(dashboard).toMatch(/\bjam_public_default_in_communities:\s*"/);
+  });
+});
+
+/**
+ * `jam_teaser`: the Jam beta list (corner card, popup, the closed site page).
+ * Global, off by default, served as `teaser` on the signed-in jam-public config
+ * and on the public site's config, and as `enabled` on `GET /api/jam-beta`.
+ * UNLIKE `announce` it is not tied to `jam_public`: the list is joined while
+ * public jams are still closed.
+ */
+describe("jam_teaser against the configs the client and the site read", () => {
+  it("is global, off by default, and served where the client reads it", () => {
+    const def = FEATURE_FLAGS.jam_teaser;
+    expect(def.perServer).toBe(false);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toContain("GET /api/jam-public/config (teaser)");
+    expect(def.clientVia).toContain("GET /api/public/jams/config (teaser)");
+  });
+
+  it("the server sends it on both configs, from the flag alone", () => {
+    const lib = readFileSync(path.join(serverSrc, "lib/jam-public-config.ts"), "utf8");
+    expect(lib).toMatch(/jamTeaserEnabled\(\)[^{]*\{\s*return isEnabled\("jam_teaser"\);/);
+    const service = readFileSync(path.join(serverSrc, "services/jam-public.ts"), "utf8");
+    expect(service).toMatch(/teaser:\s*jamTeaserEnabled\(\)/);
+    const routes = readFileSync(path.join(serverSrc, "api/jam-public-routes.ts"), "utf8");
+    expect(routes).toMatch(/enabled: jamPublicEnabled\(\), teaser: jamTeaserEnabled\(\)/);
+  });
+
+  it("the client and the site keep the field and read it", () => {
+    const store = readFileSync(path.join(clientSrc, "lib/jam-public-store.ts"), "utf8");
+    expect(store).toMatch(/answer\.teaser === true/);
+    const app = readFileSync(path.join(clientSrc, "App.tsx"), "utf8");
+    expect(app).toMatch(/jamPublicMe\.teaser/);
+    const site = readFileSync(path.join(clientSrc, "jam-site/api.ts"), "utf8");
+    expect(site).toMatch(/body\.teaser === true/);
+  });
+
+  it("the dashboard has a note for it", () => {
+    const dashboard = readFileSync(path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"), "utf8");
+    expect(dashboard).toMatch(/\bjam_teaser:\s*"/);
+  });
+});
+
+/**
+ * `jam_site_inbox`: the Jam site's inbox (badge, line, "Tuas músicas" on the site, the chrome-less
+ * Jam view for an account that came from the site). Global, off by default, riding on `jam_public`,
+ * served as `inbox` on the site's config and as `siteInbox` / `siteOrigin` on the signed-in one.
+ */
+describe("jam_site_inbox against the configs the client and the site read", () => {
+  it("is global, off by default, and served where the client reads it", () => {
+    const def = FEATURE_FLAGS.jam_site_inbox;
+    expect(def.perServer).toBe(false);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toContain("GET /api/public/jams/config (inbox)");
+    expect(def.clientVia).toContain("GET /api/jam-public/config (siteInbox, siteOrigin)");
+  });
+
+  it("the server sends it on both configs, from the flag AND jam_public", () => {
+    const lib = readFileSync(path.join(serverSrc, "lib/jam-public-config.ts"), "utf8");
+    expect(lib).toMatch(/jamSiteInboxEnabled\(\)[^{]*\{\s*return jamPublicEnabled\(\) && isEnabled\("jam_site_inbox"\);/);
+    const service = readFileSync(path.join(serverSrc, "services/jam-public.ts"), "utf8");
+    expect(service).toMatch(/siteInbox,\s/);
+    const routes = readFileSync(path.join(serverSrc, "api/jam-public-routes.ts"), "utf8");
+    expect(routes).toMatch(/inbox: jamSiteInboxEnabled\(\)/);
+  });
+
+  it("the client and the site keep the fields and read them", () => {
+    const store = readFileSync(path.join(clientSrc, "lib/jam-public-store.ts"), "utf8");
+    expect(store).toMatch(/answer\.siteInbox === true/);
+    expect(store).toMatch(/answer\.siteOrigin === true/);
+    const site = readFileSync(path.join(clientSrc, "jam-site/api.ts"), "utf8");
+    expect(site).toMatch(/body\.inbox === true/);
+  });
+
+  it("the dashboard has a note for it", () => {
+    const dashboard = readFileSync(path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"), "utf8");
+    expect(dashboard).toMatch(/\bjam_site_inbox:\s*"/);
+  });
+});
+
+/**
+ * `jam_funnel_events`: the Jam funnel log. Global, off by default, served as
+ * `funnel` on the signed-in jam-public config so the client sends nothing while
+ * it is off. The server half writes through `services/jam-funnel.ts`, which asks
+ * the flag on every write; the client half is `lib/jam-funnel.ts`, fed by `App`.
+ */
+describe("jam_funnel_events against the config the client reads", () => {
+  it("is global, off by default, and served where the client reads it", () => {
+    const def = FEATURE_FLAGS.jam_funnel_events;
+    expect(def.perServer).toBe(false);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toContain("GET /api/jam-public/config (funnel)");
+  });
+
+  it("the server sends it from the flag alone, and every writer asks the same function", () => {
+    const lib = readFileSync(path.join(serverSrc, "lib/jam-public-config.ts"), "utf8");
+    expect(lib).toMatch(/jamFunnelEnabled\(\)[^{]*\{\s*return isEnabled\("jam_funnel_events"\);/);
+    const service = readFileSync(path.join(serverSrc, "services/jam-public.ts"), "utf8");
+    expect(service).toMatch(/funnel:\s*jamFunnelEnabled\(\)/);
+    const funnel = readFileSync(path.join(serverSrc, "services/jam-funnel.ts"), "utf8");
+    expect(funnel).toMatch(/jamFunnelEnabled\(\)/);
+  });
+
+  it("the client keeps the field and hands it to the sender", () => {
+    const store = readFileSync(path.join(clientSrc, "lib/jam-public-store.ts"), "utf8");
+    expect(store).toMatch(/answer\.funnel === true/);
+    const app = readFileSync(path.join(clientSrc, "App.tsx"), "utf8");
+    expect(app).toMatch(/setJamFunnelEnabled\(jamPublicMe\.funnel\)/);
+  });
+
+  it("the dashboard has a note for it", () => {
+    const dashboard = readFileSync(path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"), "utf8");
+    expect(dashboard).toMatch(/\bjam_funnel_events:\s*"/);
+  });
+});
+
+/**
+ * `jam_phone_video`: the phones' audio-only / audio-and-video choice. Global, off
+ * by default, served as `phoneVideo` on `GET /api/jam/config`, the answer the
+ * iOS (and Android) studio already reads. The client half is native, so the
+ * Swift source is read by name here, the way the web's is above.
+ */
+describe("jam_phone_video against the config the phones read", () => {
+  it("is global, off by default, and served where the phones read it", () => {
+    const def = FEATURE_FLAGS.jam_phone_video;
+    expect(def.perServer).toBe(false);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toBe("GET /api/jam/config (phoneVideo)");
+    expect(Object.keys(jamConfigForServer(null))).toContain("phoneVideo");
+  });
+
+  it("the server sends it from the flag alone", () => {
+    const lib = readFileSync(path.join(serverSrc, "lib/jam-config.ts"), "utf8");
+    expect(lib).toMatch(/jamPhoneVideoEnabled\(\)[^{]*\{\s*return isEnabled\("jam_phone_video"\);/);
+    expect(lib).toMatch(/phoneVideo:\s*jamPhoneVideoEnabled\(\)/);
+  });
+
+  it("the iOS app reads the field by its name, and a missing one is off", () => {
+    const models = readFileSync(
+      path.resolve(here, "../../../ios/pqp/Sources/Jam/JamModels.swift"),
+      "utf8",
+    );
+    expect(models).toMatch(/forKey: \.phoneVideo\)\)\s*\?\?\s*false/);
+  });
+
+  it("the dashboard has a note for it", () => {
+    const dashboard = readFileSync(path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"), "utf8");
+    expect(dashboard).toMatch(/\bjam_phone_video:\s*"/);
   });
 });

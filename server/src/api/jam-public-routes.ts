@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
+  ackJamTakeNoticeSchema,
   adminBlockJamPublisherSchema,
   adminListJamPublicQuerySchema,
   adminRemoveJamPartSchema,
@@ -18,6 +19,7 @@ import {
   type JamPublicationResponse,
 } from "@pqp/shared";
 import { DatabaseUnavailableError, getPool } from "../db.js";
+import { serveCover } from "./public-bau-cover.js";
 import {
   corsHeaders,
   HttpError,
@@ -26,7 +28,7 @@ import {
   sendDatabaseUnavailable,
   sendError,
 } from "../lib/http.js";
-import { jamPublicEnabled } from "../lib/jam-public-config.js";
+import { jamPublicEnabled, jamSiteInboxEnabled, jamTeaserEnabled } from "../lib/jam-public-config.js";
 import { clientAddress, createRateLimiter } from "../lib/rate-limit.js";
 import { Created, NoContent } from "../lib/route-results.js";
 import type { Router } from "../lib/router.js";
@@ -41,11 +43,14 @@ import {
   createPublicJam,
   getPublication,
   getPublicJam,
+  getPublicJamCover,
   getPublicJamForViewer,
   jamPublicConfigFor,
+  jamPublicChannelOffer,
   jamPublicInboxFor,
   listPublicJams,
   myPublicJams,
+  myPublicParts,
   noteJamPublicAddressRefusal,
   pendingJamConsentsFor,
   publishJamSong,
@@ -58,6 +63,14 @@ import {
   type JamPublicActor,
 } from "../services/jam-public.js";
 import { jamPlays, jamPlayViewer } from "../services/jam-public-plays.js";
+import {
+  jamSiteAccountActive,
+  jamSiteInboxFor,
+  jamSiteTokenEpochOf,
+  revokeJamSiteTokens,
+} from "../services/jam-site-inbox.js";
+import { bearerOf, mintJamSiteToken, verifyJamSiteToken } from "../services/jam-site-token.js";
+import { ackJamTakeNotice, listJamTakeNotices } from "../services/jam-take-notices.js";
 import { computeMemberPermissions } from "../services/permissions.js";
 import { isInstanceModerator } from "../services/reports.js";
 import { canAccessChannel } from "../services/users.js";
@@ -90,6 +103,23 @@ const PREFIX = "/api/public/jams";
 const CONFIG_PATH = "/api/public/jams/config";
 const SONG_PATH = /^\/api\/public\/jams\/([0-9a-fA-F-]{36})$/;
 const PLAY_PATH = /^\/api\/public\/jams\/([0-9a-fA-F-]{36})\/play$/;
+// A real uuid shape, so a malformed id is the same 404 as an unknown one and
+// never reaches Postgres (where it would be a cast error and a 503).
+const COVER_PATH =
+  /^\/api\/public\/jams\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\/cover$/;
+
+/**
+ * What a served cover may be cached for, in a browser and at a shared cache.
+ * Five minutes, shorter than the Baú cover's hour on purpose: a song taken down
+ * (a copyright report, a withdrawn consent, a blocked publisher) keeps its
+ * CACHED picture at most this long, and the card itself is cached by the
+ * unfurler on its own terms either way. The bytes are immutable under the
+ * address (a replaced cover is a new object, and the ETag is a hash of its
+ * key), so a revalidation after the five minutes is a 304 and no storage call.
+ */
+export const JAM_COVER_CACHE = "public, max-age=300, s-maxage=300";
+/** What the redirect fallback (over the size cap, or not an inert image) may be cached for. */
+const JAM_COVER_REDIRECT_CACHE = "public, max-age=60";
 
 const configLimiter = createRateLimiter({ capacity: 30, refillPerSecond: 1 });
 /** A page of the public site, scrolled: generous. */
@@ -102,17 +132,26 @@ const songLimiter = createRateLimiter({ capacity: 120, refillPerSecond: 4 });
  * by `jam-public-plays.ts` anyway.
  */
 const playLimiter = createRateLimiter({ capacity: 30, refillPerSecond: 0.5 });
+/**
+ * A card's picture. Link crawlers fetch it a few times a song (a HEAD, a ranged
+ * GET, the GET), from addresses that are shared by thousands of senders, so the
+ * bucket is as generous as a song page's. Its own bucket, so a crawler walking
+ * covers cannot spend a person's song reads, and the refusal it earns is the
+ * same 429 whether the id is real or not: this route is not a way to probe ids.
+ */
+const coverLimiter = createRateLimiter({ capacity: 120, refillPerSecond: 4 });
 
 export function resetJamPublicRateLimits(): void {
   configLimiter.reset();
   listLimiter.reset();
   songLimiter.reset();
   playLimiter.reset();
+  coverLimiter.reset();
 }
 
 function take(
   limiter: ReturnType<typeof createRateLimiter>,
-  kind: "config" | "list" | "song" | "play",
+  kind: "config" | "list" | "song" | "play" | "cover",
   req: IncomingMessage,
   res: ServerResponse,
 ): boolean {
@@ -159,7 +198,14 @@ export async function handleJamPublicPublicRoute(
       return true;
     }
     if (take(configLimiter, "config", req, res)) {
-      sendPublic(req, res, { enabled: jamPublicEnabled() }, 60);
+      // `teaser` is the closed page's list state (`jam_teaser`); it is only
+      // read while `enabled` is false, and false itself is the page as it was.
+      sendPublic(
+        req,
+        res,
+        { enabled: jamPublicEnabled(), teaser: jamTeaserEnabled(), inbox: jamSiteInboxEnabled() },
+        60,
+      );
     }
     return true;
   }
@@ -204,6 +250,36 @@ export async function handleJamPublicPublicRoute(
       res.end();
       return true;
     }
+    const cover = COVER_PATH.exec(pathname);
+    if (cover) {
+      if (!reads) {
+        methodNotAllowed(req, res, "GET, HEAD");
+        return true;
+      }
+      if (!take(coverLimiter, "cover", req, res)) {
+        return true;
+      }
+      const found = await getPublicJamCover(cover[1]!.toLowerCase());
+      if (!found) {
+        // Unknown, private, unpublished, no cover, cover not scanned: one
+        // answer, byte for byte (`no-store`, so it never lingers at a cache).
+        sendError(res, 404, "Not found", req);
+        return true;
+      }
+      const headers = (cacheControl: string): Record<string, string> => ({
+        "Cache-Control": cacheControl,
+        ...SECURITY_HEADERS,
+        ...corsHeaders(req),
+      });
+      await serveCover(req, res, found, {
+        headers,
+        notFound: () => sendError(res, 404, "Not found", req),
+        unavailable: () => sendError(res, 503, "Temporarily unavailable", req),
+        missCacheControl: JAM_COVER_REDIRECT_CACHE,
+        cacheControl: JAM_COVER_CACHE,
+      });
+      return true;
+    }
     const song = SONG_PATH.exec(pathname);
     if (song) {
       if (!reads) {
@@ -230,6 +306,97 @@ export async function handleJamPublicPublicRoute(
       return true;
     }
     console.error("[jam-public] public route failed:", error);
+    sendError(res, 503, "Temporarily unavailable", req);
+    return true;
+  }
+}
+
+// ------------------------------------------------------ the site's inbox door
+
+const INBOX_PATH = "/api/jam-site/inbox";
+const SIGNOUT_PATH = "/api/jam-site/signout";
+/** A page load of the site, and the tab coming back into view: a few a minute at most. */
+const inboxLimiter = createRateLimiter({ capacity: 30, refillPerSecond: 0.5 });
+const inboxAddressLimiter = createRateLimiter({ capacity: 120, refillPerSecond: 2 });
+const sessionLimiter = createRateLimiter({ capacity: 10, refillPerSecond: 1 / 30 });
+
+export function resetJamSiteRateLimits(): void {
+  inboxLimiter.reset();
+  inboxAddressLimiter.reset();
+  sessionLimiter.reset();
+}
+
+function sendPrivate(req: IncomingMessage, res: ServerResponse, status: number, body: unknown): void {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    "Content-Type": "application/json",
+    "Content-Length": String(Buffer.byteLength(payload)),
+    // Per person: no cache keeps a copy for anybody else.
+    "Cache-Control": "no-store",
+    ...SECURITY_HEADERS,
+    ...corsHeaders(req),
+  });
+  res.end(payload);
+}
+
+/**
+ * `GET /api/jam-site/inbox`, the site's one read (`jam_site_inbox`). Answered BEFORE the
+ * Bearer resolution (pitfall 8, and 16: the header here is NOT a Clerk token and must not be
+ * resolved as one), with the site's own scoped token, which opens this route and no other.
+ * Not matched at all while the flag is off, so it falls through to the 401 of an unknown
+ * path. Returns true when it answered the request.
+ */
+export async function handleJamSiteInboxRoute(
+  req: IncomingMessage,
+  res: ServerResponse,
+  pathname: string,
+): Promise<boolean> {
+  if ((pathname !== INBOX_PATH && pathname !== SIGNOUT_PATH) || !jamSiteInboxEnabled()) {
+    return false;
+  }
+  const signout = pathname === SIGNOUT_PATH;
+  try {
+    if (req.method !== (signout ? "POST" : "GET")) {
+      res.setHeader("Allow", `${signout ? "POST" : "GET"}, OPTIONS`);
+      sendError(res, 405, "Method not allowed", req);
+      return true;
+    }
+    const address = `jam-site-inbox:${clientAddress(req as never)}`;
+    if (!inboxAddressLimiter.take(address)) {
+      res.setHeader("Retry-After", String(inboxAddressLimiter.retryAfter(address)));
+      sendError(res, 429, "Too many requests", req);
+      return true;
+    }
+    const claims = verifyJamSiteToken(bearerOf(req.headers.authorization));
+    if (!claims) {
+      // One answer for missing, malformed, forged and expired: the site clears its copy and shows nothing.
+      sendError(res, 401, "Unauthorized", req);
+      return true;
+    }
+    const userId = claims.userId;
+    if (!inboxLimiter.take(userId)) {
+      res.setHeader("Retry-After", String(inboxLimiter.retryAfter(userId)));
+      sendError(res, 429, "Too many requests", req);
+      return true;
+    }
+    if (!(await jamSiteAccountActive(userId, claims.epoch))) {
+      sendError(res, 401, "Unauthorized", req);
+      return true;
+    }
+    if (signout) {
+      // "Sair" on the site: the token that proves who is leaving ends every token of the account.
+      await revokeJamSiteTokens(userId);
+      sendPrivate(req, res, 200, { ok: true });
+      return true;
+    }
+    sendPrivate(req, res, 200, await jamSiteInboxFor(userId));
+    return true;
+  } catch (error) {
+    if (error instanceof DatabaseUnavailableError) {
+      sendDatabaseUnavailable(res, req);
+      return true;
+    }
+    console.error("[jam-site] inbox failed:", error);
     sendError(res, 503, "Temporarily unavailable", req);
     return true;
   }
@@ -295,6 +462,41 @@ async function songForPublication(
 export function registerJamPublicRoutes(router: Router): void {
   router.get("/api/jam-public/config", async ({ user }) => jamPublicConfigFor(user.id));
 
+  // Does the start sheet of a channel song offer "Aparecer no jam.pqp.gg" here, and does it start on.
+  // 404 for a channel the caller cannot open, like every channel read.
+  router.get("/api/jam-public/channel-offer", async ({ url, user }) => {
+    const channelId = url.searchParams.get("channelId") ?? "";
+    if (!/^[0-9a-fA-F-]{36}$/.test(channelId) || !(await canAccessChannel(channelId, user.id))) {
+      throw new HttpError(404, JAM_NOT_FOUND);
+    }
+    return jamPublicChannelOffer(channelId, user.id);
+  });
+
+  // The site's read-only inbox token (`jam_site_inbox`): the app, which is signed in, asks for it
+  // once per boot and writes it where jam.pqp.gg can read it. 404 with the flag off, like a route
+  // that does not exist.
+  router.post("/api/jam-site/session", async ({ user }) => {
+    if (!jamSiteInboxEnabled()) {
+      throw new HttpError(404, JAM_NOT_FOUND);
+    }
+    if (!sessionLimiter.take(user.id)) {
+      throw new HttpError(429, "Too many requests");
+    }
+    const epoch = await jamSiteTokenEpochOf(user.id);
+    const minted = epoch === null ? null : mintJamSiteToken(user.id, epoch);
+    if (!minted) {
+      throw new HttpError(404, JAM_NOT_FOUND);
+    }
+    return minted;
+  });
+
+  // The app's own sign-out ends the site's tokens too (`users.jam_site_token_epoch`). Not behind the flag:
+  // it is the person's own, and ending a token that exists is never wrong.
+  router.post("/api/jam-site/revoke", async ({ user }) => {
+    await revokeJamSiteTokens(user.id);
+    return { ok: true as const };
+  });
+
   // A standalone public jam. 201, or 200 for a nonce retry.
   router.post("/api/jam-public/songs", async ({ req, user }) => {
     requireJamPublicOn();
@@ -344,8 +546,27 @@ export function registerJamPublicRoutes(router: Router): void {
     takes: await jamPublicInboxFor(user.id),
   }));
 
+  // The durable half of "somebody sent a part" / "the starter answered"
+  // (`jam_take_notices`): the open items, read at boot and after a live nudge.
+  // Empty while the notices or the feature are off.
+  router.get("/api/jam-public/notices", async ({ user }) =>
+    jamPublicEnabled() ? listJamTakeNotices(user.id) : { notices: [] },
+  );
+
+  // Tapped or dismissed. Allowed with the flag off: it is the person's own row.
+  router.post("/api/jam-public/notices/ack", async ({ req, user }) => {
+    const { id } = ackJamTakeNoticeSchema.parse(await readJsonBody(req));
+    await ackJamTakeNotice(user.id, id);
+    return { ok: true as const };
+  });
+
   router.get("/api/jam-public/mine", async ({ user }) => ({
     songs: await myPublicJams(user.id),
+  }));
+
+  // The parts I sent to other people's public songs, and where each stands.
+  router.get("/api/jam-public/my-parts", async ({ user }) => ({
+    parts: await myPublicParts(user.id),
   }));
 
   // ---- a song's publication
@@ -362,7 +583,13 @@ export function registerJamPublicRoutes(router: Router): void {
       throw new HttpError(403, JAM_PUBLIC_ERRORS.notStarter);
     }
     const body = publishJamSongSchema.parse(await readJsonBody(req));
-    const publication = await publishJamSong({ song, userId: user.id, showOrigin: body.showOrigin });
+    const publication = await publishJamSong({
+      song,
+      userId: user.id,
+      showOrigin: body.showOrigin,
+      fromStart: body.fromStart,
+      starterConsent: body.consent,
+    });
     return { publication } satisfies JamPublicationResponse;
   });
 

@@ -123,7 +123,7 @@ struct CommunityBadges: View {
                         HStack(spacing: 6) {
                             Text(CommunityDirectory.monogram(community.name))
                                 .font(.system(size: 9, weight: .bold, design: .rounded))
-                                .foregroundStyle(Palette.inkDeep)
+                                .foregroundStyle(Palette.onSignal)
                                 .frame(width: 18, height: 18)
                                 .background(
                                     Circle().fill(
@@ -356,7 +356,7 @@ struct PendingDepoimentosSection: View {
                 }
                 Spacer(minLength: 4)
                 Text(Depoimentos.stamp(one), format: .dateTime.month().year())
-                    .font(.system(size: 10))
+                    .font(Typography.text(10))
                     .foregroundStyle(Palette.paperMuted)
             }
 
@@ -375,7 +375,7 @@ struct PendingDepoimentosSection: View {
                         .font(Typography.caption)
                         .foregroundStyle(Palette.paper)
                     Text("Anyone who opens your profile will read it, with \(one.author.displayName)'s name on it. You can take it down later.")
-                        .font(.system(size: 11))
+                        .font(Typography.text(11))
                         .foregroundStyle(Palette.paperMuted)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 10) {

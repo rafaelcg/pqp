@@ -14,9 +14,46 @@
  */
 
 /**
+ * "@everyone can VIEW this channel", for the channel whose id the SQL expression `channelId` gives:
+ * the one definition of a channel the open web may carry a song from. A channel is such a channel when
+ *
+ *   - it is a server channel and its own `is_private` flag is off, and so is its category's;
+ *   - the @everyone role holds VIEW_CHANNEL (or Administrator) in that server, as its bits stand and
+ *     after the channel's own @everyone overwrite (`computePermissions` with no other role); and
+ *   - the category it sits under (a `parent_id` that is a category) has no @everyone overwrite
+ *     denying VIEW, so a hidden category hides what is under it here even where the permission model
+ *     itself does not inherit.
+ *
+ * Evaluated per read, never cached: the publish gate, the offer, every public read (`PUBLIC_SONG_SQL`)
+ * and the sweep that closes what stopped qualifying all use this and nothing else. A standalone song
+ * has no channel and never asks. Uses the aliases `vc`, `ve`, `vo`, `vcat`, `vco`.
+ */
+export function everyoneSeesChannelSql(channelId: string): string {
+  return `EXISTS (
+    SELECT 1
+      FROM channels vc
+      JOIN roles ve ON ve.server_id = vc.server_id AND ve.is_everyone
+      LEFT JOIN channel_overwrites vo
+        ON vo.channel_id = vc.id AND vo.target_type = 'role' AND vo.target_id = ve.id
+      LEFT JOIN channels vcat ON vcat.id = vc.parent_id AND vcat.type = 'category'
+      LEFT JOIN channel_overwrites vco
+        ON vco.channel_id = vcat.id AND vco.target_type = 'role' AND vco.target_id = ve.id
+     WHERE vc.id = ${channelId}
+       AND vc.kind = 'server'
+       AND NOT vc.is_private
+       AND (vcat.id IS NULL OR NOT vcat.is_private)
+       AND ((ve.permissions & 8) <> 0
+            OR (((ve.permissions & ~COALESCE(vo.deny, 0)) | COALESCE(vo.allow, 0)) & 64) <> 0)
+       AND (vco.channel_id IS NULL OR (vco.deny & 64) = 0)
+  )`;
+}
+
+/**
  * The song-level rule. Needs `p` (jam_public_songs), `s` (jam_songs) and `su`
  * (users, the starter, INNER joined on `s.author_id`, so a song whose starter
- * is gone never matches).
+ * is gone never matches). A channel song also needs its channel to be one
+ * @everyone can view RIGHT NOW (`everyoneSeesChannelSql`): a song published
+ * while its channel was open stops being served the moment the channel closes.
  */
 export const PUBLIC_SONG_SQL = `(
   p.unpublished_at IS NULL
@@ -28,6 +65,7 @@ export const PUBLIC_SONG_SQL = `(
   AND NOT EXISTS (SELECT 1 FROM jam_public_blocks jb WHERE jb.user_id = s.author_id)
   AND (s.server_id IS NULL OR NOT EXISTS (
         SELECT 1 FROM server_bans sb WHERE sb.server_id = s.server_id AND sb.user_id = s.author_id))
+  AND (s.channel_id IS NULL OR ${everyoneSeesChannelSql("s.channel_id")})
 )`;
 
 /**

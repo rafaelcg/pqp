@@ -23,12 +23,12 @@ struct VoiceMicButton: View {
                 .frame(width: 40, height: 40)
                 .scaleEffect(holding ? 2.4 : 1)
             Circle()
-                .fill(isDisabled ? Palette.border : Palette.signal)
+                .fill(isDisabled ? Palette.border : Palette.signalFill)
                 .frame(width: 40, height: 40)
                 .scaleEffect(holding ? 1.7 : 1)
             Image(systemName: "mic.fill")
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(isDisabled ? Palette.paperMuted : Palette.inkDeep)
+                .foregroundStyle(isDisabled ? Palette.paperMuted : Palette.onSignal)
                 .scaleEffect(holding ? 1.5 : 1)
         }
         .frame(width: 40, height: 40)
@@ -147,7 +147,7 @@ struct VoiceRecordingBar: View {
         HStack(spacing: 10) {
             Circle().fill(Palette.danger).frame(width: 10, height: 10)
             Text(clock(recorder.elapsedMs))
-                .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                .font(Typography.text(15, .semibold).monospacedDigit())
                 .foregroundStyle(Palette.paper)
                 .accessibilityIdentifier("voice.clock")
             Spacer(minLength: 8)
@@ -193,7 +193,7 @@ struct VoiceLockedPanel: View {
                     .fill(paused ? Palette.paperMuted : Palette.danger)
                     .frame(width: 10, height: 10)
                 Text(clock(recorder.elapsedMs))
-                    .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                    .font(Typography.text(15, .semibold).monospacedDigit())
                     .foregroundStyle(Palette.paper)
                     .accessibilityIdentifier("voice.clock")
                 LiveBars(levels: recorder.levels, dimmed: paused)
@@ -230,9 +230,9 @@ struct VoiceLockedPanel: View {
                 Button { recorder.sendTapped() } label: {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 19, weight: .bold))
-                        .foregroundStyle(Palette.inkDeep)
+                        .foregroundStyle(Palette.onSignal)
                         .frame(width: 52, height: 52)
-                        .background(Circle().fill(Palette.signal))
+                        .background(Circle().fill(Palette.signalFill))
                 }
                 .accessibilityIdentifier("voice.send")
                 .accessibilityLabel(Text("Send voice message"))
@@ -301,7 +301,7 @@ struct VoiceUndoBanner: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: onUndo) {
                 Text("Undo")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(Typography.text(13, .semibold))
                     .foregroundStyle(Palette.paper)
                     .padding(.horizontal, 10)
                     .frame(height: 30)
@@ -337,11 +337,11 @@ struct VoiceSendFailedBanner: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: onRetry) {
                 Text("Try again")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Palette.inkDeep)
+                    .font(Typography.text(13, .semibold))
+                    .foregroundStyle(Palette.onSignal)
                     .padding(.horizontal, 10)
                     .frame(height: 30)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.signal))
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.signalFill))
             }
             .accessibilityIdentifier("voice.retry")
             Button(action: onDiscard) {

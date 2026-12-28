@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-import { shouldOpenUp } from "./menu-flip";
+import { menuRoom, shouldOpenUp } from "./menu-flip";
 
 function rect(top: number, bottom: number): DOMRect {
   return { top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON() {} } as DOMRect;
@@ -33,5 +33,13 @@ describe("shouldOpenUp", () => {
 
   it("stays down when there is even less room above", () => {
     expect(shouldOpenUp(setup(20), 590)).toBe(false);
+  });
+});
+
+describe("menuRoom", () => {
+  it("is the space on the side the menu opens to, less a little air", () => {
+    expect(menuRoom(setup(400), true)).toBe(384);
+    expect(menuRoom(setup(400), false)).toBe(160);
+    expect(menuRoom(setup(4), true)).toBe(0);
   });
 });

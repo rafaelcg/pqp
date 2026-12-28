@@ -1,11 +1,12 @@
 import type { Channel, OutgoingWebhook } from "@pqp/shared";
 import { intlLocale, type Locale } from "@/lib/locale";
-import { Check, ChevronDown, Copy, Hash, Plus, Webhook } from "lucide-react";
+import { Check, ChevronDown, Copy, Hash, Lock, Plus, Webhook } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ChannelIcon } from "@/components/layout/channel-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Select } from "@/components/ui/select";
 import { UserAvatar } from "@/components/user/user-avatar";
 import { useForumConfig } from "@/hooks/use-forum-config";
 import {
@@ -23,6 +24,9 @@ import {
 } from "@/lib/api";
 import { useTranslation, type MessageKey, type Translator } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { SETTINGS_CARD_REDESIGN } from "@/components/settings/kit/classes";
+import { SECTION_LABEL_REDESIGN } from "@/components/ui/section-header";
+import { BADGE_REDESIGN } from "@/components/ui/badge";
 
 const STATUS_KEYS: Record<OutgoingWebhook["status"], MessageKey> = {
   active: "integrations.status.active",
@@ -130,6 +134,16 @@ function skipRejectionMessage(
   return lines.length > 0 ? lines.join(" ") : null;
 }
 
+function authValueMessage(error: ApiError, t: Translator["t"]): string | null {
+  const body = error.details;
+  return body &&
+    typeof body === "object" &&
+    "code" in body &&
+    body.code === "outgoing_webhook_auth_value"
+    ? t("integrations.authValueAgain")
+    : null;
+}
+
 function messageOf(
   error: unknown,
   fallback: string,
@@ -140,6 +154,7 @@ function messageOf(
     return (
       channelRejectionMessage(error, t) ??
       skipRejectionMessage(error, t, nameOf) ??
+      authValueMessage(error, t) ??
       error.message
     );
   }
@@ -204,19 +219,24 @@ function draftFromHook(hook: OutgoingWebhook): Draft {
 function ChannelChips({
   channels,
   resolved,
+  privateIds,
   selected,
   disabled,
   empty,
   unknownLabel,
+  privateLabel,
   onToggle,
 }: {
   channels: Channel[];
-  /** Text channels that still exist, including ones this viewer cannot see. */
+  /** The hook's channels that still exist, as the server names them. */
   resolved: { id: string; name: string }[];
+  /** The hook's channels this viewer cannot see. */
+  privateIds: string[];
   selected: string[];
   disabled?: boolean;
   empty: string;
   unknownLabel: string;
+  privateLabel: string;
   onToggle: (id: string) => void;
 }) {
   const known = new Set(channels.map((channel) => channel.id));
@@ -254,14 +274,23 @@ function ChannelChips({
             aria-pressed
             onClick={() => onToggle(id)}
             className={cn(
-              "inline-flex max-w-full items-center gap-1.5 rounded-full border border-ink-4 bg-ink px-3 py-1.5 text-sm text-paper-muted",
+              "inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm",
+              privateIds.includes(id)
+                ? "border-signal/45 bg-signal/12 text-paper"
+                : "border-ink-4 bg-ink text-paper-muted",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/60",
               disabled && "opacity-50",
             )}
           >
-            <Hash className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            {privateIds.includes(id) ? (
+              <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            ) : (
+              <Hash className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            )}
             <span className="min-w-0 truncate">
-              {unknownLabel} {id.slice(-4)}
+              {privateIds.includes(id)
+                ? privateLabel
+                : `${unknownLabel} ${id.slice(-4)}`}
             </span>
           </button>
         </li>
@@ -355,7 +384,7 @@ function SkipPicker({
         className="h-9 rounded-xl border-0 bg-ink-2"
         onChange={(e) => onQuery(e.target.value)}
       />
-      <ul className="max-h-48 overflow-y-auto rounded-2xl bg-ink-2">
+      <ul className={cn("max-h-48 overflow-y-auto rounded-2xl bg-ink-2", SETTINGS_CARD_REDESIGN)}>
         {leftovers.map(({ id, name }) => {
           return (
             <li key={id}>
@@ -409,6 +438,7 @@ function HookForm({
   draft,
   textChannels,
   resolvedChannels,
+  privateChannelIds,
   formerSkipUsers,
   members,
   memberQuery,
@@ -426,6 +456,7 @@ function HookForm({
   draft: Draft;
   textChannels: Channel[];
   resolvedChannels: { id: string; name: string }[];
+  privateChannelIds: string[];
   formerSkipUsers: { id: string; displayName: string; tag: string | null }[];
   members: ServerMember[];
   memberQuery: string;
@@ -511,7 +542,9 @@ function HookForm({
           selected={draft.channelIds}
           disabled={disabled}
           empty={t("integrations.channelsEmpty")}
+          privateIds={privateChannelIds}
           unknownLabel={t("integrations.channelUnlistedChip")}
+          privateLabel={t("integrations.channelPrivateChip")}
           onToggle={toggleChannel}
         />
       </fieldset>
@@ -577,11 +610,11 @@ function HookForm({
                 <span className="text-xs font-medium text-paper-muted">
                   {t("integrations.authNameLabel")}
                 </span>
-                <select
+                <Select
                   value={draft.authName}
                   aria-label={t("integrations.authNameLabel")}
                   disabled={disabled}
-                  className="h-10 w-full rounded-md border border-ink-4 bg-ink px-3 text-sm text-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50 disabled:opacity-50"
+                  
                   onChange={(e) =>
                     onChange({
                       ...draft,
@@ -595,7 +628,7 @@ function HookForm({
                       {option || t("integrations.authNone")}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
               <label className="space-y-1.5 text-sm text-paper">
                 <span className="text-xs font-medium text-paper-muted">
@@ -917,7 +950,7 @@ export function OutgoingWebhooksSection({ serverId }: { serverId: string }) {
       )}
 
       <div className="flex items-center justify-between gap-3">
-        <h4 className="font-display text-sm font-bold uppercase tracking-wider text-paper-muted">
+        <h4 className={cn("font-display text-sm font-bold uppercase tracking-wider text-paper-muted", SECTION_LABEL_REDESIGN)}>
           {t("integrations.listTitle")}
         </h4>
         {!composing && (
@@ -938,7 +971,7 @@ export function OutgoingWebhooksSection({ serverId }: { serverId: string }) {
       </div>
 
       {composing && (
-        <section className="rounded-2xl border border-ink-4 bg-ink-2/60 p-4">
+        <section className={cn("rounded-2xl border border-ink-4 bg-ink-2/60 p-4", SETTINGS_CARD_REDESIGN)}>
           <h5 className="mb-4 text-sm font-semibold text-paper">
             {t("integrations.createTitle")}
           </h5>
@@ -946,6 +979,7 @@ export function OutgoingWebhooksSection({ serverId }: { serverId: string }) {
             draft={draft}
             textChannels={textChannels}
             resolvedChannels={[]}
+            privateChannelIds={[]}
             formerSkipUsers={[]}
             members={members}
             memberQuery={memberQuery}
@@ -967,7 +1001,7 @@ export function OutgoingWebhooksSection({ serverId }: { serverId: string }) {
       )}
 
       {!loading && hooks.length === 0 && !composing && (
-        <div className="flex flex-col items-center rounded-2xl border border-dashed border-ink-4 bg-ink-2/40 px-6 py-10 text-center">
+        <div className="flex flex-col items-center rounded-2xl border border-dashed border-ink-4 bg-ink-2/40 px-6 py-10 text-center redesign:rounded-[var(--radius-card)] redesign:border-[color:var(--card-border)] redesign:bg-transparent">
           <span className="flex h-11 w-11 items-center justify-center rounded-full bg-ink-3 text-paper-muted">
             <Webhook className="h-5 w-5" aria-hidden />
           </span>
@@ -999,11 +1033,13 @@ export function OutgoingWebhooksSection({ serverId }: { serverId: string }) {
           const channelNames = hook.channelIds
             .map((id) => channelName(id) ?? resolvedName.get(id))
             .filter((name): name is string => Boolean(name));
-          const unknownCount = hook.channelIds.length - channelNames.length;
+          const privateCount = (hook.hiddenChannelIds ?? []).length;
+          const unknownCount =
+            hook.channelIds.length - channelNames.length - privateCount;
           return (
             <li
               key={hook.id}
-              className="space-y-3 rounded-2xl border border-ink-4 bg-ink-2/40 p-4"
+              className={cn("space-y-3 rounded-2xl border border-ink-4 bg-ink-2/40 p-4", SETTINGS_CARD_REDESIGN)}
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -1028,6 +1064,8 @@ export function OutgoingWebhooksSection({ serverId }: { serverId: string }) {
                 <span
                   className={cn(
                     "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide",
+                    BADGE_REDESIGN,
+                    "redesign:h-[var(--badge-h)] redesign:py-0 redesign:inline-flex redesign:items-center",
                     hook.status === "active" && "bg-signal/15 text-signal",
                     hook.status === "failing" && "bg-danger/15 text-danger",
                     hook.status === "disabled" && "bg-ink-3 text-paper-muted",
@@ -1042,6 +1080,7 @@ export function OutgoingWebhooksSection({ serverId }: { serverId: string }) {
                   draft={editDraft}
                   textChannels={textChannels}
                   resolvedChannels={hook.channels ?? []}
+                  privateChannelIds={hook.hiddenChannelIds ?? []}
                   formerSkipUsers={hook.skipUsers ?? []}
                   members={members}
                   memberQuery={memberQuery}
@@ -1071,12 +1110,18 @@ export function OutgoingWebhooksSection({ serverId }: { serverId: string }) {
                         {name}
                       </span>
                     ))}
+                    {privateCount > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 text-xs text-paper-muted">
+                        <Lock className="h-3 w-3" aria-hidden />
+                        {t("integrations.channelPrivate", { count: privateCount })}
+                      </span>
+                    )}
                     {unknownCount > 0 && (
                       <span className="inline-flex items-center rounded-full bg-ink px-2 py-0.5 text-xs text-paper-muted">
                         {t("integrations.channelUnlisted", { count: unknownCount })}
                       </span>
                     )}
-                    {channelNames.length === 0 && unknownCount === 0 && (
+                    {hook.channelIds.length === 0 && (
                       <span className="text-xs text-paper-muted">
                         {t("integrations.channelsUnknown")}
                       </span>
