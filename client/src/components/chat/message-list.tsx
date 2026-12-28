@@ -2442,7 +2442,13 @@ export const MessageList = memo(function MessageList({
   // A channel's measurements are that channel's: heights are per message id,
   // and the mean of another transcript's rows is a bad guess for this one.
   // A layout effect, so it runs before the observer reports the new rows.
+  //
+  // The landing is forgotten here too, not in the passive effect below: that
+  // one runs AFTER the landing effect of the same commit, so with the messages
+  // already there it wiped the landing just recorded, and the reader's first
+  // scroll up (which moves the window) landed them at the tail again.
   useLayoutEffect(() => {
+    unreadLandedRef.current = null;
     heightsRef.current.clear();
     heightsEpochRef.current += 1;
     viewAnchorRef.current = null;
@@ -2596,7 +2602,6 @@ export const MessageList = memo(function MessageList({
     setLiveAnnouncement("");
     rowNodes.current.clear();
     lastCountRef.current = messages.length;
-    unreadLandedRef.current = null;
     setEditingId(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channelId]);
@@ -2958,6 +2963,10 @@ export const MessageList = memo(function MessageList({
     // The window moves with the reader (before `setIsPinned`: it carries the
     // new pin state along when it renders, so the two land in one commit).
     planWindow(pinned && !hasNewerRef.current, pinned);
+    // The ref too, now: a row growing in this same frame reaches the
+    // ResizeObserver before React renders the state, and a list it still
+    // believes is pinned puts the reader back at the bottom.
+    isPinnedRef.current = pinned;
     setIsPinned(pinned);
     if (pinned) {
       setMissedCount(0);
