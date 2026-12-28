@@ -387,6 +387,22 @@ export async function coalesce<T>(
 }
 
 /**
+ * What `coalesce` would answer right now without loading anything: the stored
+ * value while it is fresh or stale, otherwise undefined. For a caller that
+ * needs only part of a value somebody else may already hold. It starts no
+ * refresh and does not count as a use.
+ */
+export function peekCached<T>(key: string, ttlMs: number): T | undefined {
+  if (!readCacheEnabled()) {
+    return undefined;
+  }
+  const entry = store.get(key) as Entry<T> | undefined;
+  return entry && Date.now() - entry.storedAt < ttlMs * 2
+    ? entry.value
+    : undefined;
+}
+
+/**
  * Drop one exact key (and any in-flight load for it) in O(1) — no scan.
  * Use this whenever the caller already holds the complete key, which is the
  * common case (one channel's message page, one server's member list, one

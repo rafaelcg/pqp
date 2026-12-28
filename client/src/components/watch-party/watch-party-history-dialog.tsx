@@ -313,10 +313,10 @@ function WatchPartyHistoryRow({
     >
       <div className="min-h-0 overflow-hidden">
         <div className="px-3 py-2.5">
-          {/* On a phone the controls drop under the title: beside it they left
-              the title a few characters wide. */}
-          <div className="flex items-center justify-between gap-x-3 gap-y-2 max-sm:flex-wrap">
-            <div className="min-w-0 max-sm:basis-full">
+          {/* The controls drop under the title when there is no room beside
+              it, and always on a phone. */}
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <div className="min-w-[min(100%,18rem)] flex-1 max-sm:basis-full">
               <p className="flex items-center gap-2 truncate text-sm font-semibold text-text">
                 <span className="truncate">{entry.title}</span>
                 {entry.endedAt === null && (
@@ -325,7 +325,7 @@ function WatchPartyHistoryRow({
                   </span>
                 )}
               </p>
-              <p className="mt-0.5 truncate text-xs text-text-tertiary">
+              <p className="mt-0.5 truncate text-xs text-text-tertiary max-sm:whitespace-normal">
                 {metaLine(entry, t)}
                 {foldedReason === "short" && (
                   <>
@@ -342,13 +342,12 @@ function WatchPartyHistoryRow({
               </p>
             </div>
             {(showControls || canDelete) && (
-              <div className="flex shrink-0 items-center gap-3 max-sm:w-full max-sm:justify-end">
+              <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1 max-sm:w-full">
                 {showControls && (
                   <>
                     <Switch
                       label={t("watchParty.history.keepReplay")}
-                      hideLabel
-                      title={t("watchParty.history.keepReplay")}
+                      className="w-auto items-center gap-2 max-sm:w-full max-sm:justify-between max-sm:py-2.5"
                       checked={entry.keepReplay}
                       disabled={busy}
                       onCheckedChange={(checked) => onToggleKeepReplay(entry, checked)}
