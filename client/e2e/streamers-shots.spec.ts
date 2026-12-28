@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 /**
  * Re-records the three product screenshots on `pqp.gg/streamers`
@@ -22,20 +23,26 @@ import path from "node:path";
  *   cwebp -q 78 setup-pt-BR.png -o setup-pt-BR.webp
  *   cwebp -q 78 -resize 720 0 setup-pt-BR.png -o setup-pt-BR-720.webp
  *
+ * Every account wears "pqp (novo)", the look of the captures on the page.
+ *
  * WHAT IS REAL AND WHAT IS NOT, said once so nobody has to guess from a
  * picture. The server, the accounts, the party, its options, the go-live, the
  * chat and every piece of chrome are the real app. Two things a laptop cannot
- * produce are generated, and both are deliberately abstract so nobody can
- * mistake them for anything anybody owns: the presenter's screen is a fake
- * capture device playing a generated fractal (`--use-file-for-fake-video-
- * capture`), and the audience's playlist is the same kind of fractal plus a
- * plain gradient as the "camera", encoded by ffmpeg and served in place of
- * the egress (the `withFakeLiveStream` seam of `watch-party.spec.ts`). No
- * viewer count is drawn: the frame carries none, so the app shows none.
+ * produce are stood in for, both with frames of "Sprite Fright", Blender
+ * Studio's open film (CC BY 4.0, `art/README.md`): the presenter's screen is a
+ * fake capture device showing one (`--use-file-for-fake-video-capture`), and
+ * the audience's playlist is another, encoded by ffmpeg and served in place of
+ * the egress (the `withFakeLiveStream` seam of `watch-party.spec.ts`). The host
+ * has no camera on. The viewer count is the server's own: every person counted
+ * is an account with a socket open that told the server it is watching.
+ *
+ * `STREAMERS_SHOTS_AVATARS` names a folder of `<first name>.png` pictures,
+ * drawn the way `home-reels-record.spec.ts` draws its own.
  *
  * Needs ffmpeg on the PATH.
  */
 
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const API = process.env.E2E_API_URL ?? "http://localhost:3101";
 const OUT = process.env.STREAMERS_SHOTS_DIR;
 const DEV_TOKEN = "dev-local-token";
@@ -54,32 +61,29 @@ function ffmpeg(args: string[]): void {
   }
 }
 
-// What the presenter "shares": a few seconds of a generated fractal, looped by
-// Chromium's fake capture device.
+/** A frame of the film on black, 16:9, the way a player letterboxes it. */
+const frame = (at: number) => [
+  "-loop", "1", "-framerate", "15", "-i", path.join(HERE, "art", `sprite-fright-${at}.jpg`),
+];
+const LETTERBOX = "scale=1280:-2,pad=1280:720:0:(oh-ih)/2,format=yuv420p";
+function playlistOf(name: string, at: number): void {
+  ffmpeg([
+    ...frame(at),
+    "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+    "-t", "90", "-vf", LETTERBOX, "-c:v", "libx264", "-crf", "14", "-g", "30", "-c:a", "aac", "-shortest",
+    "-f", "hls", "-hls_time", "2", "-hls_list_size", "0",
+    "-hls_segment_filename", path.join(MEDIA, `${name}%d.ts`),
+    path.join(MEDIA, `${name}.m3u8`),
+  ]);
+}
+
+// What the presenter shares, and what the host's own small monitor of the
+// broadcast shows: the film a few seconds earlier, because it runs behind.
 const SCENE = path.join(MEDIA, "scene.y4m");
 if (OUT) {
-  ffmpeg([
-    "-f", "lavfi", "-i", "mandelbrot=size=960x540:rate=15",
-    "-t", "4", "-vf", "hue=s=0.55", "-pix_fmt", "yuv420p", SCENE,
-  ]);
-  // The audience's playlist: the same kind of picture, and a gradient where
-  // the presenter's camera would be.
-  ffmpeg([
-    "-f", "lavfi", "-i", "mandelbrot=size=1280x720:rate=15",
-    "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
-    "-t", "90", "-vf", "hue=s=0.55", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-    "-g", "30", "-c:a", "aac", "-shortest",
-    "-f", "hls", "-hls_time", "2", "-hls_list_size", "0",
-    "-hls_segment_filename", path.join(MEDIA, "screen%d.ts"),
-    path.join(MEDIA, "screen.m3u8"),
-  ]);
-  ffmpeg([
-    "-f", "lavfi", "-i", "gradients=size=640x360:rate=15:speed=0.02",
-    "-t", "90", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "30",
-    "-f", "hls", "-hls_time", "2", "-hls_list_size", "0",
-    "-hls_segment_filename", path.join(MEDIA, "cam%d.ts"),
-    path.join(MEDIA, "cam.m3u8"),
-  ]);
+  ffmpeg([...frame(181), "-t", "2", "-vf", LETTERBOX, SCENE]);
+  playlistOf("behind", 177);
+  playlistOf("screen", 228);
 }
 
 test.use({
@@ -113,6 +117,11 @@ async function json<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
+const AVATARS = process.env.STREAMERS_SHOTS_AVATARS;
+const plain = (name: string) => name.normalize("NFD").replace(/[^a-zA-Z]/g, "").toLowerCase();
+const hasPicture = (name: string) =>
+  Boolean(AVATARS) && fs.existsSync(path.join(AVATARS!, `${plain(name)}.png`));
+
 /** Past the age gate and onboarding, with a display name a person would pick. */
 async function person(suffix: string, displayName: string): Promise<void> {
   await fetch(`${API}/api/me`, { headers: headers(suffix) });
@@ -124,7 +133,12 @@ async function person(suffix: string, displayName: string): Promise<void> {
   await fetch(`${API}/api/me`, {
     method: "PATCH",
     headers: headers(suffix),
-    body: JSON.stringify({ displayName }),
+    // A name of its own too, or the user panel shows the dev bypass's id.
+    body: JSON.stringify({
+      displayName,
+      username: plain(displayName),
+      ...(hasPicture(displayName) ? { avatarUrl: `/reels-avatars/${plain(displayName)}.png` } : {}),
+    }),
   });
   await fetch(`${API}/api/me/preferences`, {
     method: "PATCH",
@@ -132,6 +146,8 @@ async function person(suffix: string, displayName: string): Promise<void> {
     body: JSON.stringify({
       onboardedAt: new Date().toISOString(),
       firstRunDismissedAt: new Date().toISOString(),
+      theme: "dark",
+      appearance: "pqp",
     }),
   });
 }
@@ -150,6 +166,19 @@ async function join(owner: string, serverId: string, suffix: string): Promise<vo
       headers: headers(suffix),
     }),
   );
+}
+
+/** Somebody watching the party with no seat: the frame the app itself sends. */
+async function watching(suffix: string, channelId: string): Promise<() => void> {
+  const socket = new WebSocket(API.replace(/^http/, "ws") + "/ws");
+  await new Promise<void>((resolve, reject) => {
+    socket.addEventListener("open", () => resolve(), { once: true });
+    socket.addEventListener("error", () => reject(new Error("ws")), { once: true });
+  });
+  socket.send(JSON.stringify({ type: "auth", token: `${DEV_TOKEN}:${suffix}` }));
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  socket.send(JSON.stringify({ type: "watch-live", channelId, watching: true }));
+  return () => socket.close();
 }
 
 /** A line in a channel, sent the way the app sends one: over the socket. */
@@ -200,12 +229,11 @@ async function say(suffix: string, channelId: string, body: string): Promise<voi
 async function servePlaylists(
   page: Page,
   channel: () => string | null,
+  film: "screen" | "behind" = "screen",
 ): Promise<{ announce: () => void }> {
   const startedAt = Date.now() - 60_000;
   const streamFor = (channelId: string) => ({
     hlsUrl: `/api/voice/hls-playlist/${channelId}/shots-screen?t=shots`,
-    cameraHlsUrl: `/api/voice/hls-playlist/${channelId}/shots-cam?t=shots`,
-    cameraHasVideo: true,
     startedAt,
     presenterPeerId: "shots-presenter",
     delaySeconds: 8,
@@ -237,7 +265,7 @@ async function servePlaylists(
     return route.fulfill({
       status: 200,
       contentType: "application/vnd.apple.mpegurl",
-      body: playlist(file.includes("cam") ? "cam" : "screen"),
+      body: playlist(film),
     });
   });
   // The host's half: the room's own `voice-stream`, which is what tells a
@@ -312,8 +340,16 @@ async function liveHlsOn(page: Page): Promise<void> {
  * The real picker would capture this very tab.
  */
 async function as(page: Page, suffix: string): Promise<void> {
+  // The pictures' address is on the API, which has no such route.
+  await page.route("**/reels-avatars/*.png", (route) =>
+    route.fulfill({
+      path: path.join(AVATARS ?? "", path.basename(new URL(route.request().url()).pathname)),
+      headers: { "access-control-allow-origin": "*" },
+    }),
+  );
   await page.addInitScript((value) => {
     localStorage.setItem("pqp:dev-user-suffix", value);
+    localStorage.setItem("pqp-appearance", "pqp");
     localStorage.setItem("pqp:member-sidebar", "false");
     localStorage.setItem("pqp:download-hint-dismissed", "1");
     const media = navigator.mediaDevices;
@@ -333,11 +369,17 @@ async function hideDevBanner(page: Page): Promise<void> {
   });
 }
 
-/** Lines a room says while it waits and watches. Nothing about what is on. */
+/** Who hosts, who the audience's window belongs to, and who else is there. */
+const HOST = "Duda";
+const VIEWER = "Bia";
+const TALKERS = ["Leo", "Caio", "Nico", "Lara", "Zeca"];
+const QUIET = ["Tina", "Gui", "Mel", "Teo", "Isa", "Davi"];
+
+/** What the room says, one line each in TALKERS order. The last comes late. */
 const CHAT: Record<(typeof LOCALES)[number], string[]> = {
-  "pt-BR": ["boa noite, galera", "o som tá ótimo daqui", "cheguei!", "bora"],
-  en: ["evening, everyone", "sound is great from here", "made it!", "let's go"],
-  es: ["buenas noches, banda", "el sonido se oye perfecto", "¡llegué!", "vamos"],
+  "pt-BR": ["boa noite, galera", "o som tá ótimo daqui", "cheguei!", "kkkk olha a cara dele", "amo esse cogumelo"],
+  en: ["evening, everyone", "sound is great from here", "made it!", "haha look at his face", "i love that mushroom"],
+  es: ["buenas noches, banda", "el sonido se oye perfecto", "¡llegué!", "jajaja mira su cara", "amo a ese hongo"],
 };
 
 const PARTY_NAME: Record<(typeof LOCALES)[number], string> = {
@@ -351,11 +393,13 @@ for (const locale of LOCALES) {
     const run = `${locale.toLowerCase().replace("-", "")}${Date.now().toString(36)}`.slice(0, 20);
     const host = `sh-host-${run}`;
     const viewer = `sh-view-${run}`;
-    const chatters = [`sh-a-${run}`, `sh-b-${run}`, `sh-c-${run}`];
-    await person(host, "Host");
-    await person(viewer, locale === "en" ? "Sam" : "Bia");
-    for (const [i, suffix] of chatters.entries()) {
-      await person(suffix, ["Lu", "Davi", "Rê"][i]!);
+    const crowd = [...TALKERS, ...QUIET];
+    const crowdIds = crowd.map((_, i) => `sh-${i}-${run}`);
+    const chatters = crowdIds.slice(0, TALKERS.length);
+    await person(host, HOST);
+    await person(viewer, VIEWER);
+    for (const [i, suffix] of crowdIds.entries()) {
+      await person(suffix, crowd[i]!);
     }
     const { server } = await json<{ server: { id: string } }>(
       await fetch(`${API}/api/servers`, {
@@ -364,7 +408,7 @@ for (const locale of LOCALES) {
         body: JSON.stringify({ name: locale === "en" ? "The Crew" : "A Galera" }),
       }),
     );
-    for (const suffix of [viewer, ...chatters]) {
+    for (const suffix of [viewer, ...crowdIds]) {
       await join(host, server.id, suffix);
     }
     const { channels } = await json<{ channels: { id: string; type: string }[] }>(
@@ -375,7 +419,7 @@ for (const locale of LOCALES) {
     // 1. The host sets the party up.
     let partyChannel: string | null = null;
     await liveHlsOn(page);
-    const hostStream = await servePlaylists(page, () => partyChannel);
+    const hostStream = await servePlaylists(page, () => partyChannel, "behind");
     await as(page, host);
     await page.goto(
       `/app/server/${server.id}/channel/${text.id}?lang=${locale}&watchParty=1`,
@@ -417,9 +461,8 @@ for (const locale of LOCALES) {
       await micAsk.getByRole("button").last().click();
       await expect(micAsk).toBeHidden({ timeout: 10_000 });
     }
-    // What a real egress would answer the moment it is up.
-    hostStream.announce();
-    for (const [i, suffix] of chatters.entries()) {
+    const leave = await Promise.all(crowdIds.map((suffix) => watching(suffix, channelId)));
+    for (const [i, suffix] of chatters.slice(0, -1).entries()) {
       await say(suffix, channelId, CHAT[locale][i]!);
     }
 
@@ -441,7 +484,7 @@ for (const locale of LOCALES) {
       await expect(watcher.getByTestId("watch-channel-stage")).toBeVisible({
         timeout: 30_000,
       });
-      await say(chatters[2]!, channelId, CHAT[locale][3]!);
+      await say(chatters.at(-1)!, channelId, CHAT[locale].at(-1)!);
       // Playing, not buffering: the picture's own clock has moved.
       await watcher.waitForFunction(
         () => {
@@ -456,18 +499,72 @@ for (const locale of LOCALES) {
       await watcher.waitForTimeout(3500);
       await watcher.screenshot({ path: `${OUT}/watch-${locale}.png` });
 
-      await page.waitForTimeout(1500);
-      await page.mouse.move(1430, 890);
-      // Cut above the presenter's control row. On this laptop the room is a
-      // peer-to-peer call with no egress, so the microphone pill there reads
-      // "only the room hears you", which is true here and not what a real
-      // party says (its mic goes out with the picture).
-      await page.screenshot({
-        path: `${OUT}/live-${locale}.png`,
-        clip: { x: 0, y: 0, width: 1440, height: LIVE_SHOT_HEIGHT },
+      // The page draws this one 850 tall, so the window is that tall: nothing
+      // is cut in half at the bottom edge. On this laptop the room is a
+      // peer-to-peer call with no egress, so the microphone pill reads "only
+      // the room hears you", which is true here and not what a real party says
+      // (its mic goes out with the picture): it is left out of the capture.
+      await page.setViewportSize({ width: 1440, height: LIVE_SHOT_HEIGHT });
+      // The activity list folded: its row carries the real clock, and the home
+      // page shows this capture in its 23:00 scene.
+      await page.getByTestId("watch-party-activity").getByRole("button").first().click();
+      const pill = page.getByText(/^(Mic ligado, só a sala ouve|Mic encendido, solo la sala|Mic on, room only)/);
+      for (const one of await pill.all()) {
+        await one.evaluate((el) => {
+          (el.closest("button") ?? el).style.visibility = "hidden";
+        });
+      }
+      // The server tells a room how many are watching every 30 s: the crowd,
+      // the viewer's window and the host's own seat.
+      await expect(page.getByText(new RegExp(`\\b${crowdIds.length + 2}\\b`)).first()).toBeVisible({
+        timeout: 60_000,
       });
+      // What a real egress would have answered. Only now: the stand-in playlist
+      // never grows, and the player gives up on one that stands still.
+      hostStream.announce();
+      await page.waitForFunction(
+        () => [...document.querySelectorAll("video")].filter((v) => v.currentTime > 1 && !v.paused).length > 1,
+        undefined,
+        { timeout: 60_000 },
+      );
+      await page.waitForTimeout(1500);
+      await page.mouse.move(1430, 840);
+      await page.screenshot({ path: `${OUT}/live-${locale}.png` });
     } finally {
+      // A status poll may be in flight: the mocks stop before the window does.
+      await context.unrouteAll({ behavior: "ignoreErrors" });
+      for (const open of context.pages()) await open.unrouteAll({ behavior: "ignoreErrors" });
       await context.close();
+    }
+
+    // 4. The share card's capture (og/share.html, not on the page): the same
+    // party in a narrow window, where the title and the picture are drawn near
+    // their real size. 2x; `cwebp -q 85` it to og/captures/streamers-<locale>.webp.
+    const small = await browser.newContext({
+      viewport: { width: 560, height: 560 },
+      deviceScaleFactor: 2,
+      colorScheme: "dark",
+    });
+    try {
+      const phone = await small.newPage();
+      await liveHlsOn(phone);
+      await servePlaylists(phone, () => channelId);
+      await as(phone, viewer);
+      await phone.goto(
+        `/app/server/${server.id}/channel/${channelId}?lang=${locale}&watchParty=1`,
+      );
+      await hideDevBanner(phone);
+      await phone.waitForFunction(
+        () => [...document.querySelectorAll("video")].some((v) => v.currentTime > 1 && !v.paused),
+        undefined,
+        { timeout: 60_000 },
+      );
+      await phone.waitForTimeout(6000);
+      await phone.screenshot({ path: `${OUT}/card-${locale}.png` });
+    } finally {
+      for (const open of small.pages()) await open.unrouteAll({ behavior: "ignoreErrors" });
+      await small.close();
+      for (const stop of leave) stop();
     }
   });
 }
