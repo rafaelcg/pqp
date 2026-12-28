@@ -271,6 +271,14 @@ export const FEATURE_FLAGS = {
     codeDefault: true,
     perServer: false,
   },
+  auth_profile_background_refresh: {
+    description:
+      "Quem já tem conta entra na hora, com o que o banco sabe, e o Clerk é consultado por trás (desligado: cada um espera o Clerk responder a cada 5 min e depois de todo deploy).",
+    env: "AUTH_PROFILE_BACKGROUND_REFRESH",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
   push_fanout_pacing: {
     description:
       "Envio de notificações em fatias, pra um envio grande não travar o servidor (desligado: tudo de uma vez, como antes).",

@@ -94,6 +94,8 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   ws_auth_admission: offWords,
   push_fanout_pacing: offWords,
   // New with the flag, so there was no old reader: this is its definition.
+  auth_profile_background_refresh: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
   ws_shared_deflate: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   presence_lean_fanout: (raw) => raw === "true",

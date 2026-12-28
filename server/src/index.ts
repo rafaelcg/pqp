@@ -10,6 +10,7 @@ import { handleApi } from "./api/index.js";
 import {
   assertAuthConfig,
   isDevAuthBypassEnabled,
+  authProfileStats,
   sweepAuthCaches,
 } from "./auth/clerk.js";
 import { closePool, initDb, startDbBreakerSampler } from "./db.js";
@@ -54,6 +55,7 @@ import { startEventLoopMonitor } from "./lib/event-loop.js";
 import { registerInstanceSnapshot } from "./lib/instance-snapshot.js";
 import {
   noteRuntimeSample,
+  registerAuthProfileStats,
   registerCompressedSocketCount,
   registerSocketCount,
   registerWsAuthStats,
@@ -372,6 +374,7 @@ const wss = new WebSocketServer({
 // has to "people connected". A Set's `size`, read only when the dashboard asks.
 registerSocketCount(() => wss.clients.size);
 registerWsAuthStats(wsAuthAdmissionStats);
+registerAuthProfileStats(authProfileStats);
 registerWsSharedDeflateStats(() => ({
   ...sharedDeflateStats(),
   enabled: isEnabled("ws_shared_deflate"),

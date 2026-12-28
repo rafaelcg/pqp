@@ -53,6 +53,7 @@ vi.mock("../auth/clerk.js", () => ({
   resolveAuthSession: async () =>
     actor ? { user: actor, ageGate: "passed" as const } : null,
   verifyAuthHeader: async () => null,
+  requireConfirmedProfile: async () => {},
 }));
 
 // The real function drives an actual outbound HTTP request through the

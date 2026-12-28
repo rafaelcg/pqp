@@ -516,6 +516,40 @@ export async function upsertUser(auth: AuthUser): Promise<DbUser> {
 }
 
 /**
+ * The account behind a verified token, or null when there is none to sign in
+ * to. Reads only, unlike `upsertUser`. One whose deletion has started is not
+ * an account any more: its identity may already be gone at Clerk.
+ */
+export async function findSignInUser(clerkId: string): Promise<DbUser | null> {
+  const result = await getPool().query<DbUser>(
+    `SELECT ${DB_USER_COLUMNS}
+     FROM users WHERE clerk_id = $1 AND deletion_started_at IS NULL`,
+    [clerkId],
+  );
+  return result.rows[0] ?? null;
+}
+
+/**
+ * Overwrite the verified email domains of an EXISTING account, for the same
+ * reason `upsertUser` does. Never creates one, and writes nothing when they
+ * are already right. False when there is no account to sign in to.
+ */
+export async function storeEmailDomains(
+  clerkId: string,
+  domains: string[],
+): Promise<boolean> {
+  const result = await getPool().query(
+    `WITH written AS (
+       UPDATE users SET email_domains = $2::text[]
+       WHERE clerk_id = $1 AND email_domains IS DISTINCT FROM $2::text[]
+     )
+     SELECT 1 FROM users WHERE clerk_id = $1 AND deletion_started_at IS NULL`,
+    [clerkId, domains],
+  );
+  return result.rows.length > 0;
+}
+
+/**
  * The first time an account is ever seen.
  *
  * `ON CONFLICT (clerk_id) DO NOTHING` rather than a bare INSERT because the
