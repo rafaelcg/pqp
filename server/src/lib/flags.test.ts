@@ -61,6 +61,8 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
     return value === "true" || value === "1" || value === "on";
   },
   // New with the flag, so there was no old reader: this is its definition.
+  // New with the flag, so there was no old reader: this is its definition.
+  audience_set_query: offWords,
   sfu_region_scoped_calls: offWords,
   // New with the flag, so there was no old reader: this is its definition.
   sfu_video_budget_per_box: offWords,
@@ -68,6 +70,7 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   sfu_video_price_calibrated: offWords,
   voice_mesh_resume_requires_cap: (raw) => raw === "true",
   turn_prefer_static: (raw) => raw === "true",
+  member_status_previous_read: (raw) => raw === "true",
   read_cache: offWords,
   // New with the flag, so there was no old reader: this is its definition.
   user_stats: offWords,
@@ -78,6 +81,8 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   // New with the flag, so there was no old reader: this is its definition.
   voice_calm_detector: offWords,
   // New with the flag, so there was no old reader: this is its definition.
+  desktop_hidden_video_pause: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
   clean_voice_default: offWords,
   // New with the flag, so there was no old reader: this is its definition.
   voice_gate: offWords,
@@ -87,6 +92,7 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   message_list_windowing: offWords,
   // New with the flag, so there was no old reader: this is its definition.
   ws_auth_admission: offWords,
+  push_fanout_pacing: offWords,
   // New with the flag, so there was no old reader: this is its definition.
   ws_shared_deflate: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
@@ -123,6 +129,7 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   // New with the flag, so there was no old reader: this is its definition.
   watch_camera_sync: (raw) => raw === "true",
   watch_party_server_audience: (raw) => raw === "true",
+  watch_party_keep_recording: (raw) => raw === "true",
   client_force_update: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   client_force_update_in_call: (raw) => raw === "true",
