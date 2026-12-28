@@ -147,6 +147,7 @@ struct JamStackView: View {
     let model: JamSongModel
     @Binding var scrubbing: Bool
     let onDelete: (JamTrack) -> Void
+    let onPerson: (JamPersonAction) -> Void
 
     static let gutter: CGFloat = 92
     static let trailing: CGFloat = 56
@@ -173,7 +174,7 @@ struct JamStackView: View {
             } else {
                 ruler(tl.durationMs)
                 ForEach(model.stack) { track in
-                    JamTrackRow(model: model, track: track, timeline: tl, onDelete: onDelete)
+                    JamTrackRow(model: model, track: track, timeline: tl, onDelete: onDelete, onPerson: onPerson)
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.96).combined(with: .opacity))
                         .onTapGesture {}  // keeps the row from swallowing the lane's own tap
                 }
@@ -241,6 +242,7 @@ struct JamTrackRow: View {
     let track: JamTrack
     let timeline: (originMs: Double, durationMs: Double)
     let onDelete: (JamTrack) -> Void
+    let onPerson: (JamPersonAction) -> Void
 
     @State private var drawn = false
 
@@ -385,6 +387,8 @@ struct JamTrackRow: View {
                     .frame(width: 44, height: 44)
                     .foregroundStyle(Palette.paperSubtle)
             }
+            .accessibilityLabel(Text("More"))
+            .accessibilityIdentifier("jam.track.menu")
         }
         .padding(.leading, 4)
     }
@@ -444,6 +448,7 @@ struct JamTrackRow: View {
                 Label("Take out of the mix", systemImage: "minus.circle")
             }
         }
+        JamPersonMenuItems(subject: model.reportSubject(for: track), action: onPerson)
         if model.canDelete(track) {
             Button(role: .destructive) { onDelete(track) } label: {
                 Label("Delete take", systemImage: "trash")
@@ -525,6 +530,7 @@ struct JamOtherTakesView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: JamSongModel
     let onDelete: (JamTrack) -> Void
+    let onPerson: (JamPersonAction) -> Void
 
     var body: some View {
         let takes = model.otherTakes
@@ -622,6 +628,19 @@ struct JamOtherTakesView: View {
                 .accessibilityLabel(Text("Put in the mix"))
                 .accessibilityIdentifier("jam.take.mix")
             }
+            if let subject = model.reportSubject(for: track) {
+                Menu {
+                    JamPersonMenuItems(subject: subject, action: onPerson)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(JamFont.text(17))
+                        .foregroundStyle(Palette.paperSubtle)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(Text("More"))
+                .accessibilityIdentifier("jam.take.menu")
+            }
             }
             .padding(.leading, 40)
         }
@@ -633,6 +652,7 @@ struct JamOtherTakesView: View {
                     Label("Adjust my recording", systemImage: "slider.horizontal.3")
                 }
             }
+            JamPersonMenuItems(subject: model.reportSubject(for: track), action: onPerson)
             if model.canDelete(track) {
                 Button(role: .destructive) { onDelete(track) } label: {
                     Label("Delete take", systemImage: "trash")

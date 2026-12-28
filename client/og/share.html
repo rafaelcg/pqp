@@ -1,0 +1,110 @@
+<!doctype html>
+<!--
+  The site's share cards: the default one (og-image*.jpg) and /streamers
+  (og-streamers*.jpg), 1200 by 630, in the colours and type of "pqp (novo)".
+  Render: `node og/render-og.mjs` from client/ (add a word to pick files).
+
+  The picture is a real capture of the app, not a drawing: the home page's
+  still, recorded by e2e/home-reels-record.spec.ts, and captures/, recorded by
+  e2e/streamers-shots.spec.ts, both with sample people. Re-record those and
+  render again; nothing here has to change.
+
+  The logo is the one in use today, as vectors. The new one is not approved
+  for share cards.
+-->
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<title>pqp share card</title>
+<style>
+  @font-face { font-family: "Parkinsans"; src: url("../src/assets/fonts/parkinsans-latin.woff2"); font-weight: 300 800; }
+  @font-face { font-family: "Onest"; src: url("../src/assets/fonts/onest-latin.woff2"); font-weight: 100 900; }
+  @font-face { font-family: "Dela Gothic One"; src: url("../src/assets/fonts/dela-gothic-one-latin.woff2"); }
+  /* From `:root[data-appearance="pqp"]` in src/index.css. */
+  :root {
+    --frame: oklch(0.2062 0.031 172.91);
+    --frame-line: oklch(0.3603 0.0518 170.05);
+    --text: oklch(0.9686 0.0158 130.42);
+    --text-2: oklch(0.8913 0.0236 153.42);
+    --lime: oklch(0.9005 0.1913 123.3);
+    --on-lime: oklch(0.24 0.0316 163.36);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { position: relative; width: 1200px; height: 630px; overflow: hidden;
+    background: var(--frame); color: var(--text); font-family: "Onest", sans-serif; }
+  .brand { position: absolute; left: 60px; top: 52px; display: flex; align-items: center; gap: 16px; }
+  .brand svg { width: 58px; display: block; }
+  .word { font-family: "Dela Gothic One"; font-size: 49px; line-height: 1; letter-spacing: -0.01em; }
+  .words { position: absolute; left: 58px; top: 172px; }
+  h1 { width: max-content; font-family: "Parkinsans"; font-weight: 800;
+    font-size: 76px; line-height: 1.1; letter-spacing: -0.025em; white-space: nowrap; }
+  h1 span { display: block; }
+  h1 .b { color: var(--lime); }
+  .sub { margin: 26px 0 0 2px; font-size: 28px; line-height: 1.36; font-weight: 500;
+    color: var(--text-2); white-space: pre-line; }
+  .chips { position: absolute; left: 60px; bottom: 54px; display: flex; gap: 12px; }
+  .chip { font-weight: 600; font-size: 21px; line-height: 1; padding: 13px 20px; border-radius: 999px;
+    border: 2px solid var(--frame-line); }
+  .chip.url { background: var(--lime); border-color: var(--lime); color: var(--on-lime); font-weight: 700; }
+  /* The app runs off the right edge, so its own frame meets the card's. */
+  .shot { position: absolute; left: 590px; top: 56px; width: 700px; height: 518px; overflow: hidden; border-radius: 22px;
+    box-shadow: 0 0 0 2px var(--frame-line), 0 28px 60px oklch(0.1 0.02 172 / 0.6); }
+  .shot img { position: absolute; max-width: none; }
+  /* The party whole: its title, the picture and the chat's tabs. */
+  body.streamers .shot { left: 596px; top: 88px; width: 556px; height: 452px; }
+</style>
+</head>
+<body>
+  <div class="brand">
+    <svg viewBox="98 122 318 322" aria-hidden="true">
+      <path fill="oklch(0.88 0.19 125)" d="M168 122h178c39 0 70 31 70 70v108c0 39-31 70-70 70h-110l-54 73 -8-75-16-2c-32-6-58-34-58-68V192c0-39 31-70 70-70z"/>
+      <circle cx="181" cy="237" r="26" fill="oklch(0.16 0.012 250)"/>
+      <circle cx="256" cy="237" r="26" fill="oklch(0.16 0.012 250)"/>
+      <circle cx="331" cy="237" r="26" fill="oklch(0.16 0.012 250)"/>
+    </svg>
+    <span class="word">pqp</span>
+  </div>
+  <div class="words">
+    <h1><span id="a"></span><span class="b" id="b"></span></h1>
+    <p class="sub" id="sub"></p>
+  </div>
+  <div class="chips"><span class="chip" id="chip"></span><span class="chip url">pqp.gg</span></div>
+  <div class="shot"><img id="shot" alt="" /></div>
+<script>
+  const params = new URLSearchParams(location.search);
+  const card = params.get("card") === "streamers" ? "streamers" : "product";
+  const lang = params.get("lang") ?? "pt-BR";
+  const COPY = {
+    product: {
+      "pt-BR": { a: "Voz. Texto.", b: "Tela.", sub: "Chat de voz e texto\npra tua galera.", chip: "Código aberto · de graça" },
+      en: { a: "Voice. Text.", b: "Screen share.", sub: "Voice and text chat\nfor your crew.", chip: "Open source · free" },
+    },
+    streamers: {
+      "pt-BR": { a: "Tua comunidade", b: "assistindo junto.", sub: "Tu compartilha a tela.\nA galera assiste no navegador.", chip: "Pra streamers · de graça" },
+      en: { a: "Your community,", b: "watching together.", sub: "You share your screen.\nThey watch in the browser.", chip: "For streamers · free" },
+      es: { a: "Tu comunidad,", b: "viendo junta.", sub: "Tú compartes la pantalla.\nLa banda mira en el navegador.", chip: "Para streamers · gratis" },
+    },
+  };
+  // Which part of the capture shows: `w` is how wide the whole capture is
+  // drawn, `x` and `y` the point of it at the window's top left corner.
+  const SHOT = {
+    product: { src: lang === "en" ? "captures/product-en.webp" : "../public/media/home/still-hero.webp", w: 1000, x: 112, y: 42 },
+    streamers: { src: `captures/streamers-${lang}.webp`, w: 556, x: 0, y: 0 },
+  }[card];
+  document.body.classList.add(card);
+  const copy = COPY[card][lang];
+  document.documentElement.lang = lang;
+  for (const key of ["a", "b", "sub", "chip"]) document.getElementById(key).textContent = copy[key];
+  const shot = document.getElementById("shot");
+  shot.src = SHOT.src;
+  shot.style.cssText = `width:${SHOT.w}px;left:${-SHOT.x}px;top:${-SHOT.y}px`;
+  // Languages differ in length: shrink the headline until it clears the shot.
+  document.fonts.ready.then(() => {
+    const h1 = document.querySelector("h1");
+    for (let size = 76; h1.getBoundingClientRect().right > 560 && size > 44; size -= 1) {
+      h1.style.fontSize = `${size}px`;
+    }
+  });
+</script>
+</body>
+</html>
