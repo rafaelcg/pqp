@@ -1831,3 +1831,11 @@ serves is defined twice**: in `server/src/lib/flags.ts` and in
 and whether it is per server have to agree, and its variable has to be passed to
 `api-rust` in `tools/api-host/compose.yaml`. The contract run fails when they do
 not.
+
+## `member_status_previous_read` (global, default off, server only)
+
+A rollback. `GET /api/servers/:serverId/members/status` reads only ids and the
+character flag; on, it reads the whole member list as it did before. Both give
+the same roster token and statuses (`member-status-route.test.ts`). Turn it on
+only if the new read misbehaves, and delete it, with the old path, once the new
+one has run in production for a while.
