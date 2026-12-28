@@ -132,12 +132,15 @@ export function usePrivateCall(
     );
     return () => window.clearTimeout(timer);
   }, [at, lasts]);
+  const met = voiceState.callMetUserIds ?? [];
+  // Somebody who answers on the other API machine is announced before their
+  // seat arrives. Until it does they are on their way, not "didn't answer".
+  const arriving = said?.reason === "answered" && met.length === 0;
   const ringOpen =
     at !== null &&
-    said?.state !== "ended" &&
+    (said?.state !== "ended" || arriving) &&
     overAt !== at &&
     Date.now() - at < lasts;
-  const met = voiceState.callMetUserIds ?? [];
   return {
     ringOpen,
     busy: ringOpen
