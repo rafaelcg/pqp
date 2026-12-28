@@ -867,6 +867,16 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/client-update/config (forceUpdate)",
   },
+  client_start_spread: {
+    description:
+      "Freio de carga inicial: o cliente web ou desktop volta a esperar de 0 a 3 s (aleatório) antes de carregar o app. Vale a partir da carga seguinte à que ouviu a resposta (quem nunca abriu o app não espera). Desligado (normal): abre na hora.",
+    env: "CLIENT_START_SPREAD",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    // Decided before the client knows any server.
+    perServer: false,
+    clientVia: "GET /api/me (startSpread)",
+  },
   client_force_update_in_call: {
     description:
       "Atualização crítica: com \"Empurrar atualização\" ligada (ou CLIENT_MIN_BUILT_AT), o cliente recarrega sozinho mesmo no meio de uma call e mostra a tela \"atualização necessária\". É a única coisa que bloqueia a tela, e derruba quem está em call: só para um conserto crítico, e desligue assim que o build bom estiver no ar.",
