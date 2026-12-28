@@ -921,6 +921,15 @@ function reuseSnapshot(previous: VoiceState, next: VoiceState): VoiceState {
   return merged;
 }
 
+/** Field by field, by identity: `reuseSnapshot` already kept what is equal. */
+function sameFields(a: VoiceState, b: VoiceState): boolean {
+  const keys = Object.keys(b) as (keyof VoiceState)[];
+  return (
+    Object.keys(a).length === keys.length &&
+    keys.every((key) => Object.is(a[key], b[key]))
+  );
+}
+
 function sameSpeaking(a: string[], b: string[]): boolean {
   if (a.length !== b.length) {
     return false;
@@ -2663,8 +2672,8 @@ export function createVoiceController(transport: RealtimeTransport) {
 
   /** What the listener was last given, so an unchanged list keeps its identity. */
   let handedOut: VoiceState | null = null;
-  /** `state`, field by field, as of that hand-over. */
-  let handedOutFrom: typeof state | null = null;
+  /** The mic meter's analyser as of then: `App` reads it while it draws. */
+  let handedOutAnalyser: AnalyserNode | null = null;
 
   /** Everything a change of state does besides telling the app about it. */
   function runStateEffects() {
@@ -2692,39 +2701,46 @@ export function createVoiceController(transport: RealtimeTransport) {
   }
 
   function emit() {
-    runStateEffects();
-    publishVoiceActivity(state);
-    handedOutFrom = { ...state };
-    // `getState()` gives out plain copies; only the app's snapshot reuses.
-    const { speakingPeerIds: _s, isTransmitting: _t, ...next } = snapshot();
-    handedOut = handedOut ? reuseSnapshot(handedOut, next) : next;
-    listener?.(handedOut);
+    deliver(true);
   }
 
   /**
-   * Somebody started or stopped talking, or our own voice opened or closed.
-   * Only the readers of that hear about it (`lib/voice-activity-store.ts`);
-   * going through `emit` redrew the whole app on every syllable.
+   * `emit`, for a change that may be nobody's business but the rings'.
    *
-   * A field set without an `emit` of its own used to reach the screen with the
-   * next syllable, so anything else that differs still takes the full path.
+   * Somebody started or stopped talking, or our own voice opened or closed:
+   * only the readers of that hear about it (`lib/voice-activity-store.ts`),
+   * because redrawing the whole app on every syllable is what this replaced.
+   *
+   * It compares what would be drawn now with what was drawn last, so a change
+   * from outside `state` (`sessionProvider`, the microphone in use) or one that
+   * forgot its own `emit` still reaches the screen with the next syllable, as
+   * it always did. The one thing it cannot see is a seat or a peer edited in
+   * place, because the last snapshot holds the same object: replace them.
+   * `use-voice-handover.test.ts` checks both.
    */
-  function emitActivity() {
-    const was = handedOutFrom;
-    const onlyActivity =
-      was !== null &&
-      (Object.keys(state) as (keyof typeof state)[]).every(
-        (key) =>
-          key === "speakingPeerIds" ||
-          key === "isTransmitting" ||
-          Object.is(state[key], was[key]),
-      );
-    if (!onlyActivity) {
-      emit();
-      return;
-    }
+  function emitIfChanged() {
+    deliver(false);
+  }
+
+  function deliver(always: boolean) {
     runStateEffects();
     publishVoiceActivity(state);
+    // `getState()` gives out plain copies; only the app's snapshot reuses.
+    const { speakingPeerIds: _s, isTransmitting: _t, ...fresh } = snapshot();
+    const was = handedOut;
+    const next = was ? reuseSnapshot(was, fresh) : fresh;
+    const analyser = pipeline?.analyser ?? null;
+    if (
+      !always &&
+      was !== null &&
+      analyser === handedOutAnalyser &&
+      sameFields(was, next)
+    ) {
+      return;
+    }
+    handedOut = next;
+    handedOutAnalyser = analyser;
+    listener?.(next);
   }
 
   function sendRelay(message: ClientRelayMessage) {
@@ -2809,7 +2825,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     voiceActivityOpen = voiceActivityTracker.update("local", level, true);
     if (micShouldBeOpen() !== state.isTransmitting) {
       applyMute();
-      emitActivity();
+      emitIfChanged();
     }
   }
 
@@ -4082,7 +4098,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     voiceActivityOpen = false;
     if (state.speakingPeerIds.length > 0) {
       state.speakingPeerIds = [];
-      emitActivity();
+      emitIfChanged();
     }
   }
 
@@ -4139,7 +4155,7 @@ export function createVoiceController(transport: RealtimeTransport) {
       next.sort();
       if (!sameSpeaking(state.speakingPeerIds, next)) {
         state.speakingPeerIds = next;
-        emitActivity();
+        emitIfChanged();
       }
       speakingScheduler.next(tick);
     };
@@ -5068,6 +5084,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     const measured = await manager?.measureUplinkBps();
     if (measured !== null && measured !== undefined) {
       state.uplinkBps = measured;
+      emitIfChanged();
     }
   }
 
@@ -6810,6 +6827,9 @@ export function createVoiceController(transport: RealtimeTransport) {
           message.peer.sharingScreen,
         );
         applyPeerServerMute(message.peer);
+        // The mesh emits as it connects; on the SFU nothing else would say
+        // that somebody arrived already muted by a moderator.
+        emitIfChanged();
         if (!alreadyKnown) {
           playRosterSoundCue("voiceJoin");
         }
@@ -6876,6 +6896,7 @@ export function createVoiceController(transport: RealtimeTransport) {
             remoteAnalysers.delete(message.peerId);
           }
         }
+        emitIfChanged();
         playRosterSoundCue("voiceLeave");
         break;
       case "offer":
@@ -7206,6 +7227,11 @@ export function createVoiceController(transport: RealtimeTransport) {
     ) {
       sessionProvider = provider;
       legacyRoomTransport = provider ? legacyTransport : "mesh";
+      // `canPromoteTransport` is read off the provider, and only a mesh room
+      // can tell the difference.
+      if (state.roomTransport === "mesh") {
+        emitIfChanged();
+      }
     },
 
     setIceServers(servers: IceServerConfig[]) {
@@ -7727,7 +7753,8 @@ export function createVoiceController(transport: RealtimeTransport) {
         return;
       }
       if (state.status === "idle") {
-        // Left mid-await: nothing left to apply this to.
+        // Left mid-await: nothing left to apply this to but the switch.
+        emitIfChanged();
         return;
       }
       if (screenMix && pipeline) {
@@ -7821,6 +7848,7 @@ export function createVoiceController(transport: RealtimeTransport) {
       // below — same reasoning as `setMicInStream`.
       await refreshVoiceTrackAvailable();
       if (state.status === "idle") {
+        emitIfChanged();
         return;
       }
       if (screenMix && state.isSharingMic) {
@@ -9032,7 +9060,7 @@ export function createVoiceController(transport: RealtimeTransport) {
       }
       pushToTalkHeld = active;
       applyMute();
-      emitActivity();
+      emitIfChanged();
     },
 
     async setInputDevice(deviceId: string) {

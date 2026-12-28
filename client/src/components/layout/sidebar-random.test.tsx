@@ -12,6 +12,7 @@ import { setDraftsAccount, writeDraft } from "@/lib/composer-drafts";
 import { I18nProvider } from "@/lib/i18n";
 import { setLocalePreference } from "@/lib/locale";
 import { setChannelNotificationLevel } from "@/lib/notifications";
+import { publishVoiceActivity } from "@/lib/voice-activity-store";
 import { forceFullRedraw, seeded } from "@/test/force-redraw";
 import { ChannelList } from "./channel-list";
 import {
@@ -217,7 +218,11 @@ const subscribe = (listener: () => void) => {
 };
 function set(next: Partial<Model>) {
   model = { ...model, ...next };
-  act(() => listeners.forEach((one) => one()));
+  act(() => {
+    // Who is talking does not come down as a prop: each ring reads it itself.
+    publishVoiceActivity({ speakingPeerIds: model.speaking, isTransmitting: false });
+    listeners.forEach((one) => one());
+  });
 }
 
 type Call = [string, ...unknown[]];
@@ -295,7 +300,6 @@ function FakeApp({ log }: { log: Call[] }) {
           canManageMessages={can.purge}
           voiceOccupancy={app.occupancy}
           channelLive={NO_LIVE}
-          speakingPeerIds={app.speaking}
           currentUserId={ME}
           members={app.members}
           unread={app.unread}
@@ -383,6 +387,7 @@ beforeEach(() => {
   setAppearancePreference("signal");
   setDraftsAccount(ME);
   model = start();
+  publishVoiceActivity({ speakingPeerIds: [], isTransmitting: false });
   copies = [mount(false), mount(true)];
 });
 afterEach(() => {
