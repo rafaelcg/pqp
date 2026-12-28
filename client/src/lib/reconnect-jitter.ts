@@ -54,8 +54,14 @@ export function isFreshEnough(
  * an established socket dropping (a deploy drain, a server gone), the server
  * saying it is overloaded or not answering (`lib/api.ts`), a live stream or a
  * live watch party on screen, and an update reload.
+ *
+ * The operator can also bring the wait back for everybody without a deploy (the
+ * `client_start_spread` runtime flag, answered on `/api/me`). The client keeps
+ * the last answer for its next load, so it takes effect one load later, and a
+ * browser that has never loaded the app has nothing remembered.
  */
 export const BOOTSTRAP_JITTER_MAX_MS = 3_000;
+export const START_SPREAD_KEY = "pqp:start-spread";
 export const CROWD_NOTE_KEY = "pqp:crowd-seen-at";
 export const CROWD_NOTE_TTL_MS = 2 * 60_000;
 /** How often a surface that stays in a crowd (a live stream) renews the note. */
@@ -96,6 +102,19 @@ export function noteCrowdWhile(): () => void {
     clearInterval(timer);
     noteCrowdEvent();
   };
+}
+
+/** The last `/api/me` answer. An API without the flag clears it. */
+export function rememberStartSpread(on: boolean): void {
+  try {
+    if (on) {
+      localStorage.setItem(START_SPREAD_KEY, "1");
+    } else {
+      localStorage.removeItem(START_SPREAD_KEY);
+    }
+  } catch {
+    // No storage: nothing to remember it in.
+  }
 }
 
 /**
@@ -140,6 +159,9 @@ export function bootstrapDelayMs(
   }
   let at: number;
   try {
+    if (localStorage.getItem(START_SPREAD_KEY) !== null) {
+      return Math.random() * BOOTSTRAP_JITTER_MAX_MS;
+    }
     at = Number(localStorage.getItem(CROWD_NOTE_KEY) ?? Number.NaN);
   } catch {
     return 0;

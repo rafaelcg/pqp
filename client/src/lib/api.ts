@@ -148,7 +148,11 @@ import {
 } from "@pqp/shared";
 import { getApiBaseUrl } from "./utils";
 import { takePublicPostEmbed } from "./community-home/public-post-embed";
-import { noteCrowdEvent, parseRetryAfterMs } from "./reconnect-jitter";
+import {
+  noteCrowdEvent,
+  parseRetryAfterMs,
+  rememberStartSpread,
+} from "./reconnect-jitter";
 import type { AppRouteTarget } from "./app-route";
 import {
   channelsPrefetchKey,
@@ -467,7 +471,12 @@ function del<T>(path: string, body?: unknown) {
 
 // ------------------------------------------------------------------ profile
 
-export const fetchMe = () => apiFetch<User>("/api/me");
+/** Also remembers whether the operator wants the next load spread out. */
+export const fetchMe = async () => {
+  const me = await apiFetch<User & { startSpread?: boolean }>("/api/me");
+  rememberStartSpread(me?.startSpread === true);
+  return me;
+};
 
 /** One-shot Clerk ticket for the Electron shell. Browser page only. */
 export const mintDesktopHandoff = () =>

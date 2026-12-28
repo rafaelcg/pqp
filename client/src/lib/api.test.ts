@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, apiFetch, isApiUnreachableMessage, setAuthTokenProvider, setMemberVoiceMuted } from "./api";
+import { ApiError, apiFetch, fetchMe, isApiUnreachableMessage, setAuthTokenProvider, setMemberVoiceMuted } from "./api";
+import { START_SPREAD_KEY } from "./reconnect-jitter";
 
 /**
  * Regression coverage for the moderator "cannot un-mute" report: a server
@@ -167,5 +168,36 @@ describe("apiFetch crowd note", () => {
     fetchSpy.mockRejectedValue(new TypeError("Failed to fetch"));
     await expect(setMemberVoiceMuted("s", "u", false)).rejects.toThrow();
     expect(stored.has("pqp:crowd-seen-at")).toBe(true);
+  });
+});
+
+describe("fetchMe and the start spread", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("remembers the flag, and an answer without it clears it", async () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+      removeItem: (key: string) => void stored.delete(key),
+    });
+    const answer = (body: object) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          new Response(JSON.stringify(body), {
+            headers: { "content-type": "application/json" },
+          }),
+        ),
+      );
+    answer({ id: "u", startSpread: true });
+    await fetchMe();
+    expect(stored.get(START_SPREAD_KEY)).toBe("1");
+    // An API from before the flag, or with it off, sends no field.
+    answer({ id: "u" });
+    await fetchMe();
+    expect(stored.has(START_SPREAD_KEY)).toBe(false);
   });
 });

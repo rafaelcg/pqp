@@ -8,6 +8,7 @@ import {
   CROWD_NOTE_KEY,
   CROWD_NOTE_RENEW_MS,
   CROWD_NOTE_TTL_MS,
+  rememberStartSpread,
   bootstrapDelayMs,
   bootstrapRetryDelayMs,
   drainJitterMs,
@@ -93,6 +94,7 @@ describe("bootstrapDelayMs", () => {
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => stored.get(key) ?? null,
       setItem: (key: string, value: string) => void stored.set(key, value),
+      removeItem: (key: string) => void stored.delete(key),
     });
     vi.spyOn(Math, "random").mockReturnValue(1);
   });
@@ -134,6 +136,15 @@ describe("bootstrapDelayMs", () => {
     for (let i = 0; i < 5; i++) {
       expect(bootstrapDelayMs(1_000_000 + i, 1_000_000)).toBe(0);
     }
+  });
+
+  it("spreads while the last account answer asked for it, and not after", () => {
+    rememberStartSpread(true);
+    expect(bootstrapDelayMs(1_000_000)).toBe(BOOTSTRAP_JITTER_MAX_MS);
+    // Still there a day later: it is the operator's answer, not a crowd note.
+    expect(bootstrapDelayMs(90_000_000)).toBe(BOOTSTRAP_JITTER_MAX_MS);
+    rememberStartSpread(false);
+    expect(bootstrapDelayMs(90_100_000)).toBe(0);
   });
 
   it("ignores a note it cannot read", () => {
