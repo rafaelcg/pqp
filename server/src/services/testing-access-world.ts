@@ -6,9 +6,9 @@
  * It never truncates, so it can be called more than once on one database.
  */
 
-interface Queryable {
-  query(sql: string, values?: unknown[]): Promise<{ rows: any[] }>;
-}
+import type { Pool } from "pg";
+
+type Queryable = Pick<Pool, "query">;
 
 export interface AccessWorld {
   seed: number;
@@ -42,7 +42,7 @@ export async function buildAccessWorlds(
   count: number,
 ): Promise<AccessWorlds> {
   const id = async (sql: string, values: unknown[]): Promise<string> =>
-    (await db.query(`${sql} RETURNING id`, values)).rows[0].id;
+    (await db.query<{ id: string }>(`${sql} RETURNING id`, values)).rows[0]!.id;
 
   const userIds: string[] = [];
   for (let i = 0; i < PEOPLE; i++) {
