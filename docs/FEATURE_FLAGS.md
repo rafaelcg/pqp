@@ -498,6 +498,20 @@ and the picker says sound is not available yet. Turn it off from controles →
 interruptores if the permission flow or the exclusion misbehaves; the page asks
 again before every share, so there is no reload and no desktop update.
 
+Born as a flag (no old reader): `DESKTOP_HIDDEN_VIDEO_PAUSE`
+(`desktop_hidden_video_pause`, default off, **global only**, only `true` turns
+the variable on), served by `GET /api/share/config` as
+`desktopHiddenVideoPause`. The desktop app keeps its page "visible" when
+minimised or hidden to the tray (background throttling is off so a call survives
+an API restart), so it kept receiving every camera and screen share. On, the
+client treats the shell's "minimised or hidden" like a hidden tab: remote video
+stops after the usual ten seconds and resumes at once. Audio, the person's own
+camera and share, watch party players and notifications are untouched; mesh
+calls have no pause. It does nothing in a browser or in a desktop build without
+`onWindowHiddenChange` (the shell half ships only with a desktop release).
+Flipping it off reaches an open app at its next config refresh, at most about
+ten minutes, and resumes its video.
+
 Born as a flag (no old reader): `SHARE_SOUND_PROMOTION`
 (`share_sound_promotion`, default **on**, **global only**, server only). A phone
 that can only send its share's sound on the voice server (the iOS app) says so

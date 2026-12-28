@@ -1132,6 +1132,11 @@ export interface ShareConfig {
    */
   macDesktopSystemAudio?: boolean;
   /**
+   * The desktop app may stop receiving video while its window is minimised or
+   * hidden (`lib/shell-window-hidden.ts`). Absent on an older API: off.
+   */
+  desktopHiddenVideoPause?: boolean;
+  /**
    * The Windows desktop app watches the presenter's share for a dead picture
    * and explains exclusive fullscreen (`lib/share-game-capture-hint.ts`).
    * Absent on an older API: off.

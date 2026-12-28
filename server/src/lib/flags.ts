@@ -470,6 +470,17 @@ export const FEATURE_FLAGS = {
     perServer: true,
     clientVia: "GET /api/share/config (shareGameCaptureHint)",
   },
+  desktop_hidden_video_pause: {
+    description:
+      "App desktop: com a janela minimizada ou escondida na bandeja, para de receber as câmeras e telas da call (o áudio continua), como o navegador já faz numa aba escondida. Precisa de uma versão do app que avise a página.",
+    env: "DESKTOP_HIDDEN_VIDEO_PAUSE",
+    parseEnv: exactTrue,
+    // Off: a wrong "hidden" is a frozen picture, and only macOS was measured.
+    codeDefault: false,
+    // Global: a fact about the device's window, and DM calls have no server.
+    perServer: false,
+    clientVia: "GET /api/share/config (desktopHiddenVideoPause)",
+  },
   linux_desktop_system_audio: {
     description:
       "Som do computador no compartilhamento de tela do app desktop no Linux (sem a chamada; precisa de PulseAudio ou PipeWire).",
