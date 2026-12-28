@@ -191,6 +191,14 @@ export const FEATURE_FLAGS = {
     codeDefault: false,
     perServer: false,
   },
+  audience_set_query: {
+    description:
+      "Quem vê um canal é calculado numa consulta só pro servidor inteiro (desligado: a função por membro, mais lenta).",
+    env: "AUDIENCE_SET_QUERY",
+    parseEnv: onUnlessOff,
+    codeDefault: true,
+    perServer: false,
+  },
   sfu_region_scoped_calls: {
     description:
       "Moderação do SFU pergunta só à região da sala, com limite de tempo e disjuntor por região (desligado: pergunta a todas e espera 5 s).",
