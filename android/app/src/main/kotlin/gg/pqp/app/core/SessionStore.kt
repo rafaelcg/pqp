@@ -157,6 +157,10 @@ class SessionStore(
     val api: ApiClient = ApiClient(delegating, http)
     val realtime: RealtimeClient = RealtimeClient(delegating, scope, http)
 
+    /** Member lists for this account. Emptied when the session ends or another account signs in. */
+    val members = MemberRosterCache(scope, { api.memberList(it) }, { api.memberStatus(it) })
+    private var membersAccount: String? = null
+
     /** Signed in as somebody, whatever the gate says: the phases a dead session is torn down from. */
     private fun hasAccount(): Boolean = when (_phase.value) {
         is SessionPhase.Ready, is SessionPhase.AgeGate, is SessionPhase.Blocked -> true
@@ -229,9 +233,14 @@ class SessionStore(
     }
 
     private fun onAccountFrame(frame: JsonObject) {
-        AccountFrames.staleServer(frame)?.let(PermissionsCache::invalidate)
+        AccountFrames.staleServer(frame)?.let {
+            PermissionsCache.invalidate(it)
+            members.invalidate(it)
+        }
+        AccountFrames.profile(frame)?.let { members.onProfile(it.userId, it.displayName, it.username, it.avatarUrl) }
         when ((frame["type"] as? JsonPrimitive)?.contentOrNull) {
             "server-removed" -> AccountFrames.serverRemoved(frame)?.let { removed ->
+                members.remove(removed.serverId)
                 val lost = synchronized(orderLock) {
                     val (rest, lost) = AccountFrames.apply(_servers.value, removed) ?: return@synchronized null
                     _servers.value = rest
@@ -397,6 +406,8 @@ class SessionStore(
                     }
                 }
                 "passed" -> {
+                    if (membersAccount != me.id) members.clear()
+                    membersAccount = me.id
                     _phase.value = SessionPhase.Ready(me)
                     realtime.connect()
                     followRemoteServerOrder()
@@ -773,6 +784,7 @@ class SessionStore(
         realtime.disconnect()
         http.dispatcher.cancelAll()
         PermissionsCache.clear()
+        members.clear()
         _servers.value = emptyList()
         _serversLoaded.value = false
         _linkError.value = null
@@ -854,7 +866,10 @@ class SessionStore(
             var seenReady = false
             realtime.state.collect { state ->
                 if (state != RealtimeState.Ready) return@collect
-                if (seenReady) PermissionsCache.clear()
+                if (seenReady) {
+                    PermissionsCache.clear()
+                    members.expire()
+                }
                 seenReady = true
             }
         }
