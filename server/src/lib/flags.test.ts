@@ -122,6 +122,7 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   // New with the flag, so there was no old reader: this is its definition.
   watch_camera_sync: (raw) => raw === "true",
   watch_party_server_audience: (raw) => raw === "true",
+  watch_party_keep_recording: (raw) => raw === "true",
   client_force_update: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   client_force_update_in_call: (raw) => raw === "true",
