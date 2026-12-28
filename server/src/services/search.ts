@@ -45,7 +45,7 @@ const HEADLINE_OPTIONS = [
  *
  * `$2` is the viewer, matching the `sm.user_id = $2` join below.
  */
-const VISIBLE_CHANNEL = channelVisibleSql("$2");
+const visibleChannelSql = () => channelVisibleSql("$2");
 
 interface SearchCursor {
   rank: number;
@@ -284,7 +284,7 @@ export async function searchMessages(
        JOIN server_members sm ON sm.server_id = c.server_id AND sm.user_id = $2
        WHERE c.server_id = $1
          AND m.search_tsv @@ pqp_search_query($3)
-         AND ${VISIBLE_CHANNEL}
+         AND ${visibleChannelSql()}
          ${cursorClause}
          ${filterClauses.join("\n         ")}
        ORDER BY rank DESC, m.created_at DESC, m.id DESC

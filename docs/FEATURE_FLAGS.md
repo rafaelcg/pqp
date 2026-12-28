@@ -19,6 +19,16 @@ With no row, steps 3 and 4 are the whole answer, which is byte for byte what the
 switch did before this existed. "Seguir a variável" on the dashboard writes NULL,
 which returns to that.
 
+## Query rollbacks: `channel_access_previous_sql`, `unread_previous_sql`
+
+Both are off by default, global, and only exist to put an older statement back
+without a deploy. `channel_access_previous_sql` restores the `EXISTS` wrapper
+around `channel_viewable` (every user of `channelVisibleSql`).
+`unread_previous_sql` restores the joined count in `listUnread`. Old and new
+return the same rows; `channel-visibility-random.test.ts` compares them. Turn
+one on only if the new plan misbehaves, and delete both, with the old text,
+once the new statements have run in production for a while.
+
 ## Adding a flag
 
 One entry in `FEATURE_FLAGS` in `server/src/lib/flags.ts`:
