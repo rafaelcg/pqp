@@ -1693,17 +1693,15 @@ switch) and `client/src/components/user/age-gate-dialog.test.tsx`.
 
 `CLIENT_WAIT_FOR_SOCKET`. The off switch for the early first read in the web and
 desktop client. Off, the client asks for the open channel's messages as soon as
-it knows the channel, reads ahead for the channel a bare `/app` last landed on,
-and reads the same rows again once the socket is ready, to pick up what changed
+it knows the channel, and reads the same rows again once the socket is ready, to pick up what changed
 in between (`client/src/lib/early-history.ts`). On, it asks for them only when
 the socket is ready, one request per load, as before.
 
 The answer travels on `GET /api/me` (`waitForSocket: true`, absent when off), a
 read every load already makes, so it applies from the next load of each client.
 A page already open keeps what it loaded. An API without the flag sends nothing,
-and the client reads early; the reads it uses exist there too. A bare `/app`
-that remembered a channel may still read it once more, unused, on the first
-load after the flip. Restarts nothing to flip.
+and the client reads early; the reads it uses exist there too. Restarts nothing
+to flip.
 
 ## `ws_shared_deflate` (global, default off, server only)
 

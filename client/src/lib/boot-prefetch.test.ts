@@ -4,7 +4,6 @@ import { resolve } from "node:path";
 import {
   BOOT_PREFETCH_TTL_MS,
   clearBootPrefetch,
-  dropBootPrefetch,
   putBootPrefetch,
   takeBootPrefetch,
   takeOrFetch,
@@ -22,12 +21,6 @@ const CID = "22222222-2222-4222-8222-222222222222";
 
 describe("boot prefetch store", () => {
   afterEach(() => clearBootPrefetch());
-
-  it("forgets one entry that is dropped", () => {
-    putBootPrefetch("k", Promise.resolve(1));
-    dropBootPrefetch("k");
-    expect(takeBootPrefetch("k")).toBeNull();
-  });
 
   it("hands an entry out once", async () => {
     putBootPrefetch("k", Promise.resolve(1));

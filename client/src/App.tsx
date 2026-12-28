@@ -516,13 +516,7 @@ import {
   type ServerMember,
   type ServerRole,
 } from "@/lib/api";
-import {
-  channelsPrefetchKey,
-  clearBootPrefetch,
-  dropBootPrefetch,
-  messagesPrefetchKey,
-} from "@/lib/boot-prefetch";
-import { readBootLanding, rememberBootLanding } from "@/lib/boot-landing";
+import { clearBootPrefetch } from "@/lib/boot-prefetch";
 import {
   GAP_READ_LIMIT,
   startGapRead,
@@ -5687,21 +5681,8 @@ function MainAppContent({
         const serversRead = fetchServers();
         serversRead.catch(() => {});
         const homeConfigRead = loadCommunityHomeConfig();
-        // The channels and newest messages the address already names, or, on a
-        // bare `/app`, the ones it landed on last time.
-        const clerkAccountId = clerkAccount?.id ?? null;
-        const guess = readBootLanding(window.location.pathname, clerkAccountId);
-        prefetchBootReads(
-          guess
-            ? {
-                kind: "channel",
-                ...guess,
-                messageId: null,
-                postId: null,
-                songId: null,
-              }
-            : parseAppRoute(window.location.pathname),
-        );
+        // The channels and newest messages the address already names.
+        prefetchBootReads(parseAppRoute(window.location.pathname));
         const me = await fetchMe();
         if (cancelled) {
           return;
@@ -5857,14 +5838,6 @@ function MainAppContent({
                   first.isCommunity === true,
                 );
             initialChannelId = land?.id ?? null;
-            rememberBootLanding(
-              clerkAccountId,
-              !waitForSocket &&
-                initialChannelId &&
-                !isCommunityHomeChannelId(initialChannelId)
-                ? { serverId: first.id, channelId: initialChannelId }
-                : null,
-            );
             void loadUnread(first.id);
           } finally {
             if (!cancelled) {
@@ -5875,17 +5848,6 @@ function MainAppContent({
 
         if (cancelled) {
           return;
-        }
-
-        // A wrong guess must not sit there for a later click to pick up: it was
-        // read before any join, so nothing would fill what it is missing.
-        if (guess) {
-          if (guess.serverId !== first?.id) {
-            dropBootPrefetch(channelsPrefetchKey(guess.serverId));
-          }
-          if (guess.channelId !== initialChannelId || waitForSocket) {
-            dropBootPrefetch(messagesPrefetchKey(guess.channelId));
-          }
         }
 
         setBootstrapReady(true);
