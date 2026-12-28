@@ -21,6 +21,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { loadWindowState, trackWindowState, DEFAULTS } = require("./lib/window-state");
+const { readWindowHidden, trackWindowHidden } = require("./lib/window-hidden");
 const { loadTheme, saveTheme, BACKGROUNDS } = require("./lib/theme-state");
 const { loadLocale, saveLocale } = require("./lib/locale-state");
 const { setLanguage, t } = require("./lib/i18n");
@@ -1758,6 +1759,11 @@ function createWindow(appUrl, allowedOrigin) {
   // A minimized window otherwise throttles timers past the voice-resume TTL
   // (90s). Held media still needs those timers to rejoin after an API restart.
   mainWindow.webContents.setBackgroundThrottling(false);
+  // Which also means the page cannot see that it is minimised or hidden, so
+  // the shell tells it (only so it can stop receiving video nobody sees).
+  trackWindowHidden(mainWindow, (hidden) => {
+    sendToRenderer("pqp:window-hidden", hidden);
+  });
 
   if (state.isMaximized) {
     mainWindow.maximize();
@@ -2579,6 +2585,12 @@ if (probingShareAudio) {
   // for; `open-settings` from the notice shown when the System Audio
   // Recording permission is what stands in the way. All answer "no" off macOS
   // and to any frame that is not the app.
+  // Asked on page load: a reload or a new renderer while the window is away
+  // has missed the push.
+  ipcGuard.handle("pqp:get-window-hidden", () => readWindowHidden(mainWindow), {
+    rejected: false,
+  });
+
   ipcGuard.handle("pqp:mac-share-audio-status", () => macShareAudio.status(), {
     rejected: { supported: false, version: null },
   });

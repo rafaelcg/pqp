@@ -1003,12 +1003,14 @@ import {
   invalidateMemberListsForUser,
   isServerMember,
   leaveServer,
+  listServerMemberPresence,
   listServerMembers,
   listUnread,
   markChannelRead,
   resolveMemberName,
   searchUsersByPrefix,
   setMemberNickname,
+  sortAsMemberList,
   toPublicUser,
   updateMemberRole,
   updateProfile,
@@ -11879,13 +11881,16 @@ router.get(
   "/api/servers/:serverId/members/status",
   async ({ user }, { serverId }) => {
     await requireServerMember(serverId!, user.id);
-    const members = await listServerMembers(serverId!);
+    const { members, ordered } = await listServerMemberPresence(serverId!);
     const resolved = await resolveMemberStatuses(serverId!, members);
+    let ids = [...resolved.keys()].filter((id) => resolved.get(id) !== "offline");
+    // The keys of `statuses` are written in member list order.
+    if (!ordered && ids.length > 1) {
+      ids = await sortAsMemberList(serverId!, ids);
+    }
     const statuses: Record<string, UserStatus> = {};
-    for (const [id, status] of resolved) {
-      if (status !== "offline") {
-        statuses[id] = status;
-      }
+    for (const id of ids) {
+      statuses[id] = resolved.get(id)!;
     }
     return { roster: rosterToken(members), count: members.length, statuses };
   },

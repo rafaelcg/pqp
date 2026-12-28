@@ -76,13 +76,41 @@ final class AppReviewMetadataTests: XCTestCase {
         let metadata = Self.appRoot
             .deletingLastPathComponent()  // …/ios
             .appending(path: "app-store/metadata")
-        for locale in ["en-US", "pt-BR", "es-MX"] {
+        for locale in ["en-US", "en-GB", "pt-BR", "es-MX"] {
             let text = try String(
                 contentsOf: metadata.appending(path: "\(locale)/description.txt"), encoding: .utf8
             )
             XCTAssertFalse(text.contains("100"), locale)
             XCTAssertFalse(text.lowercased().contains("2026"), locale)
         }
+    }
+
+    /// Price words are not allowed in these fields; the description may say it.
+    func testTheIndexedListingFieldsCarryNoPriceWords() throws {
+        let metadata = Self.appRoot.deletingLastPathComponent().appending(path: "app-store/metadata")
+        let locales = try FileManager.default
+            .contentsOfDirectory(at: metadata, includingPropertiesForKeys: [.isDirectoryKey])
+            .filter { try $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true }
+        XCTAssertEqual(Set(locales.map(\.lastPathComponent)), ["en-US", "en-GB", "pt-BR", "es-MX"])
+        for locale in locales {
+            for field in ["keywords", "promotional_text", "subtitle"] {
+                let text = try String(contentsOf: locale.appending(path: "\(field).txt"), encoding: .utf8)
+                XCTAssertNil(Self.priceWord(in: text), "\(locale.lastPathComponent)/\(field)")
+            }
+        }
+    }
+
+    func testThePriceWordCheckCatchesEachWordAndNotALongerOne() {
+        for text in ["live,free,open", "Free, open source", "aberto,grátis", "GRATIS y sin anuncios", "de graça"] {
+            XCTAssertNotNil(Self.priceWord(in: text), text)
+        }
+        XCTAssertNil(Self.priceWord(in: "freedom,gratitude,agrada,sin anuncios"))
+    }
+
+    /// Whole words, whatever the case and with or without the accents.
+    private static func priceWord(in text: String) -> String? {
+        let plain = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        return plain.range(of: #"\b(free|gratis|de graca)\b"#, options: .regularExpression).map { String(plain[$0]) }
     }
 
     func testTheAppMakesNoWatchPartyCapacityClaim() throws {
