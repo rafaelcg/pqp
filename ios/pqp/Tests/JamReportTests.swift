@@ -65,9 +65,9 @@ final class JamReportSendTests: XCTestCase {
         JamReportStub.sent = []
         let api = APIClient(tokenProvider: Token(), protocolClasses: [JamReportStub.self])
         let track = JamTrack(id: reportTrack, songId: reportSong, authorId: "bia", authorName: "Bia")
-        let subject = try XCTUnwrap(
-            part ? .part(track, of: subjectSong(), viewerId: "me") : .song(subjectSong(), viewerId: "me")
-        )
+        let target: JamReportSubject? = part
+            ? .part(track, of: subjectSong(), viewerId: "me") : .song(subjectSong(), viewerId: "me")
+        let subject = try XCTUnwrap(target)
         let outcome = try await api.reportJam(subject, reason: "spam", details: "words")
         return (outcome, JamReportStub.sent)
     }
