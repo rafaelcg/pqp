@@ -53,8 +53,12 @@ final class CachedImageStore {
         return data
     }
 
-    func cached(_ key: String, maxPixel: Int) -> UIImage? {
-        cache.object(forKey: "\(key)|\(maxPixel)" as NSString)
+    func cached(_ key: String, maxPixel: Int, fill: Bool = false) -> UIImage? {
+        cache.object(forKey: Self.name(key, maxPixel, fill) as NSString)
+    }
+
+    private nonisolated static func name(_ key: String, _ maxPixel: Int, _ fill: Bool) -> String {
+        "\(key)|\(maxPixel)\(fill ? "|fill" : "")"
     }
 
     func removeAll() {
@@ -63,16 +67,16 @@ final class CachedImageStore {
 
     /// Nil when there is no picture to be had. Cancelling the last view waiting
     /// on a download cancels the download.
-    func image(key: String, url: URL, maxPixel: Int) async -> UIImage? {
-        if let hit = cached(key, maxPixel: maxPixel) { return hit }
+    func image(key: String, url: URL, maxPixel: Int, fill: Bool = false) async -> UIImage? {
+        if let hit = cached(key, maxPixel: maxPixel, fill: fill) { return hit }
         if Task.isCancelled { return nil }
         // By address, so a freshly signed URL does not wait on the expired one.
-        let flightKey = "\(url.absoluteString)|\(maxPixel)"
+        let flightKey = Self.name(url.absoluteString, maxPixel, fill)
         if flights[flightKey] == nil {
             let fetch = fetch
             flights[flightKey] = Flight(
                 id: UUID(),
-                task: Task { await Self.load(url, maxPixel: maxPixel, fetch: fetch) },
+                task: Task { await Self.load(url, maxPixel: maxPixel, fill: fill, fetch: fetch) },
                 waiters: 0
             )
         }
@@ -86,7 +90,8 @@ final class CachedImageStore {
         }
         if flights[flightKey]?.id == flight.id { flights[flightKey] = nil }
         if let image, let cg = image.cgImage {
-            cache.setObject(image, forKey: "\(key)|\(maxPixel)" as NSString, cost: cg.bytesPerRow * cg.height)
+            let name = Self.name(key, maxPixel, fill) as NSString
+            cache.setObject(image, forKey: name, cost: cg.bytesPerRow * cg.height)
         }
         return image
     }
@@ -105,46 +110,60 @@ final class CachedImageStore {
     /// Downloads and decodes off the main actor (a nonisolated async function
     /// does not inherit it).
     private nonisolated static func load(
-        _ url: URL, maxPixel: Int, fetch: @Sendable (URL) async throws -> Data
+        _ url: URL, maxPixel: Int, fill: Bool, fetch: @Sendable (URL) async throws -> Data
     ) async -> UIImage? {
         guard let data = try? await fetch(url), !Task.isCancelled else { return nil }
-        return decode(data, maxPixel: maxPixel)
+        return decode(data, maxPixel: maxPixel, fill: fill)
     }
 
     /// The first frame, turned the way its EXIF orientation says, no longer
     /// than `maxPixel` on its longer edge and never enlarged. The colour space
-    /// and the transparency are the file's own.
-    nonisolated static func decode(_ data: Data, maxPixel: Int) -> UIImage? {
+    /// and the transparency are the file's own. With `fill`, for a picture that
+    /// is cropped to cover its box, it is the shorter edge that gets `maxPixel`.
+    nonisolated static func decode(_ data: Data, maxPixel: Int, fill: Bool = false) -> UIImage? {
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else { return nil }
+        var longEdge = maxPixel
+        if fill, let size = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let width = size[kCGImagePropertyPixelWidth] as? Int,
+           let height = size[kCGImagePropertyPixelHeight] as? Int, min(width, height) > 0 {
+            // Capped, so that a banner-shaped file cannot ask for a full decode.
+            let ratio = min(Double(max(width, height)) / Double(min(width, height)), 4)
+            longEdge = Int((Double(maxPixel) * ratio).rounded(.up))
+        }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+            kCGImageSourceThumbnailMaxPixelSize: longEdge,
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
         return UIImage(cgImage: image)
     }
 }
 
-/// `AsyncImage` for a picture drawn no larger than `maxEdge` points.
+/// `AsyncImage` for a picture drawn in a box no larger than `maxEdge` points,
+/// fitted inside it or, with `fill`, covering it.
 struct CachedImage<Content: View>: View {
     /// What the picture is: an id, or an address that does not change.
     let key: String
     let url: URL
     let maxEdge: CGFloat
+    var fill = false
     @ViewBuilder let content: (AsyncImagePhase) -> Content
 
     @Environment(\.displayScale) private var displayScale
-    @State private var loaded: UIImage?
+    /// With the key it was loaded for: SwiftUI may hand this view another
+    /// picture's key, and the old one must not stand in for it.
+    @State private var loaded: (key: String, image: UIImage)?
     @State private var failedURL: URL?
 
     private var maxPixel: Int { Int((maxEdge * displayScale).rounded(.up)) }
 
     private var phase: AsyncImagePhase {
         // The cache first, so a row scrolled back to draws with no placeholder.
-        if let image = CachedImageStore.shared.cached(key, maxPixel: maxPixel) ?? loaded {
+        let held = loaded?.key == key ? loaded?.image : nil
+        if let image = CachedImageStore.shared.cached(key, maxPixel: maxPixel, fill: fill) ?? held {
             return .success(Image(uiImage: image))
         }
         return failedURL == url ? .failure(URLError(.cannotDecodeContentData)) : .empty
@@ -154,10 +173,12 @@ struct CachedImage<Content: View>: View {
         content(phase)
             .task(id: url) {
                 failedURL = nil
-                let image = await CachedImageStore.shared.image(key: key, url: url, maxPixel: maxPixel)
+                let image = await CachedImageStore.shared.image(
+                    key: key, url: url, maxPixel: maxPixel, fill: fill
+                )
                 guard !Task.isCancelled else { return }
                 if let image {
-                    loaded = image
+                    loaded = (key, image)
                 } else {
                     failedURL = url
                 }

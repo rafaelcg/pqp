@@ -82,6 +82,12 @@ final class CachedImageTests: XCTestCase {
         XCTAssertEqual(cg.height, 585)
     }
 
+    func testAPictureThatFillsItsBoxKeepsItsShorterEdge() throws {
+        let data = Self.picture(width: 800, height: 400)
+        let cg = try XCTUnwrap(CachedImageStore.decode(data, maxPixel: 100, fill: true)?.cgImage)
+        XCTAssertEqual([cg.width, cg.height], [200, 100])
+    }
+
     func testNeverEnlarges() throws {
         let cg = try XCTUnwrap(CachedImageStore.decode(Self.picture(width: 40, height: 20), maxPixel: 780)?.cgImage)
         XCTAssertEqual(cg.width, 40)
