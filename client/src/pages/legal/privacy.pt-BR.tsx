@@ -27,7 +27,7 @@ export const privacyPtBr: LegalDocument = {
   description:
     "Como o pqp.gg trata dados pessoais: o que a gente coleta, as bases legais, onde os dados são tratados, por quanto tempo ficam e os seus direitos sob a LGPD e a lei de proteção de dados do Reino Unido.",
   heading: "Política de Privacidade",
-  updated: "27 de dezembro de 2026",
+  updated: "28 de dezembro de 2026",
   sections: [
     {
       id: "intro",
@@ -868,7 +868,7 @@ export const privacyPtBr: LegalDocument = {
     },
     {
       id: "legal-bases",
-      sourceRev: "fa7a415e",
+      sourceRev: "50cf8be9",
       heading: "Por que a gente trata os seus dados, e a base legal",
       body: (
         <>
@@ -934,6 +934,19 @@ export const privacyPtBr: LegalDocument = {
               </em>
             </li>
             <li>
+              <strong>Entender como as chamadas são usadas.</strong> Contar, por
+              conta e por dia, quanto tempo o seu microfone ficou aberto em
+              chamadas, e quanto tempo você compartilhou a tela com ele fechado.
+              Isso mostra se as pessoas conversam ou só assistem, para a gente
+              saber o que melhorar nas chamadas. A gente guarda só os minutos:
+              nenhum áudio, nada do que foi dito, nem quem estava com você.{" "}
+              <em>
+                (Base: legítimo interesse, art. 7, IX. Para se opor, desligue
+                &quot;Contar meu ano&quot; em Configurações, na seção
+                Privacidade, ou escreva para a gente.)
+              </em>
+            </li>
+            <li>
               <strong>Medir a nossa publicidade.</strong> Contar quantos
               cadastros uma campanha de anúncio produziu, pela tag do Google Ads
               descrita acima. A tag informa cada visualização de página ao
@@ -955,7 +968,7 @@ export const privacyPtBr: LegalDocument = {
             </li>
           </ul>
           <p>
-            Pela lei do Reino Unido, essas mesmas oito atividades se apoiam nas
+            Pela lei do Reino Unido, essas mesmas nove atividades se apoiam nas
             bases equivalentes do art. 6 do UK GDPR — contrato, legítimo
             interesse, obrigação legal, interesses vitais e consentimento, nessa
             ordem. O tratamento é o mesmo dos dois jeitos; só mudam os números

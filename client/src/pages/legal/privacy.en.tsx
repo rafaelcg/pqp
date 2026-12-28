@@ -11,7 +11,7 @@ export const privacyEn: LegalDocument = {
   description:
     "How pqp.gg handles personal data: what we collect, our legal bases, where it is processed, retention, and your rights under the LGPD and UK data protection law.",
   heading: "Privacy Policy",
-  updated: "27 December 2026",
+  updated: "28 December 2026",
   sections: [
     {
       id: "intro",
@@ -878,6 +878,19 @@ export const privacyEn: LegalDocument = {
               </em>
             </li>
             <li>
+              <strong>Understanding how calls are used.</strong> Counting, for
+              each account and each day, how long your microphone was open in
+              calls, and how long you shared your screen with it closed. This
+              shows whether people talk or just watch, so we know what to improve
+              in calls. We keep only the minutes: no audio, nothing that was
+              said, and not who was with you.{" "}
+              <em>
+                (Basis: legitimate interest, art. 7, IX. Object by turning off
+                &quot;Count my year&quot; in Settings, under Privacy, or by
+                writing to us.)
+              </em>
+            </li>
+            <li>
               <strong>Measuring our advertising.</strong> Counting how many
               sign-ups an ad campaign produced, through the Google Ads tag
               described above. The tag reports each page view to Google, and
@@ -900,7 +913,7 @@ export const privacyEn: LegalDocument = {
             </li>
           </ul>
           <p>
-            Under UK law the same eight activities rest on the equivalent bases
+            Under UK law the same nine activities rest on the equivalent bases
             in UK GDPR art. 6 — contract, legitimate interests, legal
             obligation, vital interests and consent, in that order. The
             processing is the same either way; only the article numbers change.
