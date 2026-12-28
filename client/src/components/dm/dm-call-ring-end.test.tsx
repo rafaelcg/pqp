@@ -241,6 +241,20 @@ describe.each([
     expect(says("call.panel.noAnswer", "Bia")).toBe(1);
   });
 
+  it("never says nobody answered while an answer is on its way", () => {
+    // Answered on the other API machine: the news arrives before the seat.
+    const answered = {
+      ...rung(),
+      callRing: { state: "ended" as const, busyUserIds: [], reason: "answered" as const },
+    };
+    render(answered);
+    expect(says("call.panel.noAnswer", "Bia")).toBe(0);
+    render({ ...answered, callMetUserIds: [BIA.id], remotePeers: [seat(BIA)] });
+    expect(sounding()).toBe(false);
+    render({ ...answered, callMetUserIds: [BIA.id] });
+    expect(says("call.panel.left", "Bia")).toBe(1);
+  });
+
   it("does not ring forever when the server's end never comes", () => {
     const sent = rung();
     render({ ...sent, callRing: { state: "ringing", busyUserIds: [BIA.id] } });

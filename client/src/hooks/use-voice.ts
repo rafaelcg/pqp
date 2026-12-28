@@ -3,6 +3,7 @@ import {
   MESH_VOICE_WARNING,
   SCREEN_SHARE_LIMIT,
   meshVideoLimit,
+  type CallRingStateMessage,
   type ClientRelayMessage,
   type ChannelMusicTrack,
   type VoiceParticipant,
@@ -849,7 +850,7 @@ export interface VoiceState {
    * What the server last said about our ring (`call-ring-state`). Absent on a
    * server that never says, and then the 45 seconds are ours to count.
    */
-  callRing?: { state: "ringing" | "ended"; busyUserIds: string[] } | null;
+  callRing?: Pick<CallRingStateMessage, "state" | "busyUserIds" | "reason"> | null;
 }
 
 /** One channel's `channel-live` answer. `stream: null` is "nothing live". */
@@ -6953,6 +6954,7 @@ export function createVoiceController(transport: RealtimeTransport) {
         state.callRing = {
           state: message.state,
           busyUserIds: message.busyUserIds,
+          reason: message.reason,
         };
         // A ring of ours this page does not remember placing.
         if (message.state === "ringing") {
