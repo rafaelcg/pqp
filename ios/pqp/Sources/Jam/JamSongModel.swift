@@ -97,13 +97,31 @@ final class JamSongModel {
     var viewer: JamSongViewer { state.viewer }
     var viewerId: String? { session?.currentUser?.id }
 
+    /// What a menu may report here: somebody else's song, or their part.
+    var reportSubject: JamReportSubject? { .song(song, viewerId: viewerId) }
+    func reportSubject(for track: JamTrack) -> JamReportSubject? { .part(track, of: song, viewerId: viewerId) }
+
     var active: [JamTrack] { JamMixRules.activeTracks(tracks, auditioning: auditioning) }
     var stack: [JamTrack] { JamMixRules.stack(tracks, auditioning: auditioning) }
     /// Competing takes waiting for a vote. A part from outside that waits for the
     /// starter is a QUESTION, not a take to vote on: it is in `requestTracks`.
     var otherTakes: [JamTrack] {
         let waiting = pendingTrackIds
-        return JamMixRules.otherTakes(tracks, auditioning: auditioning).filter { !waiting.contains($0.id) }
+        let blocked = blockedIds
+        return JamMixRules.otherTakes(tracks, auditioning: auditioning)
+            .filter { !waiting.contains($0.id) && !BlockRules.hides($0, blocked: blocked) }
+    }
+
+    private var blockedIds: Set<String> { session?.blocked.ids ?? [] }
+
+    /// A take the reader was trying out goes back to the mix when its author is
+    /// blocked: its row, with the way to stop it, is gone.
+    func dropBlockedAuditions() {
+        let blocked = blockedIds
+        let gone = tracks.filter { isAuditioned($0) && BlockRules.hides($0, blocked: blocked) }
+        guard !gone.isEmpty else { return }
+        for track in gone { auditioning.removeValue(forKey: track.instrument) }
+        Task { await syncEngine() }
     }
 
     // MARK: - Sharing
@@ -146,14 +164,18 @@ final class JamSongModel {
     /// the audition), in the band's order. Empty for anybody but the starter.
     var requestTracks: [JamTrack] {
         let waiting = pendingTrackIds
-        return JamMixRules.ordered(tracks.filter { waiting.contains($0.id) && !$0.inMix })
+        let blocked = blockedIds
+        return JamMixRules.ordered(
+            tracks.filter { waiting.contains($0.id) && !$0.inMix && !BlockRules.hides($0, blocked: blocked) }
+        )
     }
 
     /// What the song's chips and band name: the tracks that are part of it. A
     /// waiting part is not a lane, a chip or an instrument until it is accepted.
     var settledTracks: [JamTrack] {
         let waiting = pendingTrackIds
-        return tracks.filter { !waiting.contains($0.id) || $0.inMix }
+        let blocked = blockedIds
+        return tracks.filter { (!waiting.contains($0.id) || $0.inMix) && !BlockRules.hides($0, blocked: blocked) }
     }
 
     /// What the starter's last answer did, said where they gave it.
