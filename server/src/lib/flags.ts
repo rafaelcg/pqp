@@ -191,6 +191,14 @@ export const FEATURE_FLAGS = {
     codeDefault: false,
     perServer: false,
   },
+  audience_set_query: {
+    description:
+      "Quem vê um canal é calculado numa consulta só pro servidor inteiro (desligado: a função por membro, mais lenta).",
+    env: "AUDIENCE_SET_QUERY",
+    parseEnv: onUnlessOff,
+    codeDefault: true,
+    perServer: false,
+  },
   sfu_region_scoped_calls: {
     description:
       "Moderação do SFU pergunta só à região da sala, com limite de tempo e disjuntor por região (desligado: pergunta a todas e espera 5 s).",
@@ -259,6 +267,14 @@ export const FEATURE_FLAGS = {
     description:
       "Fila na chegada dos sockets: uma rajada de reconexão (deploy) espera na porta do WebSocket, não no pool do Postgres (desligado: todos de uma vez).",
     env: "WS_AUTH_ADMISSION",
+    parseEnv: onUnlessOff,
+    codeDefault: true,
+    perServer: false,
+  },
+  push_fanout_pacing: {
+    description:
+      "Envio de notificações em fatias, pra um envio grande não travar o servidor (desligado: tudo de uma vez, como antes).",
+    env: "PUSH_FANOUT_PACING",
     parseEnv: onUnlessOff,
     codeDefault: true,
     perServer: false,
@@ -485,6 +501,17 @@ export const FEATURE_FLAGS = {
     // Read by `GET /api/share/config` with the call's server, like the guard.
     perServer: true,
     clientVia: "GET /api/share/config (shareGameCaptureHint)",
+  },
+  desktop_hidden_video_pause: {
+    description:
+      "App desktop: com a janela minimizada ou escondida na bandeja, para de receber as câmeras e telas da call (o áudio continua), como o navegador já faz numa aba escondida. Precisa de uma versão do app que avise a página.",
+    env: "DESKTOP_HIDDEN_VIDEO_PAUSE",
+    parseEnv: exactTrue,
+    // Off: a wrong "hidden" is a frozen picture, and only macOS was measured.
+    codeDefault: false,
+    // Global: a fact about the device's window, and DM calls have no server.
+    perServer: false,
+    clientVia: "GET /api/share/config (desktopHiddenVideoPause)",
   },
   linux_desktop_system_audio: {
     description:

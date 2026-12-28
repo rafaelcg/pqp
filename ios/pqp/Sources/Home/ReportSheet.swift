@@ -20,9 +20,12 @@ enum ReportTarget: Identifiable, Hashable {
     /// in a community goes to the instance queue, like a community report).
     case bauPost(id: String, authorName: String)
     case bauComment(id: String, authorName: String)
+    /// A Jam song, or one part of it. See `JamReport.swift` for where it goes.
+    case jam(JamReportSubject)
 
     var id: String {
         switch self {
+        case .jam(let subject): subject.trackId.map { "jam-part-\($0)" } ?? "jam-song-\(subject.songId)"
         case .bauPost(let id, _): "bau-post-\(id)"
         case .bauComment(let id, _): "bau-comment-\(id)"
         case .story(let id, _, _): "story-\(id)"
@@ -45,6 +48,8 @@ struct ReportSheet: View {
     @State private var details = ""
     @State private var submitting = false
     @State private var sent = false
+    /// A Jam report the server did not take: said as that, never as "sent".
+    @State private var notFiled: JamReportOutcome?
     @State private var error: String?
 
     private var subjectLine: String {
@@ -61,6 +66,13 @@ struct ReportSheet: View {
             String(localized: "Report a post by \(authorName)")
         case .bauComment(_, let authorName):
             String(localized: "Report a comment by \(authorName)")
+        case .jam(let subject):
+            // Two names people typed in one sentence: each is isolated.
+            if subject.trackId == nil {
+                String(localized: "Report the song \(JamBidi.isolate(subject.songTitle)) by \(JamBidi.isolate(subject.authorName))")
+            } else {
+                String(localized: "Report the part by \(JamBidi.isolate(subject.authorName)) in \(JamBidi.isolate(subject.songTitle))")
+            }
         }
     }
 
@@ -76,6 +88,11 @@ struct ReportSheet: View {
     private var isStory: Bool {
         if case .story = target { return true }
         return false
+    }
+
+    private var jam: JamReportSubject? {
+        if case .jam(let subject) = target { return subject }
+        return nil
     }
 
     var body: some View {
@@ -101,12 +118,21 @@ struct ReportSheet: View {
                             .padding(.horizontal, 24)
                             .padding(.top, 8)
                     }
+                } else if let notFiled, let jam {
+                    JamReportNotFiled(outcome: notFiled, subject: jam) { dismiss() }
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
                             Text(subjectLine)
                                 .font(Typography.bodyMedium)
                                 .foregroundStyle(Palette.paper)
+                                .accessibilityLabel(Text(verbatim: JamBidi.clean(subjectLine)))
+
+                            if jam != nil {
+                                Text("The song's name and link go with your report.")
+                                    .font(Typography.callout)
+                                    .foregroundStyle(Palette.paperMuted)
+                            }
 
                             if isStory {
                                 Text("While someone reviews it, the story won't disappear, even after 24 h. Only moderators see it.")
@@ -153,6 +179,12 @@ struct ReportSheet: View {
                                 .foregroundStyle(Palette.paper)
                                 .padding(12)
                                 .pqpSurface(cornerRadius: Metrics.cornerRadiusSmall)
+                                .onChange(of: details) { _, now in
+                                    // The song's name and link share the field's limit.
+                                    if let limit = jam?.wordsLimit, now.utf16.count > limit {
+                                        details = JamReportSubject.cut(now, to: limit)
+                                    }
+                                }
 
                             if let error {
                                 Text(error)
@@ -219,11 +251,69 @@ struct ReportSheet: View {
                     commentId: id, reason: reason.rawValue,
                     details: trimmed.isEmpty ? nil : trimmed
                 )
+            case .jam(let subject):
+                let outcome = try await session.api.reportJam(
+                    subject, reason: reason.rawValue, details: trimmed.isEmpty ? nil : trimmed
+                )
+                guard outcome == .filed else {
+                    notFiled = outcome
+                    submitting = false
+                    return
+                }
             }
             sent = true
         } catch {
             if let shown = error.userFacingMessage { self.error = shown }
         }
         submitting = false
+    }
+}
+
+/// A Jam report the server had no room for: a report about the same person is
+/// still open, or they left the server. Says so and gives the address that works.
+private struct JamReportNotFiled: View {
+    let outcome: JamReportOutcome
+    let subject: JamReportSubject
+    let onDone: () -> Void
+
+    private var explanation: String {
+        let name = JamBidi.isolate(subject.authorName)
+        return outcome == .alreadyOpen
+            ? String(localized: "You already have an open report about \(name), and this one was not added to it. Email us about this one.")
+            : String(localized: "\(name) is not in this server anymore, so the report could not be sent from here. Email us instead.")
+    }
+
+    /// The mail opens with the song already named.
+    private var mail: URL {
+        var parts = URLComponents(url: LegalLinks.contact, resolvingAgainstBaseURL: false)
+        parts?.queryItems = [
+            URLQueryItem(name: "subject", value: String(localized: "Report")),
+            URLQueryItem(name: "body", value: subject.detailsHeader + "\n\n"),
+        ]
+        return parts?.url ?? LegalLinks.contact
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "exclamationmark.circle")
+                .font(.system(size: 40))
+                .foregroundStyle(Palette.warning)
+            Text("This report was not sent")
+                .font(Typography.title(20))
+                .foregroundStyle(Palette.paper)
+            Text(verbatim: explanation)
+                .font(Typography.callout)
+                .foregroundStyle(Palette.paperMuted)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 300)
+                .accessibilityLabel(Text(verbatim: JamBidi.clean(explanation)))
+            Link(destination: mail) { Text("Email \(LegalLinks.contactAddress)") }
+                .buttonStyle(PrimaryButtonStyle())
+                .padding(.horizontal, 24)
+                .padding(.top, 8)
+            Button("Done", action: onDone)
+                .buttonStyle(SecondaryButtonStyle())
+                .padding(.horizontal, 24)
+        }
     }
 }

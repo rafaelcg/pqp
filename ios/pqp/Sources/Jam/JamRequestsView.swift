@@ -14,6 +14,7 @@ import SwiftUI
 struct JamRequestsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: JamSongModel
+    let onPerson: (JamPersonAction) -> Void
     @State private var declining: JamTrack?
     /// Past three waiting parts the block shows two and "Ver todas (N)", so the
     /// song stays on the first screen.
@@ -121,22 +122,36 @@ struct JamRequestsView: View {
         let busy = model.requestBusy == request.id
         let spoken = JamTrackNaming.spoken(request)
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Avatar(name: request.avatarName, seed: request.authorId, size: 34, url: request.authorAvatarUrl)
-                    .overlay(Circle().strokeBorder(request.instrument.color, lineWidth: 2))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: request.instrument.title)
-                        .font(JamFont.text(14, .bold))
-                        .foregroundStyle(Palette.paper)
-                    Text(verbatim: JamBidi.clean(request.displayName))
-                        .font(JamFont.text(13, .semibold))
-                        .foregroundStyle(Palette.paperMuted)
-                        .lineLimit(2)
+            HStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Avatar(name: request.avatarName, seed: request.authorId, size: 34, url: request.authorAvatarUrl)
+                        .overlay(Circle().strokeBorder(request.instrument.color, lineWidth: 2))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: request.instrument.title)
+                            .font(JamFont.text(14, .bold))
+                            .foregroundStyle(Palette.paper)
+                        Text(verbatim: JamBidi.clean(request.displayName))
+                            .font(JamFont.text(13, .semibold))
+                            .foregroundStyle(Palette.paperMuted)
+                            .lineLimit(2)
+                    }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: spoken))
+                if let subject = model.reportSubject(for: request) {
+                    Menu {
+                        JamPersonMenuItems(subject: subject, action: onPerson)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .foregroundStyle(Palette.paperSubtle)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(Text("More"))
+                    .accessibilityIdentifier("jam.requests.menu")
+                }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: spoken))
             // The three actions flow as whole pills under the names, so no label is
             // ever cut mid-word, from the smallest phone to the largest type, in
             // either language.
