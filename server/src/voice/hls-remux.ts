@@ -17,6 +17,7 @@ import {
 } from "@pqp/shared";
 import { logEvent } from "../lib/log.js";
 import { getPool } from "../db.js";
+import { keepRecordingValue } from "./hls-keep-recording.js";
 import {
   claimHlsSessionRow,
   ensureHlsOwnerHeartbeat,
@@ -1673,7 +1674,7 @@ export function llPlaylistUrl(channelId: string, startedAt: number): string {
   return `/api/voice/hls-playlist/${channelId}/${startedAt}?${LIVE_HLS_MODE_PARAM}=${LIVE_HLS_MODE_LL}`;
 }
 
-async function recordLlSessionStarted(
+export async function recordLlSessionStarted(
   channelId: string,
   startedAt: number,
   remuxSessionId: string,
@@ -1684,14 +1685,15 @@ async function recordLlSessionStarted(
   presenterUserId: string | null = null,
 ): Promise<boolean> {
   try {
+    const keep = keepRecordingValue(11);
     await getPool().query(
-      // `keep_replay = TRUE`: kept by default, like every other watch-party
-      // row (`DEFAULT_REPLAY_HOURS` in hls-egress.ts).
+      // `keep_replay`: see `hls-keep-recording.ts`.
       `INSERT INTO hls_sessions
          (channel_id, object_prefix, started_at, mode, remux_session_id,
           presenter_peer_id, part_target_ms, origin_base_url, instance_id,
           watch_party_session_id, keep_replay, presenter_user_id)
-       VALUES ($1, $2, to_timestamp($3 / 1000.0), 'll', $4, $5, $6, $7, $8, $9, TRUE, $10)
+       VALUES ($1, $2, to_timestamp($3 / 1000.0), 'll', $4, $5, $6, $7, $8, $9,
+               ${keep.sql}, $10)
        ON CONFLICT (object_prefix) DO NOTHING`,
       [
         channelId,
@@ -1713,6 +1715,7 @@ async function recordLlSessionStarted(
         // The person, so the machine this is handed to can recognise them
         // coming back under another peer id (see the column's comment).
         presenterUserId,
+        ...keep.params,
       ],
     );
     return true;

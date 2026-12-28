@@ -61,6 +61,16 @@
         }
       }
     },
+    "%@ is not in this server anymore, so the report could not be sent from here. Email us instead." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ não está mais neste servidor, então não deu pra enviar a denúncia por aqui. Manda pra gente por e-mail."
+          }
+        }
+      }
+    },
     "%@ is presenting" : {
       "localizations" : {
         "pt-BR" : {
@@ -567,6 +577,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Editar música"
+          }
+        }
+      }
+    },
+    "Email %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escrever para %@"
           }
         }
       }
@@ -1974,6 +1994,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remover a foto"
+          }
+        }
+      }
+    },
+    "Report the part by %@ in %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denunciar a parte de %1$@ em %2$@"
+          }
+        }
+      }
+    },
+    "Report the song %@ by %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denunciar a música %1$@, de %2$@"
           }
         }
       }
@@ -3518,6 +3558,16 @@
         }
       }
     },
+    "The song's name and link go with your report." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O nome e o link da música vão junto com a tua denúncia."
+          }
+        }
+      }
+    },
     "The video came out too large to send, so only the sound goes. Record a shorter part to send the video too." : {
       "localizations" : {
         "pt-BR" : {
@@ -3798,6 +3848,16 @@
         }
       }
     },
+    "This report was not sent" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essa denúncia não foi enviada"
+          }
+        }
+      }
+    },
     "This server cannot store recordings yet." : {
       "localizations" : {
         "pt-BR" : {
@@ -3888,12 +3948,12 @@
         }
       }
     },
-    "To report a message, a Baú post or comment, a person or a community, open its menu and choose Report." : {
+    "To report a message, a Baú post or comment, a Jam song or part, a person or a community, open its menu and choose Report." : {
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para denunciar uma mensagem, um post ou comentário do Baú, uma pessoa ou uma comunidade, abre o menu e escolhe Denunciar."
+            "value" : "Para denunciar uma mensagem, um post ou comentário do Baú, uma música ou parte da Jam, uma pessoa ou uma comunidade, abre o menu e escolhe Denunciar."
           }
         }
       }
@@ -10354,6 +10414,16 @@
         }
       }
     },
+    "Every song here is by somebody you blocked." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todas as músicas daqui são de gente que tu bloqueou."
+          }
+        }
+      }
+    },
     "Report" : {
       "localizations" : {
         "pt-BR" : {
@@ -13150,6 +13220,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tu"
+          }
+        }
+      }
+    },
+    "You already have an open report about %@, and this one was not added to it. Email us about this one." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu já tem uma denúncia aberta sobre %@, e essa não entrou nela. Manda essa pra gente por e-mail."
           }
         }
       }

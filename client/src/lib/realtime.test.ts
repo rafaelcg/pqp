@@ -378,6 +378,41 @@ describe("createRealtimeTransport", () => {
     expect(types).toEqual(["auth"]);
   });
 
+  it.each([1001, 1006, 1012])(
+    "tabs dropped in the same instant (%d) do not reconnect in the same instant",
+    async (closeCode) => {
+      // An API restart with many open tabs: the reconnect, not the page load,
+      // is what they all do at once, and it has to stay spread.
+      let draw = 0;
+      vi.spyOn(Math, "random").mockImplementation(() => ((draw += 37) % 100) / 100);
+      const tabs = Array.from({ length: 100 }, () => createRealtimeTransport());
+      for (const tab of tabs) {
+        tab.connect(async () => "t");
+      }
+      await flush();
+      for (const socket of [...sockets]) {
+        socket.accept();
+      }
+      for (const socket of [...sockets]) {
+        socket.close(closeCode);
+      }
+      const redialled: number[] = [];
+      for (let ms = 100; ms <= 4_100; ms += 100) {
+        await vi.advanceTimersByTimeAsync(100);
+        await flush();
+        redialled.push(sockets.length - tabs.length);
+      }
+      expect(redialled.at(-1)).toBe(tabs.length);
+      const most = Math.max(
+        ...redialled.map((count, i) => count - (redialled[i - 1] ?? 0)),
+      );
+      expect(most).toBeLessThanOrEqual(15);
+      for (const tab of tabs) {
+        tab.disconnect();
+      }
+    },
+  );
+
   it("delays the first reconnect after a drain close (1001) instead of reconnecting immediately", async () => {
     // 141 tabs reconnecting the instant a deploy's drain closed them pinned
     // the Postgres pool on 2026-09-12 (item C7). The first attempt after a

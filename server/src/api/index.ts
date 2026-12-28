@@ -1001,12 +1001,14 @@ import {
   invalidateMemberListsForUser,
   isServerMember,
   leaveServer,
+  listServerMemberPresence,
   listServerMembers,
   listUnread,
   markChannelRead,
   resolveMemberName,
   searchUsersByPrefix,
   setMemberNickname,
+  sortAsMemberList,
   toPublicUser,
   updateMemberRole,
   updateProfile,
@@ -1867,6 +1869,9 @@ router.get("/api/me", async ({ user, ageGate }) => ({
   // Reachable while the gate is still pending or blocked — it is how the client
   // finds out which of the two it is looking at.
   ageGate,
+  // The web client's brake on a crowd of first loads. It remembers the answer
+  // for its next load, so it costs no request of its own; absent means off.
+  ...(isEnabled("client_start_spread") ? { startSpread: true } : {}),
   // Only while the gate is open, and only here: a pending account can reach
   // nothing else, so this is the one place the client can learn the switch.
   ...(ageGate === "pending"
@@ -11866,13 +11871,16 @@ router.get(
   "/api/servers/:serverId/members/status",
   async ({ user }, { serverId }) => {
     await requireServerMember(serverId!, user.id);
-    const members = await listServerMembers(serverId!);
+    const { members, ordered } = await listServerMemberPresence(serverId!);
     const resolved = await resolveMemberStatuses(serverId!, members);
+    let ids = [...resolved.keys()].filter((id) => resolved.get(id) !== "offline");
+    // The keys of `statuses` are written in member list order.
+    if (!ordered && ids.length > 1) {
+      ids = await sortAsMemberList(serverId!, ids);
+    }
     const statuses: Record<string, UserStatus> = {};
-    for (const [id, status] of resolved) {
-      if (status !== "offline") {
-        statuses[id] = status;
-      }
+    for (const id of ids) {
+      statuses[id] = resolved.get(id)!;
     }
     return { roster: rosterToken(members), count: members.length, statuses };
   },

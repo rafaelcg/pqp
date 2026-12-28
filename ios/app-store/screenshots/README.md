@@ -24,11 +24,10 @@ mechanism `ios/pqp/UITests/LocalizationUITests.swift` already used to prove
 the app speaks Portuguese — see `PQP_SHOT_LOCALE` in
 `StoreScreenshotUITests.swift`.
 
-## The 8 screens
+## The 7 screens
 
 | File | Screen | Shows |
 |---|---|---|
-| 01-onboarding | First-run hero | The three-beat intro |
 | 02-hub | Hub | Server rail (communities) + direct messages |
 | 03-channels | Channel list | Text channels, a voice channel with people in it |
 | 04-chat | Text channel | A real transcript, reactions-capable messages |
@@ -39,6 +38,10 @@ the app speaks Portuguese — see `PQP_SHOT_LOCALE` in
 
 Not captured, and why:
 
+- **Onboarding.** `01-onboarding.png` was removed on 2026-12-28: the first-run
+  screen carries price words, and App Store screenshots may not. The numbers
+  start at 02 so the other files keep their names. The harness still writes an
+  `01-onboarding` when it runs; do not copy it here.
 - **Incoming call banner.** The harness supports it (`requestRing` writes a
   `RING_NOW` marker file a host-side watcher can pick up and fire a
   `call-ring` frame at), but wiring that watcher was out of scope for this
@@ -115,6 +118,6 @@ database per language, so the chat is in the language of the shot:
 - The simulator status bar is pinned (`simctl status_bar override`, 9:41, full
   battery) and the language is forced with `-AppleLanguages` / `-AppleLocale`.
 - The app has no Spanish localization yet, so there is no es-MX set.
-- Each locale folder holds eight shots (01 to 08), not five.
+- Each locale folder held eight shots (01 to 08); it holds seven (02 to 08) since 2026-12-28.
 - 2026-11-05: `01-onboarding.png` retaken again in both locales, because the welcome line "Watch parties of 100+ people" is a capacity claim we do not make anywhere else; it now reads "Watch parties with your crew" (pt-BR "Watch party com a tua galera"). Same method as below, iPhone 18 Pro Max simulator, 1320x2868.
 - 2026-11-04: only `01-onboarding.png` was retaken, because it still said "No card required" while the app now says "No ads", and the welcome now carries the longer agreement line (zero tolerance). Fresh install state, same pinned status bar, `StoreScreenshotUITests/testCaptureOnboarding`.

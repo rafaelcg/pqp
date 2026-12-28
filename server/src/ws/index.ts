@@ -627,7 +627,7 @@ export function handleWsConnection(socket: WebSocket, remoteKey: string) {
     // same write it always was, and a close after it starts the clock as
     // before. The host half waits as long as it takes (it is one UPDATE, and
     // a host left on a running clock would lose the party in five minutes);
-    // the party catch-up, a read per server for a sidebar block, is dropped
+    // the party catch-up, reads for a sidebar block, is dropped
     // after 10 s, because a backlog of it released at once is the burst this
     // gate is for.
     const stillOpen = () => !closed && socket.readyState === 1;
