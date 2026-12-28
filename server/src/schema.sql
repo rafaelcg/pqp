@@ -5576,13 +5576,17 @@ CREATE TABLE IF NOT EXISTS user_watch_parties (
 
 -- The Retrospectiva (`services/year-recap.ts`, docs/plans/RETROSPECTIVA.md).
 --
--- A row here means this person turned it off: no recap is made or shown, and
--- `services/user-stats.ts` adds nothing more to the two tables above. Its own
--- table, not a column on `users`: an ALTER there takes ACCESS EXCLUSIVE on the
--- busiest table in the product (pitfall 22), and almost nobody has a row.
+-- A row with `opted_in_at` NULL means this person has it off: no recap is made
+-- or shown, and `services/user-stats.ts` adds nothing more to the two tables
+-- above. Turning it back on dates the row instead of deleting it, because the
+-- counters write late (a watch party is copied up to a day after it): what
+-- happened in between must still be left out. Its own table, not a column on
+-- `users`: an ALTER there takes ACCESS EXCLUSIVE on the busiest table in the
+-- product (pitfall 22), and almost nobody has a row.
 CREATE TABLE IF NOT EXISTS year_recap_opt_outs (
   user_id      UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  opted_out_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  opted_out_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  opted_in_at  TIMESTAMPTZ
 );
 
 -- What a person is compared with, once per finished year: the call time and
@@ -5605,8 +5609,9 @@ CREATE TABLE IF NOT EXISTS year_recap_baselines (
 -- souvenir: retention keeps deleting messages in January too. `data` holds
 -- numbers and ids only, never a name, a title or a word anybody wrote; those
 -- are read again on every open, so what was deleted, renamed, blocked or left
--- since does not come back. `version` is `YEAR_RECAP_VERSION`: a row from an
--- older one is counted again.
+-- since does not come back. The genre is worked out from these numbers on every
+-- open too. `version` is `YEAR_RECAP_VERSION`: a row from an older one is
+-- counted again.
 CREATE TABLE IF NOT EXISTS year_recaps (
   user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   year        INTEGER NOT NULL,

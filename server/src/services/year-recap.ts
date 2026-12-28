@@ -6,7 +6,6 @@ import {
   YEAR_RECAP_MAX_TAPES,
   YEAR_RECAP_TIMEZONE,
   yearRecapGenre,
-  yearRecapGenreResultSchema,
   yearRecapSeason,
   type PublicUser,
   type YearRecap,
@@ -19,6 +18,7 @@ import { flagServerOverrides, isEnabled } from "../lib/flags.js";
 import { HttpError } from "../lib/http.js";
 import { logEvent } from "../lib/log.js";
 import { coalesce, invalidateExact } from "../lib/read-cache.js";
+import { HLS_VIEWER_ROW_RETENTION_HOURS } from "../voice/hls-viewer-counts.js";
 import { noBlockBetweenSql } from "./blocks.js";
 import { activityDay } from "./user-activity.js";
 import { accessibleChannelIds, channelVisibleSql, toPublicUserSummary } from "./users.js";
@@ -36,7 +36,8 @@ import { accessibleChannelIds, channelVisibleSql, toPublicUserSummary } from "./
  * moving after somebody shared them: servers with message retention go on
  * deleting last year's messages in January. No yearly batch over every
  * account, because most accounts never open it and the herd that does is held
- * at `gate`.
+ * at `gate`. The genre is not saved, only what it is worked out from, so its
+ * rules can be tuned without counting anybody again.
  *
  * TELLING (`tellYear`) turns that into what the person sees, on every open,
  * against the database as it is now. Names, pictures, party titles, channel
@@ -52,7 +53,12 @@ import { accessibleChannelIds, channelVisibleSql, toPublicUserSummary } from "./
  * them back is the known way this kind of feature hurts people.
  */
 
-/** Bump when counting or the genre rules change: saved years are counted again. */
+/**
+ * Bump when the COUNTING changes: every saved year is counted again, against a
+ * database that has moved since, so numbers somebody shared can change. The
+ * genre rules need no bump. The genre is worked out from the saved numbers on
+ * every open.
+ */
 export const YEAR_RECAP_VERSION = 1;
 
 /** Kept past what is shown, so a dropped entry is replaced by the next one. */
@@ -155,7 +161,7 @@ async function wasHereIn(userId: string, year: number): Promise<boolean> {
 
 async function hasOptedOut(userId: string): Promise<boolean> {
   const result = await getPool().query(
-    `SELECT 1 FROM year_recap_opt_outs WHERE user_id = $1`,
+    `SELECT 1 FROM year_recap_opt_outs WHERE user_id = $1 AND opted_in_at IS NULL`,
     [userId],
   );
   return result.rows.length > 0;
@@ -185,6 +191,12 @@ export async function getYearRecapConfig(
  * any saved year and stops the daily counts. The counts already kept stay, so
  * turning it back on loses only the days in between.
  *
+ * The row stays when it goes back on, dated, for the counters that write late
+ * (`NOT_OPTED_OUT` in `services/user-stats.ts`). It holds one stretch of time.
+ * Off again within two days, while a watch party may still wait to be copied,
+ * it keeps its first start and covers both: too much left out, never too
+ * little.
+ *
  * The opt-out is committed before the delete, and `saveYear` looks for it both
  * before and after it writes, so a year being saved at that very moment is
  * deleted by one side or the other.
@@ -192,12 +204,22 @@ export async function getYearRecapConfig(
 export async function setYearRecapOptedOut(userId: string, optedOut: boolean): Promise<void> {
   if (optedOut) {
     await getPool().query(
-      `INSERT INTO year_recap_opt_outs (user_id) VALUES ($1) ON CONFLICT DO NOTHING`,
-      [userId],
+      `INSERT INTO year_recap_opt_outs AS o (user_id) VALUES ($1)
+       ON CONFLICT (user_id) DO UPDATE
+         SET opted_out_at = CASE
+               WHEN o.opted_in_at > now() - make_interval(hours => $2) THEN o.opted_out_at
+               ELSE now() END,
+             opted_in_at = NULL
+       WHERE o.opted_in_at IS NOT NULL`,
+      [userId, 2 * HLS_VIEWER_ROW_RETENTION_HOURS],
     );
     await getPool().query(`DELETE FROM year_recaps WHERE user_id = $1`, [userId]);
   } else {
-    await getPool().query(`DELETE FROM year_recap_opt_outs WHERE user_id = $1`, [userId]);
+    await getPool().query(
+      `UPDATE year_recap_opt_outs SET opted_in_at = now()
+        WHERE user_id = $1 AND opted_in_at IS NULL`,
+      [userId],
+    );
   }
   const { year } = yearRecapSeason();
   invalidateExact(cacheKey(userId, year, true));
@@ -221,7 +243,8 @@ const countedYearSchema = z.object({
   shareSeconds: count,
   tracksQueued: count,
   activeDays: count,
-  hour: z.number().int().min(0).max(23).nullable(),
+  /** Messages per São Paulo hour, 0 to 23. */
+  messagesByHour: z.array(count).length(24),
   reaction: z.object({ emoji: z.string(), count }).nullable(),
   /** Most messages first. */
   servers: z.array(
@@ -242,7 +265,7 @@ const countedYearSchema = z.object({
       viewers: count,
     }),
   ),
-  genre: yearRecapGenreResultSchema,
+  partiesHosted: count,
 });
 type CountedYear = z.infer<typeof countedYearSchema>;
 
@@ -560,7 +583,7 @@ async function countRest(userId: string, year: number) {
 }
 
 /** One query at a time on purpose: one person never holds two connections. */
-async function countYear(userId: string, year: number, baseline: Baseline): Promise<CountedYear> {
+async function countYear(userId: string, year: number): Promise<CountedYear> {
   const startedAt = Date.now();
   const messages = await countMessages(userId, year);
   const people = await countPeople(userId, year);
@@ -576,25 +599,13 @@ async function countYear(userId: string, year: number, baseline: Baseline): Prom
     shareSeconds: daily.shareSeconds,
     tracksQueued: daily.tracksQueued,
     activeDays: rest.activeDays,
-    hour:
-      messages.total >= YEAR_RECAP_FLOORS.messagesForHour
-        ? messages.byHour.indexOf(Math.max(...messages.byHour))
-        : null,
+    messagesByHour: messages.byHour,
     reaction: rest.reaction,
     servers: messages.servers,
     people,
     partiesWatched: parties.length,
     parties: parties.slice(0, KEPT_PARTIES),
-    genre: yearRecapGenre({
-      messages: messages.total,
-      messagesByHour: messages.byHour,
-      callSeconds: daily.callSeconds,
-      shareSeconds: daily.shareSeconds,
-      tracksQueued: daily.tracksQueued,
-      partiesHosted: rest.partiesHosted,
-      callSecondsP90: baseline.callSecondsP90,
-      tracksQueuedP90: baseline.tracksQueuedP90,
-    }),
+    partiesHosted: rest.partiesHosted,
   };
 }
 
@@ -633,12 +644,14 @@ async function saveYear(
   userId: string,
   year: number,
   counts: CountedYear,
+  baseline: Baseline,
   unreadable: unknown,
 ): Promise<void> {
   const saved = await getPool().query(
     `INSERT INTO year_recaps (user_id, year, version, data)
      SELECT $1, $2, $3, $4::jsonb
-      WHERE NOT EXISTS (SELECT 1 FROM year_recap_opt_outs WHERE user_id = $1)
+      WHERE NOT EXISTS (SELECT 1 FROM year_recap_opt_outs
+                         WHERE user_id = $1 AND opted_in_at IS NULL)
      ON CONFLICT (user_id, year) DO UPDATE
        SET version = EXCLUDED.version, data = EXCLUDED.data, computed_at = now()
      WHERE year_recaps.version < EXCLUDED.version
@@ -658,10 +671,11 @@ async function saveYear(
   // not visible to it yet. It is now, to this statement or to theirs.
   await getPool().query(
     `DELETE FROM year_recaps r WHERE r.user_id = $1
-        AND EXISTS (SELECT 1 FROM year_recap_opt_outs o WHERE o.user_id = r.user_id)`,
+        AND EXISTS (SELECT 1 FROM year_recap_opt_outs o
+                     WHERE o.user_id = r.user_id AND o.opted_in_at IS NULL)`,
     [userId],
   );
-  logEvent("yearRecap.saved", { year, genre: counts.genre.genre });
+  logEvent("yearRecap.saved", { year, genre: yearRecapGenre({ ...counts, ...baseline }).genre });
 }
 
 /** `final` is in the key: numbers read while the year still ran are never served as its last word. */
@@ -690,11 +704,11 @@ async function loadCountedYear(
     if (saved?.counts) {
       return saved.counts;
     }
-    const fresh = await inTurn(() => countYear(userId, year, baseline));
+    const fresh = await inTurn(() => countYear(userId, year));
     if (!final) {
       return fresh;
     }
-    await saveYear(userId, year, fresh, saved?.raw);
+    await saveYear(userId, year, fresh, baseline, saved?.raw);
     return (await readSavedYear(userId, year))?.counts ?? fresh;
   });
 }
@@ -944,7 +958,10 @@ async function tellYear(
             channelName: channel ? names.channels.get(channel.id)! : null,
           }
         : null,
-      hour: counts.hour,
+      hour:
+        counts.messages >= floors.messagesForHour
+          ? counts.messagesByHour.indexOf(Math.max(...counts.messagesByHour))
+          : null,
       days:
         counts.activeDays >= floors.activeDays
           ? { count: counts.activeDays, since: sinceIn(year, baseline.activitySince) }
@@ -952,7 +969,7 @@ async function tellYear(
       reaction:
         counts.reaction && counts.reaction.count >= floors.reactions ? counts.reaction : null,
     },
-    genre: counts.genre,
+    genre: yearRecapGenre({ ...counts, ...baseline }),
   };
 }
 

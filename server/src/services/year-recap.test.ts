@@ -2,7 +2,13 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { Permission, yearRecapConfigSchema, yearRecapSchema, type YearRecap } from "@pqp/shared";
+import {
+  Permission,
+  YEAR_RECAP_GENRE_RULES,
+  yearRecapConfigSchema,
+  yearRecapSchema,
+  type YearRecap,
+} from "@pqp/shared";
 
 /**
  * The Retrospectiva against a real Postgres, flags set as rows after
@@ -485,6 +491,23 @@ describeDb("the Retrospectiva", () => {
       expect(again).toEqual({ ...first, opening: { ...first.opening, firstMessage: null } });
     });
 
+    it("takes a new genre rule without counting anything again", async () => {
+      await say(geral, duda, "2026-11-02T02:00:00Z", 80);
+      expect((await open(duda)).genre.genre).toBe("night-owl");
+      await sql(`DELETE FROM messages`);
+      const rules: { hourMinMessages: number } = YEAR_RECAP_GENRE_RULES as never;
+      const was = rules.hourMinMessages;
+      try {
+        rules.hourMinMessages = 1000;
+        const again = await open(duda);
+        expect(again.genre.genre).toBe("short-film");
+        expect(again.opening.messages).toBe(80);
+        expect(again.habits.hour).toBe(23);
+      } finally {
+        rules.hourMinMessages = was;
+      }
+    });
+
     it("saves numbers and ids, and not one word or name", async () => {
       await say(geral, duda, "2026-11-02T02:00:00Z", 80, "palavra secreta");
       await say(await conversation(duda, bia), duda, "2026-09-01T12:00:00Z", 30, "outra coisa");
@@ -605,6 +628,35 @@ describeDb("the Retrospectiva", () => {
         { user_id: bia.id, voice_seconds: 60 },
       ]);
       expect(await sql(`SELECT user_id FROM user_watch_parties`)).toEqual([{ user_id: bia.id }]);
+    });
+
+    it("never adds what they did while it was off, once it is on again", async () => {
+      const recorder = createUserStatsRecorder({ enabled: () => true });
+      const seen = (startedAt: number, firstSeen: string) =>
+        sql(
+          `INSERT INTO hls_session_viewers (channel_id, started_at_ms, user_id, first_seen_at, last_seen_at)
+           VALUES ($1, $2, $3, ${firstSeen}, clock_timestamp())`,
+          [geral, startedAt, duda.id],
+        );
+      await seen(1, "now() - interval '5 minutes'");
+      await setYearRecapOptedOut(duda.id, true);
+      await new Promise((resolve) => setTimeout(resolve, 5)); // this clock has only milliseconds
+      await seen(2, "clock_timestamp()");
+      recorder.noteMusicQueued(duda.id, 4);
+      await setYearRecapOptedOut(duda.id, false);
+      // Off and on again: the first time off still counts as off.
+      await setYearRecapOptedOut(duda.id, true);
+      await setYearRecapOptedOut(duda.id, false);
+      await recorder.flushMusic();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await seen(3, "clock_timestamp()");
+      recorder.noteMusicQueued(duda.id, 2);
+      await recorder.flushMusic();
+      await recorder.copyWatchParties();
+      expect(
+        await sql(`SELECT started_at_ms::int AS party FROM user_watch_parties ORDER BY 1`),
+      ).toEqual([{ party: 1 }, { party: 3 }]);
+      expect(await sql(`SELECT music_queued FROM user_daily_stats`)).toEqual([{ music_queued: 2 }]);
     });
 
     it("puts all of it in the data export", async () => {
