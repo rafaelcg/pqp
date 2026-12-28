@@ -17,19 +17,19 @@
     "@clerk/backend": "^1.23.3",
     "@pqp/shared": "workspace:*",
     "dotenv": "^18.0.10",
-    "livekit-server-sdk": "^2.20.1",
+    "livekit-server-sdk": "^2.21.0",
     "pg": "^8.23.1",
     "web-push": "^4.0.0",
-    "ws": "^8.23.0",
+    "ws": "^8.23.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
     "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.2",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   }
 }

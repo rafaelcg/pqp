@@ -16,13 +16,13 @@
     "@emulatorjs/emulatorjs": "4.2.3",
     "@pqp-vendor/emulatorjs-core-bsnes": "link:./vendor/emulatorjs-core-bsnes",
     "@pqp/app-sdk": "workspace:*",
-    "fflate": "0.8.3"
+    "fflate": "0.8.4"
   },
   "devDependencies": {
-    "@playwright/test": "^1.64.1",
+    "@playwright/test": "^1.66.1",
     "@pqp/shared": "workspace:*",
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.5",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   }
 }
