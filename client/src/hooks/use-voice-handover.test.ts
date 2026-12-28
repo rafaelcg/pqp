@@ -118,6 +118,7 @@ vi.mock("@/lib/livekit-session", () => ({
       publishScreen: async () => {},
       unpublishScreen: async () => {},
       unpublishScreenAudio: async () => {},
+      screenPublishLive: () => false,
       publishMicArchive: async () => {},
       unpublishMicArchive: async () => {},
       publishVoiceTrack: async () => {},
