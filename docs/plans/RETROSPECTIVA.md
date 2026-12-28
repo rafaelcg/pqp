@@ -7,8 +7,8 @@ A personal recap of the year, told as a rental tape, with a card to share.
 1. **Tracking: live** since October 2026.
 2. **Server: built, off.** Everything in "How a year is told" below, behind the
    runtime flag `year_recap`.
-3. **Story: built.** The eight slides, the eight
-   genre covers and the short version. See "The story" below.
+3. **Story: built.** The eight slides, the ten genre covers and the short
+   version. See "The story" below.
 4. **Share card: built.** See "The card" below.
 5. **Entry and privacy: built.** The card in Conversas, the switch in
    Privacidade and the policy text. See "The way in" and "Privacy" below.
@@ -122,8 +122,11 @@ Contract and genre rules: `packages/shared/src/year-recap.ts`. Server:
 ### Genres
 
 The strongest match wins, not the first. Tune `YEAR_RECAP_GENRE_RULES` on the
-QG's numbers before everybody sees them, then raise `YEAR_RECAP_VERSION`: every
-saved year is counted again on its next open.
+QG's numbers before everybody sees them. A saved year holds the numbers the
+genre comes from and not the genre, so a new rule shows on the next open and
+nothing is counted again. Do not raise `YEAR_RECAP_VERSION` for it: that counts
+every saved year again, and numbers somebody shared can change. Leave the rules
+alone once everybody has it.
 
 | Slug | Name | Rule |
 |---|---|---|
@@ -219,7 +222,9 @@ slide opens it.
 
 1. Opting out hides the recap, deletes any saved year and stops the daily
    counts and the watch party copy for that person. Counts already kept stay,
-   so opting back in loses only the days between. `user_activity_days` keeps
+   so opting back in loses only the days between. What happened in between is
+   not added later either: the row keeps both dates, because watch parties and
+   songs are written some time after they happen. `user_activity_days` keeps
    recording: the operator's retention numbers are built from it.
 2. `GET /api/me/export` has all of it under `yearRecap`.
 3. The privacy policy names all of it in both languages: what is counted
@@ -227,6 +232,8 @@ slide opens it.
    the switch and the export.
 4. A saved year keeps the account ids of the people written with most. After
    one of them deletes their account the id points at nothing and is not shown.
+   The favourite reaction is saved as it was typed, so a custom emoji's own
+   name is in it.
 5. The switch is in Privacidade all year, because the counting runs all year.
    Its text says that the counts already kept stay.
 
