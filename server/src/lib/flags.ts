@@ -297,6 +297,14 @@ export const FEATURE_FLAGS = {
     perServer: true,
     clientVia: "channel-live and GET /api/channels/:id/live (viewers)",
   },
+  watch_party_keep_recording: {
+    description:
+      "Guardar as gravações de watch party por padrão (desligado: a gravação é escolha de quem apresenta, em Manter gravação). Vale a partir da próxima transmissão.",
+    env: "WATCH_PARTY_KEEP_RECORDING",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: true,
+  },
   community_home_vip: {
     description: "Posts VIP do Baú (só vale com o Baú ligado).",
     env: "COMMUNITY_HOME_VIP_ENABLED",
