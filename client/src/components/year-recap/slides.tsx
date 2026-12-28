@@ -606,8 +606,9 @@ function BackstageSlide({ recap }: SlideProps) {
 }
 
 function GenreSlide({ recap, me, onReplay, onShare }: SlideProps) {
-  const { t, n, span } = useNumbers();
+  const { t, locale, n, span } = useNumbers();
   const { genre, because } = recap.genre;
+  const { calls, year } = recap;
   const name = t(`yearRecap.cover.${genre}`);
   let reason: string | null = null;
   if (because) {
@@ -631,9 +632,14 @@ function GenreSlide({ recap, me, onReplay, onShare }: SlideProps) {
           <div>
             <span data-handle="">{me.handle ? `@${me.handle}` : me.displayName}</span>
             <span>
-              {recap.calls
-                ? t("yearRecap.cover.foot", { span: span(recap.calls.seconds), year: recap.year })
-                : recap.year}
+              {!calls
+                ? year
+                : calls.since
+                  ? t("yearRecap.cover.footSince", {
+                      span: span(calls.seconds),
+                      month: dayParts(calls.since, locale).month,
+                    })
+                  : t("yearRecap.cover.foot", { span: span(calls.seconds), year })}
             </span>
           </div>
         </div>

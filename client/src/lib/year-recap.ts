@@ -43,8 +43,11 @@ function hold(viewerId: string, config: YearRecapConfig) {
 
 /** The read under way: the card and the switch may ask at the same moment. */
 let reading: { viewerId: string; done: Promise<void> } | null = null;
+/** Who last asked for or changed anything: an answer to anybody else has come too late. */
+let current: string | null = null;
 
 function readConfig(viewerId: string): Promise<void> {
+  current = viewerId;
   if (reading?.viewerId !== viewerId) {
     const done = askConfig(viewerId).finally(() => {
       if (reading?.done === done) {
@@ -60,23 +63,24 @@ async function askConfig(viewerId: string): Promise<void> {
   const asked = version;
   const config = yearRecapConfigSchema.parse(await apiFetch<unknown>("/api/me/year-recap/config"));
   // Not if it changed meanwhile, nor if somebody else has signed in since.
-  if (asked === version && reading?.viewerId === viewerId) {
+  if (asked === version && current === viewerId) {
     hold(viewerId, config);
   }
 }
 
 export async function setYearRecapOptedOut(viewerId: string, optedOut: boolean): Promise<void> {
   version += 1;
+  current = viewerId;
   const body: UpdateYearRecapSettings = { optedOut };
-  hold(
-    viewerId,
-    yearRecapConfigSchema.parse(
-      await apiFetch<unknown>("/api/me/year-recap/settings", {
-        method: "PUT",
-        body: JSON.stringify(body),
-      }),
-    ),
+  const config = yearRecapConfigSchema.parse(
+    await apiFetch<unknown>("/api/me/year-recap/settings", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
   );
+  if (current === viewerId) {
+    hold(viewerId, config);
+  }
 }
 
 const subscribe = (listener: () => void) => {
@@ -134,5 +138,6 @@ export function useYearRecapConfig(viewerId: string | null): {
 export function resetYearRecapConfigForTests(): void {
   held = null;
   reading = null;
+  current = null;
   version += 1;
 }

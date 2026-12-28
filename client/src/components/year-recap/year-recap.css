@@ -868,8 +868,9 @@
 }
 .yr-cover-label > div {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
+  gap: 0 12px;
   margin-top: 12px;
   padding-top: 10px;
   border-top: 2px solid var(--yr-ink);

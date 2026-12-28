@@ -78,6 +78,7 @@ describe("the story", () => {
     press("End");
     press("ArrowRight");
     expect(slide().dataset.slide).toBe("genre");
+    expect(slide().textContent).toContain("186 h since October");
     act(() => button("Watch again")!.click());
     expect(slide().dataset.slide).toBe("opening");
   });

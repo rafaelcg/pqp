@@ -145,6 +145,21 @@ describe("the card in Conversas", () => {
     expect(card()).not.toBeNull();
   });
 
+  it("keeps the new account's answer when the old one's switch is saved late", async () => {
+    apiFetch.mockResolvedValueOnce(CONFIG);
+    await show(<YearRecapGroup viewerId="old" />);
+    let late!: (config: typeof CONFIG) => void;
+    apiFetch.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+    await act(async () => toggle().click());
+    let mine!: (config: typeof CONFIG) => void;
+    apiFetch.mockReturnValueOnce(new Promise((resolve) => (mine = resolve)));
+    await show(<YearRecapEntry viewerId="new" name="Bia" onOpen={onOpen} />);
+    await act(async () => late({ ...CONFIG, available: false, optedOut: true }));
+    await act(async () => mine(CONFIG));
+    await settle();
+    expect(card()).not.toBeNull();
+  });
+
   it("leaves the keyboard at the next thing in the list when it goes", async () => {
     await show(
       <aside>

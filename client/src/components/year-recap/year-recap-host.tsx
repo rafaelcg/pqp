@@ -2,11 +2,33 @@ import type { User } from "@pqp/shared";
 import { useCallback, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { deferredPanel } from "@/components/deferred";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { useTranslation } from "@/lib/i18n";
 import { isYearRecapPath, type YearRecapLocationState } from "@/lib/year-recap-path";
 
-const YearRecapStory = deferredPanel(() =>
-  import("./year-recap-story").then((m) => ({ default: m.YearRecapStory })),
+const YearRecapStory = deferredPanel(
+  () => import("./year-recap-story").then((m) => ({ default: m.YearRecapStory })),
+  null,
+  ({ onClose }) => <StoryFailed onClose={onClose} />,
 );
+
+/** The story's code did not load. Its own look is in that code, so this is an ordinary dialog. */
+function StoryFailed({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <Dialog
+      open
+      size="sm"
+      title={t("yearRecap.error.title")}
+      description={t("yearRecap.error.code")}
+      onClose={onClose}
+      footer={<Button onClick={onClose}>{t("yearRecap.close")}</Button>}
+    >
+      {null}
+    </Dialog>
+  );
+}
 
 interface YearRecapHostProps {
   user: User | null;
