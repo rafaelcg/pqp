@@ -21,7 +21,7 @@ const API = process.env.E2E_API_URL ?? "http://localhost:3101";
 const WS_URL = API.replace(/^http/, "ws") + "/ws";
 const SEEDS = Number(process.env.SIDEBAR_SEEDS ?? 1);
 const FIRST = Number(process.env.SIDEBAR_FIRST_SEED ?? 1);
-const STEPS = Number(process.env.SIDEBAR_STEPS ?? 40);
+const STEPS = Number(process.env.SIDEBAR_STEPS ?? 52);
 
 declare global {
   interface Window {
@@ -91,7 +91,7 @@ async function redrawAndCompare(page: Page): Promise<Verdict> {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
     };
-    const parts = ["[data-frame='rail']", "[data-frame='sidebar']", "[role='log']", "aside"];
+    const parts = ["[data-frame='rail']", "[data-frame='sidebar']", "[role='log']", "aside", "[role='menu']"];
     const look = () =>
       parts.map((part) =>
         [...document.querySelectorAll(part)].map((one) => one.outerHTML).join("\n"),
@@ -227,6 +227,23 @@ for (let seed = FIRST; seed < FIRST + SEEDS; seed += 1) {
     const grants = here.roles.filter((one) => ["admin", "moderator"].includes(one.systemKey ?? ""));
     const everyone = here.roles.find((one) => one.isEveryone)!;
     let deny = false;
+    const held = new Set<string>();
+    const toggleRole = (who: string) => {
+      const role = rnd.pick(grants).id;
+      const taken = held.delete(who + role);
+      if (!taken) {
+        held.add(who + role);
+      }
+      return api(
+        boss, taken ? "DELETE" : "PUT", `/api/servers/${here.id}/members/${who}/roles/${role}`, {},
+      );
+    };
+    const lookInMenu = async (what: string, nth = 0) => {
+      const target = page.locator(what).nth(nth);
+      if (await target.isVisible()) {
+        await target.click({ button: "right" });
+      }
+    };
 
     const events: Record<string, () => unknown> = {
       "message here": () => {
@@ -268,13 +285,20 @@ for (let seed = FIRST; seed < FIRST + SEEDS; seed += 1) {
       "server renamed": () =>
         api(boss, "PATCH", `/api/servers/${rnd.pick([here, there]).id}`, { name: `Hall ${rnd.int(99)}` }),
       "person renamed": () => api(guest, "PATCH", "/api/me", { displayName: `Guest ${rnd.int(99)}` }),
-      "role given or taken": () =>
-        api(
-          boss,
-          rnd.chance(0.6) ? "PUT" : "DELETE",
-          `/api/servers/${here.id}/members/${rnd.pick([mine.id, theirs.id])}/roles/${rnd.pick(grants).id}`,
-          {},
-        ),
+      // What the page's own person may do. Much of it shows only in a menu, and
+      // the full redraw after each step also repairs what was stale, so the
+      // menu is opened in the SAME step, on the server the role belongs to.
+      "my role given or taken": async () => {
+        if (open.place !== here) {
+          await events["open the other server"]!();
+        }
+        guestSocket.send({ type: "join-voice-room", voiceChannelId: here.voices[1]!.id });
+        await toggleRole(mine.id);
+        await page.waitForTimeout(600);
+        await lookInMenu("[data-voice-occupant]");
+      },
+      "somebody's role given or taken": () => toggleRole(theirs.id),
+      "look in a menu": () => lookInMenu("[data-channel-row-main]", rnd.int(4)),
       "a room closed or opened": () => {
         deny = !deny;
         return api(boss, "PUT", `/api/channels/${here.voices[0]!.id}/overwrites`, {
@@ -321,11 +345,20 @@ for (let seed = FIRST; seed < FIRST + SEEDS; seed += 1) {
     };
 
     const trail: string[] = [];
+    let deck: string[] = [];
     let judged = 0;
     page.setDefaultTimeout(8_000);
     try {
       for (let step = 0; step < STEPS; step += 1) {
-        const name = rnd.pick(Object.keys(events));
+        // Dealt from a shuffled deck, so that everything happens in every run.
+        if (deck.length === 0) {
+          deck = Object.keys(events);
+        }
+        const name = deck.splice(rnd.int(deck.length), 1)[0]!;
+        if (await page.locator("[role='menu']").count()) {
+          await page.keyboard.press("Escape");
+          await expect(page.locator("[role='menu']")).toHaveCount(0);
+        }
         trail.push(name);
         await events[name]!();
         await page.waitForTimeout(120);

@@ -184,7 +184,9 @@ function start(): Model {
     unread: {},
     serverUnread: {},
     homeUnread: { count: 0, mentions: 0 },
-    occupancy: {},
+    // Somebody in a call from the start: joins are rare, and most of what a
+    // room shows needs a person in it.
+    occupancy: { [id(104)]: [seat(PEOPLE[1]!, NAMES[1]!), seat(PEOPLE[2]!, NAMES[2]!)] },
     speaking: [],
     favorites: [],
     members: PEOPLE.map((userId, n) => ({
@@ -467,7 +469,10 @@ async function compareMenu(find: Find) {
   const seen: string[][] = [];
   await both(({ host }) => {
     seen.push(
-      openMenu(host, find).map((one) => `${one.textContent}|${one.getAttribute("aria-checked")}`),
+      openMenu(host, find).map(
+        (one) =>
+          `${one.textContent}|${one.getAttribute("aria-checked")}|${one.getAttribute("aria-disabled")}`,
+      ),
     );
     escape();
   });
@@ -480,7 +485,12 @@ async function compareMenu(find: Find) {
  * the list first would hide that it was stale. So look in all of them.
  */
 async function compareEveryMenu() {
-  const things = "[data-rail-item] button, [data-channel-id] button, [data-voice-occupant]";
+  const things = [
+    "[data-rail-item] button",
+    "[data-channel-id] button",
+    "[data-voice-occupant]",
+    "[data-member-sidebar-trigger]",
+  ].join();
   const count = copies[0]!.host.querySelectorAll(things).length;
   for (let n = 0; n < count; n += 1) {
     await compareMenu((host) => host.querySelectorAll(things)[n]);
@@ -652,7 +662,12 @@ async function step(rnd: ReturnType<typeof seeded>): Promise<string> {
     "channel switch": () => {
       const { id: at, type } = any();
       if (type !== "category") {
-        set({ selected: at, unread: { ...model.unread, [at]: { count: 0, mentions: 0 } } });
+        set({
+          selected: at,
+          ...(model.unread[at]?.count
+            ? { unread: { ...model.unread, [at]: { count: 0, mentions: 0 } } }
+            : {}),
+        });
       }
     },
     pins: () => set({ favorites: list.filter((one) => one.type !== "category" && rnd.chance(0.2)).map((one) => one.id) }),
