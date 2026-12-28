@@ -191,6 +191,14 @@ export const FEATURE_FLAGS = {
     codeDefault: false,
     perServer: false,
   },
+  audience_set_query: {
+    description:
+      "Quem vê um canal é calculado numa consulta só pro servidor inteiro (desligado: a função por membro, mais lenta).",
+    env: "AUDIENCE_SET_QUERY",
+    parseEnv: onUnlessOff,
+    codeDefault: true,
+    perServer: false,
+  },
   sfu_region_scoped_calls: {
     description:
       "Moderação do SFU pergunta só à região da sala, com limite de tempo e disjuntor por região (desligado: pergunta a todas e espera 5 s).",
@@ -230,6 +238,14 @@ export const FEATURE_FLAGS = {
     codeDefault: false,
     perServer: false,
     clientVia: "GET /api/ice-servers",
+  },
+  member_status_previous_read: {
+    description:
+      "Reversão: o status da lista de membros volta a ler a lista inteira, como antes (mesma resposta, bem mais lento em servidor grande).",
+    env: "MEMBER_STATUS_PREVIOUS_READ",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
   },
   read_cache: {
     description:
@@ -304,6 +320,14 @@ export const FEATURE_FLAGS = {
     codeDefault: false,
     perServer: true,
     clientVia: "channel-live and GET /api/channels/:id/live (viewers)",
+  },
+  watch_party_keep_recording: {
+    description:
+      "Guardar as gravações de watch party por padrão (desligado: a gravação é escolha de quem apresenta, em Manter gravação). Vale a partir da próxima transmissão.",
+    env: "WATCH_PARTY_KEEP_RECORDING",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: true,
   },
   community_home_vip: {
     description: "Posts VIP do Baú (só vale com o Baú ligado).",
