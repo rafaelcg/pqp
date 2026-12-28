@@ -17,7 +17,11 @@ import {
 import { hasAttentiveSocket, hasClusterSocket } from "../ws/status.js";
 import { isEnabled } from "../lib/flags.js";
 import { logEvent } from "../lib/log.js";
-import { createPushPacer, type PushSend } from "../lib/push-pacer.js";
+import {
+  createPushPacer,
+  SMALL_FANOUT_SIZE,
+  type PushSend,
+} from "../lib/push-pacer.js";
 import { notePush } from "./push-metrics.js";
 import {
   notePushAttentionPassed,
@@ -489,6 +493,8 @@ export interface PushDeliveryOptions {
   ttlSeconds: number;
   /** RFC 8030 Urgency — whether a dozing device should wake for this. */
   urgency: "normal" | "high";
+  /** Set on the sends of a large fan-out, the only ones the pacer handles. */
+  paced?: true;
 }
 
 /**
@@ -536,7 +542,10 @@ const CALL_DELIVERY: PushDeliveryOptions = {
   urgency: "high",
 };
 
-/** The same bound APNs and FCM have. web-push has none by default. */
+/**
+ * The same bound APNs and FCM have. web-push has none by default, and a paced
+ * send holds a slot until it settles.
+ */
 const WEB_PUSH_TIMEOUT_MS = 10_000;
 
 /** How long one signed VAPID header is reused. The token itself lasts 12h. */
@@ -544,14 +553,18 @@ export const VAPID_HEADER_REUSE_MS = 60 * 60 * 1000;
 
 const vapidHeaders = new Map<string, { value: string; mintedAtMs: number }>();
 
+function vapidCacheKey(endpoint: string, config: VapidConfig): string {
+  return [new URL(endpoint).origin, config.subject, config.publicKey].join(" ");
+}
+
 /**
  * The VAPID `Authorization` header for one push service. It names the origin and
- * nothing about the subscription, so it is signed once per origin per hour
+ * nothing about the subscription, so a large fan-out signs it once per origin
  * instead of once per send.
  */
 function vapidAuthorization(endpoint: string, config: VapidConfig): string {
   const audience = new URL(endpoint).origin;
-  const key = [audience, config.subject, config.publicKey].join(" ");
+  const key = vapidCacheKey(endpoint, config);
   const cached = vapidHeaders.get(key);
   const now = Date.now();
   if (cached && now - cached.mintedAtMs < VAPID_HEADER_REUSE_MS) {
@@ -573,7 +586,6 @@ function vapidAuthorization(endpoint: string, config: VapidConfig): string {
 }
 
 const realSender: PushSender = async (subscription, payload, config, delivery) => {
-  const paced = isEnabled("push_fanout_pacing");
   await sendNotification(
     {
       endpoint: subscription.endpoint,
@@ -585,7 +597,7 @@ const realSender: PushSender = async (subscription, payload, config, delivery) =
       urgency: delivery.urgency,
       // Per call rather than `setVapidDetails` at module scope, so nothing
       // global is mutated and a test can never see another test's keys.
-      ...(paced
+      ...(delivery.paced
         ? {
             headers: {
               Authorization: vapidAuthorization(subscription.endpoint, config),
@@ -1276,6 +1288,15 @@ async function deliverToUsers(
   }
 
   beforeSend?.();
+  // Only a large fan-out is paced. A call, or a person's few devices, starts at
+  // once and counts towards no ceiling.
+  const paced =
+    delivery.urgency !== "high" &&
+    subscriptions.rows.length > SMALL_FANOUT_SIZE &&
+    isEnabled("push_fanout_pacing");
+  const options: PushDeliveryOptions = paced
+    ? { ...delivery, paced: true }
+    : delivery;
   const sends: PushSend[] = subscriptions.rows.map((subscription) => ({
     origin: pushServiceOf(subscription),
     send: async () => {
@@ -1284,24 +1305,24 @@ async function deliverToUsers(
         return;
       }
       if (subscription.platform === "apns") {
-        await deliverApns(subscription, payload, transports.apns, delivery);
+        await deliverApns(subscription, payload, transports.apns, options);
         return;
       }
       if (subscription.platform === "fcm") {
-        await deliverFcm(subscription, payload, transports.fcm, delivery);
+        await deliverFcm(subscription, payload, transports.fcm, options);
         return;
       }
-      await deliverWebPush(subscription, payload, transports.vapid, delivery);
+      await deliverWebPush(subscription, payload, transports.vapid, options);
     },
   }));
-  if (!isEnabled("push_fanout_pacing")) {
+  if (!paced) {
     await Promise.all(sends.map((entry) => entry.send()));
     return;
   }
-  await pacer.run(sends, { urgent: delivery.urgency === "high" });
+  await pacer.run(sends);
 }
 
-/** One queue for the whole process: see `lib/push-pacer.ts`. */
+/** One queue for every large fan-out: see `lib/push-pacer.ts`. */
 const pacer = createPushPacer();
 
 /** Which vendor a row's send waits on. */
@@ -1366,6 +1387,10 @@ async function deliverWebPush(
     notePush("web", "sent");
   } catch (error) {
     const statusCode = (error as { statusCode?: number }).statusCode;
+    // A header the push service refused must not be reused for an hour.
+    if (delivery.paced && (statusCode === 401 || statusCode === 403)) {
+      vapidHeaders.delete(vapidCacheKey(endpoint, config));
+    }
     // 404/410 is the vendor saying this subscription no longer exists —
     // the user cleared site data, or the browser rotated it. Pruning on
     // this signal is the only garbage collection these rows get.

@@ -207,6 +207,20 @@ export async function fcmAccessToken(
   // per device before the first answer is back, and each exchange costs an RSA
   // signature on this thread.
   if (pendingToken?.fingerprint === fingerprint) {
+    // Somebody else's failure is not this caller's answer: ask again, which
+    // all the waiters then share.
+    return pendingToken.promise.catch(() => exchange(config, fingerprint, nowMs));
+  }
+  return exchange(config, fingerprint, nowMs);
+}
+
+/** Start an exchange, or join the one already in flight. Failures are not kept. */
+function exchange(
+  config: FcmConfig,
+  fingerprint: string,
+  nowMs: number,
+): Promise<string> {
+  if (pendingToken?.fingerprint === fingerprint) {
     return pendingToken.promise;
   }
   const promise = tokenFetcher(config, nowMs)

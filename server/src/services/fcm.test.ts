@@ -151,20 +151,39 @@ describe("fcmAccessToken cache", () => {
     ).toBe("token-2");
   });
 
-  it("exchanges once for every send that finds the cache cold, and retries after a failure", async () => {
+  it("shares one exchange between every send that finds the cache cold", async () => {
     let mints = 0;
+    setFcmTokenFetcherForTests(async () => `token-${(mints += 1)}`);
+    const ask = () => fcmAccessToken(CONFIG, 1_000_000);
+    expect(await Promise.all([ask(), ask(), ask()])).toEqual(["token-1", "token-1", "token-1"]);
+    expect(mints).toBe(1);
+  });
+
+  it("gives the waiters of a failed exchange one more, and keeps no failure", async () => {
+    let mints = 0;
+    let failures = 1;
     setFcmTokenFetcherForTests(async () => {
       mints += 1;
-      if (mints === 1) {
+      if (mints <= failures) {
         throw new Error("google said no");
       }
       return `token-${mints}`;
     });
     const ask = () => fcmAccessToken(CONFIG, 1_000_000);
-    const failed = await Promise.allSettled([ask(), ask(), ask()]);
-    expect(failed.map((r) => r.status)).toEqual(["rejected", "rejected", "rejected"]);
-    expect(await Promise.all([ask(), ask(), ask()])).toEqual(["token-2", "token-2", "token-2"]);
+    // The one who asked sees the failure; those who only waited do not.
+    const first = await Promise.allSettled([ask(), ask(), ask()]);
+    expect(first.map((r) => r.status)).toEqual(["rejected", "fulfilled", "fulfilled"]);
     expect(mints).toBe(2);
+
+    // Still failing: nothing is shared with the next caller, and no loop.
+    resetFcmTokenCacheForTests();
+    mints = 0;
+    failures = 3;
+    const down = await Promise.allSettled([ask(), ask(), ask()]);
+    expect(down.map((r) => r.status)).toEqual(["rejected", "rejected", "rejected"]);
+    expect(mints).toBe(2);
+    failures = 0;
+    expect(await ask()).toBe("token-3");
   });
 });
 
