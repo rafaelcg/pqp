@@ -211,6 +211,16 @@ byte. Turn it on for one server with `PUT /api/admin/flag-overrides
 interruptores; open tabs pick it up on the next keyframe (30 s), no reload. See
 `docs/WATCH_PARTY.md` §"How many people watched".
 
+Born as a flag (no old reader): `WATCH_PARTY_KEEP_RECORDING`
+(`watch_party_keep_recording`, **per server**, default off): whether a new watch
+party broadcast is kept (`hls_sessions.keep_replay`) without the host switching
+"Manter gravação" on. Read when a row is written; a broadcast keeps the value it
+started with. No client config field: the history dialog shows each broadcast's
+own value. Turn it on for one server with `PUT /api/admin/flag-overrides
+{ "key": "watch_party_keep_recording", "serverId": "…", "enabled": true }` or from
+controles → interruptores. It never changes a row already written. See
+`docs/WATCH_PARTY.md` §"Past broadcasts".
+
 Born as a flag (no old reader): `MIXED_CHANNEL_LIST` (`mixed_channel_list`,
 default off, **per server**), the channel list with categories as the only
 headers and every type mixed in one order per parent
@@ -1834,3 +1844,11 @@ audience lasts at most 3 seconds.
 This is access control written twice. A change to `channel_viewable`
 (`schema.sql`) has to change that query too, and
 `channel-viewers.test.ts` fails until it does.
+
+## `member_status_previous_read` (global, default off, server only)
+
+A rollback. `GET /api/servers/:serverId/members/status` reads only ids and the
+character flag; on, it reads the whole member list as it did before. Both give
+the same roster token and statuses (`member-status-route.test.ts`). Turn it on
+only if the new read misbehaves, and delete it, with the old path, once the new
+one has run in production for a while.
