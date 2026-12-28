@@ -239,7 +239,7 @@ const NAV_CTA =
 const SKY =
   "pointer-events-none absolute inset-x-0 top-0 h-[74%] max-h-[56rem] overflow-hidden";
 const SKY_IMG =
-  "h-full w-full object-cover object-[50%_35%] [mask-image:linear-gradient(to_bottom,black_0%,black_40%,transparent_100%)]";
+  "h-full w-full object-cover object-[12%_35%] lg:object-[50%_35%] [mask-image:linear-gradient(to_bottom,black_0%,black_40%,transparent_100%)]";
 const SKY_BAND =
   "absolute inset-0 bg-ink/70 lg:bg-transparent lg:bg-gradient-to-r lg:from-ink lg:from-15% lg:via-ink/80 lg:via-50% lg:to-ink/10 lg:to-85%";
 const SKY_FADE = "absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-b from-transparent to-ink";

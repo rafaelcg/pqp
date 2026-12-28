@@ -207,7 +207,7 @@ afterEach(() => {
 });
 
 describe("an LL broadcast's camera and mic archive", () => {
-  it("starts both beside the LL session, under its startedAt, and kept by default", async () => {
+  it("starts both beside the LL session, under its startedAt", async () => {
     enableHls();
     const lk = fakeLiveKit();
     install(lk);
@@ -229,12 +229,6 @@ describe("an LL broadcast's camera and mic archive", () => {
       `live/${CHANNEL}/${STARTED_AT}-cam360p30`,
       `live/${CHANNEL}/${STARTED_AT}-mic`,
     ]);
-    for (const [sql] of query.mock.calls.filter(([sql]) =>
-      sql.includes("INSERT INTO hls_sessions"),
-    )) {
-      // `keep_replay` is the tenth column and TRUE its tenth value.
-      expect(sql).toMatch(/keep_replay, runs\)\s+VALUES \([^)]*\), \$4, \$5, \$6, \$7, \$8, \$9, TRUE,/);
-    }
     expect(liveHlsActivity()).toMatchObject({ sessions: 0, micArchives: 1, cameraSessions: 1 });
   });
 

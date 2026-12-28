@@ -133,6 +133,16 @@ describe("CameraTile", () => {
     expect(html).not.toContain('data-testid="picture-volume"');
   });
 
+  it("names our own tile, with (you) after the name", () => {
+    const html = render(
+      <CameraTile
+        person={person({ name: "Rafa", stream: fakeStream, isSelf: true })}
+        youLabel="(you)"
+      />,
+    );
+    expect(html).toMatch(/>Rafa<\/span><span[^>]*> \(you\)<\/span>/);
+  });
+
   it("keeps Retry on the picture rather than behind the menu", () => {
     const html = render(
       <CameraTile
