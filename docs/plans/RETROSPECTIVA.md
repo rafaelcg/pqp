@@ -129,12 +129,14 @@ saved year is counted again on its next open.
 |---|---|---|
 | `night-owl` | Corujão | 40% or more of messages from 22h to 5h |
 | `matinee` | Matinê | 40% or more of messages from 12h to 18h |
+| `prime-time` | Horário nobre | 40% or more of messages from 18h to 22h |
 | `marathon` | Maratona | Top 10% of call time, at least 20 hours |
 | `musical` | Musical | Top 10% of tracks queued, at least 20 |
 | `making-of` | Making of | A quarter or more of call time sharing a screen |
 | `director` | Direção | Hosted three or more parties of 10 minutes or longer |
 | `subtitled` | Legendado | Nothing above, 500 or more messages, under 5 hours in calls |
-| `short-film` | Curta | Everybody else |
+| `feature-film` | Longa | Nothing above, and 500 or more messages or 10 or more hours in calls |
+| `short-film` | Curta | Everybody else: a year that really was short |
 
 "Top 10%" is measured once per finished year (`year_recap_baselines`), so two
 people who open theirs a week apart are judged by the same numbers.

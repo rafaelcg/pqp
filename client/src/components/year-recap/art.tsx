@@ -4,7 +4,7 @@ import { fitText, shorten } from "./model";
 
 /**
  * Everything drawn in the Retrospectiva: the tape, its reels, the cassettes,
- * the clapperboard and the eight covers. Five colours in one order, the bots'
+ * the clapperboard and the ten covers. Five colours in one order, the bots'
  * own (`--color-bot-*`), so the stripes read as one brand of tape.
  */
 
@@ -234,6 +234,17 @@ const COVER_ART: Record<YearRecapGenre, () => ReactNode> = {
       <path d="M-60 194 H330 M-60 212 H330" stroke={PAPER} strokeWidth="6" />
     </>
   ),
+  // A television, showing its colour bars.
+  "prime-time": () => (
+    <>
+      <path d="M135 52 L96 12 M135 52 L174 12" stroke={PAPER} strokeWidth="8" strokeLinecap="round" />
+      <rect x="22" y="48" width="226" height="150" rx="18" fill={PAPER} />
+      {HUES.map((hue, at) => (
+        <rect key={hue} x={38 + at * 38.8} y="64" width="38.8" height="118" fill={hue} />
+      ))}
+      <path d="M72 198 L60 218 M198 198 L210 218" stroke={PAPER} strokeWidth="10" strokeLinecap="round" />
+    </>
+  ),
   // A running track.
   marathon: () => (
     <>
@@ -284,6 +295,21 @@ const COVER_ART: Record<YearRecapGenre, () => ReactNode> = {
         <rect key={width} x={(270 - width) / 2} y={30 + at * 37} width={width} height="27" rx="6" fill={HUES[at]} />
       ))}
     </>
+  ),
+  // A strip of film with no end in sight.
+  "feature-film": () => (
+    <g transform="rotate(-9 135 112)">
+      <rect x="-90" y="36" width="450" height="152" fill={PAPER} />
+      {Array.from({ length: 21 }, (_, at) => (
+        <g key={at} fill={INK}>
+          <rect x={-86 + at * 22} y="44" width="12" height="12" rx="3" />
+          <rect x={-86 + at * 22} y="168" width="12" height="12" rx="3" />
+        </g>
+      ))}
+      {Array.from({ length: 7 }, (_, at) => (
+        <rect key={at} x={-84 + at * 64} y="66" width="56" height="92" rx="6" fill={HUES[(at + 4) % 5]} />
+      ))}
+    </g>
   ),
   // One reel, a little tape left on it.
   "short-film": () => (

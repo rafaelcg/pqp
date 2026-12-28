@@ -526,7 +526,7 @@ describeDb("the Retrospectiva", () => {
       expect((await open(duda)).genre.genre).toBe("marathon");
       // The bar would move with this. It must not: Bia was under it, and stays there.
       await sql(`UPDATE user_daily_stats SET voice_seconds = 60 WHERE user_id = $1`, [duda.id]);
-      expect((await open(bia)).genre.genre).toBe("short-film");
+      expect((await open(bia)).genre.genre).toBe("feature-film");
     });
 
     it("saves nothing while the year is still running", async () => {

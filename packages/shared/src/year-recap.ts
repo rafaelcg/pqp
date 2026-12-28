@@ -48,6 +48,8 @@ export const YEAR_RECAP_GENRES = [
   "night-owl",
   /** Matinê: writes in the afternoon. */
   "matinee",
+  /** Horário nobre: writes in the evening, home from work or school. */
+  "prime-time",
   /** Maratona: more hours in calls than almost anybody. */
   "marathon",
   /** Musical: queues more music than almost anybody. */
@@ -58,7 +60,9 @@ export const YEAR_RECAP_GENRES = [
   "director",
   /** Legendado: writes a lot, hardly ever in a call. */
   "subtitled",
-  /** Curta: everybody else with enough to tell. */
+  /** Longa: a big year with no one habit standing out. */
+  "feature-film",
+  /** Curta: a year that really was short. */
   "short-film",
 ] as const;
 export type YearRecapGenre = (typeof YEAR_RECAP_GENRES)[number];
@@ -73,6 +77,8 @@ export const YEAR_RECAP_REASONS = [
   "night-messages-percent",
   /** Percent of the year's messages sent 12h to 18h. */
   "afternoon-messages-percent",
+  /** Percent of the year's messages sent 18h to 22h. */
+  "evening-messages-percent",
   /** Whole hours in calls. */
   "call-hours",
   "tracks-queued",
@@ -111,6 +117,7 @@ export const YEAR_RECAP_GENRE_RULES = {
   hourMinMessages: 50,
   nightHours: [22, 23, 0, 1, 2, 3, 4],
   afternoonHours: [12, 13, 14, 15, 16, 17],
+  eveningHours: [18, 19, 20, 21],
   /** A small instance's top 10% can be an hour. These keep the title honest. */
   marathonMinSeconds: 20 * 3600,
   musicalMinTracks: 20,
@@ -119,6 +126,9 @@ export const YEAR_RECAP_GENRE_RULES = {
   directorMinParties: 3,
   subtitledMinMessages: 500,
   subtitledMaxCallSeconds: 5 * 3600,
+  /** Either one is a Longa. Calls are only counted since October 2026. */
+  featureMinMessages: 500,
+  featureMinCallSeconds: 10 * 3600,
 } as const;
 
 function sumHours(byHour: readonly number[], hours: readonly number[]): number {
@@ -133,7 +143,8 @@ function sumHours(byHour: readonly number[], hours: readonly number[]): number {
  * number of hours. Ties go to the order below. Legendado is only asked when
  * nothing else matched, because "writes and does not call" is what is left of
  * a heavy writer once every more particular thing about them has been ruled
- * out; Curta is the answer when that does not fit either.
+ * out. Longa is next, for anybody else whose year was a big one: Curta says
+ * the year was short, so it goes only to a year that was.
  */
 export function yearRecapGenre(input: YearRecapGenreInput): YearRecapGenreResult {
   const rules = YEAR_RECAP_GENRE_RULES;
@@ -184,6 +195,12 @@ export function yearRecapGenre(input: YearRecapGenreInput): YearRecapGenreResult
       sumHours(input.messagesByHour, rules.afternoonHours) / input.messages,
       rules.hourShare,
     );
+    byShare(
+      "prime-time",
+      "evening-messages-percent",
+      sumHours(input.messagesByHour, rules.eveningHours) / input.messages,
+      rules.hourShare,
+    );
   }
   if (input.callSecondsP90 !== null) {
     byCount(
@@ -228,17 +245,32 @@ export function yearRecapGenre(input: YearRecapGenreInput): YearRecapGenreResult
   if (best) {
     return { genre: best.genre, because: { reason: best.reason, value: best.value } };
   }
-  const subtitled =
+  const messages = { reason: "messages", value: input.messages } as const;
+  const callHours = {
+    reason: "call-hours",
+    value: Math.floor(input.callSeconds / 3600),
+  } as const;
+  if (
     input.messages >= rules.subtitledMinMessages &&
-    input.callSeconds < rules.subtitledMaxCallSeconds;
+    input.callSeconds < rules.subtitledMaxCallSeconds
+  ) {
+    return { genre: "subtitled", because: messages };
+  }
+  // The reason is the number that made it a Longa, not the other one.
+  if (input.messages >= rules.featureMinMessages) {
+    return { genre: "feature-film", because: messages };
+  }
+  if (input.callSeconds >= rules.featureMinCallSeconds) {
+    return { genre: "feature-film", because: callHours };
+  }
   const { full } = YEAR_RECAP_FLOORS;
   return {
-    genre: subtitled ? "subtitled" : "short-film",
+    genre: "short-film",
     because:
       input.messages >= full.messages
-        ? { reason: "messages", value: input.messages }
+        ? messages
         : input.callSeconds >= full.callSeconds
-          ? { reason: "call-hours", value: Math.floor(input.callSeconds / 3600) }
+          ? callHours
           : null,
   };
 }
