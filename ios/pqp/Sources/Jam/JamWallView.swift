@@ -33,6 +33,7 @@ struct JamWallView: View {
     /// The first render staggers its tiles in; after that a tile that arrives
     /// uses the transition instead.
     @State private var hasEntered = false
+    @State private var personAction: JamPersonAction?
     @Namespace private var zoomSpace
     /// The width the mosaic has, to size its cells.
     @State private var contentWidth: CGFloat = UIScreen.main.bounds.width
@@ -78,6 +79,7 @@ struct JamWallView: View {
             )
             .pinnedDarkScreen()
         }
+        .modifier(JamPersonSheets(action: $personAction, server: model.server))
         .sheet(isPresented: $showingNewSong) {
             JamNewSongSheet { draft in
                 // The sheet is closing: the studio opens after it has left.
@@ -196,6 +198,10 @@ struct JamWallView: View {
         case .ready:
             if model.isEmptyWall {
                 emptyWall
+            } else if !session.blocked.hasLoaded {
+                // A song carries no per-reader mark, so before the block list is
+                // known it could be a blocked person's (as in a forum).
+                ProgressView().tint(Palette.signal)
             } else {
                 wall
             }
@@ -252,6 +258,8 @@ struct JamWallView: View {
                 let songs = model.visibleSongs
                 if songs.isEmpty {
                     noMatch
+                    // Every song hidden by a block still leaves a place to start one.
+                    if model.filter == .all, canStartSong { mosaic([]).padding(.horizontal, Metrics.hPadding) }
                 } else {
                     mosaic(songs)
                         .padding(.horizontal, Metrics.hPadding)
@@ -284,14 +292,16 @@ struct JamWallView: View {
             EmptyView()
         case .searching:
             ProgressView().tint(Palette.signal).frame(maxWidth: .infinity).padding(.top, 40)
-        case .failed(_, let kept):
+        case .failed(_, let held):
+            let kept = model.unblocked(held)
             // NOT "nothing matches": the search never reached the jam. What was on
             // screen stays under the failure, and the retry is next to it.
             VStack(spacing: 12) {
                 JamSearchFailure { Task { await model.runSearch(settle: false) } }
                 if !kept.isEmpty { resultsList(kept) }
             }
-        case .results(let words, let songs):
+        case .results(let words, let found):
+            let songs = model.unblocked(found)
             if songs.isEmpty {
                 VStack(spacing: 8) {
                     Text("No song found")
@@ -333,6 +343,7 @@ struct JamWallView: View {
                     JamSearchRow(song: song, waiting: waitingCounts[song.id] ?? 0)
                 }
                 .buttonStyle(.plain)
+                .contextMenu { personMenu(song) }
                 .accessibilityIdentifier("jam.search.result")
             }
         }
@@ -363,7 +374,7 @@ struct JamWallView: View {
                         let h = CGFloat(p.rows) * cellH + CGFloat(p.rows - 1) * Self.gap
                         Group {
                             if p.index < songs.count {
-                                tile(songs[p.index], size: sizes[p.index], index: p.index)
+                                tile(songs[p.index], size: sizes[p.index], index: p.index, isLast: p.index == songs.count - 1)
                             } else {
                                 recordTile
                             }
@@ -385,13 +396,7 @@ struct JamWallView: View {
 
     // MARK: Parts waiting for the starter
 
-    /// What waits for this account on THIS wall's songs (the inbox is account
-    /// wide: the other jams' and standalone songs are not this wall's to open).
-    private var waitingOnWall: [JamPublicInboxItem] {
-        JamWaiting.onWall(session.jamPublic.inbox, songIds: Set(model.state.songs.map(\.id)))
-    }
-
-    private var waitingCounts: [String: Int] { JamWaiting.counts(in: waitingOnWall) }
+    private var waitingCounts: [String: Int] { JamWaiting.counts(in: model.waitingParts) }
 
     private var waitingRows: [JamWaitingRow] {
         let counts = waitingCounts
@@ -405,7 +410,7 @@ struct JamWallView: View {
     /// first thing on the page; across several it asks which.
     @ViewBuilder
     private var waitingRow: some View {
-        let total = waitingOnWall.count
+        let total = model.waitingParts.count
         if total > 0 {
             HStack(spacing: 12) {
                 Text("\(total) parts waiting for your answer")
@@ -480,11 +485,12 @@ struct JamWallView: View {
     }
 
     private var noMatch: some View {
-        VStack(spacing: 8) {
-            Text("Nothing here")
+        let allBlocked = model.unblockedSongs.isEmpty
+        return VStack(spacing: 8) {
+            Text(allBlocked ? "Nothing to show" : "Nothing here")
                 .font(JamFont.title(18))
                 .foregroundStyle(Palette.paper)
-            Text("No song matches this filter right now.")
+            Text(allBlocked ? "Every song here is by somebody you blocked." : "No song matches this filter right now.")
                 .font(Typography.callout)
                 .foregroundStyle(Palette.paperMuted)
             if model.state.nextCursor != nil, !model.isLoadingMore {
@@ -507,15 +513,16 @@ struct JamWallView: View {
         // Nothing on the pages loaded matches, but a later one might: read on
         // for a couple of pages (bounded, so a filter with no match anywhere
         // is not a download of the whole channel), then leave it to the button.
-        .task(id: model.state.songs.count) {
-            if model.state.songs.count < JamLimits.pageSize * 3 { await model.loadMore() }
+        // Counted without blocked people's songs: a page of only those is not a page.
+        .task(id: model.unblockedSongs.count) {
+            if model.unblockedSongs.count < JamLimits.pageSize * 3 { await model.loadMore() }
         }
     }
 
     // MARK: Tiles
 
     @ViewBuilder
-    private func tile(_ song: JamSongSummary, size: JamTileSize, index: Int) -> some View {
+    private func tile(_ song: JamSongSummary, size: JamTileSize, index: Int, isLast: Bool) -> some View {
         let preview = model.anyPreview(for: song)
         let _ = model.posterRevision
         Button {
@@ -531,6 +538,8 @@ struct JamWallView: View {
             )
         }
         .buttonStyle(JamTilePressStyle(reduceMotion: reduceMotion))
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Metrics.cornerRadius, style: .continuous))
+        .contextMenu { personMenu(song) }
         .jamMatchedSource(id: song.id, in: zoomSpace, enabled: !reduceMotion)
         .modifier(JamEntrance(index: index, entered: hasEntered, reduceMotion: reduceMotion))
         .transition(reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
@@ -549,7 +558,14 @@ struct JamWallView: View {
                 model.posterArrived()
             }
         }
-        .task { await model.loadMoreIfNeeded(after: song) }
+        // Asked again when a tile BECOMES the last one: a block can take away the
+        // tiles under one that was already on screen.
+        .task(id: isLast) { await model.loadMoreIfNeeded(after: song) }
+    }
+
+    /// Long press on somebody else's song. Their own has no menu.
+    private func personMenu(_ song: JamSongSummary) -> some View {
+        JamPersonMenuItems(subject: .song(song, viewerId: session.currentUser?.id)) { personAction = $0 }
     }
 
     /// Whether this phone may start a song here: the flag is on for the server
