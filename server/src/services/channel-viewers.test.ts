@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { buildAccessWorlds, seeded } from "./testing-access-world.js";
 
 /**
  * `serverChannelViewersSql` is a second copy of `channel_viewable`, and it
@@ -17,16 +19,18 @@ if (DATABASE_URL) {
 }
 
 const { getPool, initDb, closePool } = await import("../db.js");
-const { channelVisibleSql, upsertUser } = await import("./users.js");
+const { channelVisibleSql, leaveServer, upsertUser } = await import("./users.js");
+const { upsertChannelOverwrite } = await import("./roles.js");
 const {
   clearChannelAudienceCache,
+  createServer,
   getChannelAudience,
   readChannelsUpdateAudience,
 } = await import("./servers.js");
 
-/** `channel_viewable`'s body. See the test that reads it. */
+/** `channel_viewable` as schema.sql defines it, header and body. */
 const CHANNEL_VIEWABLE_SHA256 =
-  "cb3c1b83f9ba9b2529c32535755d366d34990d412a1f341e077fbe6fc7aa7b49";
+  "937e396643c7a00b309824b0706a5a344623d2a67e103ab64c6785f1ed0db2bf";
 
 const ADMIN = 8;
 const VIEW = 64;
@@ -34,15 +38,22 @@ const SEND = 128;
 const SERVERS = 36;
 const PEOPLE = 26;
 
-/** mulberry32: the same matrix on every run. */
-function seeded(seed: number) {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+// Needs no database, so it cannot be skipped where one is missing.
+describe("channel_viewable in schema.sql", () => {
+  it("has not changed without serverChannelViewersSql being looked at", () => {
+    const schema = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
+    // Defined once, and nothing else redefines, alters or drops it.
+    const statements = schema.match(/^\s*(CREATE|ALTER|DROP)\b[^;\n]*FUNCTION[^;\n]*\bchannel_viewable\b/gim);
+    expect(statements).toHaveLength(1);
+    const start = schema.indexOf("CREATE OR REPLACE FUNCTION channel_viewable(");
+    const definition = schema.slice(start, schema.indexOf("\n$$;\n", start) + 5);
+    expect(
+      createHash("sha256").update(definition).digest("hex"),
+      "channel_viewable (schema.sql) changed. Make the same change in serverChannelViewersSql " +
+        "(services/channel-viewers.ts), add a case for it to the tests here, then update the hash.",
+    ).toBe(CHANNEL_VIEWABLE_SHA256);
+  });
+});
 
 describeDb("channel audience parity with channel_viewable", () => {
   const people: string[] = [];
@@ -280,18 +291,6 @@ describeDb("channel audience parity with channel_viewable", () => {
       .map((c) => ({ channel: c.label, got: got.get(c.id), want: want.get(c.id) }));
   }
 
-  it("channel_viewable has not changed under the set query", async () => {
-    const result = await getPool().query<{ prosrc: string }>(
-      `SELECT prosrc FROM pg_proc WHERE oid = 'channel_viewable(uuid, uuid)'::regprocedure`,
-    );
-    const hash = createHash("sha256").update(result.rows[0]!.prosrc).digest("hex");
-    expect(
-      hash,
-      "channel_viewable (schema.sql) changed. Make the same change in serverChannelViewersSql " +
-        "(services/channel-viewers.ts), add a case for it to the matrix above, then update the hash.",
-    ).toBe(CHANNEL_VIEWABLE_SHA256);
-  });
-
   it("gives every channel the audience channel_viewable gives", async () => {
     const want = await expected("function");
     // The matrix has to be able to tell answers apart.
@@ -357,4 +356,149 @@ describeDb("channel audience parity with channel_viewable", () => {
       }
     }
   }, 60_000);
+
+  /**
+   * Many small servers with random everything, each channel against every
+   * member. CI runs 40; `PARITY_WORLDS=2000` is the long run, and
+   * `PARITY_SEED` moves it to other servers.
+   */
+  it("agrees with channel_viewable on random worlds", async () => {
+    const count = Number(process.env.PARITY_WORLDS ?? 40);
+    const first = Number(process.env.PARITY_SEED ?? 1);
+    const { worlds } = await buildAccessWorlds(getPool(), first, count);
+    let allowed = 0;
+    let refused = 0;
+    for (const world of worlds) {
+      clearChannelAudienceCache();
+      const rows = (
+        await getPool().query<{ channel_id: string; user_id: string; sees: boolean }>(
+          `SELECT c.id AS channel_id, sm.user_id,
+                  COALESCE(channel_viewable(
+                    CASE WHEN c.type = 'thread' THEN c.parent_id ELSE c.id END, sm.user_id), FALSE) AS sees
+           FROM channels c
+           JOIN server_members sm ON sm.server_id = c.server_id
+           WHERE c.server_id = $1`,
+          [world.serverId],
+        )
+      ).rows;
+      const viewers = new Set<string>();
+      for (const channel of world.channels) {
+        const own = rows.filter((row) => row.channel_id === channel.id);
+        const want = own.filter((row) => row.sees).map((row) => row.user_id).sort();
+        allowed += want.length;
+        refused += own.length - want.length;
+        for (const id of want) viewers.add(id);
+        const audience = await getChannelAudience(channel.id);
+        expect([channel.label, [...(audience?.userIds ?? [])].sort()]).toEqual([channel.label, want]);
+      }
+      const change = await readChannelsUpdateAudience(
+        world.serverId,
+        world.channels.map((c) => c.id),
+        false,
+      );
+      expect([world.seed, [...change.viewerIds].sort()]).toEqual([world.seed, [...viewers].sort()]);
+    }
+    // Both answers have to be common, or the run proves little.
+    expect(allowed).toBeGreaterThan(count * 10);
+    expect(refused).toBeGreaterThan(count * 10);
+  }, Math.max(60_000, Number(process.env.PARITY_WORLDS ?? 0) * 500));
+
+  // -------------------------------------------------------------- failure
+
+  /** Stands in for the audience statement only; everything else runs. */
+  function interceptAudienceQueries(
+    handle: (run: () => Promise<unknown>) => Promise<unknown>,
+  ) {
+    const pool = getPool();
+    const real = pool.query.bind(pool) as (...args: unknown[]) => Promise<unknown>;
+    return vi.spyOn(pool, "query").mockImplementation(((...args: unknown[]) => {
+      const text = String(args[0]);
+      return /AS (user_ids|viewer_ids)\b/.test(text) ? handle(() => real(...args)) : real(...args);
+    }) as never);
+  }
+
+  /** A public channel with a member in it, made through the services. */
+  async function room() {
+    const make = (name: string) =>
+      upsertUser({ clerkId: `clerk_${name}_${Math.random()}`, displayName: name, avatarUrl: null });
+    const owner = await make("owner");
+    const member = await make("member");
+    const created = await createServer("Room", owner.id);
+    const serverId = created.server.id;
+    await getPool().query(
+      `INSERT INTO server_members (server_id, user_id, role) VALUES ($1, $2, 'member')`,
+      [serverId, member.id],
+    );
+    const channelId = created.channels.find((c) => c.type === "text")!.id;
+    clearChannelAudienceCache();
+    return { serverId, channelId, owner: owner.id, member: member.id };
+  }
+
+  const timeout = () => Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" });
+
+  it("answers nobody at all when the query fails, and keeps nothing", async () => {
+    const { serverId, channelId, member } = await room();
+    expect((await getChannelAudience(channelId))!.has(member)).toBe(true);
+    // Take the member out, expire what was cached, and fail the next read.
+    await getPool().query(`DELETE FROM server_members WHERE server_id = $1 AND user_id = $2`, [serverId, member]);
+    const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 10_000);
+    const spy = interceptAudienceQueries(() => Promise.reject(timeout()));
+    try {
+      // It rejects. There is no older list and no wider one to fall back on.
+      await expect(getChannelAudience(channelId)).rejects.toThrow("statement timeout");
+      await expect(getChannelAudience(channelId)).rejects.toThrow("statement timeout");
+      await expect(readChannelsUpdateAudience(serverId, [channelId], false)).rejects.toThrow("statement timeout");
+      expect(spy.mock.calls.filter((c) => /AS user_ids/.test(String(c[0])))).toHaveLength(2);
+      spy.mockRestore();
+      // Still later than the old entry's life: it has to be read again.
+      expect((await getChannelAudience(channelId))!.has(member)).toBe(false);
+    } finally {
+      spy.mockRestore();
+      later.mockRestore();
+    }
+  });
+
+  // ---------------------------------------------------------- concurrency
+
+  const revocations = ["leaving the server", "a member deny on the channel"] as const;
+  // "false" is the query main runs, so both sides are held to the same order.
+  it.each(["false", "true"].flatMap((flag) => revocations.map((how) => [flag, how] as const)))(
+    "with the flag %s, never caches a list read before %s",
+    async (flag, how) => {
+      process.env.AUDIENCE_SET_QUERY = flag;
+      const { serverId, channelId, member } = await room();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let ran!: () => void;
+      const read = new Promise<void>((resolve) => (ran = resolve));
+      let held = false;
+      const spy = interceptAudienceQueries(async (run) => {
+        const rows = await run();
+        if (!held) {
+          held = true;
+          ran();
+          await gate;
+        }
+        return rows;
+      });
+      try {
+        const before = getChannelAudience(channelId);
+        await read; // it has the old rows now
+        if (how === "leaving the server") {
+          await leaveServer(serverId, member);
+        } else {
+          await upsertChannelOverwrite(channelId, serverId, "member", member, 0n, 64n);
+        }
+        release();
+        // What the waiting caller itself gets is the cache's business (today the
+        // list of the moment it asked). What must hold: nobody after it does.
+        await before;
+        expect((await getChannelAudience(channelId))!.has(member)).toBe(false);
+      } finally {
+        release();
+        spy.mockRestore();
+        delete process.env.AUDIENCE_SET_QUERY;
+      }
+    },
+  );
 });
