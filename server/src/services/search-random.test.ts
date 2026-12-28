@@ -224,8 +224,8 @@ async function build(seed: number): Promise<World> {
         await db.query(
           `INSERT INTO message_attachments
              (message_id,channel_id,uploader_id,storage_key,filename,content_type,byte_size)
-           VALUES ($1,$2,$3,$1::text,'f',$4,1)`,
-          [id, channel, userIds[0], r.pick(["image/png", "image/webp", "application/pdf"])],
+           VALUES ($1,$2,$3,$5,'f',$4,1)`,
+          [id, channel, userIds[0], r.pick(["image/png", "image/webp", "application/pdf"]), id],
         );
       }
       if (r.chance(0.08)) await db.query(`DELETE FROM messages WHERE id=$1`, [id]);
@@ -351,8 +351,12 @@ const BROKEN: Record<string, (sql: string) => string> = {
   "the page boundary row repeats": replace("< ($7::real", "<= ($7::real"),
   "ties are broken the other way": replace("m.id DESC\n       LIMIT", "m.id ASC\n       LIMIT"),
   "a channel filter drops its threads": replace(/OR \(c\.type = 'thread' AND c\.parent_id = \$\d+::uuid\)/, ""),
-  "the author filter is dropped": replace(/AND m\.author_id = (\$\d+)::uuid/, "AND TRUE"),
-  "any mention counts": replace(/ AND mm\.user_id = \$\d+::uuid/, ""),
+  // A dropped filter still has to name its parameter, or Postgres refuses the
+  // statement instead of answering it wrongly.
+  "the author filter is dropped": (sql) =>
+    sql.replace(/m\.author_id = (\$\d+)::uuid/, "$1::uuid IS NOT NULL"),
+  "any mention counts": (sql) =>
+    sql.replace(/mm\.user_id = (\$\d+)::uuid/, "$1::uuid IS NOT NULL"),
   "until includes its own midnight": replace("m.created_at < (", "m.created_at <= ("),
   "images include every file": replace("LIKE 'image/%'", "LIKE '%'"),
 };
