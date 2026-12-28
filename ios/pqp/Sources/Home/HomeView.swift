@@ -63,6 +63,12 @@ struct HomeView: View {
         var jamSongId: String? = nil
     }
 
+    /// See `earlyChannels`.
+    private struct EarlyChannels {
+        let serverId: String
+        let read: Task<[Channel]?, Never>
+    }
+
     /// Conversas on a phone: which tab is up. Seeded by the landing rule once
     /// the shell knows whether it was opened for a person.
     @State private var tab: PhoneTab = PhoneTab.stored() ?? .servidores
@@ -119,25 +125,17 @@ struct HomeView: View {
 
         .task {
             pickLandingTab()
-            await model.load(session: session)
-            await model.refreshDmsConfig()
-            // BOTH BRANCHES ARE NEEDED, and this one is easy to leave out.
-            // A pending invite is consumed inside `becomeReady`, which runs
-            // *before* this view exists — so the request can already be sitting
-            // there, and `onChange` below never fires for a value it did not see
-            // change. Whichever of the two lands first, one of them handles it.
-            //
-            // An explicit link outranks the remembered place: somebody who
-            // tapped an invite meant to go there, not back to yesterday's
-            // channel.
-            if let request = session.navigationRequest {
-                // Marked so a later restore cannot push yesterday's channel on
-                // top of where the link just took us.
-                hasAttemptedRestore = true
-                await follow(request)
-            } else {
-                await restoreLastVisited()
+            // The remembered channel's list, asked beside the hub's own lists:
+            // the last place opens as soon as they have answered, not after the
+            // badges, preferences and other extras that follow them.
+            let early = earlyChannels()
+            var landing: Task<Void, Never>?
+            await model.load(session: session) {
+                landing = Task { await land(channels: early) }
             }
+            // The lists failed (offline, a server error): the same landing,
+            // against whatever the hub could draw from the last visit.
+            if landing == nil { await land(channels: early) }
         }
         // A flag flipped while the app was in the background reaches it the
         // next time it comes forward, with no relaunch.
@@ -322,6 +320,43 @@ struct HomeView: View {
         var forPerson = false
         if case .conversation = session.navigationRequest { forPerson = true }
         tab = PhoneTab.landing(stored: PhoneTab.stored(), arrivedForPerson: forPerson)
+    }
+
+    /// The channel list of the place `restoreLastVisited` is about to check,
+    /// asked early. Nil when there is no such place, or a link outranks it.
+    private func earlyChannels() -> EarlyChannels? {
+        guard session.navigationRequest == nil,
+              let serverId = LastVisited.load()?.serverId,
+              !model.dmsConfig.phoneTabs || tab == .servidores
+        else { return nil }
+        let api = session.api
+        return EarlyChannels(
+            serverId: serverId, read: Task { try? await api.channels(serverId: serverId) }
+        )
+    }
+
+    /// Where a launch ends up: the link it was opened with, or the last place.
+    /// Runs once the hub's lists are in, because both are checked against them.
+    private func land(channels: EarlyChannels?) async {
+        // Which tabs exist decides whether the last place may be reopened.
+        await model.dmsConfigRead?.value
+        // BOTH BRANCHES ARE NEEDED, and this one is easy to leave out.
+        // A pending invite is consumed inside `becomeReady`, which runs
+        // *before* this view exists — so the request can already be sitting
+        // there, and `onChange` below never fires for a value it did not see
+        // change. Whichever of the two lands first, one of them handles it.
+        //
+        // An explicit link outranks the remembered place: somebody who
+        // tapped an invite meant to go there, not back to yesterday's
+        // channel.
+        if let request = session.navigationRequest {
+            // Marked so a later restore cannot push yesterday's channel on
+            // top of where the link just took us.
+            hasAttemptedRestore = true
+            await follow(request)
+        } else {
+            await restoreLastVisited(channels: channels)
+        }
     }
 
     /// Navigates to a link's destination.
@@ -632,7 +667,7 @@ struct HomeView: View {
     /// longer yours. A stale pointer is dropped rather than pushed, because the
     /// failure mode of guessing is landing on a screen that can only show an
     /// error — worse than the hub, which is the fallback.
-    private func restoreLastVisited() async {
+    private func restoreLastVisited(channels early: EarlyChannels?) async {
         guard !hasAttemptedRestore else { return }
         hasAttemptedRestore = true
         guard let target = LastVisited.load() else { return }
@@ -660,7 +695,7 @@ struct HomeView: View {
         case .channel:
             guard let serverId = target.serverId,
                   let server = model.servers.first(where: { $0.id == serverId }),
-                  let channels = try? await session.api.channels(serverId: serverId),
+                  let channels = await channelsForRestore(serverId: serverId, early: early),
                   let channel = channels.first(where: { $0.id == target.channelId && $0.isText })
             else {
                 LastVisited.clear()
@@ -670,6 +705,14 @@ struct HomeView: View {
                 restoredChannel = RestoredChannel(server: server, channel: channel)
             }
         }
+    }
+
+    /// The early answer when there is one; a read that failed is asked again.
+    private func channelsForRestore(serverId: String, early: EarlyChannels?) async -> [Channel]? {
+        if let early, early.serverId == serverId, let channels = await early.read.value {
+            return channels
+        }
+        return try? await session.api.channels(serverId: serverId)
     }
 
     /// Seeds the stack without animating. The restored screen is where the app
@@ -757,8 +800,14 @@ final class HomeModel {
     private var session: SessionStore?
     private let handlerKey = "home-" + UUID().uuidString
 
-    func load(session: SessionStore) async {
+    /// The launch read of `GET /api/dms/config`, asked beside the lists.
+    @ObservationIgnored private(set) var dmsConfigRead: Task<Void, Never>?
+
+    /// `onLists` runs once the server and conversation lists have come from
+    /// the server, before the extras that follow them. Not called if they fail.
+    func load(session: SessionStore, onLists: () -> Void = {}) async {
         self.session = session
+        dmsConfigRead = Task { await refreshDmsConfig() }
         // Keeps the conversation list honest while the user is elsewhere:
         // activity in a DM (serverId is nil on those frames) bumps the row
         // immediately instead of waiting for a pull-to-refresh.
@@ -785,7 +834,7 @@ final class HomeModel {
             }
             self.handleConversationEvent(event)
         }
-        await refresh()
+        await refresh(onLists: onLists)
     }
 
     /// The conversation list kept honest while the user is elsewhere:
@@ -922,7 +971,7 @@ final class HomeModel {
     /// The tab badge: conversations waiting, not messages.
     var waitingConversations: Int { ConversationList.waitingCount(conversations) }
 
-    func refresh() async {
+    func refresh(onLists: () -> Void = {}) async {
         guard let session else { return }
         // The hub paints from the last visit before the network is asked. Both
         // spinners below are already conditioned on the list being empty, so
@@ -943,6 +992,7 @@ final class HomeModel {
             async let conversations = session.api.conversations()
             self.servers = session.reconcileFetched(try await servers, startedAt: removalsBefore)
             self.conversations = try await conversations
+            onLists()
             // Separate, non-fatal reads: the badge and the first-run checklist
             // are niceties and must not be able to blank the two lists that are
             // the screen. Both keep their previous value on a failure rather
