@@ -64,6 +64,13 @@ import { isEnabled } from "./flags.js";
  * the Mac has to be on macOS 14.2 or newer, so this does nothing in a
  * browser, on Windows or Linux, or in an older desktop build.
  *
+ * `desktopHiddenVideoPause`: the desktop app stops receiving remote cameras and
+ * screens while its window is minimised or hidden
+ * (`client/src/lib/shell-window-hidden.ts`). Runtime flag
+ * `desktop_hidden_video_pause`, global, default off,
+ * `DESKTOP_HIDDEN_VIDEO_PAUSE` as its environment default. It rides this
+ * config because it is not one the Rust server also answers.
+ *
  * `serverId` is the server the call is in, absent for a DM call. A value that
  * is not a uuid is read as absent rather than refused: the answer is one
  * boolean the global flag already gives anybody, and a malformed id must not
@@ -76,6 +83,7 @@ export interface ShareConfig {
   shareFastStartQuality: boolean;
   linuxDesktopSystemAudio: boolean;
   macDesktopSystemAudio: boolean;
+  desktopHiddenVideoPause: boolean;
 }
 
 const serverIdSchema = z.string().guid();
@@ -90,5 +98,6 @@ export function shareConfigForServer(rawServerId: string | null): ShareConfig {
     shareFastStartQuality: isEnabled("share_fast_start_quality", { serverId }),
     linuxDesktopSystemAudio: isEnabled("linux_desktop_system_audio"),
     macDesktopSystemAudio: isEnabled("mac_desktop_system_audio"),
+    desktopHiddenVideoPause: isEnabled("desktop_hidden_video_pause"),
   };
 }
