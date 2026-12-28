@@ -68,6 +68,7 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   sfu_video_price_calibrated: offWords,
   voice_mesh_resume_requires_cap: (raw) => raw === "true",
   turn_prefer_static: (raw) => raw === "true",
+  member_status_previous_read: (raw) => raw === "true",
   read_cache: offWords,
   // New with the flag, so there was no old reader: this is its definition.
   user_stats: offWords,

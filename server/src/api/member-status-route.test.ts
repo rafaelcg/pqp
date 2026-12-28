@@ -54,6 +54,7 @@ const { getPool, initDb, closePool } = await import("../db.js");
 const { upsertUser, invalidateServerMemberList } = await import(
   "../services/users.js"
 );
+const { resetReadCacheForTests } = await import("../lib/read-cache.js");
 const {
   applyManualStatus,
   registerStatusSocket,
@@ -309,6 +310,9 @@ describeDb("GET /api/servers/:id/members/status", () => {
        SELECT $1, id, 'member' FROM added`,
       [serverId],
     );
+    await getPool().query(`UPDATE users SET display_name = 'igual' WHERE id <> $1`, [
+      outsider.id,
+    ]);
     // Sorts first by nickname, so the key order below cannot be join order.
     await getPool().query(
       `UPDATE server_members SET nickname = '000' WHERE server_id = $1 AND user_id = $2`,
@@ -330,6 +334,68 @@ describeDb("GET /api/servers/:id/members/status", () => {
         .filter((m) => m.status !== "offline")
         .map((m) => [m.id, m.status]),
     );
+  });
+
+  /**
+   * The web client downloads the whole member list again whenever the token
+   * moves, so the token must be the same from every instance and from both the
+   * new read and the flag's old one. Tied names are the case where row order
+   * could differ.
+   */
+  it("gives one token and one key order for tied names, on every path and instance", async () => {
+    await getPool().query(`UPDATE users SET display_name = 'igual' WHERE id <> $1`, [
+      outsider.id,
+    ]);
+    const membersPath = `/api/servers/${serverId}/members`;
+    const statusPath = `${membersPath}/status`;
+    /** A process that has nothing cached: another instance, or a fresh one. */
+    const elsewhere = () => resetReadCacheForTests();
+    const read = async (path: string) =>
+      (await call<StatusRoster>(owner, "GET", path)).body;
+
+    elsewhere();
+    const cold = await read(statusPath);
+    elsewhere();
+    const full = (await call<FullRoster>(owner, "GET", membersPath)).body;
+    const warm = await read(statusPath);
+    elsewhere();
+    process.env.MEMBER_STATUS_PREVIOUS_READ = "true";
+    let previous: StatusRoster;
+    try {
+      previous = await read(statusPath);
+    } finally {
+      delete process.env.MEMBER_STATUS_PREVIOUS_READ;
+    }
+
+    expect([cold.roster, warm.roster, previous.roster]).toEqual([
+      full.roster,
+      full.roster,
+      full.roster,
+    ]);
+    expect(JSON.stringify(warm)).toBe(JSON.stringify(cold));
+    expect(JSON.stringify(previous)).toBe(JSON.stringify(cold));
+    expect(Object.keys(cold.statuses)).toEqual(
+      full.members.filter((m) => m.status !== "offline").map((m) => m.id),
+    );
+  });
+
+  it("reads the whole list again with the flag on", async () => {
+    const path = `/api/servers/${serverId}/members/status`;
+    const queries = vi.spyOn(getPool(), "query");
+    const sql = () => queries.mock.calls.map((c) => String(c[0])).join("\n");
+    try {
+      resetReadCacheForTests();
+      await call(owner, "GET", path);
+      expect(sql()).not.toContain("u.avatar_url, sm.role");
+      resetReadCacheForTests();
+      queries.mockClear();
+      process.env.MEMBER_STATUS_PREVIOUS_READ = "true";
+      await call(owner, "GET", path);
+      expect(sql()).toContain("u.avatar_url, sm.role");
+    } finally {
+      delete process.env.MEMBER_STATUS_PREVIOUS_READ;
+      queries.mockRestore();
+    }
   });
 
   it("does not answer an outsider from the read another member's poll shared", async () => {

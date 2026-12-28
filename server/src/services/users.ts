@@ -1,3 +1,4 @@
+import { isEnabled } from "../lib/flags.js";
 import type pg from "pg";
 import { createHash } from "node:crypto";
 import {
@@ -1169,8 +1170,10 @@ function memberPresenceCacheKey(serverId: string): string {
  * of write paths to keep in sync.
  */
 export function invalidateServerMemberList(serverId: string): void {
-  // Full keys, not a prefix: `invalidateExact` drops one in O(1) rather
-  // than scanning the whole cache for a string match.
+  // The only place either entry is dropped, and it always drops both
+  // (`member-cache-keys.test.ts` fails on a second one). Full keys, not a
+  // prefix: `invalidateExact` drops one in O(1) rather than scanning the
+  // whole cache for a string match.
   invalidateReadCacheExact(memberListCacheKey(serverId));
   invalidateReadCacheExact(memberPresenceCacheKey(serverId));
 }
@@ -1199,6 +1202,15 @@ export async function invalidateMemberListsForUser(userId: string): Promise<void
   }
 }
 
+/**
+ * Member list order, for every read that has to agree on it. The id last, so
+ * two people with the same role and name never swap places between reads.
+ */
+const MEMBER_LIST_ORDER = `ORDER BY
+  CASE sm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,
+  COALESCE(sm.nickname, u.display_name) ASC,
+  u.id ASC`;
+
 async function fetchServerMembers(serverId: string): Promise<ServerMemberRow[]> {
   const result = await getPool().query<ServerMemberRow>(
     `SELECT u.id, u.display_name, u.username, u.discriminator, u.avatar_url, sm.role,
@@ -1223,9 +1235,7 @@ async function fetchServerMembers(serverId: string): Promise<ServerMemberRow[]> 
      FROM server_members sm
      JOIN users u ON u.id = sm.user_id
      WHERE sm.server_id = $1
-     ORDER BY
-       CASE sm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,
-       COALESCE(sm.nickname, u.display_name) ASC`,
+     ${MEMBER_LIST_ORDER}`,
     [serverId],
   );
   return result.rows;
@@ -1272,11 +1282,6 @@ export interface MemberPresence {
   ordered: boolean;
 }
 
-/** The order `fetchServerMembers` lists people in. */
-const MEMBER_LIST_ORDER = `ORDER BY
-  CASE sm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,
-  COALESCE(sm.nickname, u.display_name) ASC`;
-
 async function readPresenceRows(serverId: string, order: string) {
   const result = await getPool().query<{ id: string; isCharacter: boolean }>(
     `SELECT u.id, COALESCE(u.is_character, FALSE) AS "isCharacter"
@@ -1297,10 +1302,16 @@ async function readPresenceRows(serverId: string, order: string) {
  *
  * A full list already in the cache is used instead, so this and `/members` on
  * the same instance do not answer from two different memberships.
+ *
+ * The flag `member_status_previous_read` reads the whole list, as before.
  */
 export async function listServerMemberPresence(
   serverId: string,
 ): Promise<MemberPresence> {
+  if (isEnabled("member_status_previous_read")) {
+    const members = await listServerMembers(serverId);
+    return { members, ordered: true };
+  }
   const full = peekCached<ServerMemberRow[]>(
     memberListCacheKey(serverId),
     MEMBER_LIST_TTL_MS,

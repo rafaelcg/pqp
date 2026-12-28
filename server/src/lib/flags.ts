@@ -231,6 +231,14 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/ice-servers",
   },
+  member_status_previous_read: {
+    description:
+      "Reversão: o status da lista de membros volta a ler a lista inteira, como antes (mesma resposta, bem mais lento em servidor grande).",
+    env: "MEMBER_STATUS_PREVIOUS_READ",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
   read_cache: {
     description:
       "Cache curto de leituras repetidas no Postgres (desligado: toda leitura vai ao banco).",
