@@ -10414,6 +10414,16 @@
         }
       }
     },
+    "Every song here is by somebody you blocked." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todas as músicas daqui são de gente que tu bloqueou."
+          }
+        }
+      }
+    },
     "Report" : {
       "localizations" : {
         "pt-BR" : {

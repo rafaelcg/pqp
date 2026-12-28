@@ -21,6 +21,7 @@ struct JamSongView: View {
     @State private var scrubbing = false
     @State private var editing = false
     @State private var personAction: JamPersonAction?
+    @State private var leavingAfterBlock = false
     let zoomSpace: Namespace.ID
     let wall: JamWallModel?
 
@@ -31,6 +32,7 @@ struct JamSongView: View {
     }
 
     private var callActive: Bool { voice.holdsSeat || call.phase.isInRoom }
+    private var starterIsBlocked: Bool { model.song.authorId.map(session.blocked.contains) ?? false }
     private var songLink: URL? {
         JamLinks.song(serverId: model.server.id, channelId: model.channel.id, songId: model.song.id)
     }
@@ -97,6 +99,20 @@ struct JamSongView: View {
             session.jamPublic.ackNotices(forSong: model.song.id)
         }
         .onChange(of: callActive) { _, now in model.callActive = now }
+        .onChange(of: session.blocked.ids) { model.dropBlockedAuditions() }
+        // The starter was blocked with their song open: it stops, and once the
+        // profile is closed (an unblock there undoes it) it goes back to the wall.
+        // Only a CHANGE does this: a link to a song by somebody already blocked opens.
+        .onChange(of: starterIsBlocked) { _, blocked in
+            leavingAfterBlock = blocked
+            if blocked { model.pause() }
+        }
+        .task(id: leavingAfterBlock && personAction == nil) {
+            guard leavingAfterBlock, personAction == nil else { return }
+            await NavigationSettle.untilIdle()
+            guard !Task.isCancelled else { return }
+            dismiss()
+        }
         // The flag is flipped per server with no deploy: back in the foreground, an
         // open song asks again whether it may still be edited.
         .onChange(of: scenePhase) { _, phase in
@@ -129,7 +145,10 @@ struct JamSongView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     // The parts people outside sent come FIRST, above the stage.
-                    JamRequestsView(model: model, onPerson: { personAction = $0 })
+                    // Not drawn, like the other takes, until the block list is known.
+                    if session.blocked.hasLoaded {
+                        JamRequestsView(model: model, onPerson: { personAction = $0 })
+                    }
                     JamStageView(model: model)
                     header
                     if let progress = model.loading { loadingRow(progress) }
@@ -138,9 +157,11 @@ struct JamSongView: View {
                         model: model, scrubbing: $scrubbing, onDelete: { trackToDelete = $0 },
                         onPerson: { personAction = $0 }
                     )
-                    JamOtherTakesView(
-                        model: model, onDelete: { trackToDelete = $0 }, onPerson: { personAction = $0 }
-                    )
+                    if session.blocked.hasLoaded {
+                        JamOtherTakesView(
+                            model: model, onDelete: { trackToDelete = $0 }, onPerson: { personAction = $0 }
+                        )
+                    }
                     Color.clear.frame(height: 8)
                 }
                 .padding(.bottom, 12)
