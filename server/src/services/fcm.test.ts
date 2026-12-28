@@ -151,6 +151,19 @@ describe("fcmAccessToken cache", () => {
     ).toBe("token-2");
   });
 
+  it("exchanges once per caller with push_fanout_pacing off, as before", async () => {
+    process.env.PUSH_FANOUT_PACING = "off";
+    try {
+      let mints = 0;
+      setFcmTokenFetcherForTests(async () => `token-${(mints += 1)}`);
+      const ask = () => fcmAccessToken(CONFIG, 1_000_000);
+      expect(await Promise.all([ask(), ask()])).toEqual(["token-1", "token-2"]);
+      expect(mints).toBe(2);
+    } finally {
+      delete process.env.PUSH_FANOUT_PACING;
+    }
+  });
+
   it("shares one exchange between every send that finds the cache cold", async () => {
     let mints = 0;
     setFcmTokenFetcherForTests(async () => `token-${(mints += 1)}`);

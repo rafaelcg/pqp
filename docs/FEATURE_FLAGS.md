@@ -1828,5 +1828,6 @@ On, a fan-out to more than 20 devices (never a call) starts its sends in slices
 of a few milliseconds with the event loop free in between, keeps at most 3000
 unanswered per push service (6000 in total), gives its web pushes a 10 s timeout
 and reuses the VAPID header for up to an hour. Calls and small fan-outs are sent
-directly either way. Off is the old behaviour for everything. Read once per
+directly either way. It also covers the FCM access token: on, callers that find
+no cached token share one request. Off is the old behaviour for everything. Read once per
 fan-out, so a flip applies to the next one. `server/src/lib/push-pacer.ts`.

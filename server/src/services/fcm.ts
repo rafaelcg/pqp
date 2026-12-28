@@ -1,4 +1,5 @@
 import { createPrivateKey, sign as cryptoSign } from "node:crypto";
+import { isEnabled } from "../lib/flags.js";
 
 /**
  * FCM — the transport half of native Android pushes.
@@ -202,6 +203,11 @@ export async function fcmAccessToken(
     nowMs - cachedToken.mintedAtMs < FCM_TOKEN_LIFETIME_MS
   ) {
     return cachedToken.token;
+  }
+  if (!isEnabled("push_fanout_pacing")) {
+    const token = await tokenFetcher(config, nowMs);
+    cachedToken = { token, fingerprint, mintedAtMs: nowMs };
+    return token;
   }
   // One exchange for everybody who finds the cache cold. A fan-out asks once
   // per device before the first answer is back, and each exchange costs an RSA
