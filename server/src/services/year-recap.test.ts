@@ -667,10 +667,24 @@ describeDb("the Retrospectiva", () => {
       await open(duda);
       expect((await buildPersonalExport(duda.id))?.yearRecap).toMatchObject({
         optedOut: false,
+        optedOutAt: null,
+        optedInAt: null,
         days: [{ day: "2026-12-01", callSeconds: 3600, shareSeconds: 60, tracksQueued: 2 }],
         watchParties: [{ channelId: geral, startedAt: "2026-12-01T23:00:00.000Z" }],
         daysActive: ["2026-12-01"],
         saved: [{ year: 2026 }],
+      });
+    });
+
+    it("says in the data export when it was turned off and back on", async () => {
+      await setYearRecapOptedOut(duda.id, true);
+      const off = (await buildPersonalExport(duda.id))?.yearRecap;
+      expect(off).toMatchObject({ optedOut: true, optedOutAt: expect.any(String), optedInAt: null });
+      await setYearRecapOptedOut(duda.id, false);
+      expect((await buildPersonalExport(duda.id))?.yearRecap).toMatchObject({
+        optedOut: false,
+        optedOutAt: off?.optedOutAt,
+        optedInAt: expect.any(String),
       });
     });
   });

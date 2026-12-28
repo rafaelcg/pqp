@@ -994,6 +994,9 @@ export async function getYearRecap(
 
 export interface PersonalExportYearRecap {
   optedOut: boolean;
+  /** When counting was last turned off, and back on. Null if that never happened. */
+  optedOutAt: string | null;
+  optedInAt: string | null;
   /** One entry per São Paulo day with any. */
   days: Array<{
     day: string;
@@ -1038,8 +1041,15 @@ export async function exportYearRecap(userId: string): Promise<PersonalExportYea
     `SELECT year, computed_at, data FROM year_recaps WHERE user_id = $1 ORDER BY year`,
     [userId],
   );
+  const optOuts = await getPool().query<{ opted_out_at: Date; opted_in_at: Date | null }>(
+    `SELECT opted_out_at, opted_in_at FROM year_recap_opt_outs WHERE user_id = $1`,
+    [userId],
+  );
+  const optOut = optOuts.rows[0];
   return {
-    optedOut: await hasOptedOut(userId),
+    optedOut: optOut !== undefined && optOut.opted_in_at === null,
+    optedOutAt: optOut?.opted_out_at.toISOString() ?? null,
+    optedInAt: optOut?.opted_in_at?.toISOString() ?? null,
     days: days.rows.map((row) => ({
       day: row.day,
       callSeconds: row.voice_seconds,

@@ -6595,7 +6595,7 @@
   "settings.privacy.yearRecap.title": "Retrospectiva",
   "settings.privacy.yearRecap.description": "Teu ano no pqp.",
   "settings.privacy.yearRecap.count.label": "Contar meu ano",
-  "settings.privacy.yearRecap.count.hint": "O pqp conta teu tempo em call, com o microfone aberto e compartilhando a tela, as músicas que tu pôs na fila e as watch parties que tu viu. Nunca com quem tu tava. Os minutos de microfone a gente usa pra melhorar as calls. Se tu desligar, a contagem para e a Retrospectiva pronta é apagada. O que já foi contado fica guardado, caso tu ligue de novo.",
+  "settings.privacy.yearRecap.count.hint": "O pqp conta teu tempo em call, com o microfone aberto e compartilhando a tela, as músicas que tu pôs na fila e as watch parties que tu viu. Nunca com quem tu tava. O pqp usa os minutos de microfone pra melhorar as calls. Se tu desligar, a contagem para e a Retrospectiva pronta é apagada. O que já foi contado fica guardado, caso tu ligue de novo.",
   "settings.privacy.yearRecap.open": "Ver minha Retrospectiva {year}",
   "settings.privacy.yearRecap.saveFailed": "Não deu pra salvar. Tenta de novo.",
   "settings.privacy.yearRecap.loadFailed": "Não deu pra ver se a contagem tá ligada.",

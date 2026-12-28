@@ -88,7 +88,7 @@ const EXPORT_NOTES = [
   "For the same reason, a report you filed lists what you said and who you reported, but not a copy of the content you reported.",
   "Records that must survive your account being deleted — audit entries, bans, and reports filed about you — are described in the privacy policy and in docs/TRUST_AND_SAFETY.md.",
   "Connected Steam, Battle.net and Twitch accounts are listed under `connections` with the provider id stored for each. Disconnecting one in settings deletes that row; this file is a snapshot of what was linked when you exported.",
-  "`yearRecap` holds what the Retrospectiva (year in review) is made from: for each day, in Sao Paulo time, how long you were in calls, shared your screen or had your microphone open, and how many tracks you queued; the watch parties you watched; and the days you were active. It never records who was in a call with you. A saved year names the people you wrote with most by account id only.",
+  "`yearRecap` holds what the Retrospectiva (year in review) is made from: for each day, in Sao Paulo time, how long you were in calls, shared your screen or had your microphone open, and how many tracks you queued; the watch parties you watched; the days you were active; and when you last turned this counting off and back on. It never records who was in a call with you. A saved year names the people you wrote with most by account id only.",
   "If you need something this file does not contain, contact the encarregado (DPO) named in the privacy policy.",
 ];
 
