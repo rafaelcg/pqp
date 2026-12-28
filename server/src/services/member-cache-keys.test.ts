@@ -16,10 +16,12 @@ const sources = readdirSync(SRC, { recursive: true, encoding: "utf8" })
   .filter((path) => path.endsWith(".ts") && !path.endsWith(".test.ts"))
   .map((path) => ({
     path: relative(SRC, join(SRC, path)),
-    // Comments may name anything; only code is checked.
+    // Comments may name anything; only code is checked. Whole lines only: a
+    // string holding a comment opener must not swallow the code after it.
     code: readFileSync(join(SRC, path), "utf8")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/^\s*\/\/.*$/gm, ""),
+      .split("\n")
+      .filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line))
+      .join("\n"),
   }));
 
 const linesWith = (pattern: RegExp) =>
