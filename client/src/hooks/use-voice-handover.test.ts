@@ -49,7 +49,15 @@ const wire = vi.hoisted(() => ({
   hlsSources: 0,
   hlsSourceFails: false,
   sfuPeers: null as ((peers: unknown[]) => void) | null,
+  sfuError: null as ((message: string) => void) | null,
+  publishFails: false,
 }));
+/** Putting a camera or a screen on the wire, which can be made to fail. */
+const publish = async (stream?: unknown) => {
+  if (wire.publishFails && stream) {
+    throw new Error("not published");
+  }
+};
 
 /** Like the real one: it tells the controller whenever its list changes. */
 vi.mock("@/lib/peer-connection-manager", () => ({
@@ -61,8 +69,8 @@ vi.mock("@/lib/peer-connection-manager", () => ({
     return {
       setLocalStream: () => {},
       measureUplinkBps: async () => wire.uplink,
-      setLocalScreenStream: async () => {},
-      setLocalCameraStream: async () => {},
+      setLocalScreenStream: (stream: unknown) => publish(stream),
+      setLocalCameraStream: (stream: unknown) => publish(stream),
       setCameraMaxBitrate: () => {},
       setScreenQuality: () => {},
       setPeerCameraStreamId: () => {},
@@ -109,13 +117,15 @@ vi.mock("@/lib/peer-connection-manager", () => ({
 vi.mock("@/lib/livekit-session", () => ({
   connectLiveKit: async (options: {
     onPeersChanged: (peers: unknown[]) => void;
+    onError: (message: string) => void;
   }) => {
     wire.sfuPeers = options.onPeersChanged;
+    wire.sfuError = options.onError;
     return {
       publish: async () => {},
       replaceTrack: async () => {},
       setMuted: async () => {},
-      publishScreen: async () => {},
+      publishScreen: (stream: unknown) => publish(stream),
       unpublishScreen: async () => {},
       unpublishScreenAudio: async () => {},
       screenPublishLive: () => false,
@@ -125,7 +135,7 @@ vi.mock("@/lib/livekit-session", () => ({
       unpublishVoiceTrack: async () => {},
       publishStageMix: async () => {},
       unpublishStageMix: async () => {},
-      publishCamera: async () => {},
+      publishCamera: (stream: unknown) => publish(stream),
       unpublishCamera: async () => {},
       setCameraMaxBitrate: async () => {},
       reconcileCameraLadder: async () => {},
@@ -177,9 +187,11 @@ class FakeStream {
   private tracks: FakeTrack[];
   constructor(
     readonly id: string,
-    kind: "audio" | "video" = "audio",
+    ...kinds: ("audio" | "video")[]
   ) {
-    this.tracks = [new FakeTrack(kind)];
+    this.tracks = (kinds.length > 0 ? kinds : ["audio" as const]).map(
+      (kind) => new FakeTrack(kind),
+    );
   }
   getTracks() {
     return [...this.tracks];
@@ -204,6 +216,8 @@ let frames: FrameRequestCallback[] = [];
 let nowMs = 1_000;
 let openMic: () => Promise<FakeStream>;
 let openScreen: () => Promise<FakeStream>;
+let openCamera: () => Promise<FakeStream>;
+let polls: (() => void)[] = [];
 
 class FakeNode {
   from: FakeNode | null = null;
@@ -235,7 +249,7 @@ function installBrowserStubs() {
   g.cancelAnimationFrame = () => {
     frames = [];
   };
-  g.setInterval = () => 1;
+  g.setInterval = (run: () => void) => polls.push(run);
   g.clearInterval = () => {};
   g.window = { addEventListener: () => {}, dispatchEvent: () => true };
   Object.defineProperty(globalThis.navigator, "mediaDevices", {
@@ -243,7 +257,7 @@ function installBrowserStubs() {
     value: {
       getUserMedia: (wanted: MediaStreamConstraints) =>
         wanted.video
-          ? Promise.resolve(new FakeStream("camera", "video"))
+          ? openCamera()
           : openMic(),
       getDisplayMedia: () => openScreen(),
     },
@@ -472,6 +486,8 @@ beforeEach(() => {
   vi.spyOn(performance, "now").mockImplementation(() => nowMs);
   openMic = async () => new FakeStream("mic");
   openScreen = async () => new FakeStream("screen", "video");
+  openCamera = async () => new FakeStream("camera", "video");
+  polls = [];
   Object.assign(board, { silenced: 0, stopped: 0 });
   Object.assign(wire, {
     uplink: null,
@@ -481,6 +497,8 @@ beforeEach(() => {
     hlsSources: 0,
     hlsSourceFails: false,
     sfuPeers: null,
+    sfuError: null,
+    publishFails: false,
   });
 });
 
@@ -751,7 +769,190 @@ describe.each(ROOMS)("the app knows everything, nobody talking (%s)", (kind) => 
   });
 });
 
+const refused = (name: string) => async (): Promise<never> => {
+  throw Object.assign(new Error(name), { name });
+};
+
+describe.each(ROOMS)("the app knows what went wrong (%s)", (kind) => {
+  it("with a camera", async () => {
+    const { voice, step } = await inCall(kind);
+    const works = openCamera;
+    openCamera = refused("NotAllowedError");
+    await step("blocked", () => voice.toggleCamera());
+    await step("close", () => voice.dismissError());
+    openCamera = async () => new FakeStream("camera", "audio");
+    await step("no picture in it", () => voice.toggleCamera());
+    await step("close again", () => voice.dismissError());
+    openCamera = works;
+    wire.publishFails = true;
+    await step("it cannot be sent", () => voice.toggleCamera());
+    wire.publishFails = false;
+    await step("on", () => voice.toggleCamera());
+    const unplug = () => {
+      const stream = voice.getState().localCameraStream;
+      stream!.getVideoTracks()[0]!.onended!(new Event("ended"));
+    };
+    await step("unplugged", unplug);
+    await step("on again", () => voice.toggleCamera());
+    await step("close the old error", () => voice.dismissError());
+    openCamera = refused("NotAllowedError");
+    await step("another one, blocked", () => voice.setCameraDevice("b"));
+    await step("close it", () => voice.dismissError());
+    openCamera = async () => new FakeStream("camera", "audio");
+    await step("another, no picture", () => voice.setCameraDevice("c"));
+    openCamera = works;
+    await step("a good one", () => voice.setCameraDevice("d"), {
+      changes: false,
+    });
+    await step("that one unplugged", unplug);
+    await step("on once more", () => voice.toggleCamera());
+    wire.publishFails = true;
+    await step("another, not sent", () => voice.setCameraDevice("e"));
+  });
+
+  it("with a share", async () => {
+    const { voice, step } = await inCall(kind);
+    const works = openScreen;
+    openScreen = refused("NotAllowedError");
+    await step("blocked", () => voice.startScreenShare());
+    await step("close", () => voice.dismissError());
+    openScreen = async () => new FakeStream("screen", "audio");
+    await step("no picture in it", () => voice.startScreenShare());
+    await step("close again", () => voice.dismissError());
+    openScreen = works;
+    wire.publishFails = true;
+    await step("it cannot be sent", () => voice.startScreenShare());
+    wire.publishFails = false;
+    openScreen = async () => new FakeStream("screen", "video", "audio");
+    await step("a share with sound", () => voice.startScreenShare());
+    const stream = () => voice.getState().localScreenStream!;
+    await step("its sound stops", () =>
+      stream().getAudioTracks()[0]!.onended!(new Event("ended")),
+    );
+    await step("the window closes", () =>
+      stream().getVideoTracks()[0]!.onended!(new Event("ended")),
+    );
+    const { mediaDevices } = globalThis.navigator as unknown as {
+      mediaDevices: { getDisplayMedia?: unknown };
+    };
+    delete mediaDevices.getDisplayMedia;
+    await step("a browser that cannot", () => voice.startScreenShare());
+  });
+
+  it("when we may not send video", async () => {
+    const { voice, step } = await inCall(kind);
+    const may = (canSpeak: boolean) => () =>
+      voice.handleSignaling(
+        frame({
+          type: "voice-speak-changed",
+          voiceChannelId: CHANNEL,
+          canSpeak,
+          canStream: false,
+        }),
+      );
+    await step("listen only", may(false));
+    await step("a camera", () => voice.toggleCamera());
+    await step("speak only", may(true));
+    await step("a share", () => voice.startScreenShare());
+  });
+
+  it("with a microphone that is not the one that was asked for", async () => {
+    const { voice, step } = build();
+    open.push(voice);
+    let first = true;
+    openMic = async () => {
+      if (first) {
+        first = false;
+        return refused("NotFoundError")();
+      }
+      return new FakeStream("mic");
+    };
+    await step("join", async () => {
+      await voice.join(CHANNEL, { inputDeviceId: "gone" });
+      voice.handleSignaling(welcome("mesh"));
+    });
+    expect(voice.getState().micFallback).not.toBeNull();
+    await step("close the note", () => voice.dismissMicFallbackNotice());
+  });
+});
+
 describe("the app knows everything, nobody talking, in the odd places", () => {
+  it("too many cameras or shares for a room between people", async () => {
+    const { voice, step } = await inCall("mesh");
+    const others = [1, 2, 3, 4, 5].map((n) =>
+      seat(`peer-${n}`, {
+        userId: `00000000-0000-4000-8000-0000000000c${n}`,
+        sharingScreen: true,
+        cameraStreamId: `cam-${n}`,
+      }),
+    );
+    await step("a busy room", () =>
+      voice.handleSignaling(
+        frame({
+          type: "voice-roster",
+          voiceChannelId: CHANNEL,
+          participants: [seat(ME), ...others],
+          seq: 1,
+          transport: "mesh",
+        }),
+      ),
+    );
+    await step("one camera more", () => voice.toggleCamera());
+    await step("one share more", () => voice.startScreenShare());
+  });
+
+  it("asking for the microphone where there is none", async () => {
+    const { voice, step } = build();
+    open.push(voice);
+    const works = openMic;
+    openMic = refused("NotAllowedError");
+    await step("listen only", async () => {
+      await voice.join(CHANNEL);
+      voice.handleSignaling(welcome("mesh"));
+    });
+    await step("my voice apart", () => voice.setVoiceTrackMode("separada"));
+    await step("a share", () => voice.startScreenShare());
+    await step("unmute, which would end it", () => voice.toggleMute());
+    await step("leave", () => voice.leave());
+    openMic = works;
+    await step("only watching, and nobody may speak", async () => {
+      await voice.join(CHANNEL, { audienceOnly: true });
+      voice.handleSignaling(
+        welcome("mesh", { canSpeak: false, speakReason: "audience" }),
+      );
+    });
+    await step("asking to speak", () => voice.takeTheMicrophone());
+  });
+
+  it("a join still waiting for the permission question", async () => {
+    const { voice, step } = build();
+    open.push(voice);
+    openMic = () => new Promise(() => {});
+    await step("join", () => {
+      void voice.join(CHANNEL);
+    });
+    expect(voice.getState().status).toBe("joining");
+  });
+
+  it("an error from the media server, and a crowd that ends the join sounds", async () => {
+    const { voice, step } = await inCall("livekit");
+    await step("an error", () => wire.sfuError?.("broken"));
+    for (let n = 0; n < 60; n += 1) {
+      await step(
+        `person ${n}`,
+        () =>
+          voice.handleSignaling(
+            frame({
+              type: "peer-joined",
+              peer: seat(`peer-crowd-${n}`, { userId: DM }),
+            }),
+          ),
+        { changes: false },
+      );
+    }
+    expect(voice.getState().notice).not.toBeNull();
+  });
+
   it("a join with no microphone, one that only watches, and ones that fail", async () => {
     const { voice, step } = build();
     open.push(voice);
@@ -929,6 +1130,14 @@ describe("when only speaking changes", () => {
     speak(ANA);
     await settle();
     expect(wire.hlsSources).toBe(tried + 1);
+  });
+
+  it("the open mic is on screen from the background check too", async () => {
+    // A hidden window draws no frames; the interval opens the microphone.
+    await inCall("mesh");
+    loud.add("mic");
+    polls.forEach((run) => run());
+    expect(readVoiceActivity().isTransmitting).toBe(true);
   });
 
   it("push-to-talk opens and closes the microphone with the key alone", async () => {
