@@ -255,6 +255,12 @@ export interface PqpDesktop {
    * close button hides to the tray while this is true. Older shells lack it.
    */
   setSignedIn?(signedIn: boolean): void;
+  /**
+   * Is the window minimised or hidden? Both absent in older shells. See
+   * `lib/shell-window-hidden.ts`.
+   */
+  getWindowHidden?(): Promise<boolean>;
+  onWindowHiddenChange?(cb: (hidden: boolean) => void): () => void;
   /** Mute, deafen and leave requested from the tray menu. */
   onVoiceCommand?(cb: (command: DesktopVoiceCommand) => void): () => void;
 }

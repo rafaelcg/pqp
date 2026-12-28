@@ -52,7 +52,7 @@ struct AboutSection: View {
         } header: {
             FormQuiet { Text("About") }
         } footer: {
-            FormNote("To report a message, a Baú post or comment, a person or a community, open its menu and choose Report.")
+            FormNote("To report a message, a Baú post or comment, a Jam song or part, a person or a community, open its menu and choose Report.")
         }
     }
 
