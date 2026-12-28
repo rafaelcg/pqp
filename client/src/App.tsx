@@ -5709,6 +5709,9 @@ function MainAppContent({
         setUser(me);
         chat.setCurrentUser(me);
         setInviteCacheAccount(me.id);
+        // The off switch for the early first read (`client_wait_for_socket`).
+        const waitForSocket =
+          (me as { waitForSocket?: boolean }).waitForSocket === true;
 
         // The gate, before anything else this function would do.
         //
@@ -5856,7 +5859,9 @@ function MainAppContent({
             initialChannelId = land?.id ?? null;
             rememberBootLanding(
               clerkAccountId,
-              initialChannelId && !isCommunityHomeChannelId(initialChannelId)
+              !waitForSocket &&
+                initialChannelId &&
+                !isCommunityHomeChannelId(initialChannelId)
                 ? { serverId: first.id, channelId: initialChannelId }
                 : null,
             );
@@ -5878,7 +5883,7 @@ function MainAppContent({
           if (guess.serverId !== first?.id) {
             dropBootPrefetch(channelsPrefetchKey(guess.serverId));
           }
-          if (guess.channelId !== initialChannelId) {
+          if (guess.channelId !== initialChannelId || waitForSocket) {
             dropBootPrefetch(messagesPrefetchKey(guess.channelId));
           }
         }
@@ -6754,6 +6759,13 @@ function MainAppContent({
             return;
           }
           const channelId = selectedChannelIdRef.current;
+          if (!reconnected && waitForSocket) {
+            if (initialChannelId) {
+              void openChannel(initialChannelId);
+            }
+            chat.flushOutbox();
+            return;
+          }
           if (!reconnected) {
             // The channel on screen was read before this socket existed, and
             // its join is still in the queue.
@@ -6869,7 +6881,7 @@ function MainAppContent({
         // Not waiting for the socket: the join this sends is queued until it is
         // ready, and `onReady` reads what came in since. A socket that never
         // connects still leaves the history on screen.
-        if (initialChannelId) {
+        if (initialChannelId && !waitForSocket) {
           void openChannel(initialChannelId);
         }
 
