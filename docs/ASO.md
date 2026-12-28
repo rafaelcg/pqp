@@ -70,7 +70,7 @@ the terms a Brazilian user of a voice app would actually type:
 | live | Very short, high-frequency word for "livestream" in Brazilian Portuguese, used in the current keywords file already |
 | DM | Direct message, short and already product vocabulary |
 | código aberto / open source | Differentiator versus every closed competitor, and genuinely searched by the self-hosting crowd |
-| grátis / sem anúncio / sem cartão | Price objection handling; "sem cartão" (no card) appears repeatedly across the site's own copy (`betaPage.perk.free.body`, `apoie.body.1`) because it is a real objection Brazilian users raise |
+| grátis / sem anúncio / sem cartão | Price objection handling. On the App Store "grátis" stays out of the name, subtitle, keywords, promotional text and screenshots (`docs/STORE_LISTINGS.md`); "sem cartão" (no card) appears repeatedly across the site's own copy (`betaPage.perk.free.body`, `apoie.body.1`) because it is a real objection Brazilian users raise |
 | bate-papo | A native Portuguese synonym for "chat" that does not literally contain the word "chat", useful for keyword-field coverage without wasting characters on a word already in the name |
 | mensagem | Message, generic |
 | grupo | Group, generic, pairs with "chamada em grupo" and "DM em grupo" |

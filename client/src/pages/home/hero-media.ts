@@ -108,7 +108,10 @@ export const HERO_REDUCED_SOURCES = {
   posterSmall: "/media/home/still-call-join-960.webp",
 } as const;
 
-/** The painted rooftop at dusk behind the first screen (`HeroSky`). */
+/**
+ * Friends on a hill at sunset, behind the first screen (`HeroSky`). Photo by
+ * Hudson Hintze, CC0. Every picture on the site and its licence: `docs/SITE_PICTURES.md`.
+ */
 export const HERO_SKY = {
   avifSrcSet: "/images/hero/hero-800.avif 800w, /images/hero/hero-1200.avif 1200w, /images/hero/hero-1536.avif 1536w",
   src: "/images/hero/hero-1200.webp",

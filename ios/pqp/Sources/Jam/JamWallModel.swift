@@ -89,8 +89,27 @@ final class JamWallModel {
         self.server = server
     }
 
+    /// Who the reader blocked, live: a block or an unblock redraws the wall with
+    /// no refetch. The wall itself keeps every song, so paging stays honest.
+    private var blockedIds: Set<String> { session?.blocked.ids ?? [] }
+
+    /// Every loaded song the reader may be shown, whatever the filter says.
+    var unblockedSongs: [JamSongSummary] { BlockRules.visible(state.songs, blocked: blockedIds) }
+
     /// The songs the filter lets through, in the server's order.
-    var visibleSongs: [JamSongSummary] { state.songs.filter(filter.matches) }
+    var visibleSongs: [JamSongSummary] { unblockedSongs.filter(filter.matches) }
+
+    /// Search answers, without songs by anybody the reader blocked.
+    func unblocked(_ songs: [JamSongSummary]) -> [JamSongSummary] {
+        BlockRules.visible(songs, blocked: blockedIds)
+    }
+
+    /// What waits for this account on THIS wall's songs (the inbox is account
+    /// wide: the other jams' and standalone songs are not this wall's to open).
+    var waitingParts: [JamPublicInboxItem] {
+        let onWall = JamWaiting.onWall(session?.jamPublic.inbox ?? [], songIds: Set(state.songs.map(\.id)))
+        return BlockRules.visible(onWall, blocked: blockedIds)
+    }
 
     var isEmptyWall: Bool { phase == .ready && state.isEmpty }
 
@@ -161,6 +180,8 @@ final class JamWallModel {
     /// Pull to refresh. Throws nothing: a failed refresh keeps the wall.
     func refresh() async {
         await load()
+        // A first page that is all by blocked people is not the end of the wall.
+        if !state.isEmpty, unblockedSongs.isEmpty { await loadMore() }
         if let session { config = await session.api.jamConfig(serverId: server.id) }
     }
 
@@ -173,17 +194,24 @@ final class JamWallModel {
 
     /// The next page. An answer that a refresh has overtaken (the cursor it
     /// followed is no longer the wall's) is dropped, and a failure leaves a
-    /// retry in place of the end of the wall.
+    /// retry in place of the end of the wall. A page whose songs are all by
+    /// people the reader blocked adds nothing to the screen, so nothing on it
+    /// would ask for the one after: it is read here, until a page has something
+    /// to show or the wall ends.
     func loadMore() async {
-        guard let session, let cursor = state.nextCursor, !isLoadingMore else { return }
+        guard let session, state.nextCursor != nil, !isLoadingMore else { return }
         let request = generation
         isLoadingMore = true
         loadMoreFailed = false
         defer { isLoadingMore = false }
         do {
-            let page = try await session.api.jamSongs(channelId: channel.id, cursor: cursor)
-            guard request == generation, state.nextCursor == cursor else { return }
-            state.append(page: page)
+            while let cursor = state.nextCursor {
+                let shown = unblockedSongs.count
+                let page = try await session.api.jamSongs(channelId: channel.id, cursor: cursor)
+                guard request == generation, state.nextCursor == cursor else { return }
+                state.append(page: page)
+                if blockedIds.isEmpty || unblockedSongs.count > shown || state.nextCursor == cursor { return }
+            }
         } catch {
             if request == generation { loadMoreFailed = true }
         }

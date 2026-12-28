@@ -64,7 +64,7 @@ Paths are relative to the repo root. `ios/` means
 | Message search | full (`client/src/components/search/search-dialog.tsx`) | same | partial: server-wide, no `from:` / `has:` filters (`ios/Home/ServerToolsView.swift` `SearchView`) | missing (people search only, `android/social/ui/PeopleSearch.kt`) |
 | Link embeds | full (`client/src/components/chat/message-body.tsx`) | same | full, with a preview toggle (`ios/Chat/Pickers.swift` `EmbedCard`) | missing |
 | Unread divider, read state | full (`client/src/lib/unread-divider.ts`) | same | full (`ios/Core/ReadCache.swift`) | partial: unread badges, no divider (`android/social/ui/SocialComponents.kt:215`) |
-| Report a message / person / community | full (`client/src/components/chat/report-dialog.tsx`) | same | full (`ios/Home/ReportSheet.swift`) | full (`android/reports/ui/ReportSheet.kt`) |
+| Report a message / person / community | full (`client/src/components/chat/report-dialog.tsx`) | same | full (`ios/Home/ReportSheet.swift`; a Jam song or part too, `ios/Jam/JamReport.swift`) | full (`android/reports/ui/ReportSheet.kt`) |
 
 ### Social
 

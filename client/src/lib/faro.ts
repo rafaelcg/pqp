@@ -135,8 +135,24 @@ export function dropNoisyItems<T extends { type: string; payload: unknown }>(
 
 let faro: Faro | null = null;
 
+/**
+ * What this build was given. Each variable is read BY NAME, and that is load
+ * bearing: Vite 8 replaces a whole `import.meta.env` written as a destructuring
+ * default (`const { env = import.meta.env } = deps`) with `{}`. That shipped a
+ * build with no collector URL in it, and nothing was reported. `faro.build.test.ts`
+ * builds this module and looks for a fake URL in the output.
+ */
+function buildEnv(): FaroEnv {
+  return {
+    VITE_FARO_URL: import.meta.env.VITE_FARO_URL,
+    VITE_FARO_APP_NAME: import.meta.env.VITE_FARO_APP_NAME,
+    VITE_FARO_APP_VERSION: import.meta.env.VITE_FARO_APP_VERSION,
+    VITE_FARO_SESSION_SAMPLE_RATE: import.meta.env.VITE_FARO_SESSION_SAMPLE_RATE,
+  };
+}
+
 export interface InitFaroDeps {
-  /** Defaults to `import.meta.env`; injectable so a test need not touch the bundle env. */
+  /** Defaults to the build's variables; injectable so a test need not touch the bundle env. */
   env?: FaroEnv;
   /** Defaults to the real `initializeFaro`; injectable so a test asserts the call without a network. */
   initialize?: typeof initializeFaro;
@@ -148,8 +164,7 @@ export interface InitFaroDeps {
  * `initializeFaro` warns about. Returns the instance, or null when inert.
  */
 export function initFaro(deps: InitFaroDeps = {}): Faro | null {
-  const { env = import.meta.env as unknown as FaroEnv, initialize = initializeFaro } =
-    deps;
+  const { env = buildEnv(), initialize = initializeFaro } = deps;
   if (faro) {
     return faro;
   }
