@@ -21,6 +21,7 @@ describe("shareConfigForServer", () => {
       shareFastStartQuality: false,
       linuxDesktopSystemAudio: false,
       macDesktopSystemAudio: true,
+      desktopHiddenVideoPause: false,
     });
   });
 

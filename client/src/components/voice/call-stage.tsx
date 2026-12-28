@@ -3803,7 +3803,8 @@ function ActiveCall({
               </div>
             )}
             <TileBadge
-              name={t("voice.tile.you")}
+              name={self.name}
+              youLabel={t("voice.tile.you")}
               userId={self.userId}
               muted={self.muted}
               serverMuted={self.serverMuted}
@@ -5960,7 +5961,8 @@ export function CameraTile({
         insets={insets}
         badge={
           <TileBadge
-            name={person.isSelf ? youLabel : person.name}
+            name={person.name}
+            youLabel={person.isSelf ? youLabel : undefined}
             userId={person.userId}
             muted={person.muted}
             serverMuted={person.serverMuted}
@@ -6278,6 +6280,7 @@ function StageAvatar({
 /** Name + mute strip along a tile's bottom edge — the voice panel's language. */
 function TileBadge({
   name,
+  youLabel,
   userId,
   muted,
   serverMuted = false,
@@ -6288,6 +6291,8 @@ function TileBadge({
   inline = false,
 }: {
   name: string;
+  /** Our own tile: "(you)" after the name, kept whole when the name is cut. */
+  youLabel?: string;
   /** Whose tile: with sticky hands, the badge lowers this person's hand. */
   userId?: string;
   muted: boolean;
@@ -6323,7 +6328,7 @@ function TileBadge({
                 // A badge with only the name hugs it under the redesign, no empty tail.
                 "@max-[12rem]/picture:hidden redesign:min-w-0",
             )
-          : cn("absolute bottom-0 left-0 rounded-tr-md redesign:bottom-2 redesign:left-2 redesign:rounded-full", STAGE_LAYER.labels),
+          : cn("absolute bottom-0 left-0 rounded-tr-md redesign:bottom-2 redesign:left-2 redesign:max-w-[calc(100%-1rem)] redesign:rounded-full", STAGE_LAYER.labels),
         prominent ? "px-2 py-1 text-xs redesign:px-2.5" : "px-1.5 py-0.5 text-[10px] redesign:px-2 redesign:text-[11px]",
       )}
     >
@@ -6342,6 +6347,11 @@ function TileBadge({
       <span className={cn("truncate", inline && "@max-[12rem]/picture:hidden")}>
         {name}
       </span>
+      {youLabel && (
+        <span className={cn("shrink-0", inline && "@max-[12rem]/picture:hidden")}>
+          {` ${youLabel}`}
+        </span>
+      )}
       {connecting && connectingLabel && (
         <span className="flex items-center gap-1 text-paper-muted">
           <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />

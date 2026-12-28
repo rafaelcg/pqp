@@ -749,6 +749,27 @@ message, and so does a new shell under an old page.
 
 ---
 
+## 1b. Minimised or hidden: the shell tells the page
+
+Background throttling is off, so `document.visibilityState` stays "visible"
+when the window is minimised or hidden to the tray. `lib/window-hidden.js` reads
+the window and tells the page, which stops receiving remote video
+(`client/src/lib/shell-window-hidden.ts`, flag `desktop_hidden_video_pause`).
+Only minimised and hidden count: covered, unfocused, another Space and a locked
+screen keep their video. Under Wayland only hide to tray counts.
+
+Check by hand on each OS, in a call where somebody shares a screen, flag on.
+In each step wait 15 s, come back, and the picture must move within a second or
+two:
+
+1. Minimise, restore from the taskbar or dock.
+2. Close to tray, open from the tray icon; again by starting the app a second time.
+3. macOS: Cmd+H and back. Windows: Win+D twice. Linux: another workspace and back.
+4. Cover the window, and leave it unfocused on a second monitor: it must never stop.
+5. Pop the share into Picture-in-Picture, minimise: the little window keeps playing.
+6. Lock the screen and unlock.
+7. Reload (Ctrl/Cmd+R) while hidden through the tray, then open it.
+
 ## 2. Build locally
 
 ```bash

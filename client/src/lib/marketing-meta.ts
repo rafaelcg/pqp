@@ -154,7 +154,7 @@ interface PageCopy {
   image?: LocalizedText;
   /**
    * Size and alt text of `image`, for a card drawn at the product card's own
-   * 1200 x 630 (`client/scripts/og-image/`). Without it a custom card says
+   * 1200 x 630 (`client/og/share.html`). Without it a custom card says
    * nothing about its size, which is right for `/vem`'s art.
    */
   imageMeta?: { width: number; height: number; alt: LocalizedText };
@@ -190,7 +190,7 @@ const WATCH_PARTY_COPY: PageCopy = {
  * Brazilian streamer uses too, so the English one is the address; the
  * Portuguese one exists for whoever types it. Duplicates of
  * `streamersPage.seo.*`, pinned by `marketing-meta.test.ts`. The card is the
- * product card's template with its own words (`scripts/og-image/`).
+ * product card's template with its own words and capture (`og/share.html`).
  */
 const STREAMERS_COPY: PageCopy = {
   canonicalPath: "/streamers",
