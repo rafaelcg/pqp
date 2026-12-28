@@ -1,4 +1,10 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type BrowserContext,
+  type Page,
+  type Request,
+} from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { buildFixture } from "./builds";
@@ -67,23 +73,69 @@ async function openOn(page: Page, build: string) {
 }
 
 
+/** The two questions a page asks about its own age (`lib/version-watch.ts`). */
+const isUpdateCheck = (request: Request) =>
+  /\/version\.json|\/api\/client-update\/config/.test(request.url());
+
 /**
- * Age the page's clock until `target` shows, in small steps.
+ * Age the page's clock, in small steps, until `done` says so.
  *
- * One big `fastForward` would also fire the API client's own 12-second request
- * timeout (a page timer) in the same jump, aborting the force-config request the
- * check has just made and reading as "no force": the page then reloads itself
- * instead of blocking. Real time does not do that, so neither may the test.
+ * The clock never moves while an update check is out. Those requests carry
+ * their own timeouts (10 and 12 seconds) on the PAGE's clock, so five faked
+ * seconds every tenth of a real one gave each answer about a quarter of a
+ * second to arrive. On a busy runner it did not: the request was aborted, "the
+ * operator pushed this build" read as "nobody did", and the spec waited for an
+ * indicator that was not coming. In life a request has its twelve seconds, so
+ * here it does too.
  */
-async function ageUntilVisible(page: Page, target: ReturnType<Page["locator"]>) {
-  await page.clock.fastForward("11:50");
-  for (let i = 0; i < 100; i += 1) {
-    if (await target.isVisible()) {
-      return;
+async function ageUntil(page: Page, done: () => Promise<boolean>) {
+  const asking = new Set<Request>();
+  const started = (request: Request) => {
+    if (isUpdateCheck(request)) {
+      asking.add(request);
     }
-    await page.clock.fastForward(5_000);
-    await page.waitForTimeout(100);
+  };
+  const ended = (request: Request) => asking.delete(request);
+  page.on("request", started);
+  page.on("requestfinished", ended);
+  page.on("requestfailed", ended);
+  try {
+    await page.clock.fastForward("11:50");
+    for (let i = 0; i < 100; i += 1) {
+      // The second question is only asked once the first is answered, so quiet
+      // means a real tenth of a second with nothing out, not one empty look.
+      const giveUpAt = Date.now() + 15_000;
+      do {
+        await page.waitForTimeout(100);
+      } while (asking.size > 0 && Date.now() < giveUpAt);
+      if (await done()) {
+        return;
+      }
+      // A page that is reloading itself has no clock to move for a moment.
+      await page.clock.fastForward(5_000).catch(() => {});
+    }
+  } finally {
+    page.off("request", started);
+    page.off("requestfinished", ended);
+    page.off("requestfailed", ended);
   }
+}
+
+const ageUntilVisible = (page: Page, target: ReturnType<Page["locator"]>) =>
+  ageUntil(page, () => target.isVisible());
+
+/**
+ * Cmd+R. The page may be reloading ITSELF at that moment (a hidden page that
+ * learns it is out of date does), and then the browser drops ours for its own:
+ * the person gets one reload either way, so wait for the one that won.
+ */
+async function reloadLikeAPerson(page: Page) {
+  await page.reload().catch(async (error: Error) => {
+    if (!/NS_BINDING_ABORTED|ERR_ABORTED|interrupted by another/.test(error.message)) {
+      throw error;
+    }
+    await page.waitForLoadState("load");
+  });
 }
 
 /** What a composer with a half-written message looks like to the update code. */
@@ -197,7 +249,7 @@ test("a plain reload reaches the new build once its worker has taken over", asyn
   await expect
     .poll(
       async () => {
-        await page.reload();
+        await reloadLikeAPerson(page);
         // The landing page starts the app once its first screen has settled,
         // so the build id is stamped a moment after load, not at load.
         await page.waitForFunction(() => !!document.documentElement.dataset.pqpBuild);
@@ -254,14 +306,7 @@ test("a CRITICAL update reloads by itself, once, even with somebody typing", asy
   await startTyping(page);
 
   server.serve(newDir);
-  await page.clock.fastForward("11:50");
-  for (let i = 0; i < 100; i += 1) {
-    if ((await buildOf(page).catch(() => OLD)) === NEW) {
-      break;
-    }
-    await page.clock.fastForward(5_000).catch(() => {});
-    await page.waitForTimeout(100);
-  }
+  await ageUntil(page, async () => (await buildOf(page).catch(() => OLD)) === NEW);
   await expect(page.locator("html")).toHaveAttribute("data-pqp-build", NEW);
 });
 
@@ -534,7 +579,7 @@ test("a person on a worker from before the fix: a plain reload reaches the new b
     .poll(
       async () => {
         // Cmd+R, then read the build the page booted (set once the bundle runs).
-        await page.reload();
+        await reloadLikeAPerson(page);
         await page.waitForFunction(() => !!document.documentElement.dataset.pqpBuild);
         return buildOf(page);
       },
