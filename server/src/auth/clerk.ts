@@ -5,8 +5,10 @@ import {
   normalizeEmailDomain,
 } from "@pqp/shared";
 import {
+  findSignInUser,
   looksLikeEmailAddress,
   placeholderDisplayName,
+  storeEmailDomains,
   upsertUser,
 } from "../services/users.js";
 import { getAgeGateStatus, type AgeGateStatus } from "../services/age-gate.js";
@@ -26,7 +28,15 @@ import {
   publishToCluster,
   subscribeToCluster,
 } from "../lib/bus.js";
+import { isEnabled } from "../lib/flags.js";
+import { HttpError } from "../lib/http.js";
+import { logEvent } from "../lib/log.js";
 import { forEachAuthenticatedSocket } from "../ws/sockets.js";
+import {
+  createProfileRefresher,
+  type AuthProfileStats,
+  type RefreshResult,
+} from "./profile-refresh.js";
 
 const clerk = createClerkClient({
   secretKey: process.env.CLERK_SECRET_KEY,
@@ -144,6 +154,11 @@ export function clearAuthCaches(): void {
   profileInflight.clear();
   userCache.clear();
   userInflight.clear();
+  knownInflight.clear();
+  confirmInflight.clear();
+  profileRefresher.clear();
+  answeredFromAccount = 0;
+  goneAfterAnswer = 0;
   evictionGeneration.clear();
   evictionInFlightCount.clear();
   evictionExpiresAt.clear();
@@ -262,6 +277,19 @@ function publicDisplayName(
   return placeholderDisplayName(clerkId);
 }
 
+/** What we keep of a Clerk user. */
+function toProfile(
+  clerkId: string,
+  user: Awaited<ReturnType<typeof clerk.users.getUser>>,
+): AuthUser {
+  return {
+    clerkId,
+    displayName: publicDisplayName(clerkId, [user.fullName, user.username]),
+    avatarUrl: user.imageUrl ?? null,
+    emailDomains: verifiedEmailDomains(user.emailAddresses),
+  };
+}
+
 async function loadProfile(clerkId: string): Promise<AuthUser | null> {
   const cached = profileCache.get(clerkId);
   if (cached && cached.expiresAt > Date.now()) {
@@ -281,13 +309,7 @@ async function loadProfile(clerkId: string): Promise<AuthUser | null> {
   beginEvictionLookup(clerkId);
   const request = (async () => {
     try {
-      const user = await clerk.users.getUser(clerkId);
-      const profile: AuthUser = {
-        clerkId,
-        displayName: publicDisplayName(clerkId, [user.fullName, user.username]),
-        avatarUrl: user.imageUrl ?? null,
-        emailDomains: verifiedEmailDomains(user.emailAddresses),
-      };
+      const profile = toProfile(clerkId, await clerk.users.getUser(clerkId));
       if (currentEvictionGeneration(clerkId) === startGeneration) {
         profileCache.set(clerkId, {
           user: profile,
@@ -501,6 +523,9 @@ export function forgetAuthUser(clerkId: string): void {
   profileInflight.delete(clerkId);
   userCache.delete(clerkId);
   userInflight.delete(clerkId);
+  knownInflight.delete(clerkId);
+  confirmInflight.delete(clerkId);
+  profileRefresher.forget(clerkId);
   bumpEvictionGeneration(clerkId);
 }
 
@@ -717,6 +742,258 @@ async function resolveDbUser(auth: AuthUser): Promise<DbUser> {
   return request;
 }
 
+// ------------------------------------------- answering before Clerk does
+//
+// Runtime flag `auth_profile_background_refresh`. Every five minutes, and for
+// everybody at once after a restart, `loadProfile` holds a request for as long
+// as Clerk takes to answer. For somebody who already has an account the answer
+// is hardly used: `upsertUser` takes from it a missing avatar and the verified
+// email domains, never the name. So with the flag on that person is answered
+// from their own row at once, and Clerk is asked behind them.
+//
+// WHAT KEEPS THAT SAFE. Change one of these and read the others again.
+//  1. The token is verified first, every time. Nothing here runs without it.
+//  2. Nobody is created or restored. No usable row (none, or one stamped for
+//     deletion) means today's path: wait for Clerk. The refresh only ever
+//     UPDATEs, so it cannot bring a deleted row back.
+//  3. An evicted identity (deleted here, on a sibling, or gone at Clerk) has a
+//     tombstone, and while it has one it only gets today's path.
+//  4. Clerk answering 404 to a refresh undoes the early answer: caches
+//     dropped, sockets closed, tombstone set. So an account removed at Clerk
+//     directly is noticed by the refresh, not before the first answer.
+//  5. Email domains let people into private servers, so nothing is decided on
+//     domains nobody has checked: `requireConfirmedProfile` makes those routes
+//     wait for Clerk, and refuse if Clerk does not answer.
+
+/** A Clerk call that has not answered by then counts as failed. */
+const CONFIRM_TIMEOUT_MS = 10_000;
+const MAX_RETRY_AFTER_MS = 5 * 60_000;
+
+type Confirmation =
+  | { state: "confirmed" }
+  /** No such identity at Clerk, no account here, or evicted meanwhile. */
+  | { state: "gone" }
+  | { state: "failed"; retryAfterMs?: number };
+
+const confirmInflight = new Map<string, Promise<Confirmation>>();
+const knownInflight = new Map<
+  string,
+  { request: Promise<DbUser | null>; startedAt: number }
+>();
+const profileRefresher = createProfileRefresher({
+  refresh: async (clerkId): Promise<RefreshResult> => {
+    const outcome = await confirmProfile(clerkId);
+    return outcome.state === "failed"
+      ? { ok: false, retryAfterMs: outcome.retryAfterMs }
+      : { ok: true };
+  },
+});
+let answeredFromAccount = 0;
+let goneAfterAnswer = 0;
+
+/** For `GET /api/admin/metrics` (`runtime.authProfile`). */
+export function authProfileStats(): AuthProfileStats {
+  return {
+    enabled: isEnabled("auth_profile_background_refresh"),
+    answeredFromAccount,
+    goneAfterAnswer,
+    ...profileRefresher.stats(),
+  };
+}
+
+function hasFreshProfile(clerkId: string): boolean {
+  const cached = profileCache.get(clerkId);
+  return cached !== undefined && cached.expiresAt > Date.now();
+}
+
+/**
+ * Ask Clerk about somebody who already has an account, and write what it says
+ * down. One call per person at a time, shared by whoever wants the answer.
+ * Never rejects. The row is written BEFORE the profile counts as fresh, so
+ * "fresh" always means the stored domains are the checked ones.
+ */
+function confirmProfile(clerkId: string): Promise<Confirmation> {
+  if (hasFreshProfile(clerkId)) {
+    return Promise.resolve({ state: "confirmed" });
+  }
+  const existing = confirmInflight.get(clerkId);
+  if (existing) {
+    return existing;
+  }
+  const startGeneration = currentEvictionGeneration(clerkId);
+  const evicted = () => currentEvictionGeneration(clerkId) !== startGeneration;
+  beginEvictionLookup(clerkId);
+  const ask = async (): Promise<Confirmation> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const user = await Promise.race([
+        clerk.users.getUser(clerkId),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("Clerk did not answer in time")),
+            CONFIRM_TIMEOUT_MS,
+          );
+          timer.unref?.();
+        }),
+      ]);
+      if (evicted()) {
+        return { state: "gone" };
+      }
+      const profile = toProfile(clerkId, user);
+      const exists = await storeEmailDomains(clerkId, profile.emailDomains ?? []);
+      // No account left to answer for. Remembering the profile would let the
+      // next request create one from it without asking Clerk again.
+      if (!exists || evicted()) {
+        return { state: "gone" };
+      }
+      profileCache.set(clerkId, {
+        user: profile,
+        expiresAt: Date.now() + PROFILE_TTL_MS,
+      });
+      return { state: "confirmed" };
+    } catch (error) {
+      if (evicted()) {
+        return { state: "gone" };
+      }
+      if (isClerkNotFound(error)) {
+        dropGoneIdentity(clerkId);
+        return { state: "gone" };
+      }
+      const { status, retryAfter } = (error ?? {}) as {
+        status?: unknown;
+        retryAfter?: unknown;
+      };
+      logEvent("auth.profileRefreshFailed", {
+        status: typeof status === "number" ? status : undefined,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return {
+        state: "failed",
+        retryAfterMs:
+          typeof retryAfter === "number" && retryAfter > 0
+            ? Math.min(retryAfter * 1000, MAX_RETRY_AFTER_MS)
+            : undefined,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const request = ask().finally(() => {
+    if (confirmInflight.get(clerkId) === request) {
+      confirmInflight.delete(clerkId);
+    }
+    endEvictionLookup(clerkId);
+  });
+  confirmInflight.set(clerkId, request);
+  return request;
+}
+
+/** Clerk has no such user, and we may have let them in a moment ago. */
+function dropGoneIdentity(clerkId: string): void {
+  goneAfterAnswer += 1;
+  logEvent("auth.identityGone");
+  forgetAuthUser(clerkId);
+  // A tick later, so a socket whose sign-in is finishing right now is either
+  // refused by the tombstone (`resolveAuthSession`) or already in the map.
+  setImmediate(() => {
+    forEachAuthenticatedSocket((socket, user) => {
+      if (user.clerk_id === clerkId) {
+        socket.close(ACCOUNT_TERMINATED_CLOSE_CODE, ACCOUNT_TERMINATED_CLOSE_REASON);
+      }
+    });
+  });
+}
+
+/**
+ * Can this account be answered with before Clerk is asked? Not one with no
+ * avatar or no tag: those are what `upsertUser` fills in for this very request.
+ */
+function isComplete(user: DbUser): boolean {
+  return user.avatar_url !== null && !!user.username && !!user.discriminator;
+}
+
+/**
+ * The row for a sign-in, remembered and shared like `resolveDbUser` does. An
+ * incomplete one is not remembered, or `resolveDbUser` would find it and skip
+ * the `upsertUser` that completes it.
+ */
+function readKnownUser(clerkId: string): Promise<DbUser | null> {
+  const existing = knownInflight.get(clerkId);
+  if (existing) {
+    assertMayJoinLookup(existing.startedAt);
+    return existing.request;
+  }
+  const startGeneration = currentEvictionGeneration(clerkId);
+  beginEvictionLookup(clerkId);
+  const request = findSignInUser(clerkId)
+    .then((user) => {
+      if (
+        user &&
+        isComplete(user) &&
+        currentEvictionGeneration(clerkId) === startGeneration
+      ) {
+        userCache.set(clerkId, { user, expiresAt: Date.now() + USER_TTL_MS });
+      }
+      return user;
+    })
+    .finally(() => {
+      if (knownInflight.get(clerkId)?.request === request) {
+        knownInflight.delete(clerkId);
+      }
+      endEvictionLookup(clerkId);
+    });
+  knownInflight.set(clerkId, { request, startedAt: Date.now() });
+  return request;
+}
+
+/**
+ * The account to answer with now, before Clerk, or null for today's path:
+ * flag off, profile still fresh, no usable account, or evicted.
+ */
+async function knownAccount(clerkId: string): Promise<DbUser | null> {
+  if (
+    hasFreshProfile(clerkId) ||
+    !isEnabled("auth_profile_background_refresh") ||
+    !isClerkUserId(clerkId) ||
+    evictionGeneration.has(clerkId)
+  ) {
+    return null;
+  }
+  const cached = userCache.get(clerkId);
+  const user =
+    cached && cached.expiresAt > Date.now()
+      ? cached.user
+      : await readKnownUser(clerkId);
+  if (!user || !isComplete(user) || evictionGeneration.has(clerkId)) {
+    return null;
+  }
+  answeredFromAccount += 1;
+  profileRefresher.request(clerkId);
+  return user;
+}
+
+/**
+ * Call before deciding anything on `users.email_domains`. Returns once Clerk
+ * has confirmed them within the last `PROFILE_TTL_MS`, which without the flag
+ * is true of every signed-in request already. Skips the queue: somebody is
+ * waiting, and it is still one call per person.
+ */
+export async function requireConfirmedProfile(clerkId: string): Promise<void> {
+  if (
+    !isEnabled("auth_profile_background_refresh") ||
+    !isClerkUserId(clerkId)
+  ) {
+    return;
+  }
+  const { state } = await confirmProfile(clerkId);
+  if (state === "gone") {
+    throw new HttpError(401, "Unauthorized");
+  }
+  if (state === "failed") {
+    throw new HttpError(503, "Could not check your email right now. Try again.");
+  }
+}
+
 /** An authenticated identity, plus where it stands with the 18+ age gate. */
 export interface AuthSession {
   user: DbUser;
@@ -735,7 +1012,20 @@ export interface AuthSession {
 export async function resolveAuthSession(
   authorization: string | undefined,
 ): Promise<AuthSession | null> {
-  const auth = await verifyAuthHeader(authorization);
+  const verified = await verifyCredential(authorization);
+  if (!verified) {
+    return null;
+  }
+  if (typeof verified === "string") {
+    const known = await knownAccount(verified);
+    if (known) {
+      const ageGate = await getAgeGateStatus(known.id);
+      // Evicted while we were reading: the early answer no longer stands.
+      return evictionGeneration.has(verified) ? null : { user: known, ageGate };
+    }
+  }
+  const auth =
+    typeof verified === "string" ? await loadProfile(verified) : verified;
   if (!auth) {
     return null;
   }
@@ -804,6 +1094,18 @@ function devBypassIdentity(
 export async function verifyAuthHeader(
   authorization: string | undefined,
 ): Promise<AuthUser | null> {
+  const verified = await verifyCredential(authorization);
+  return typeof verified === "string" ? loadProfile(verified) : verified;
+}
+
+/**
+ * Who a credential belongs to. A verified Clerk token gives the bare Clerk id:
+ * it proves who, and the profile is a separate question with its own answer.
+ * Every other credential carries its profile with it.
+ */
+async function verifyCredential(
+  authorization: string | undefined,
+): Promise<AuthUser | string | null> {
   if (!authorization?.startsWith("Bearer ")) {
     return null;
   }
@@ -903,12 +1205,7 @@ export async function verifyAuthHeader(
       authorizedParties: getAuthorizedParties(),
     });
 
-    const clerkId = payload.sub;
-    if (!clerkId) {
-      return null;
-    }
-
-    return await loadProfile(clerkId);
+    return payload.sub || null;
   } catch (error) {
     // One line in production too. A rejected token that logs nothing turns a
     // config problem — an azp missing from CLERK_AUTHORIZED_PARTIES, a clock

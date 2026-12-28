@@ -255,6 +255,14 @@ export const FEATURE_FLAGS = {
     codeDefault: true,
     perServer: false,
   },
+  auth_profile_background_refresh: {
+    description:
+      "Quem já tem conta entra na hora, com o que o banco sabe, e o Clerk é consultado por trás (desligado: cada um espera o Clerk responder a cada 5 min e depois de todo deploy).",
+    env: "AUTH_PROFILE_BACKGROUND_REFRESH",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
   ws_shared_deflate: {
     description:
       "Compressão uma vez só por envio em massa: um roster ou mensagem grande para muitos sockets é comprimido uma vez e os mesmos bytes vão para todos (desligado: o ws comprime de novo para cada socket).",

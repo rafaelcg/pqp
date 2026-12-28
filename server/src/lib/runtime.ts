@@ -65,6 +65,7 @@ export interface PoolStats {
 export type { PoolCheckoutStats } from "./pool-checkouts.js";
 import { nestedCheckoutCount } from "./pool-hold.js";
 import type { PoolCheckoutStats } from "./pool-checkouts.js";
+import type { AuthProfileStats } from "../auth/profile-refresh.js";
 import type { AdmissionStats } from "./admission.js";
 import type { SharedDeflateStats } from "./ws-shared-deflate.js";
 import { eventLoopLagSnapshot, type EventLoopLag } from "./event-loop.js";
@@ -191,6 +192,13 @@ export interface RuntimeMetrics {
    */
   wsAuth: (AdmissionStats & { enabled: boolean }) | null;
   /**
+   * Sign-ins answered from the account row while Clerk is asked behind them
+   * (`auth/clerk.ts`, runtime flag `auth_profile_background_refresh`), since
+   * boot, or null in a process that signs nobody in. `queued` should drain
+   * within seconds of a deploy; `pausedUntil` set means Clerk is failing.
+   */
+  authProfile: AuthProfileStats | null;
+  /**
    * Compress-once fan-out (`lib/ws-shared-deflate.ts`, runtime flag
    * `ws_shared_deflate`), cumulative since boot, or null in a process with no
    * WebSocket server. `broadcasts` and `sockets` are the frames and sockets
@@ -260,6 +268,21 @@ export function registerWsAuthStats(
   read: () => AdmissionStats & { enabled: boolean },
 ): void {
   readWsAuthStats = read;
+}
+
+let readAuthProfileStats: (() => AuthProfileStats) | null = null;
+
+/** Called once by `index.ts` with `authProfileStats`. */
+export function registerAuthProfileStats(read: () => AuthProfileStats): void {
+  readAuthProfileStats = read;
+}
+
+function safeAuthProfileStats(): AuthProfileStats | null {
+  try {
+    return readAuthProfileStats?.() ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** Called once by `index.ts` with `() => wss.clients.size`. */
@@ -451,6 +474,7 @@ export function runtimeSnapshot(): RuntimeMetrics {
     peakTrackedSince,
     poolWait: safePoolWait(),
     wsAuth: safeWsAuthStats(),
+    authProfile: safeAuthProfileStats(),
     wsSharedDeflate: safeWsSharedDeflateStats(),
     eventLoop: eventLoopLagSnapshot(),
     db: { breaker: safeDbBreakerStats(), nestedCheckouts: nestedCheckoutCount() },

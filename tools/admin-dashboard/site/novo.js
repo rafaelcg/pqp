@@ -1946,6 +1946,7 @@
   var FLAG_RISK = {
     read_cache: "Desligado, toda leitura repetida vai direto ao banco. Com muita gente on (watch party, deploy), o banco pode chegar ao limite de conexões.",
     ws_auth_admission: "Desligado, uma rajada de reconexão (todo deploy) entra de uma vez e espera no pool do banco em vez de na porta do WebSocket. Volta ao comportamento de antes.",
+    auth_profile_background_refresh: "Ligado, quem já tem conta entra na hora com o que o banco sabe e o Clerk é consultado por trás. Uma conta apagada direto no Clerk é percebida quando essa consulta volta. Desligado, cada um espera o Clerk, como antes.",
     ws_shared_deflate: "Ligado, um roster ou mensagem grande para muitos sockets é comprimido uma vez só e os mesmos bytes vão para todos (bem menos processador e memória na API num envio em massa). Desligado, o ws comprime de novo para cada socket, como antes. Os dois dão os mesmos bytes no fio. Contadores em runtime.wsSharedDeflate nas métricas.",
     presence_lean_fanout: "Ligado, a lista de quem está no canal viaja só com o que mudou (bem menos processador e tráfego num canal cheio). Desligado, a lista inteira vai para todo mundo de tempos em tempos e cruza as máquinas a cada entrada, como antes.",
     turn_prefer_static: "Muda qual relay (TURN) as chamadas usam. Se o relay estático estiver ruim, chamadas entre redes diferentes podem falhar.",

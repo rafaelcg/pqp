@@ -1699,6 +1699,34 @@ the mode it loaded with; the next `/api/me` (a reload) picks the change up.
 Pinned by `server/src/api/age-gate.test.ts` (the field, pending only, and the
 switch) and `client/src/components/user/age-gate-dialog.test.tsx`.
 
+## `auth_profile_background_refresh` (global, default off, server only)
+
+Who somebody is comes from their token, verified on every request. Their name,
+avatar and verified email domains come from Clerk, remembered for five minutes.
+Off, the request that finds nothing remembered waits for Clerk: one request per
+person every five minutes, and everybody at once after a restart, when sockets
+also hold a sign-in place while they wait. On, somebody who already has an
+account is answered from their own row at once, and Clerk is asked behind them,
+four at a time and at most 25 a second. Behind `AUTH_PROFILE_BACKGROUND_REFRESH`
+(only `true` turns it on). Off is the path from before the flag.
+
+**What still waits for Clerk:** an account nobody has seen before, one whose
+deletion has started, one with no avatar, anybody evicted in the last 15
+minutes, and the two routes that let people into a server by email domain
+(`GET /api/servers/sso-available`, `POST /api/servers/:id/sso-join`). Those two
+answer 503 when Clerk does not answer.
+
+**What changes:** an account removed at Clerk directly (not through pqp) is
+noticed by the background refresh, and then refused and its sockets closed,
+rather than before the first request after a restart. While Clerk's user lookup
+is failing, people who have an account can still sign in.
+
+`runtime.authProfile` on `GET /api/admin/metrics`, per process: `queued` should
+fall to zero soon after a deploy, `pausedUntil` set means Clerk is failing,
+`goneAfterAnswer` is the case above and belongs near zero. Code and the rules it
+rests on: `server/src/auth/clerk.ts`, `server/src/auth/profile-refresh.ts`.
+Tests: `server/src/auth/clerk-background-refresh.test.ts`.
+
 ## `ws_shared_deflate` (global, default off, server only)
 
 Compress-once fan-out. A frame that goes to many sockets (a voice roster, a

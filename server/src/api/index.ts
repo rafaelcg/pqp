@@ -348,6 +348,7 @@ import {
   createDesktopSignInToken,
   invalidateUserCache,
   isClerkUserId,
+  requireConfirmedProfile,
   resolveAuthSession,
 } from "../auth/clerk.js";
 import {
@@ -5703,11 +5704,13 @@ router.patch("/api/servers/:serverId", async ({ req, user }, { serverId }) => {
  * SSO-provisioned user's first login land somewhere instead of an empty app.
  */
 router.get("/api/servers/sso-available", async ({ user }) => {
+  await requireConfirmedProfile(user.clerk_id);
   const servers = await listSsoJoinableServers(user.id);
   return { servers: servers.map(mapServer) };
 });
 
 router.post("/api/servers/:serverId/sso-join", async ({ user }, { serverId }) => {
+  await requireConfirmedProfile(user.clerk_id);
   const result = await joinServerBySso(serverId!, user.id);
   if (!result.ok) {
     if (result.reason === "banned") {
