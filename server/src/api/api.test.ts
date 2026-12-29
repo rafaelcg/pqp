@@ -2306,6 +2306,33 @@ describeDb("API authorization", () => {
       ).toBe(0);
     });
 
+    it("tells a page load where the reader had stopped, moving nothing, and only when asked", async () => {
+      const { textChannelId } = await makeServer();
+      const path = `/api/channels/${textChannelId}/messages`;
+      type Page = { messages: unknown[]; lastReadAt?: string | null };
+      const page = async (user: typeof member, query = "") =>
+        (await call<Page>(user, "GET", `${path}${query}`)).body;
+
+      expect(await page(member)).not.toHaveProperty("lastReadAt");
+      expect((await page(member, "?cursor=1")).lastReadAt).toBeNull();
+
+      const marked = await call<{ lastReadAt: string }>(
+        member,
+        "POST",
+        `/api/channels/${textChannelId}/read`,
+      );
+      // Twice: asking does not move it. And it is the caller's own, nobody else's.
+      expect((await page(member, "?cursor=1")).lastReadAt).toBe(marked.body.lastReadAt);
+      expect((await page(member, "?cursor=1")).lastReadAt).toBe(marked.body.lastReadAt);
+      expect((await page(owner, "?cursor=1")).lastReadAt).toBeNull();
+      const again = await call<{ previousLastReadAt: string | null }>(
+        member,
+        "POST",
+        `/api/channels/${textChannelId}/read`,
+      );
+      expect(again.body.previousLastReadAt).toBe(marked.body.lastReadAt);
+    });
+
     it("rewinds the read cursor so later messages count as unread", async () => {
       const { serverId, textChannelId } = await makeServer();
       await getPool().query(
