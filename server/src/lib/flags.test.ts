@@ -134,6 +134,7 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   watch_party_keep_recording: (raw) => raw === "true",
   client_force_update: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
+  client_start_spread: (raw) => raw === "true",
   client_force_update_in_call: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   push_attention_gate: (raw) => raw === "true",
@@ -247,6 +248,8 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   jam_funnel_events: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   jam_phone_video: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
+  client_wait_for_socket: (raw) => raw === "true",
 };
 
 const SAMPLES = [

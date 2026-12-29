@@ -206,6 +206,21 @@ describe("createRealtimeTransport", () => {
     expect(payloads).toContain("leave-channel");
   });
 
+  it("sends a join made before connect, even when the first socket dies", async () => {
+    // Boot opens the first channel before the socket exists.
+    const transport = createRealtimeTransport();
+    const join = { type: "join-channel", channelId: "c1" } as const;
+    transport.sendChat(join);
+    transport.connect(async () => "t");
+    await flush();
+    sockets[0]!.close(1006);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await flush();
+    sockets[1]!.accept();
+    const payloads = sockets[1]!.sent.map((raw) => JSON.parse(raw));
+    expect(payloads.filter((one) => one.type === "join-channel")).toEqual([join]);
+  });
+
   it("drains a deep offline queue in paced chunks, never one burst", async () => {
     // The server closes any connection that exceeds its 60-message burst
     // budget (server/src/ws/index.ts, close code 4429). A full-queue flush on
@@ -362,6 +377,41 @@ describe("createRealtimeTransport", () => {
     const types = sockets[1]!.sent.map((raw) => JSON.parse(raw).type);
     expect(types).toEqual(["auth"]);
   });
+
+  it.each([1001, 1006, 1012])(
+    "tabs dropped in the same instant (%d) do not reconnect in the same instant",
+    async (closeCode) => {
+      // An API restart with many open tabs: the reconnect, not the page load,
+      // is what they all do at once, and it has to stay spread.
+      let draw = 0;
+      vi.spyOn(Math, "random").mockImplementation(() => ((draw += 37) % 100) / 100);
+      const tabs = Array.from({ length: 100 }, () => createRealtimeTransport());
+      for (const tab of tabs) {
+        tab.connect(async () => "t");
+      }
+      await flush();
+      for (const socket of [...sockets]) {
+        socket.accept();
+      }
+      for (const socket of [...sockets]) {
+        socket.close(closeCode);
+      }
+      const redialled: number[] = [];
+      for (let ms = 100; ms <= 4_100; ms += 100) {
+        await vi.advanceTimersByTimeAsync(100);
+        await flush();
+        redialled.push(sockets.length - tabs.length);
+      }
+      expect(redialled.at(-1)).toBe(tabs.length);
+      const most = Math.max(
+        ...redialled.map((count, i) => count - (redialled[i - 1] ?? 0)),
+      );
+      expect(most).toBeLessThanOrEqual(15);
+      for (const tab of tabs) {
+        tab.disconnect();
+      }
+    },
+  );
 
   it("delays the first reconnect after a drain close (1001) instead of reconnecting immediately", async () => {
     // 141 tabs reconnecting the instant a deploy's drain closed them pinned

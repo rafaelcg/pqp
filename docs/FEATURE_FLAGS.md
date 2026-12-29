@@ -1723,6 +1723,20 @@ the mode it loaded with; the next `/api/me` (a reload) picks the change up.
 Pinned by `server/src/api/age-gate.test.ts` (the field, pending only, and the
 switch) and `client/src/components/user/age-gate-dialog.test.tsx`.
 
+## `client_wait_for_socket` (global, default off)
+
+`CLIENT_WAIT_FOR_SOCKET`. The off switch for the early first read in the web and
+desktop client. Off, the client asks for the open channel's messages as soon as
+it knows the channel, and reads the same rows again once the socket is ready, to pick up what changed
+in between (`client/src/lib/early-history.ts`). On, it asks for them only when
+the socket is ready, one request per load, as before.
+
+The answer travels on `GET /api/me` (`waitForSocket: true`, absent when off), a
+read every load already makes, so it applies from the next load of each client.
+A page already open keeps what it loaded. An API without the flag sends nothing,
+and the client reads early; the reads it uses exist there too. Restarts nothing
+to flip.
+
 ## `ws_shared_deflate` (global, default off, server only)
 
 Compress-once fan-out. A frame that goes to many sockets (a voice roster, a
@@ -1855,6 +1869,21 @@ serves is defined twice**: in `server/src/lib/flags.ts` and in
 and whether it is per server have to agree, and its variable has to be passed to
 `api-rust` in `tools/api-host/compose.yaml`. The contract run fails when they do
 not.
+
+## `client_start_spread` (global, default off)
+
+`CLIENT_START_SPREAD`. The brake on a crowd of first loads in the web and
+desktop client. Off, an ordinary visit starts loading at once and the client
+spreads the load over 0 to 3 s only after it has itself seen something a crowd
+would reload over (`client/src/lib/reconnect-jitter.ts`). On, every load waits
+that random 0 to 3 s.
+
+The answer travels on `GET /api/me` (`startSpread: true`, absent when off), a
+read every load already makes. The client remembers the last answer and applies
+it to its **next** load. So it does not reach a browser that has never opened
+the app, nor the first load after the flip, and a page that stays open hears it
+only when it reads the account again. An API without the flag sends nothing,
+which clears the memory. Restarts nothing to flip.
 
 ## `push_fanout_pacing` (global, default on, a kill switch)
 

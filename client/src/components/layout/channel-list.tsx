@@ -111,6 +111,8 @@ import {
 import type { JamSidebarRow } from "@/hooks/use-jam-sidebar";
 import { SidebarResizeHandle } from "@/components/layout/sidebar-resize-handle";
 import { useChannelSidebarWidth } from "@/hooks/use-channel-sidebar-width";
+import { useNow } from "@/hooks/use-now";
+import { useStableCallback } from "@/hooks/use-stable-callback";
 import { useVoiceConfig } from "@/hooks/use-voice-config";
 import {
   isVoiceRowJoinable,
@@ -293,7 +295,7 @@ const CHANNEL_ROW_REDESIGN =
  * the list row's icon colour (the selected text on the open row). A private
  * channel's padlock keeps its warning colour.
  */
-export function channelRowIconClass(channel: Channel, selected: boolean, connected = false): string {
+function channelRowIconClass(channel: Channel, selected: boolean, connected = false): string {
   return cn(
     "h-3.5 w-3.5 redesign:h-4 redesign:w-4",
     !channelIconIsPrivateLock(channel) &&
@@ -833,7 +835,15 @@ export const ChannelList = memo(function ChannelList({
   const categories = sortByPosition(
     listed.filter((c) => c.type === "category"),
   );
-  const categoryOptions = categories.map((c) => ({ id: c.id, name: c.name }));
+  // Memoized: every row gets it, for its "move to" menu.
+  const categoryOptions = useMemo(
+    () =>
+      sortByPosition(channels.filter((c) => c.type === "category")).map((c) => ({
+        id: c.id,
+        name: c.name,
+      })),
+    [channels],
+  );
   const childrenByCategory = new Map<string, Channel[]>();
   for (const category of categories) {
     childrenByCategory.set(
@@ -930,6 +940,116 @@ export const ChannelList = memo(function ChannelList({
     }
     return map;
   }, [members]);
+  /**
+   * Names and faces for an app's row: the member list, or the call's roster.
+   * Called while the row renders, so it is a new function when either changes.
+   */
+  const appPerson = useMemo(() => {
+    // Built once, and only when a face is not in the member list.
+    let seatedById: Map<
+      string,
+      { displayName: string; avatarUrl: string | null | undefined }
+    > | null = null;
+    return (userId: string) => {
+      const member = memberById.get(userId);
+      if (member) {
+        return { displayName: member.nickname || member.displayName || "?", avatarUrl: member.avatarUrl };
+      }
+      if (!seatedById) {
+        seatedById = new Map();
+        for (const people of Object.values(voiceOccupancy)) {
+          for (const { userId: id, displayName, avatarUrl } of people) {
+            seatedById.set(id, { displayName, avatarUrl });
+          }
+        }
+      }
+      return seatedById.get(userId);
+    };
+  }, [memberById, voiceOccupancy]);
+
+  // --- what a row can do ----------------------------------------------------
+  // One function for all the rows, handed the row's own channel, so a row is
+  // skipped (`ChannelRow` is memoized) while nothing it draws has changed. The
+  // functions these call are declared below the icons-only early return, where
+  // no hook may run; they are only reached from a click or a drag, and always
+  // from the newest render.
+  /** The siblings each row was drawn among, for one step up or down. */
+  const rowGroups = new Map<string, Channel[]>();
+  const onRowSelect = useStableCallback((channel: Channel) =>
+    openAppChannel(channel),
+  );
+  const onRowJoinVoice = useStableCallback((channel: Channel) => {
+    onJoinVoice?.(channel.id);
+    // Same as a select: on a phone the drawer must get out of the way of the
+    // call it just started.
+    onMobileClose?.();
+  });
+  const onRowOpenSettings = useStableCallback(
+    (
+      channel: Channel,
+      section: "overview" | "permissions" | "webhooks",
+      options?: { forceAdvanced?: boolean },
+    ) => onOpenChannelSettings(channel, section, options),
+  );
+  const onRowDelete = useStableCallback((channel: Channel) =>
+    onDeleteChannel(channel.id),
+  );
+  const onRowPurge = useStableCallback((channel: Channel) =>
+    onPurgeChannel?.(channel),
+  );
+  const onRowToggleFavorite = useStableCallback((channel: Channel) =>
+    favoriteIdSet.has(channel.id)
+      ? commitFavorites(removeFavorite(favoriteChannelIds, channel.id))
+      : commitPin(channel),
+  );
+  const onRowMoveToCategory = useStableCallback(
+    (channel: Channel, categoryId: string | null) =>
+      mixed && !favoriteIdSet.has(channel.id)
+        ? applyMove(channel.id, {
+            parentId: categoryId,
+            index: Number.MAX_SAFE_INTEGER,
+          })
+        : onMoveChannel(
+            channel.id,
+            categoryId,
+            categoryId
+              ? (childrenByCategory.get(categoryId)?.length ?? 0)
+              : isVoiceRoomChannelType(channel.type)
+                ? topLevelVoice.length
+                : topLevelText.length,
+          ),
+  );
+  const onRowMoveUp = useStableCallback((channel: Channel) =>
+    moveRow(channel, -1),
+  );
+  const onRowMoveDown = useStableCallback((channel: Channel) =>
+    moveRow(channel, 1),
+  );
+  const onRowDragStart = useStableCallback((channel: Channel) =>
+    startRowDrag(channel),
+  );
+  const onRowDragEnd = useStableCallback(() => {
+    // Esc, or a drop outside any target: nothing moves.
+    setDraggedId(null);
+    setDragOverId(null);
+    setMixedDrop(null);
+    liftRef.current = null;
+    setLiftedId(null);
+    cancelFoldedOpen();
+  });
+  const onRowDragOver = useStableCallback((event: DragEvent, channel: Channel) =>
+    handleRowDragOver(event, channel),
+  );
+  const onRowDrop = useStableCallback((channel: Channel) =>
+    handleRowDrop(channel),
+  );
+  const onStripSelect = useStableCallback((channel: Channel) =>
+    onSelectChannel(channel.id),
+  );
+  const onStripJoinVoice = useStableCallback((channel: Channel) =>
+    onJoinVoice?.(channel.id),
+  );
+
   const occupantCaps = {
     canMoveIn,
     canConnectIn,
@@ -1098,19 +1218,19 @@ export const ChannelList = memo(function ChannelList({
                       : 0
                   }
                   liveState={liveStateFor(channel)}
-                  onSelect={() => onSelectChannel(channel.id)}
+                  onSelect={onStripSelect}
                   onJoinVoice={
                     isVoiceRoomChannelType(channel.type) &&
                     !isWatchPartyChannelType(channel.type) &&
                     onJoinVoice
-                      ? () => onJoinVoice(channel.id)
+                      ? onStripJoinVoice
                       : undefined
                   }
                 />
                 <AppRailItem
                   channel={channel}
                   viewerId={currentUserId}
-                  onOpenChannel={() => onSelectChannel(channel.id)}
+                  onOpenChannel={onStripSelect}
                 />
                 </Fragment>
               ))}
@@ -1131,27 +1251,6 @@ export const ChannelList = memo(function ChannelList({
     onMobileClose?.();
   }
 
-  // Built once per render, and only when a face is not in the member list.
-  let seatedById: Map<string, { displayName: string; avatarUrl: string | null | undefined }> | null =
-    null;
-
-  /** Names and faces for an app's row: the member list, or the call's roster. */
-  function appPerson(userId: string) {
-    const member = memberById.get(userId);
-    if (member) {
-      return { displayName: member.nickname || member.displayName || "?", avatarUrl: member.avatarUrl };
-    }
-    if (!seatedById) {
-      seatedById = new Map();
-      for (const people of Object.values(voiceOccupancy)) {
-        for (const { userId: id, displayName, avatarUrl } of people) {
-          seatedById.set(id, { displayName, avatarUrl });
-        }
-      }
-    }
-    return seatedById.get(userId);
-  }
-
   /**
    * What a folded header still shows of the channels it hides: the apps running
    * in them, one row each. Folding a section is "I do not need these names",
@@ -1169,7 +1268,7 @@ export const ChannelList = memo(function ChannelList({
           channel={channel}
           viewerId={currentUserId}
           person={appPerson}
-          onOpenChannel={() => openAppChannel(channel)}
+          onOpenChannel={onRowSelect}
           folded
         />
       ));
@@ -1862,7 +1961,42 @@ export const ChannelList = memo(function ChannelList({
 
   const visibleFavoriteIds = visibleFavs.map((c) => c.id);
 
+  /** One step up or down: in Pinados, in the mixed list, or in its section. */
+  function moveRow(channel: Channel, direction: -1 | 1) {
+    if (favoriteIdSet.has(channel.id)) {
+      commitFavorites(
+        moveFavorite(favoriteChannelIds, channel.id, direction, visibleFavoriteIds),
+      );
+    } else if (mixed) {
+      stepMove(channel.id, direction);
+    } else {
+      moveWithinGroup(rowGroups.get(channel.id) ?? [], channel, direction);
+    }
+  }
+
+  function startRowDrag(channel: Channel) {
+    if (draggedOccupant) {
+      return;
+    }
+    const mixedRow = mixed && !favoriteIdSet.has(channel.id);
+    // A tick later, never inside dragstart: the drag zones that open
+    // (Pinados, the loose drop) move rows, and the origin turns into
+    // a gap, and Chromium cancels a drag whose source moves or hides
+    // before it has taken the image. Guarded, because a cancelled
+    // drag can end before the tick.
+    liftRef.current = channel.id;
+    window.setTimeout(() => {
+      if (liftRef.current === channel.id) {
+        setDraggedId(channel.id);
+        if (mixedRow) {
+          setLiftedId(channel.id);
+        }
+      }
+    }, 0);
+  }
+
   function renderRow(channel: Channel, group: Channel[], inFavorites = false) {
+    rowGroups.set(channel.id, group);
     const index = group.findIndex((c) => c.id === channel.id);
     const occupants = isVoiceRoomChannelType(channel.type)
       ? (voiceOccupancy[channel.id] ?? [])
@@ -1916,21 +2050,6 @@ export const ChannelList = memo(function ChannelList({
           connected={activeVoiceChannelId === channel.id}
           canManage={canManage}
           canManageRoles={canManageRoles}
-          icon={
-            <ChannelIcon
-              channel={channel}
-              className={
-                // A Jam keeps its own 16 px instrument square in both looks.
-                channel.type === "jam"
-                  ? undefined
-                  : channelRowIconClass(
-                      channel,
-                      selectedChannelId === channel.id,
-                      activeVoiceChannelId === channel.id,
-                    )
-              }
-            />
-          }
           jam={channel.type === "jam" ? jamSidebar?.[channel.id] : undefined}
           sessionHint={upcomingSessionStartsAtByChannel[channel.id]}
           liveState={liveStateFor(channel)}
@@ -1941,138 +2060,46 @@ export const ChannelList = memo(function ChannelList({
           isFavorite={isFavorite}
           onToggleFavorite={
             channel.type !== "category" && onFavoriteChannelIdsChange
-              ? () =>
-                  isFavorite
-                    ? commitFavorites(
-                        removeFavorite(favoriteChannelIds, channel.id),
-                      )
-                    : commitPin(channel)
+              ? onRowToggleFavorite
               : undefined
           }
-          onSelect={() => {
-            onSelectChannel(channel.id);
-            onMobileClose?.();
-          }}
+          onSelect={onRowSelect}
           onJoinVoice={
             isVoiceRoomChannelType(channel.type) &&
             !isWatchPartyChannelType(channel.type) &&
             onJoinVoice
-              ? () => {
-                  onJoinVoice(channel.id);
-                  // Same as a select: on a phone the drawer must get out of
-                  // the way of the call it just started.
-                  onMobileClose?.();
-                }
+              ? onRowJoinVoice
               : undefined
           }
-          onOpenSettings={(section, options) =>
-            onOpenChannelSettings(channel, section, options)
-          }
-          onDelete={() => onDeleteChannel(channel.id)}
+          onOpenSettings={onRowOpenSettings}
+          onDelete={onRowDelete}
           onPurge={
             (channel.type === "text" ||
               isWatchPartyChannelType(channel.type)) &&
             canManageMessages &&
             onPurgeChannel
-              ? () => onPurgeChannel(channel)
+              ? onRowPurge
               : undefined
           }
           categories={categoryOptions}
-          onMoveToCategory={(categoryId) =>
-            mixedRow
-              ? applyMove(channel.id, {
-                  parentId: categoryId,
-                  index: Number.MAX_SAFE_INTEGER,
-                })
-              : onMoveChannel(
-                  channel.id,
-                  categoryId,
-                  categoryId
-                    ? (childrenByCategory.get(categoryId)?.length ?? 0)
-                    : isVoiceRoomChannelType(channel.type)
-                      ? topLevelVoice.length
-                      : topLevelText.length,
-                )
-          }
-          onMoveUp={
-            mixedRow
-              ? canStepUp
-                ? () => stepMove(channel.id, -1)
-                : undefined
-              : inFavorites
-              ? index > 0
-                ? () =>
-                    commitFavorites(
-                      moveFavorite(
-                        favoriteChannelIds,
-                        channel.id,
-                        -1,
-                        visibleFavoriteIds,
-                      ),
-                    )
-                : undefined
-              : index > 0
-                ? () => moveWithinGroup(group, channel, -1)
-                : undefined
-          }
+          onMoveToCategory={onRowMoveToCategory}
+          onMoveUp={(mixedRow ? canStepUp : index > 0) ? onRowMoveUp : undefined}
           onMoveDown={
-            mixedRow
-              ? canStepDown
-                ? () => stepMove(channel.id, 1)
-                : undefined
-              : inFavorites
-              ? index < group.length - 1
-                ? () =>
-                    commitFavorites(
-                      moveFavorite(
-                        favoriteChannelIds,
-                        channel.id,
-                        1,
-                        visibleFavoriteIds,
-                      ),
-                    )
-                : undefined
-              : index < group.length - 1
-                ? () => moveWithinGroup(group, channel, 1)
-                : undefined
+            (mixedRow ? canStepDown : index < group.length - 1)
+              ? onRowMoveDown
+              : undefined
           }
-          onDragStart={() => {
-            if (draggedOccupant) {
-              return;
-            }
-            // A tick later, never inside dragstart: the drag zones that open
-            // (Pinados, the loose drop) move rows, and the origin turns into
-            // a gap, and Chromium cancels a drag whose source moves or hides
-            // before it has taken the image. Guarded, because a cancelled
-            // drag can end before the tick.
-            liftRef.current = channel.id;
-            window.setTimeout(() => {
-              if (liftRef.current === channel.id) {
-                setDraggedId(channel.id);
-                if (mixedRow) {
-                  setLiftedId(channel.id);
-                }
-              }
-            }, 0);
-          }}
-          onDragEnd={() => {
-            // Esc, or a drop outside any target: nothing moves.
-            setDraggedId(null);
-            setDragOverId(null);
-            setMixedDrop(null);
-            liftRef.current = null;
-            setLiftedId(null);
-            cancelFoldedOpen();
-          }}
-          onDragOverRow={(event) => handleRowDragOver(event, channel)}
-          onDrop={() => handleRowDrop(channel)}
+          onDragStart={onRowDragStart}
+          onDragEnd={onRowDragEnd}
+          onDragOverRow={onRowDragOver}
+          onDrop={onRowDrop}
         />
         {/* A running app (the new look only): the row under its channel. */}
         <AppSidebarRow
           channel={channel}
           viewerId={currentUserId}
           person={appPerson}
-          onOpenChannel={() => openAppChannel(channel)}
+          onOpenChannel={onRowSelect}
         />
         {/* --- threads --- nested under the channel they hang off, the same
             shape the voice occupants below use. */}
@@ -3630,7 +3657,7 @@ export function channelRailGroups(input: {
  * notification level is per channel, and "muted" has to mean the same thing in
  * both layouts or the strip would shout about a channel you silenced.
  */
-export function ChannelRailItem({
+export const ChannelRailItem = memo(function ChannelRailItem({
   channel,
   selected,
   connected,
@@ -3647,8 +3674,8 @@ export function ChannelRailItem({
   occupants: number;
   /** Set for a watch party room while the flag is on; see `ChannelRow`. */
   liveState?: ChannelLiveState;
-  onSelect: () => void;
-  onJoinVoice?: () => void;
+  onSelect: (channel: Channel) => void;
+  onJoinVoice?: (channel: Channel) => void;
 }) {
   const { t } = useTranslation();
   const notifications = useChannelNotificationLevel(channel);
@@ -3715,14 +3742,14 @@ export function ChannelRailItem({
           // channel header's call button is the one a phone reaches for.
           const action = resolveVoiceRowClick({ selected, joinable: !!joinable });
           if (action === "join") {
-            onJoinVoice?.();
+            onJoinVoice?.(channel);
           } else {
-            onSelect();
+            onSelect(channel);
           }
         }}
         onDoubleClick={() => {
           if (resolveVoiceRowDoubleClick({ joinable: !!joinable }) === "join") {
-            onJoinVoice?.();
+            onJoinVoice?.(channel);
           }
         }}
         onKeyDown={(event) => {
@@ -3734,9 +3761,9 @@ export function ChannelRailItem({
           }
           event.preventDefault();
           if (action === "join") {
-            onJoinVoice?.();
+            onJoinVoice?.(channel);
           } else {
-            onSelect();
+            onSelect(channel);
           }
         }}
       >
@@ -3805,7 +3832,7 @@ export function ChannelRailItem({
       </button>
     </Tooltip>
   );
-}
+});
 
 /**
  * The pencil beside a channel you left something typed in. Not on the
@@ -4011,7 +4038,12 @@ export function CommunityHomeNavButton({
   return button;
 }
 
-export function ChannelRow({
+/**
+ * Memoized, and that is what keeps a message in one channel from drawing all
+ * the others: every callback takes the channel, so the list can pass the same
+ * function to each row.
+ */
+export const ChannelRow = memo(function ChannelRow({
   channel,
   selected,
   announceCurrent = selected,
@@ -4019,7 +4051,6 @@ export function ChannelRow({
   connected = false,
   canManage,
   canManageRoles = false,
-  icon,
   liveState,
   isDragging,
   isDragOver,
@@ -4051,7 +4082,6 @@ export function ChannelRow({
   connected?: boolean;
   canManage: boolean;
   canManageRoles?: boolean;
-  icon: ReactNode;
   /**
    * Present only for a watch party room while the flag is on. Turns the row
    * into the watch party shape: topic under the name, the AO VIVO pill and
@@ -4065,24 +4095,25 @@ export function ChannelRow({
   occupantDragActive?: boolean;
   occupantDropAllowed?: boolean;
   isFavorite?: boolean;
-  onToggleFavorite?: () => void;
-  onSelect: () => void;
-  onJoinVoice?: () => void;
+  onToggleFavorite?: (channel: Channel) => void;
+  onSelect: (channel: Channel) => void;
+  onJoinVoice?: (channel: Channel) => void;
   onOpenSettings: (
+    channel: Channel,
     section: "overview" | "permissions" | "webhooks",
     options?: { forceAdvanced?: boolean },
   ) => void;
-  onDelete: () => void;
+  onDelete: (channel: Channel) => void;
   /** MANAGE_MESSAGES on a text channel. Absent everywhere else. */
-  onPurge?: () => void;
+  onPurge?: (channel: Channel) => void;
   categories: Array<{ id: string; name: string }>;
-  onMoveToCategory: (categoryId: string | null) => void;
-  onMoveUp?: () => void;
-  onMoveDown?: () => void;
-  onDragStart: () => void;
+  onMoveToCategory: (channel: Channel, categoryId: string | null) => void;
+  onMoveUp?: (channel: Channel) => void;
+  onMoveDown?: (channel: Channel) => void;
+  onDragStart: (channel: Channel) => void;
   onDragEnd: () => void;
-  onDragOverRow: (event: DragEvent) => void;
-  onDrop: () => void;
+  onDragOverRow: (event: DragEvent, channel: Channel) => void;
+  onDrop: (channel: Channel) => void;
   /** Upcoming/live session start time for a voice channel's sidebar hint (VITE_WATCH_PARTY_SCHEDULE only). */
   sessionHint?: string;
   /**
@@ -4096,7 +4127,7 @@ export function ChannelRow({
   const notifications = useChannelNotificationLevel(channel);
   const canOpenSettings = canManage || canManageRoles;
   const openSettings = () =>
-    onOpenSettings(canManage ? "overview" : "permissions");
+    onOpenSettings(channel, canManage ? "overview" : "permissions");
   const items: ContextMenuItemDef[] = [];
 
   if (onToggleFavorite) {
@@ -4106,7 +4137,7 @@ export function ChannelRow({
         ? t("chrome.unpinChannel")
         : t("chrome.pinChannel"),
       icon: isFavorite ? PinOff : Pin,
-      onSelect: onToggleFavorite,
+      onSelect: () => onToggleFavorite(channel),
     });
   }
 
@@ -4115,7 +4146,7 @@ export function ChannelRow({
       id: "join",
       label: t("voice.join"),
       icon: Phone,
-      onSelect: onJoinVoice,
+      onSelect: () => onJoinVoice(channel),
     });
   }
 
@@ -4143,7 +4174,7 @@ export function ChannelRow({
       label: t("chrome.purgeChannel"),
       icon: Eraser,
       danger: true,
-      onSelect: onPurge,
+      onSelect: () => onPurge(channel),
     });
   }
 
@@ -4154,7 +4185,7 @@ export function ChannelRow({
         id: "move-up",
         label: t("chrome.moveUp"),
         icon: ArrowUp,
-        onSelect: onMoveUp,
+        onSelect: () => onMoveUp(channel),
       });
     }
     if (onMoveDown) {
@@ -4162,7 +4193,7 @@ export function ChannelRow({
         id: "move-down",
         label: t("chrome.moveDown"),
         icon: ArrowDown,
-        onSelect: onMoveDown,
+        onSelect: () => onMoveDown(channel),
       });
     }
     if (channel.parentId) {
@@ -4170,7 +4201,7 @@ export function ChannelRow({
         id: "uncategorize",
         label: t("chrome.removeFromCategory"),
         icon: FolderMinus,
-        onSelect: () => onMoveToCategory(null),
+        onSelect: () => onMoveToCategory(channel, null),
       });
     }
     for (const category of categories) {
@@ -4181,7 +4212,7 @@ export function ChannelRow({
         id: `move-to-${category.id}`,
         label: t("chrome.moveToCategory", { name: category.name }),
         icon: FolderInput,
-        onSelect: () => onMoveToCategory(category.id),
+        onSelect: () => onMoveToCategory(channel, category.id),
       });
     }
     if (moveItems.length > 0) {
@@ -4194,7 +4225,7 @@ export function ChannelRow({
         label: t("chrome.deleteChannel"),
         icon: Trash2,
         danger: true,
-        onSelect: onDelete,
+        onSelect: () => onDelete(channel),
       },
     );
   }
@@ -4208,7 +4239,7 @@ export function ChannelRow({
         id: "move-up",
         label: t("chrome.moveUp"),
         icon: ArrowUp,
-        onSelect: onMoveUp,
+        onSelect: () => onMoveUp(channel),
       });
     }
     if (onMoveDown) {
@@ -4216,7 +4247,7 @@ export function ChannelRow({
         id: "move-down",
         label: t("chrome.moveDown"),
         icon: ArrowDown,
-        onSelect: onMoveDown,
+        onSelect: () => onMoveDown(channel),
       });
     }
   }
@@ -4245,12 +4276,25 @@ export function ChannelRow({
         songCount: jam.songCount,
       })
     : null;
-  const rowIcon = jamMood ? <JamRowIcon mood={jamMood} /> : icon;
+  const rowIcon = jamMood ? <JamRowIcon mood={jamMood} /> : (
+    <ChannelIcon
+      channel={channel}
+      className={
+        // A Jam keeps its own 16 px instrument square in both looks.
+        channel.type === "jam"
+          ? undefined
+          : channelRowIconClass(channel, selected, connected)
+      }
+    />
+  );
   const hasUnread = !selected && (jam ? jam.news : unread.count > 0);
   const hasDraft = useHasDraft(channel.id) && !selected;
   const nameRef = useRef<HTMLSpanElement | null>(null);
   const nameTruncated = useIsTruncated(nameRef, channel.name);
   const redesign = useRedesign();
+  // "in 5 min" has to count down by itself: the row is not drawn again until
+  // something in it changes.
+  const hintNow = new Date(useNow(sessionHint ? 30_000 : null));
   // A muted channel keeps counting for the read cursor, but nothing about it
   // should pull the eye — that is the whole point of muting it.
   const mentions = selected || muted ? 0 : unread.mentions;
@@ -4286,7 +4330,7 @@ export function ChannelRow({
     muted ? t("chrome.mutedSr") : null,
     sessionHint
       ? t("watchPartySchedule.sidebarHint", {
-          when: formatSessionRelativeTime(sessionHint, new Date(), locale),
+          when: formatSessionRelativeTime(sessionHint, hintNow, locale),
         })
       : null,
   ]
@@ -4309,9 +4353,9 @@ export function ChannelRow({
           joinable,
         });
         if (action === "join") {
-          onJoinVoice?.();
+          onJoinVoice?.(channel);
         } else {
-          onSelect();
+          onSelect(channel);
         }
       }}
       onDoubleClick={() => {
@@ -4320,7 +4364,7 @@ export function ChannelRow({
             joinable,
           }) === "join"
         ) {
-          onJoinVoice?.();
+          onJoinVoice?.(channel);
         }
       }}
       onKeyDown={(event) => {
@@ -4332,9 +4376,9 @@ export function ChannelRow({
         }
         event.preventDefault();
         if (action === "join") {
-          onJoinVoice?.();
+          onJoinVoice?.(channel);
         } else {
-          onSelect();
+          onSelect(channel);
         }
       }}
       aria-current={announceCurrent ? "page" : undefined}
@@ -4424,7 +4468,7 @@ export function ChannelRow({
               })}
             </span>
           ) : sessionHint ? (
-            <ChannelSessionHint startsAt={sessionHint} now={new Date()} />
+            <ChannelSessionHint startsAt={sessionHint} now={hintNow} />
           ) : (
             topic && (
               <span
@@ -4451,7 +4495,7 @@ export function ChannelRow({
       )}
       {hasDraft && <DraftMark />}
       {!watchParty && sessionHint && (
-        <ChannelSessionHint startsAt={sessionHint} now={new Date()} />
+        <ChannelSessionHint startsAt={sessionHint} now={hintNow} />
       )}
       {channel.isPrivate && (
         <span className="sr-only">{t("chrome.privateChannel")}</span>
@@ -4557,7 +4601,7 @@ export function ChannelRow({
           if (event.dataTransfer) {
             event.dataTransfer.effectAllowed = "move";
           }
-          onDragStart();
+          onDragStart(channel);
         }}
         onDragEnd={onDragEnd}
         onDragOver={(event) => {
@@ -4566,16 +4610,16 @@ export function ChannelRow({
             event.dataTransfer.dropEffect = occupantDropAllowed
               ? "move"
               : "none";
-            onDragOverRow(event);
+            onDragOverRow(event, channel);
             return;
           }
           event.preventDefault();
-          onDragOverRow(event);
+          onDragOverRow(event, channel);
         }}
         onDrop={(event) => {
           event.preventDefault();
           event.stopPropagation();
-          onDrop();
+          onDrop(channel);
         }}
         data-jam-card={jam ? "" : undefined}
         className={cn(
@@ -4673,7 +4717,7 @@ export function ChannelRow({
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              onSelect();
+              onSelect(channel);
             }}
           >
             {t("watchParty.live.watch")}
@@ -4716,7 +4760,7 @@ export function ChannelRow({
               onClick={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                onToggleFavorite();
+                onToggleFavorite(channel);
               }}
             >
               <Pin
@@ -4765,7 +4809,7 @@ export function ChannelRow({
       </div>
     </ContextMenu>
   );
-}
+});
 
 /**
  * --- threads --- one row under a channel: open it, or leave it.

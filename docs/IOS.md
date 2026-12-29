@@ -1158,6 +1158,14 @@ CONFLICT DO NOTHING` and burns no use); a refusal shows the server's own
 sentence verbatim, because only it knows whether the code was expired, revoked,
 exhausted or the user is banned.
 
+An invite made in a call carries that voice channel: the join answers
+`channelId`, only when this person may see and enter it, and the app opens that
+channel's screen instead of the channel list, with a strip that says who is
+inside and "Join the call" (`JoinedInvite`, `InvitedCallSlot`). It never joins
+by itself. Without the field (an ordinary invite, an older server) or when the
+channel is not in the list, the landing is the server, as before. Through first
+run the strip takes the arrival toast's place; the confetti stays.
+
 ## Tests
 
 The UI tests run against a **live local server** rather than mocks. That is the

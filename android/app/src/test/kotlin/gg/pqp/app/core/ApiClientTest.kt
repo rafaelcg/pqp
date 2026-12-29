@@ -176,6 +176,18 @@ class ApiClientTest {
         assertNull(received.take().idempotencyKey)
     }
 
+    /** `channelId` is there only for an invite made in a call this person may enter. */
+    @Test
+    fun `an invite's answer names its call, or nothing on a server without the field`() = runTest {
+        answers += Answer(200, """{"serverId":"s1","serverName":"Turma","channelId":"c1"}""")
+        answers += Answer(200, """{"serverId":"s1","serverName":"Turma"}""")
+        answers += Answer(200, """{"serverId":"s1","serverName":"Turma","channelId":null}""")
+        assertEquals(JoinInviteResponse("s1", "Turma", "c1"), client().joinInvite("aB3xY9"))
+        assertEquals("/api/invites/aB3xY9/join", received.poll()?.path)
+        assertNull(client().joinInvite("aB3xY9").channelId)
+        assertNull(client().joinInvite("aB3xY9").channelId)
+    }
+
     /**
      * Every error body in this API is `{"error": string}` and only the server
      * knows whether an invite was expired, revoked, exhausted or the caller
