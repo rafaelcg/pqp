@@ -43,6 +43,55 @@ export function isFreshEnough(
 }
 
 /**
+ * `true` when this outage was this machine's own: the browser said the network
+ * came back (`online`) during it, just now. That event is about one computer
+ * (wifi dropped, a laptop woke up, a cable went back in), never about the
+ * server, so nobody else is reconnecting with it.
+ *
+ * `online` can come shortly BEFORE the old socket is known to be dead: it still
+ * looks open and a probe has to settle it. Hence the grace. And an old `online`
+ * says nothing about a socket that comes back a while later, which is what a
+ * server coming back looks like. Hence the maximum age.
+ */
+export const OWN_NETWORK_GRACE_MS = 15_000;
+export const OWN_NETWORK_MAX_AGE_MS = 30_000;
+
+export function wasOwnNetworkLoss(
+  networkBackAt: number | null,
+  lostAt: number | null,
+  now = Date.now(),
+): boolean {
+  return (
+    networkBackAt !== null &&
+    lostAt !== null &&
+    networkBackAt >= lostAt - OWN_NETWORK_GRACE_MS &&
+    now - networkBackAt < OWN_NETWORK_MAX_AGE_MS
+  );
+}
+
+/**
+ * How long a reconnect waits before it reads what it missed. Everybody
+ * reconnects together after a deploy or a crash, so that is spread. Somebody
+ * whose own network came back is alone and reads at once. The operator's
+ * `client_start_spread` brings the wait back for them too.
+ */
+export function catchUpDelayMs(
+  ownNetwork: boolean,
+  minMs: number,
+  maxMs: number,
+): number {
+  return ownNetwork && !startSpreadOn() ? 0 : uniformJitterMs(minMs, maxMs);
+}
+
+function startSpreadOn(): boolean {
+  try {
+    return localStorage.getItem(START_SPREAD_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The first bootstrap of a page load starts at once, unless this browser just
  * saw something that sends a whole crowd to F5 together (2026-09-12: a stalled
  * watch party, then a few hundred reloads in the same second against one

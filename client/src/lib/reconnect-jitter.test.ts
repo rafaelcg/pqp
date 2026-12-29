@@ -11,12 +11,14 @@ import {
   rememberStartSpread,
   bootstrapDelayMs,
   bootstrapRetryDelayMs,
+  catchUpDelayMs,
   drainJitterMs,
   isFreshEnough,
   noteCrowdEvent,
   noteCrowdWhile,
   parseRetryAfterMs,
   uniformJitterMs,
+  wasOwnNetworkLoss,
 } from "./reconnect-jitter";
 
 afterEach(() => {
@@ -37,6 +39,42 @@ describe("uniformJitterMs", () => {
     expect(uniformJitterMs(100, 300)).toBe(100);
     vi.spyOn(Math, "random").mockReturnValue(1);
     expect(uniformJitterMs(100, 300)).toBe(300);
+  });
+});
+
+describe("catchUpDelayMs", () => {
+  beforeEach(() => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => kept.set(key, value),
+      removeItem: (key: string) => kept.delete(key),
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("nothing for this machine's own outage, the spread for everybody else's", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    expect(catchUpDelayMs(true, 300, 2_000)).toBe(0);
+    expect(catchUpDelayMs(false, 300, 2_000)).toBe(1_150);
+  });
+
+  it("the operator's brake brings the spread back for all", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    rememberStartSpread(true);
+    expect(catchUpDelayMs(true, 0, 2_000)).toBe(1_000);
+  });
+});
+
+describe("wasOwnNetworkLoss", () => {
+  it("needs a recent network event from around this outage", () => {
+    expect(wasOwnNetworkLoss(null, 1_000, 2_000)).toBe(false);
+    expect(wasOwnNetworkLoss(1_000, null, 2_000)).toBe(false);
+    expect(wasOwnNetworkLoss(5_000, 1_000, 6_000)).toBe(true);
+    expect(wasOwnNetworkLoss(5_000, 9_000, 10_000)).toBe(true);
+    expect(wasOwnNetworkLoss(5_000, 21_000, 22_000)).toBe(false);
+    // The network came back, but the socket only much later: the server.
+    expect(wasOwnNetworkLoss(5_000, 1_000, 36_000)).toBe(false);
   });
 });
 

@@ -658,6 +658,71 @@ describe("createRealtimeTransport", () => {
   });
 });
 
+describe("whose network was it", () => {
+  async function connected() {
+    let online = () => {};
+    vi.stubGlobal("window", {
+      addEventListener: (type: string, listener: () => void) => {
+        if (type === "online") {
+          online = listener;
+        }
+      },
+      removeEventListener: () => {},
+      location: { protocol: "https:", host: "example.test" },
+    });
+    const seen: Array<[boolean, boolean]> = [];
+    const transport = createRealtimeTransport();
+    transport.onReady((reconnected, ownNetwork) => {
+      seen.push([reconnected, ownNetwork]);
+    });
+    transport.connect(async () => "t");
+    await flush();
+    sockets[0]!.accept();
+    return { seen, online: () => online() };
+  }
+
+  async function backAfter(ms: number) {
+    await vi.advanceTimersByTimeAsync(ms);
+    await flush();
+    sockets.at(-1)!.accept();
+    await flush();
+  }
+
+  it("the browser says the network is back during the outage: this machine's own", async () => {
+    const { seen, online } = await connected();
+    sockets[0]!.close(1006);
+    online();
+    await backAfter(0);
+    expect(seen).toEqual([[false, false], [true, true]]);
+  });
+
+  it("the network is back first and the old socket turns out dead: still this machine's own", async () => {
+    const { seen, online } = await connected();
+    online();
+    await vi.advanceTimersByTimeAsync(3_000);
+    sockets[0]!.close(1006);
+    await backAfter(2_000);
+    expect(seen.at(-1)).toEqual([true, true]);
+  });
+
+  it.each([1001, 1006, 1012])("a close %i with no word from the browser is a crowd", async (code) => {
+    const { seen } = await connected();
+    sockets[0]!.close(code);
+    await backAfter(1_600);
+    expect(seen.at(-1)).toEqual([true, false]);
+  });
+
+  it("an old network event does not excuse a later deploy", async () => {
+    const { seen, online } = await connected();
+    online();
+    await vi.advanceTimersByTimeAsync(20_000);
+    sockets.at(-1)!.accept();
+    sockets.at(-1)!.close(1001);
+    await backAfter(1_600);
+    expect(seen.at(-1)).toEqual([true, false]);
+  });
+});
+
 describe("connection check hooks", () => {
   it("counts refused tokens in a row and resets on a ready socket", async () => {
     const transport = createRealtimeTransport();

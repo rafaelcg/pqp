@@ -30,6 +30,7 @@ import {
   type KeepaliveState,
   type ReconnectCause,
 } from "@/lib/realtime-liveness";
+import { wasOwnNetworkLoss } from "@/lib/reconnect-jitter";
 
 type MessageHandler = (message: ChatServerMessage | VoiceSignalingMessage) => void;
 type TokenProvider = () => Promise<string | null>;
@@ -135,7 +136,13 @@ export interface RealtimeTransport {
    * the first connect of a session, so callers can re-subscribe and re-sync
    * state that went stale while the socket was down.
    */
-  onReady(handler: (reconnected: boolean) => void | Promise<void>): void;
+  /**
+   * `ownNetwork`: this reconnect follows an outage of this machine's own
+   * network (`wasOwnNetworkLoss`), so it is not one of a crowd.
+   */
+  onReady(
+    handler: (reconnected: boolean, ownNetwork: boolean) => void | Promise<void>,
+  ): void;
   onError(handler: (message: string) => void): void;
   /** Fired once when an established connection is lost (before reconnect attempts). */
   onClose(handler: () => void): void;
@@ -168,7 +175,9 @@ export interface RealtimeTransport {
 export function createRealtimeTransport(): RealtimeTransport {
   let socket: WebSocket | null = null;
   let handler: MessageHandler | null = null;
-  let readyHandler: ((reconnected: boolean) => void | Promise<void>) | null = null;
+  let readyHandler:
+    | ((reconnected: boolean, ownNetwork: boolean) => void | Promise<void>)
+    | null = null;
   let errorHandler: ((message: string) => void) | null = null;
   let closeHandler: (() => void) | null = null;
   let authUnavailableHandler: (() => void) | null = null;
@@ -189,6 +198,8 @@ export function createRealtimeTransport(): RealtimeTransport {
   let keepaliveMode: KeepaliveMode = "normal";
   /** When the link was lost, for the fast-retry window; null while online. */
   let lossStartedAt: number | null = null;
+  /** When the browser last said this machine's network came back. */
+  let networkBackAt: number | null = null;
   /**
    * Why the pending reconnect is waiting. Only a `network` wait may be cut
    * short by evidence that the network is back: a drain's spread protects the
@@ -409,6 +420,7 @@ export function createRealtimeTransport(): RealtimeTransport {
     // backoff is left alone (`networkIsUp`).
     // A socket that looks open may be the pre-outage one, dead on an address
     // this machine no longer has: probe it.
+    networkBackAt = Date.now();
     networkIsUp("browser");
     probe();
   }
@@ -618,6 +630,7 @@ export function createRealtimeTransport(): RealtimeTransport {
           isReady = true;
           clearConnectTimer();
           reconnectAttempt = 0;
+          const ownNetwork = wasOwnNetworkLoss(networkBackAt, lossStartedAt);
           lossStartedAt = null;
           unauthorizedStreak = 0;
           const reconnected = hasConnectedOnce;
@@ -631,7 +644,7 @@ export function createRealtimeTransport(): RealtimeTransport {
           // / ICE from the outage. Those frames are dropped if they arrive
           // before this socket owns a peer. A sync handler still flushes in
           // this turn; a promise delays the flush until join is sent.
-          const afterReady = readyHandler?.(reconnected);
+          const afterReady = readyHandler?.(reconnected, ownNetwork);
           if (afterReady && typeof afterReady.then === "function") {
             void afterReady.finally(() => {
               if (ws === socket && isReady) {
@@ -775,6 +788,7 @@ export function createRealtimeTransport(): RealtimeTransport {
       clearConnectTimer();
       stopKeepalive();
       lossStartedAt = null;
+      networkBackAt = null;
       reconnectAttempt = 0;
       socket?.close(1000);
       socket = null;
@@ -798,7 +812,9 @@ export function createRealtimeTransport(): RealtimeTransport {
       handler = nextHandler;
     },
 
-    onReady(nextHandler: (reconnected: boolean) => void | Promise<void>) {
+    onReady(
+      nextHandler: (reconnected: boolean, ownNetwork: boolean) => void | Promise<void>,
+    ) {
       readyHandler = nextHandler;
     },
 
