@@ -850,6 +850,16 @@ export const FEATURE_FLAGS = {
     // and the call and DM paths have no server at all.
     perServer: false,
   },
+  client_wait_for_socket: {
+    description:
+      "Desligar o carregamento antecipado de mensagens: o cliente web ou desktop volta a pedir as primeiras mensagens só depois que o WebSocket conecta (mais lento em rede lenta). Vale a partir da próxima carga. Desligado (normal): pede na hora.",
+    env: "CLIENT_WAIT_FOR_SOCKET",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    // Read on `/api/me`, before the client has chosen a server.
+    perServer: false,
+    clientVia: "GET /api/me (waitForSocket)",
+  },
   client_force_update: {
     description:
       "Empurrar atualização: todo cliente web ou desktop fora do último build recebe o aviso na hora, sem esperar o horário diário (09:00 UTC), e o ícone de atualização fica em destaque. Não bloqueia a tela de ninguém e não recarrega ninguém numa call. Desligue quando o build bom já estiver na mão de todo mundo.",
@@ -858,6 +868,16 @@ export const FEATURE_FLAGS = {
     codeDefault: false,
     perServer: false,
     clientVia: "GET /api/client-update/config (forceUpdate)",
+  },
+  client_start_spread: {
+    description:
+      "Freio de carga inicial: o cliente web ou desktop volta a esperar de 0 a 3 s (aleatório) antes de carregar o app. Vale a partir da carga seguinte à que ouviu a resposta (quem nunca abriu o app não espera). Desligado (normal): abre na hora.",
+    env: "CLIENT_START_SPREAD",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    // Decided before the client knows any server.
+    perServer: false,
+    clientVia: "GET /api/me (startSpread)",
   },
   client_force_update_in_call: {
     description:

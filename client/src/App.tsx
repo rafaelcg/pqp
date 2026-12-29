@@ -219,7 +219,9 @@ import { isDesktopApp } from "@/lib/desktop";
 import { createHistoryLoadTracker } from "@/lib/history-load-tracker";
 import {
   uniformJitterMs,
-  bootstrapJitterMs,
+  bootstrapDelayMs,
+  noteCrowdEvent,
+  noteCrowdWhile,
   bootstrapRetryDelayMs,
 } from "@/lib/reconnect-jitter";
 import { useShareCursor } from "@/lib/screen-capture-cursor";
@@ -376,6 +378,17 @@ import {
   emitChannelSessionReminderToast,
   isChannelSessionScheduleEnabled,
 } from "@/lib/channel-session-schedule";
+import { CallLobby, PhoneRoomLine } from "@/components/voice/call-lobby";
+import {
+  onePerPerson,
+  phoneRoomOf,
+  unseenMessages,
+  usePhoneSideways,
+} from "@/lib/phone-room";
+import { callStartKey } from "@/components/dm/call-stage-state";
+import { useFocusKept } from "@/hooks/use-focus-kept";
+import { useMicrophoneRefused } from "@/hooks/use-microphone-refused";
+import { reserveCornerSpace } from "@/lib/corner-space";
 import { CallSplit, type CallSplitState } from "@/components/layout/call-split";
 import {
   CALL_SPLIT_DEFAULT,
@@ -517,6 +530,10 @@ import {
   type ServerRole,
 } from "@/lib/api";
 import { clearBootPrefetch } from "@/lib/boot-prefetch";
+import {
+  GAP_READ_LIMIT,
+  startGapRead,
+} from "@/lib/early-history";
 import { jamHistoryState, type JamRouteMode } from "@/lib/jam-history";
 import {
   channelRoutePath,
@@ -765,6 +782,8 @@ import {
   type LatestPreview,
 } from "@/lib/community-home/latest";
 import {
+  formatMessagePreview,
+  previewFromMessage,
   applyConversationMessage,
   conversationChannel,
   conversationSubtitle,
@@ -868,9 +887,17 @@ import {
   setPttBeepEnabled,
   setSoundOutput,
 } from "@/lib/sounds";
-import { useMemberRosterRefresh } from "@/hooks/use-member-roster-refresh";
+import {
+  useMemberRosterRefresh,
+  type HeldRoster,
+} from "@/hooks/use-member-roster-refresh";
 import { useConfirmedGoneAuthors } from "@/hooks/use-confirmed-gone-authors";
 import { useStableCallback } from "@/hooks/use-stable-callback";
+import {
+  CHANNEL_LIST_FOOTER,
+  CHANNEL_LIST_STORIES,
+  ChannelListSlots,
+} from "@/components/layout/channel-list-slots";
 import { useChannelLayoutConfig } from "@/hooks/use-channel-layout-config";
 import type { ApplyLayoutResult } from "@/components/layout/channel-list";
 import { useMemberSidebar } from "@/hooks/use-member-sidebar";
@@ -910,7 +937,7 @@ import type { VideoQuality } from "@/lib/video-quality";
 import { cn } from "@/lib/utils";
 import { markRedesignAppDrawn, useRedesign, useRedesignUnsettled } from "@/lib/redesign";
 import { useThreadTakesOver } from "@/lib/thread-layout";
-import { shouldJoinMuted } from "@/lib/join-muted";
+import { joinMic, shouldJoinMuted, type JoinMic } from "@/lib/join-muted";
 import { setInCall, setWatchingParty } from "@/lib/in-call-state";
 import { useUpdateOffered } from "@/lib/update-prompt-state";
 import { useHlsHostAck } from "@/hooks/use-hls-host-ack";
@@ -1673,6 +1700,10 @@ export interface UnreadState {
   count: number;
   mentions: number;
 }
+
+/** One identity, so a render does not let go of the space and take it again. */
+const reserveCornerSpaceRef = (element: HTMLDivElement | null) =>
+  element ? reserveCornerSpace(element) : undefined;
 
 function MainAppContent({
   resolveToken,
@@ -3797,17 +3828,21 @@ function MainAppContent({
   const stableOnOpenWatchPartyHistory = useStableCallback(
     (channelId: string) => setWatchPartyHistoryChannelId(channelId),
   );
-  const stableCanMoveIn = useStableCallback((channelId: string) =>
-    perms.can(moveMembersBit(), channelId),
+  // Not `useStableCallback`: the list CALLS these while it renders, so a change
+  // of permissions has to reach it as a new function, or the old answer stays
+  // on screen. `canKickOccupant` is a `useCallback` for the same reason.
+  const permsCan = perms.can;
+  const canMoveIn = useCallback(
+    (channelId: string) => permsCan(moveMembersBit(), channelId),
+    [permsCan],
   );
-  const stableCanConnectIn = useStableCallback((channelId: string) =>
-    perms.can(Permission.CONNECT, channelId),
+  const canConnectIn = useCallback(
+    (channelId: string) => permsCan(Permission.CONNECT, channelId),
+    [permsCan],
   );
-  const stableCanMuteIn = useStableCallback((channelId: string) =>
-    perms.can(Permission.MUTE_MEMBERS, channelId),
-  );
-  const stableCanKickUser = useStableCallback((userId: string) =>
-    canKickOccupant(userId),
+  const canMuteIn = useCallback(
+    (channelId: string) => permsCan(Permission.MUTE_MEMBERS, channelId),
+    [permsCan],
   );
   const stableOnMoveVoiceOccupant = useStableCallback(
     (userId: string, channelId: string) =>
@@ -3885,6 +3920,99 @@ function MainAppContent({
     setServerSettingsOpen(true),
   );
   const stableOnExpand = useStableCallback(() => toggleChannelSidebar());
+  const channelSidebarToggles = useMemo(
+    () => ({
+      folded: { iconsOnly: true, onToggle: stableOnExpand },
+      open: { iconsOnly: false, onToggle: stableOnExpand },
+    }),
+    [stableOnExpand],
+  );
+  const stableOnLeaveSelectedServer = useStableCallback(() => {
+    if (selectedServerId) {
+      void handleLeaveServer(selectedServerId);
+    }
+  });
+  const stableOnOpenEmulator = useStableCallback(() => setEmulatorRoomOpen(true));
+  const stableOnPostStory = useStableCallback(() => {
+    if (selectedServerId) {
+      openStoryComposer({
+        context: { kind: "server", serverId: selectedServerId },
+      });
+    }
+  });
+  const waitlistOnList = watchPartyWaitlist?.entry?.status === "waiting";
+  const watchPartyTeaserProps = useMemo(
+    () => ({
+      onList: waitlistOnList,
+      onOpen: () => setWaitlistDialogOpen(true),
+    }),
+    [waitlistOnList],
+  );
+  const upcomingSessionStartsAt = useMemo(
+    () =>
+      isChannelSessionScheduleEnabled()
+        ? Object.fromEntries(
+            Object.values(sessionsByChannel)
+              .filter((s) => s.status === "scheduled" || s.status === "live")
+              .map((s) => [s.channelId, s.startsAt]),
+          )
+        : undefined,
+    [sessionsByChannel],
+  );
+
+  /** The same for `ServerRail`, which draws every server you are in. */
+  const stableOnOpenCommunities = useStableCallback(() => {
+    setWhatsNewOpen(false);
+    setDirectoryOpen(true);
+  });
+  const stableOnOpenWhatsNew = useStableCallback(() => handleOpenWhatsNew());
+  const stableOnSelectPinned = useStableCallback((channelId: string) => {
+    trackDmOpen(pinnedChannelIds.has(channelId) ? "rail-pinned" : "rail-unread");
+    setWhatsNewOpen(false);
+    void selectConversation(channelId);
+    setMobileNavOpen(false);
+  });
+  const stableOnUnpinConversation = useStableCallback((channelId: string) =>
+    handleTogglePinnedConversation(channelId),
+  );
+  const stableOnSelectHome = useStableCallback(() => {
+    setWhatsNewOpen(false);
+    selectHome();
+    setMobileNavOpen(true);
+  });
+  const stableOnSelectServer = useStableCallback((id: string) => {
+    // From What's New under the Tu tab, the rail leads to Servidores.
+    if (phoneMenu) {
+      phoneFollowRef.current?.("servidores");
+    }
+    setWhatsNewOpen(false);
+    setSelection({ kind: "server", serverId: id });
+    void loadChannels(id);
+    setMobileNavOpen(true);
+  });
+  const stableOnReorderServers = useStableCallback((ids: string[]) =>
+    handleReorderServers(ids),
+  );
+  const stableOnCreateServer = useStableCallback(() => setShowCreateServer(true));
+  const stableOnJoinServer = useStableCallback(() => setInviteMode("join"));
+  const stableOnInviteForServer = useStableCallback((id: string) =>
+    openInviteForServer(id),
+  );
+  const stableOnOpenMembersForServer = useStableCallback((id: string) =>
+    openMembersForServer(id),
+  );
+  const stableOnOpenSettingsForServer = useStableCallback((id: string) => {
+    setWhatsNewOpen(false);
+    setSelection({ kind: "server", serverId: id });
+    setServerSettingsOpen(true);
+  });
+  const stableOnLeaveServer = useStableCallback((id: string) =>
+    void handleLeaveServer(id),
+  );
+  const stableOnToggleProfileVisibility = useStableCallback(
+    (id: string, showOnProfile: boolean) =>
+      void handleToggleProfileVisibility(id, showOnProfile),
+  );
   const stableOnSelectCommunityHome = useStableCallback(() => {
     if (selectedServerId) {
       setWhatsNewOpen(false);
@@ -4023,6 +4151,23 @@ function MainAppContent({
       }
     })();
   });
+  const stableOnMessageMember = useStableCallback((userId: string) =>
+    stableOnMessagePerson(userId, "member-row"),
+  );
+  const stableOnReopenStashedThread = useStableCallback(() => {
+    if (stashedThread) {
+      // The panel already had the origin; re-deriving it would lose the quote
+      // for one that has scrolled off.
+      void openThreadFromSidebar(stashedThread.thread, stashedThread.origin);
+    }
+  });
+  // `MessageList`'s two that were still built per render.
+  const stableOnBulkDelete = useStableCallback((messageIds: string[]) =>
+    handleBulkDeleteSelected(messageIds),
+  );
+  const stableOnCopyOwnerInvite = useStableCallback(() =>
+    selectedServerId ? copyOwnerInvite(selectedServerId) : Promise.resolve(),
+  );
   const stableOnBlockUser = useStableCallback((userId: string) =>
     void handleBlockUser(userId),
   );
@@ -4469,6 +4614,7 @@ function MainAppContent({
     }
     setServerMembers([]);
     let cancelled = false;
+    const readAt = Date.now();
     void Promise.all([
       fetchMembers(selectedServerId),
       fetchRoles(selectedServerId).catch(() => ({ roles: [] as ServerRole[] })),
@@ -4481,6 +4627,7 @@ function MainAppContent({
             serverId: selectedServerId,
             token: roster ?? null,
             count: members.length,
+            readAt,
           };
           setServerMembers(members);
           setRosterServerId(selectedServerId);
@@ -4509,23 +4656,44 @@ function MainAppContent({
   const applyRosterPayload = useCallback((incoming: ServerMember[]) => {
     setServerMembers((prev) => mergeMemberStatuses(prev, incoming));
   }, []);
-  const rosterHeldRef = useRef<{
-    serverId: string;
-    token: string | null;
-    count: number;
-  } | null>(null);
+  const rosterHeldRef = useRef<HeldRoster | null>(null);
   const applyRosterStatuses = useCallback(
     (statuses: Parameters<typeof applyMemberStatuses>[1]) => {
       setServerMembers((prev) => applyMemberStatuses(prev, statuses));
     },
     [],
   );
+  const moderationBits = useMemo(
+    () => ({
+      kick: perms.can(Permission.KICK_MEMBERS),
+      ban: perms.can(Permission.BAN_MEMBERS),
+      timeout: perms.can(Permission.MODERATE_MEMBERS),
+      mute: perms.canAny(Permission.MUTE_MEMBERS),
+      move: perms.canAny(Permission.MOVE_MEMBERS),
+      nicknames: perms.can(Permission.MANAGE_NICKNAMES),
+      manageRoles: perms.can(Permission.MANAGE_ROLES),
+      canMuteIn: (channelId: string) =>
+        perms.can(Permission.MUTE_MEMBERS, channelId),
+      canMoveIn: (channelId: string) =>
+        perms.can(Permission.MOVE_MEMBERS, channelId),
+    }),
+    [perms],
+  );
+  const canStaff =
+    moderationBits.kick ||
+    moderationBits.ban ||
+    moderationBits.timeout ||
+    moderationBits.mute ||
+    moderationBits.move ||
+    moderationBits.nicknames ||
+    moderationBits.manageRoles;
+
   const refreshMemberRoster = useMemberRosterRefresh(
     conversationParticipants ? null : selectedServerId,
     memberRosterNudge,
     applyRosterPayload,
     serverMembers.length,
-    { held: rosterHeldRef, onStatuses: applyRosterStatuses },
+    { held: rosterHeldRef, onStatuses: applyRosterStatuses, staff: canStaff },
   );
 
   /**
@@ -4679,31 +4847,6 @@ function MainAppContent({
     const server = servers.find((one) => one.id === selectedServerId);
     return server ? { id: server.id, role: server.role } : null;
   }, [servers, selectedServerId]);
-
-  const moderationBits = useMemo(
-    () => ({
-      kick: perms.can(Permission.KICK_MEMBERS),
-      ban: perms.can(Permission.BAN_MEMBERS),
-      timeout: perms.can(Permission.MODERATE_MEMBERS),
-      mute: perms.canAny(Permission.MUTE_MEMBERS),
-      move: perms.canAny(Permission.MOVE_MEMBERS),
-      nicknames: perms.can(Permission.MANAGE_NICKNAMES),
-      manageRoles: perms.can(Permission.MANAGE_ROLES),
-      canMuteIn: (channelId: string) =>
-        perms.can(Permission.MUTE_MEMBERS, channelId),
-      canMoveIn: (channelId: string) =>
-        perms.can(Permission.MOVE_MEMBERS, channelId),
-    }),
-    [perms],
-  );
-  const canStaff =
-    moderationBits.kick ||
-    moderationBits.ban ||
-    moderationBits.timeout ||
-    moderationBits.mute ||
-    moderationBits.move ||
-    moderationBits.nicknames ||
-    moderationBits.manageRoles;
 
   /**
    * Who the host may hand a co-host badge to.
@@ -4905,6 +5048,10 @@ function MainAppContent({
    * already, and a conversation is a channel. Resolving which channel exists is
    * the caller's job, and asking for one that does not simply loads nothing.
    */
+  const firstPageRef = useRef<{
+    channelId: string;
+    page: ReturnType<typeof fetchMessages>;
+  } | null>(null);
   const openChannel = useCallback(
     async (channelId: string) => {
       const leaving = selectedChannelIdRef.current;
@@ -4947,9 +5094,20 @@ function MainAppContent({
       setJamRouteSong(null);
       setForumDroppedFiles(null);
 
+      const pageRead = fetchMessages(channelId);
+      // For the first `ready`: this page, once it is on screen.
+      let shown!: (page: ReturnType<typeof fetchMessages>) => void;
+      const onScreen = new Promise<Awaited<ReturnType<typeof fetchMessages>>>(
+        (resolve) => {
+          shown = resolve;
+        },
+      );
+      // Its failure is handled below.
+      onScreen.catch(() => {});
+      firstPageRef.current = { channelId, page: onScreen };
       try {
         const [page, previousLastReadAt] = await Promise.all([
-          fetchMessages(channelId),
+          pageRead,
           readCursor,
         ]);
         if (selectedChannelIdRef.current !== channelId) {
@@ -4987,6 +5145,7 @@ function MainAppContent({
           setHistoryFailedChannelId(channelId);
         }
       } finally {
+        shown(pageRead);
         if (selectedChannelIdRef.current === channelId) {
           setMessagesLoading(false);
         }
@@ -5175,7 +5334,68 @@ function MainAppContent({
   // the Communities directory (an opaque full-screen overlay), and the thread
   // panel where it sits on top of the transcript instead of beside it, or
   // has taken the transcript's place.
+  /**
+   * A VOICE ROOM ON A PHONE has two screens (`lib/phone-room.ts`): the people,
+   * and the chat. Which channel's chat is open; the next visit starts on the
+   * people again.
+   */
+  const [phoneChatChannelId, setPhoneChatChannelId] = useState<string | null>(
+    null,
+  );
+  const phoneNarrow = usePhoneWidth();
+  const phoneSideways = usePhoneSideways();
+  const phoneRoom = phoneRoomOf({
+    redesign,
+    phone: phoneNarrow || phoneSideways,
+    voiceRoom:
+      selection.kind === "server" &&
+      channels.some(
+        (one) =>
+          one.id === selectedChannelId &&
+          isVoiceRoomChannelType(one.type) &&
+          !(isWatchPartyChannelType(one.type) && isWatchPartyChannelsEnabled()),
+      ),
+    appOnScreen: appPaneOnScreen,
+    seated:
+      selectedChannelId !== null &&
+      voiceState.voiceChannelId === selectedChannelId &&
+      voiceState.status !== "idle",
+    watchable:
+      selectedChannelId !== null &&
+      voiceState.channelLive[selectedChannelId]?.stream != null,
+  });
+  const phoneChatOpen =
+    phoneRoom !== null && phoneChatChannelId === selectedChannelId;
+  /** The people have the screen, so nothing in the transcript is being read. */
+  const phoneChatAway = phoneRoom !== null && !phoneChatOpen;
+  useEffect(() => {
+    setPhoneChatChannelId(null);
+  }, [selectedChannelId]);
+  // Each of these pages replaces the button that opened it. Another channel is
+  // an arrival, so the channel is part of the name.
+  useFocusKept(
+    phoneRoom === null
+      ? null
+      : `${phoneChatOpen ? "chat" : "people"} ${selectedChannelId} ${phoneRoom}`,
+    (view, previous) => {
+      const [page, channel, room] = view.split(" ");
+      const [from, before] = previous.split(" ");
+      if (channel !== before) {
+        return [];
+      }
+      if (page === "chat") {
+        return ['[data-testid="phone-chat-back"]'];
+      }
+      if (from === "chat") {
+        return ['[data-testid="phone-chat-door"]'];
+      }
+      return room === "lobby"
+        ? ['[data-testid="call-lobby-join"]']
+        : ['[data-testid="call-stage"] [data-testid="stage-room-cards"] ul'];
+    },
+  );
   const transcriptObscured =
+    phoneChatAway ||
     whatsNewOpen ||
     (directoryOpen && communitiesEnabled) ||
     (openThread !== null && (!columnLayout || threadTakeover));
@@ -5542,6 +5762,8 @@ function MainAppContent({
       );
     };
 
+    let cancelGapRead: (() => void) | null = null;
+
     function getReconnectMessagesRefetchState(channelId: string) {
       let state = reconnectMessagesRefetchState.get(channelId);
       if (!state) {
@@ -5686,6 +5908,9 @@ function MainAppContent({
         setUser(me);
         chat.setCurrentUser(me);
         setInviteCacheAccount(me.id);
+        // The off switch for the early first read (`client_wait_for_socket`).
+        const waitForSocket =
+          (me as { waitForSocket?: boolean }).waitForSocket === true;
 
         // The gate, before anything else this function would do.
         //
@@ -6703,6 +6928,7 @@ function MainAppContent({
           // not need that socket once they are up. Resume reattaches the peer.
           voice.notifyDisconnected();
           unreadSocketClosedAt = Date.now();
+          noteCrowdEvent();
         });
 
         transport.onAuthUnavailable(() => {
@@ -6714,13 +6940,48 @@ function MainAppContent({
             return;
           }
           const channelId = selectedChannelIdRef.current;
-          if (!reconnected) {
+          if (!reconnected && waitForSocket) {
             if (initialChannelId) {
               void openChannel(initialChannelId);
             }
+            chat.flushOutbox();
+            return;
+          }
+          if (!reconnected) {
+            // The channel on screen was read before this socket existed, and
+            // its join is still in the queue.
+            if (channelId && !isCommunityHomeChannelId(channelId)) {
+              cancelGapRead = startGapRead({
+                chat,
+                firstPage:
+                  firstPageRef.current?.channelId === channelId
+                    ? firstPageRef.current.page
+                    : null,
+                stillOpen: () =>
+                  !cancelled && selectedChannelIdRef.current === channelId,
+                fetchAround: (around) =>
+                  fetchMessages(channelId, { around, limit: GAP_READ_LIMIT }),
+                fetchPage: () =>
+                  fetchMessages(channelId, { limit: GAP_READ_LIMIT }),
+                beginLoad: () => historyLoads.quiet(channelId),
+                onRead: () => clearHistoryFailed(channelId),
+                onArrived: (arrived) => {
+                  // What the gap held is on screen now, so it is read like a
+                  // live arrival.
+                  for (const one of arrived) {
+                    if (one.authorId !== userIdRef.current) {
+                      liveReadAck.note(channelId, one.createdAt);
+                    }
+                  }
+                  refresh();
+                },
+              });
+            }
             // Messages saved before a reload or a quit go out on the first
             // ready socket; the reconnect path does the same via resubscribe.
-            chat.flushOutbox();
+            // After this turn, so the queued join is on the wire first and the
+            // sender hears its own message back.
+            setTimeout(() => chat.flushOutbox(), 0);
             return;
           }
           // Re-subscribe and re-sync: messages sent while we were offline were
@@ -6778,6 +7039,9 @@ function MainAppContent({
             scheduleUnreadRefresh(true);
           }
           unreadSocketClosedAt = null;
+          // Friends and pending depoimentos: a `friend-activity` frame sent
+          // while the socket was down is gone, and no timer asks for the queue.
+          friendsRef.current.applyReconnect();
           // --- forums --- the forum list refetches its first page: frames
           // sent while the socket was down are not replayed.
           dispatchForumReconnected();
@@ -6798,6 +7062,13 @@ function MainAppContent({
           return rejoin;
         });
 
+        // Not waiting for the socket: the join this sends is queued until it is
+        // ready, and `onReady` reads what came in since. A socket that never
+        // connects still leaves the history on screen.
+        if (initialChannelId && !waitForSocket) {
+          void openChannel(initialChannelId);
+        }
+
         transport.connect(() => resolveTokenRef.current());
       } catch (error) {
         if (cancelled) {
@@ -6810,9 +7081,17 @@ function MainAppContent({
         // carrying `Retry-After` backs off harder than a bare network drop:
         // `bootstrapRetryDelayMs` honors it as a floor. The loading shell stays
         // up meanwhile (bootstrapReady false, bootstrapError null).
-        const isOverload = error instanceof ApiError && error.status === 503;
+        // A 429 is the per-account limiter, which a run of quick reloads can
+        // empty: wait as long as it says and carry on.
+        const isOverload =
+          error instanceof ApiError &&
+          (error.status === 503 || error.status === 429);
         const isNetworkError = error instanceof ApiError && error.status === 0;
         const transient = isOverload || isNetworkError;
+        // A 429 is this account's own limit, not a crowd.
+        if (transient && !(error instanceof ApiError && error.status === 429)) {
+          noteCrowdEvent();
+        }
         const retryBudget = isOverload
           ? MAX_BOOTSTRAP_AUTO_RETRIES_OVERLOAD
           : MAX_BOOTSTRAP_AUTO_RETRIES_NETWORK;
@@ -6840,17 +7119,17 @@ function MainAppContent({
       }
     }
 
-    // The automatic first load (bootstrapAttempt === 0) is spread across a few
-    // seconds so a synchronized F5 wave does not land its bootstrap requests in
-    // one instant. A deliberate user retry (bootstrapAttempt > 0, the error
-    // screen's button) is never delayed — it must feel instant.
+    // The automatic first load (bootstrapAttempt === 0) starts at once, unless
+    // this browser just saw something a whole crowd would reload over: then it
+    // is spread over a few seconds (`bootstrapDelayMs`). A deliberate user
+    // retry (bootstrapAttempt > 0, the error screen's button) is never delayed.
     if (bootstrapAttempt === 0) {
       bootstrapTimer = setTimeout(() => {
         bootstrapTimer = null;
         if (!cancelled) {
           void init();
         }
-      }, bootstrapJitterMs());
+      }, bootstrapDelayMs());
     } else {
       void init();
     }
@@ -6859,6 +7138,7 @@ function MainAppContent({
       cancelled = true;
       // Whatever the boot read ahead of the answer belongs to this session.
       clearBootPrefetch();
+      cancelGapRead?.();
       if (bootstrapTimer !== null) {
         clearTimeout(bootstrapTimer);
       }
@@ -8064,6 +8344,52 @@ function MainAppContent({
     prefetchShareGuardFlag(serverId);
   }
 
+  /** Whether a join from outside a call starts muted: the join and its line. */
+  function startsMuted(occupantsAlreadyInRoom: number): boolean {
+    return shouldJoinMuted(localSettings.muteOnJoin, occupantsAlreadyInRoom);
+  }
+
+  /**
+   * What "Entra na call" will do to the microphone (`lib/join-muted.ts`), from
+   * the same answers `handleJoinVoice` and `voice.join` go by. Null when this
+   * page cannot be sure.
+   */
+  function lobbyMic(channelId: string): JoinMic | null {
+    const occupants = voiceState.occupancy[channelId]?.length ?? 0;
+    const elsewhere = voiceState.status !== "idle";
+    const runsStage =
+      perms.can(Permission.ADMINISTRATOR, channelId) ||
+      perms.can(Permission.MUTE_MEMBERS, channelId) ||
+      perms.can(Permission.MANAGE_CHANNELS, channelId);
+    const canSpeak = perms.knows(channelId)
+      ? perms.can(Permission.SPEAK, channelId)
+      : null;
+    if (
+      canSpeak !== false &&
+      elsewhere &&
+      (!voiceState.canSpeak ||
+        voiceState.isAudienceSeat ||
+        voiceState.self?.serverMuted)
+    ) {
+      // Locked where they are now: what they come out with is not theirs yet.
+      return null;
+    }
+    return joinMic({
+      startMuted:
+        voiceState.isDeafened ||
+        // From another call the choice made there comes along.
+        (elsewhere ? voiceState.isMuted : startsMuted(occupants)),
+      canSpeak,
+      // It dies with the call, so an empty room has none.
+      mayBeAudience:
+        voiceConfig.audienceMode !== false && !runsStage && occupants > 0,
+      mayBeBlocked:
+        microphoneRefused ||
+        (occupants > 0 && moderatorMutedInRef.current === channelId),
+      pushToTalk: localSettings.inputMode === "push-to-talk",
+    });
+  }
+
   async function handleJoinVoice(
     channelId: string,
     joinOptions?: { startMuted?: boolean },
@@ -8093,10 +8419,7 @@ function MainAppContent({
         ? joinOptions.startMuted
         : inCall
           ? undefined
-          : shouldJoinMuted(
-              localSettings.muteOnJoin,
-              occupantsAlreadyInRoom,
-            );
+          : startsMuted(occupantsAlreadyInRoom);
     await voice.join(channelId, {
       inputDeviceId: localSettings.inputDeviceId,
       inputVolume: localSettings.inputVolume,
@@ -9094,6 +9417,16 @@ function MainAppContent({
   // the media server did with the host's last change (who is still audible),
   // which the strip shows until the room's own state says otherwise.
   const voiceConfig = useVoiceConfig(selectedServerId);
+  const microphoneRefused = useMicrophoneRefused(phoneRoom === "lobby");
+  // A moderator's mute outlives the seat, and only the seat is told about it.
+  const moderatorMutedInRef = useRef<string | null>(null);
+  if (voiceState.self && voiceState.voiceChannelId) {
+    if (voiceState.self.serverMuted) {
+      moderatorMutedInRef.current = voiceState.voiceChannelId;
+    } else if (moderatorMutedInRef.current === voiceState.voiceChannelId) {
+      moderatorMutedInRef.current = null;
+    }
+  }
   // `forum_channels` for this server: the "+" menu's Fórum, and whether an
   // open forum takes new posts. Asked here, once, for every surface.
   const forumConfig = useForumConfig(selectedServerId);
@@ -9423,7 +9756,7 @@ function MainAppContent({
     }
   }
 
-  function canKickOccupant(userId: string): boolean {
+  const canKickOccupant = useCallback((userId: string): boolean => {
     if (!moderationBits.kick || !user) {
       return false;
     }
@@ -9434,8 +9767,8 @@ function MainAppContent({
     }
     if (!actor) {
       return (
-        (selectedServer?.role === "owner" ||
-          selectedServer?.role === "admin") &&
+        (manageableServer?.role === "owner" ||
+          manageableServer?.role === "admin") &&
         target.role === "member"
       );
     }
@@ -9451,7 +9784,7 @@ function MainAppContent({
       user.id,
       userId,
     );
-  }
+  }, [moderationBits.kick, user, serverMembers, serverRoles, manageableServer]);
 
   // --- conversation calls ---------------------------------------------------
 
@@ -11023,6 +11356,74 @@ function MainAppContent({
     () => new Set(blockedUsers.map((blocked) => blocked.id)),
     [blockedUsers],
   );
+  /**
+   * WHAT THE CHAT HOLDS THAT NOBODY HAS READ, while the people have a phone's
+   * screen. `since` is the last thing that was on screen: the read cursor this
+   * visit started with, then the newest message when the chat was left.
+   */
+  const [phoneChatSeen, setPhoneChatSeen] = useState<{
+    channelId: string;
+    since: string | null;
+  } | null>(null);
+  const phoneChatLoaded = !messagesLoading;
+  useEffect(() => {
+    if (!phoneChatAway || !phoneChatLoaded || !selectedChannelId) {
+      return;
+    }
+    setPhoneChatSeen((previous) =>
+      previous?.channelId === selectedChannelId
+        ? previous
+        : {
+            channelId: selectedChannelId,
+            since: unreadSince ?? chat.getMessages().at(-1)?.createdAt ?? null,
+          },
+    );
+  }, [phoneChatAway, phoneChatLoaded, selectedChannelId, unreadSince, chat]);
+  const phoneUnseen =
+    phoneChatAway && phoneChatLoaded && phoneChatSeen?.channelId === selectedChannelId
+      ? unseenMessages(chat.getMessages(), {
+          since: phoneChatSeen.since,
+          selfId: user?.id ?? null,
+          blocked: blockedUserIds,
+        })
+      : [];
+  // Opening a channel marks it read, and here nobody has read it: what was
+  // waiting goes on waiting, in the channel list too, until the chat is opened.
+  const phoneFirstUnseen = unreadSince ? phoneUnseen[0] : undefined;
+  const phoneFirstUnseenId = phoneFirstUnseen?.id;
+  useEffect(() => {
+    if (phoneFirstUnseen && !unreadHoldRef.current.has(phoneFirstUnseen.channelId)) {
+      handleMarkUnread(phoneFirstUnseen);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phoneFirstUnseenId]);
+  const openPhoneChat = useCallback(() => {
+    const channelId = selectedChannelIdRef.current;
+    if (!channelId) {
+      return;
+    }
+    setPhoneChatChannelId(channelId);
+    if (unreadHoldRef.current.has(channelId)) {
+      void clearUnread(channelId);
+    }
+  }, [clearUnread]);
+  const closePhoneChat = useCallback(() => {
+    const channelId = selectedChannelIdRef.current;
+    if (channelId) {
+      setPhoneChatSeen({
+        channelId,
+        since: chat.getMessages().at(-1)?.createdAt ?? null,
+      });
+    }
+    setPhoneChatChannelId(null);
+  }, [chat]);
+  // Something that lives in the transcript was asked for: a jump to a message,
+  // a mention started from somebody's card.
+  useEffect(() => {
+    if (phoneChatAway && (highlightMessageId !== null || composerInsert !== null)) {
+      openPhoneChat();
+    }
+  }, [phoneChatAway, highlightMessageId, composerInsert, openPhoneChat]);
   // The open channel's banner (`notify_open_channel`) has to skip the same
   // authors the server skips for every other channel's activity.
   useEffect(() => {
@@ -11417,7 +11818,13 @@ function MainAppContent({
     return unreadByServer(unread, placedBy);
   }, [notificationChannels, unread]);
 
-  const conversationUnread = conversationUnreadTotals(conversations, unread);
+  // Rebuilt only when a number changed: the rail is memoized on it.
+  const { count: homeUnreadCount, mentions: homeUnreadMentions } =
+    conversationUnreadTotals(conversations, unread);
+  const conversationUnread = useMemo(
+    () => ({ count: homeUnreadCount, mentions: homeUnreadMentions }),
+    [homeUnreadCount, homeUnreadMentions],
+  );
 
   const pinnedConversations = useMemo(
     () =>
@@ -11464,6 +11871,16 @@ function MainAppContent({
     setInCall(voiceState.status !== "idle");
     return () => setInCall(false);
   }, [voiceState.status]);
+  // In a live watch party, with or without a picture yet: if it stalls, this
+  // is who presses F5 together.
+  const inLiveParty =
+    selectedChannelId !== null &&
+    watchParties.byChannel[selectedChannelId]?.state === "live";
+  useEffect(
+    () => (inLiveParty ? noteCrowdWhile() : undefined),
+    [inLiveParty],
+  );
+
   // The same for a viewer looking at a live party: no seat, but not somebody an
   // automatic update may reload (`lib/update-policy.ts`).
   useEffect(() => {
@@ -11772,7 +12189,9 @@ function MainAppContent({
     enabled: phoneMenu && bootstrapReady,
     open: mobileNavOpen,
     tabs: phoneMenuTabs,
-    holdsBack: phoneMenuTabs ? phoneLanded && !phoneAtRoot : mobileNavOpen,
+    holdsBack: phoneMenuTabs
+      ? phoneLanded && !phoneAtRoot
+      : mobileNavOpen || phoneChatOpen,
     routed: () => routeRef.current ?? "",
     onOpen: () => setMobileNavOpen(true),
     onClose: () => setMobileNavOpen(false),
@@ -11784,6 +12203,9 @@ function MainAppContent({
         if (phoneMenuTabs && phoneTab === "tu") {
           setMobileNavOpen(false);
         }
+      } else if (phoneChatOpen && !mobileNavOpen) {
+        // The chat is a screen over the call: Back goes to the people.
+        closePhoneChat();
       } else {
         setMobileNavOpen(phoneMenuTabs);
       }
@@ -12365,6 +12787,20 @@ function MainAppContent({
     voiceState.status !== "idle" &&
     (stageShape === "expanded" || stageShape === "fullscreen") &&
     !splitState.stageHidden;
+  // With the chat open on a phone, mute and leave sit beside the way back and
+  // the message field has the bottom to itself. Push-to-talk keeps the bar
+  // there: its button is held while reading.
+  const phoneTalkInHeader =
+    phoneRoom === "call" &&
+    phoneChatOpen &&
+    localSettings.inputMode !== "push-to-talk";
+  const phoneNewest = phoneUnseen.at(-1);
+  const phoneChatPreview = phoneNewest
+    ? formatMessagePreview(previewFromMessage(phoneNewest), {
+        viewerId: user?.id ?? null,
+        isGroup: true,
+      })
+    : null;
   /** Either watch-party pane kind — the one distinction most of the chrome
    * around the split actually cares about is "is this a watch party room at
    * all", not which of its two surfaces is currently up. */
@@ -13603,7 +14039,10 @@ function MainAppContent({
         </Suspense>
       )}
       {!partyOwnsHeader && !voiceStageOwnsHeader && !retroWindow && (
-      <header data-chat-header="" className={cn("flex h-14 shrink-0 items-center border-b border-ink-4/60 px-3 sm:px-4", PANE_HEADER_REDESIGN, "redesign:max-sm:px-2")}>
+      <header data-chat-header="" className={cn("flex h-14 shrink-0 items-center border-b border-ink-4/60 px-3 sm:px-4", PANE_HEADER_REDESIGN, "redesign:max-sm:px-2",
+        // A call on a phone held sideways: the people get its height, and
+        // everything in here is back when the phone is.
+        phoneRoom === "call" && phoneSideways && "hidden")}>
         <button
           type="button"
           className={cn("relative mr-2 shrink-0 rounded-md p-1.5 hover:bg-ink-3 md:hidden", PANE_HEADER_ACTION_REDESIGN, "redesign:mr-0 redesign:flex redesign:items-center redesign:justify-center redesign:p-0 redesign:md:hidden")}
@@ -13699,6 +14138,23 @@ function MainAppContent({
             <p className={cn("truncate text-[11px] text-paper-muted", PANE_HEADER_DETAIL_REDESIGN, "redesign:max-md:text-xs redesign:md:min-w-0 redesign:md:border-l redesign:md:border-[color:var(--pane-header-rule)] redesign:md:pl-3")}>
               {activeConversation
                 ? conversationSubtitle(activeConversation)
+                : phoneRoom !== null
+                  ? // The room is what the page is about, so it says the room.
+                    <PhoneRoomLine
+                      count={
+                        onePerPerson(
+                          voiceState.occupancy[selectedChannel.id] ?? [],
+                        ).length
+                      }
+                      callKey={
+                        phoneRoom === "call" &&
+                        voiceState.status === "connected" &&
+                        voiceState.peerId
+                          ? callStartKey(selectedChannel.id, voiceState.peerId)
+                          : null
+                      }
+                      listening={phoneRoom === "call" && !voiceState.canSpeak}
+                    />
                 : redesign
                   ? // "4 online · Papo geral do Sandbox": the count only while
                     // the member list is closed, since the list shows the same
@@ -13737,6 +14193,8 @@ function MainAppContent({
               voiceState.voiceChannelId === selectedChannel.id &&
               voiceState.status !== "idle"
             ) &&
+            // On a phone the room's own page carries it, full width.
+            !(phoneRoom === "lobby" && phoneChatAway) &&
             // With an app on screen the strip above it carries the one
             // "Entrar na call" (beside the share it unlocks): two join
             // buttons a few pixels apart read as two different things.
@@ -14224,6 +14682,21 @@ function MainAppContent({
         shape={stageShape}
         kind={splitKind}
         phoneChatFloor={partyPhoneLayout}
+        phoneRoom={
+          phoneRoom === null
+            ? undefined
+            : {
+                chatOpen: phoneChatOpen,
+                sideways: phoneSideways,
+                unseen: phoneUnseen.length,
+                preview: phoneChatPreview,
+                onOpenChat: openPhoneChat,
+                onCloseChat: closePhoneChat,
+                controls: phoneTalkInHeader ? (
+                  <CallDockOutlet channelId={selectedChannel.id} bare />
+                ) : undefined,
+              }
+        }
         preference={callSplit}
         onPreferenceChange={handleCallSplitChange}
         onSplitStateChange={handleSplitState}
@@ -14459,6 +14932,19 @@ function MainAppContent({
       {watchDock.placement === "stage" && user && (
         <WatchStageOutlet host={watchDock.host} home={watchDock.dockRef} />
       )}
+      {phoneRoom === "lobby" && user && (
+        <CallLobby
+          people={onePerPerson(voiceState.occupancy[selectedChannel.id] ?? [])}
+          serverMutedPeerIds={voiceState.serverMutedPeerIds}
+          selfUserId={user.id}
+          mic={lobbyMic(selectedChannel.id)}
+          onJoin={() =>
+            guardVoiceJoin(selectedChannel.id, () =>
+              handleJoinVoice(selectedChannel.id),
+            )
+          }
+        />
+      )}
       {selectedChannel.kind === "server" &&
         isVoiceRoomChannelType(selectedChannel.type) &&
         user && (
@@ -14482,6 +14968,7 @@ function MainAppContent({
             // instant a seat lands, and `VoiceChannelStage` never mounts
             // `CallStage` before the seat does. See `CallStage.isWatchPartyChannel`.
             isWatchPartyChannel={isWatchPartySplit}
+            phoneRoom={phoneRoom === "call"}
             presenterStage={(stream) => (
               /* ONE STAGE (pass 3 of `docs/plans/WATCH_PARTY_UI.md`): what
                  the audience sees once the transcode is up, the host's own
@@ -14573,9 +15060,9 @@ function MainAppContent({
             onLowerAllHands={() => void handleLowerAllHands(selectedChannel.id)}
             audienceHost={audienceHostFor(selectedChannel)}
             occupantModeration={{
-              canServerMute: stableCanMuteIn(selectedChannel.id),
-              canDisconnect: stableCanMoveIn(selectedChannel.id),
-              canKick: stableCanKickUser,
+              canServerMute: canMuteIn(selectedChannel.id),
+              canDisconnect: canMoveIn(selectedChannel.id),
+              canKick: canKickOccupant,
               onServerMute: stableOnServerMuteOccupant,
               onDisconnect: stableOnDisconnectVoiceOccupant,
               onKick: stableOnKickOccupant,
@@ -14676,7 +15163,7 @@ function MainAppContent({
       <MessageList
         onCopyOwnerInvite={
           ownerAloneHere && selectedServerId && selectedChannel.kind === "server"
-            ? () => copyOwnerInvite(selectedServerId)
+            ? stableOnCopyOwnerInvite
             : undefined
         }
         messages={chat.getMessages()}
@@ -14711,7 +15198,9 @@ function MainAppContent({
         onDismissBotNotice={chat.dismissBotNotice}
         canModerate={canManageMessages}
         blockedAuthorIds={blockedUserIds}
-        highlightMessageId={highlightMessageId}
+        away={phoneChatAway}
+        // Held while the chat is away: a list off screen cannot scroll to it.
+        highlightMessageId={phoneChatAway ? null : highlightMessageId}
         onHighlightHandled={clearHighlight}
         onReplyTo={setReplyTarget}
         onToggleReaction={chat.toggleReaction}
@@ -14729,7 +15218,7 @@ function MainAppContent({
         // whose confirm ends in a 404.
         onBulkDelete={
           selectedChannel.kind === "server" && canManageMessages
-            ? handleBulkDeleteSelected
+            ? stableOnBulkDelete
             : undefined
         }
         onPinMessage={chat.pinMessage}
@@ -14815,7 +15304,9 @@ function MainAppContent({
         // drawn here while the composer, which normally holds them, is hidden.
         <div>
           {musicBarInComposer ? <MusicComposer voiceState={voiceState} /> : null}
-          <CallDockOutlet channelId={selectedChannel.id} />
+          {!phoneTalkInHeader && (
+            <CallDockOutlet channelId={selectedChannel.id} />
+          )}
           <ComposerReadOnlyNotice />
         </div>
       )}
@@ -14901,7 +15392,11 @@ function MainAppContent({
         placeholder={t("composer.placeholder", { name: selectedChannel.name })}
         // The voice-only call bar, when this channel is the one we are in.
         // Keyed by channel so the composer of any other channel stays plain.
-        dock={canSendHere ? <CallDockOutlet channelId={selectedChannel.id} /> : undefined}
+        dock={
+          canSendHere && !phoneTalkInHeader ? (
+            <CallDockOutlet channelId={selectedChannel.id} />
+          ) : undefined
+        }
         music={
           musicBarInComposer && canSendHere ? <MusicComposer voiceState={voiceState} /> : undefined
         }
@@ -15288,16 +15783,11 @@ function MainAppContent({
         // Absent entirely with the flag off, which is what makes the compass
         // not exist rather than exist-and-refuse.
         onOpenCommunities={
-          communitiesEnabled
-            ? () => {
-                setWhatsNewOpen(false);
-                setDirectoryOpen(true);
-              }
-            : undefined
+          communitiesEnabled ? stableOnOpenCommunities : undefined
         }
         whatsNewSelected={whatsNewOpen}
         whatsNewUnread={whatsNewUnread}
-        onOpenWhatsNew={handleOpenWhatsNew}
+        onOpenWhatsNew={stableOnOpenWhatsNew}
         pinnedConversations={pinnedConversations}
         pinnedUnread={unread}
         conversationsHome={conversationsHome}
@@ -15306,42 +15796,18 @@ function MainAppContent({
           selection.kind === "dm" && !whatsNewOpen ? selectedChannelId : null
         }
         selectedPinnedId={selectedPinnedId}
-        onSelectPinned={(channelId) => {
-          trackDmOpen(pinnedChannelIds.has(channelId) ? "rail-pinned" : "rail-unread");
-          setWhatsNewOpen(false);
-          void selectConversation(channelId);
-          setMobileNavOpen(false);
-        }}
-        onUnpinConversation={handleTogglePinnedConversation}
-        onSelectHome={() => {
-          setWhatsNewOpen(false);
-          selectHome();
-          setMobileNavOpen(true);
-        }}
-        onSelectServer={(id) => {
-          // From What's New under the Tu tab, the rail leads to Servidores.
-          if (phoneMenu) {
-            phoneFollowRef.current?.("servidores");
-          }
-          setWhatsNewOpen(false);
-          setSelection({ kind: "server", serverId: id });
-          void loadChannels(id);
-          setMobileNavOpen(true);
-        }}
-        onReorderServers={handleReorderServers}
-        onCreateServer={() => setShowCreateServer(true)}
-        onJoinServer={() => setInviteMode("join")}
-        onInvite={openInviteForServer}
-        onOpenMembers={openMembersForServer}
-        onOpenSettings={(id) => {
-          setWhatsNewOpen(false);
-          setSelection({ kind: "server", serverId: id });
-          setServerSettingsOpen(true);
-        }}
-        onLeaveServer={(id) => void handleLeaveServer(id)}
-        onToggleProfileVisibility={(id, showOnProfile) =>
-          void handleToggleProfileVisibility(id, showOnProfile)
-        }
+        onSelectPinned={stableOnSelectPinned}
+        onUnpinConversation={stableOnUnpinConversation}
+        onSelectHome={stableOnSelectHome}
+        onSelectServer={stableOnSelectServer}
+        onReorderServers={stableOnReorderServers}
+        onCreateServer={stableOnCreateServer}
+        onJoinServer={stableOnJoinServer}
+        onInvite={stableOnInviteForServer}
+        onOpenMembers={stableOnOpenMembersForServer}
+        onOpenSettings={stableOnOpenSettingsForServer}
+        onLeaveServer={stableOnLeaveServer}
+        onToggleProfileVisibility={stableOnToggleProfileVisibility}
       />
 
       {phoneShell && phoneTab === "servidores" && phoneServersOpen && (
@@ -15515,11 +15981,27 @@ function MainAppContent({
           }
         />
       ) : (
+        <ChannelListSlots.Provider
+          value={{
+            footer: sidebarFooter(sidebarIconsOnly, { userPanel: !phoneShell }),
+            stories:
+              selectedServer && storiesSelf ? (
+                <StoryStrip
+                  audience={{
+                    kind: "server",
+                    serverId: selectedServer.id,
+                    serverName: selectedServer.name,
+                  }}
+                  me={storiesSelf}
+                />
+              ) : null,
+          }}
+        >
         <ChannelList
           communitiesEnabled={communitiesEnabled}
           channelSidebarToggle={
             columnLayout
-              ? { iconsOnly: sidebarIconsOnly, onToggle: toggleChannelSidebar }
+              ? channelSidebarToggles[sidebarIconsOnly ? "folded" : "open"]
               : undefined
           }
           server={selectedServer ?? null}
@@ -15543,15 +16025,7 @@ function MainAppContent({
           speakingPeerIds={voiceState.speakingPeerIds}
           activeVoiceChannelId={voiceState.voiceChannelId}
           unread={unread}
-          upcomingSessionStartsAtByChannel={
-            isChannelSessionScheduleEnabled()
-              ? Object.fromEntries(
-                  Object.values(sessionsByChannel)
-                    .filter((s) => s.status === "scheduled" || s.status === "live")
-                    .map((s) => [s.channelId, s.startsAt]),
-                )
-              : undefined
-          }
+          upcomingSessionStartsAtByChannel={upcomingSessionStartsAt}
           mobileOpen={mobileNavOpen}
           onMobileClose={stableOnMobileClose}
           onSelectChannel={stableOnSelectChannel}
@@ -15587,10 +16061,7 @@ function MainAppContent({
               hlsEnabled: liveHlsConfig?.enabled ?? null,
               state: watchPartyWaitlist,
             })
-              ? {
-                  onList: watchPartyWaitlist?.entry?.status === "waiting",
-                  onOpen: () => setWaitlistDialogOpen(true),
-                }
+              ? watchPartyTeaserProps
               : null
           }
           watchPartyHistoryChannels={watchPartyHistoryChannels}
@@ -15600,10 +16071,10 @@ function MainAppContent({
           peerVolumes={voiceState.peerVolumes}
           screenVolumes={voiceState.screenVolumes}
           screenAudioUserIds={screenAudioUserIds}
-          canMoveIn={stableCanMoveIn}
-          canConnectIn={stableCanConnectIn}
-          canMuteIn={stableCanMuteIn}
-          canKickUser={stableCanKickUser}
+          canMoveIn={canMoveIn}
+          canConnectIn={canConnectIn}
+          canMuteIn={canMuteIn}
+          canKickUser={canKickOccupant}
           onMoveVoiceOccupant={stableOnMoveVoiceOccupant}
           onDisconnectVoiceOccupant={stableOnDisconnectVoiceOccupant}
           onServerMuteOccupant={stableOnServerMuteOccupant}
@@ -15639,16 +16110,14 @@ function MainAppContent({
           onOpenMembers={stableOnOpenMembers}
           onOpenServerSettings={stableOnOpenServerSettings}
           onLeaveServer={
-            selectedServerId
-              ? () => void handleLeaveServer(selectedServerId)
-              : undefined
+            selectedServerId ? stableOnLeaveSelectedServer : undefined
           }
           streamAlertInfo={
             selectedServerId ? streamAlerts.byServer[selectedServerId] : undefined
           }
           iconsOnly={sidebarIconsOnly}
           onExpand={stableOnExpand}
-          footer={sidebarFooter(sidebarIconsOnly, { userPanel: !phoneShell })}
+          footer={CHANNEL_LIST_FOOTER}
           communityHomeEnabled={communityHomeEnabled}
           communityHomeShowNew={communityHomeRowNew}
           communityHomeUnread={communityHomeUnread}
@@ -15665,32 +16134,19 @@ function MainAppContent({
           communityHomePreview={communityHomePreviewProps}
           members={serverMembers}
           onSelectCommunityHome={stableOnSelectCommunityHome}
-          storiesSlot={
-            selectedServer && storiesSelf ? (
-              <StoryStrip
-                audience={{
-                  kind: "server",
-                  serverId: selectedServer.id,
-                  serverName: selectedServer.name,
-                }}
-                me={storiesSelf}
-              />
-            ) : null
-          }
+          storiesSlot={CHANNEL_LIST_STORIES}
           onOpenEmulator={
             selectedServer && emulatorOnHere
-              ? () => setEmulatorRoomOpen(true)
+              ? stableOnOpenEmulator
               : undefined
           }
           onPostStory={
             selectedServer && storiesOnHere && perms.can(Permission.POST_STORIES)
-              ? () =>
-                  openStoryComposer({
-                    context: { kind: "server", serverId: selectedServer.id },
-                  })
+              ? stableOnPostStory
               : undefined
           }
         />
+        </ChannelListSlots.Provider>
       )}
 
       <main
@@ -16229,15 +16685,7 @@ function MainAppContent({
       {memberSidebarAvailable && !openThread && !whatsNewOpen && (
         <MemberSidebar
           onSelectThread={
-            stashedThread
-              ? () =>
-                  void openThreadFromSidebar(
-                    stashedThread.thread,
-                    // The panel already had this; re-deriving it would lose
-                    // the quote for an origin that has scrolled off.
-                    stashedThread.origin,
-                  )
-              : null
+            stashedThread ? stableOnReopenStashedThread : null
           }
           open={memberSidebar.open}
           wide={memberSidebar.wide}
@@ -16269,9 +16717,7 @@ function MainAppContent({
           onMemberNickname={stableOnMemberNickname}
           onMention={stableOnMention}
           onMessageMember={
-            conversationsHome
-              ? (userId) => stableOnMessagePerson(userId, "member-row")
-              : undefined
+            conversationsHome ? stableOnMessageMember : undefined
           }
           onBlockUser={stableOnBlockUser}
           onUnblockUser={stableOnUnblockUser}
@@ -17053,12 +17499,17 @@ function MainAppContent({
         onClose={joinGuard.cancel}
       />
 
-      {ratableCall && (
+      {/* A phone's room keeps its page: the card lifted "Entra na call" from
+          under a thumb. It waits for the next page that has no call on it. */}
+      {ratableCall && phoneRoom === null && (
         // Bottom-left, clear of the channel dialogs and of the voice panel the
         // person has just left. Fixed rather than in flow so it cannot push the
         // chat around at the exact moment somebody is scrolling back through
         // what they missed.
-        <div className="fixed bottom-4 left-4 z-40 w-[19rem] max-w-[calc(100vw-2rem)]">
+        <div
+          ref={redesign ? reserveCornerSpaceRef : undefined}
+          className="fixed bottom-4 left-4 z-40 w-[19rem] max-w-[calc(100vw-2rem)]"
+        >
           <CallRatingPrompt call={ratableCall} onDone={dismissCallRating} />
         </div>
       )}

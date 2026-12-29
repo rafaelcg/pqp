@@ -29,6 +29,8 @@
  * not a reason to silently turn somebody's notifications off.
  */
 
+import { noteCrowdEvent } from "@/lib/reconnect-jitter";
+
 export const STEP_TIMEOUT_MS = 15_000;
 /** `getRegistration()` normally answers at once; a hang here must not hold the whole update. */
 export const REGISTRATION_TIMEOUT_MS = 5_000;
@@ -131,7 +133,11 @@ function browserDeps(): ApplyUpdateDeps {
         throw new Error("a cache could not be deleted");
       }
     },
-    reload: () => window.location.reload(),
+    // Every open page learns of a new build around the same time.
+    reload: () => {
+      noteCrowdEvent();
+      window.location.reload();
+    },
     online: () => typeof navigator === "undefined" || navigator.onLine !== false,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     timeout: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
