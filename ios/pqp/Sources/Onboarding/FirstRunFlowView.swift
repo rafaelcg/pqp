@@ -145,9 +145,9 @@ struct FirstRunFlowView: View {
                     session.requestNavigation(.server(id: room.server.id))
                     go(.ready)
                 },
-                onJoined: { serverId in
-                    run.arrival = .joined(serverId: serverId)
-                    session.requestNavigation(.server(id: serverId))
+                onJoined: { joined in
+                    run.arrival = .joined(serverId: joined.serverId)
+                    session.requestNavigation(joined.landing)
                     finish()
                 }
             )
@@ -834,7 +834,7 @@ struct RoomStep: View {
 
     @Binding var working: Bool
     let onCreated: (FirstRunFlowView.CreatedRoom) -> Void
-    let onJoined: (String) -> Void
+    let onJoined: (JoinedInvite) -> Void
 
     enum Door: String, CaseIterable, Identifiable {
         case create
@@ -1146,8 +1146,7 @@ struct RoomStep: View {
         fieldFocused = false
         defer { busy = false }
         do {
-            let serverId = try await session.api.joinInvite(code: code)
-            onJoined(serverId)
+            onJoined(try await session.api.joinInvite(code: code))
         } catch {
             inviteFailed = true
             failures += 1

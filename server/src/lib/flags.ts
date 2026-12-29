@@ -191,6 +191,14 @@ export const FEATURE_FLAGS = {
     codeDefault: false,
     perServer: false,
   },
+  audience_set_query: {
+    description:
+      "Quem vê um canal é calculado numa consulta só pro servidor inteiro (desligado: a função por membro, mais lenta).",
+    env: "AUDIENCE_SET_QUERY",
+    parseEnv: onUnlessOff,
+    codeDefault: true,
+    perServer: false,
+  },
   sfu_region_scoped_calls: {
     description:
       "Moderação do SFU pergunta só à região da sala, com limite de tempo e disjuntor por região (desligado: pergunta a todas e espera 5 s).",
@@ -231,6 +239,14 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/ice-servers",
   },
+  member_status_previous_read: {
+    description:
+      "Reversão: o status da lista de membros volta a ler a lista inteira, como antes (mesma resposta, bem mais lento em servidor grande).",
+    env: "MEMBER_STATUS_PREVIOUS_READ",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
   read_cache: {
     description:
       "Cache curto de leituras repetidas no Postgres (desligado: toda leitura vai ao banco).",
@@ -251,6 +267,14 @@ export const FEATURE_FLAGS = {
     description:
       "Fila na chegada dos sockets: uma rajada de reconexão (deploy) espera na porta do WebSocket, não no pool do Postgres (desligado: todos de uma vez).",
     env: "WS_AUTH_ADMISSION",
+    parseEnv: onUnlessOff,
+    codeDefault: true,
+    perServer: false,
+  },
+  push_fanout_pacing: {
+    description:
+      "Envio de notificações em fatias, pra um envio grande não travar o servidor (desligado: tudo de uma vez, como antes).",
+    env: "PUSH_FANOUT_PACING",
     parseEnv: onUnlessOff,
     codeDefault: true,
     perServer: false,
@@ -296,6 +320,14 @@ export const FEATURE_FLAGS = {
     codeDefault: false,
     perServer: true,
     clientVia: "channel-live and GET /api/channels/:id/live (viewers)",
+  },
+  watch_party_keep_recording: {
+    description:
+      "Guardar as gravações de watch party por padrão (desligado: a gravação é escolha de quem apresenta, em Manter gravação). Vale a partir da próxima transmissão.",
+    env: "WATCH_PARTY_KEEP_RECORDING",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: true,
   },
   community_home_vip: {
     description: "Posts VIP do Baú (só vale com o Baú ligado).",
@@ -469,6 +501,17 @@ export const FEATURE_FLAGS = {
     // Read by `GET /api/share/config` with the call's server, like the guard.
     perServer: true,
     clientVia: "GET /api/share/config (shareGameCaptureHint)",
+  },
+  desktop_hidden_video_pause: {
+    description:
+      "App desktop: com a janela minimizada ou escondida na bandeja, para de receber as câmeras e telas da call (o áudio continua), como o navegador já faz numa aba escondida. Precisa de uma versão do app que avise a página.",
+    env: "DESKTOP_HIDDEN_VIDEO_PAUSE",
+    parseEnv: exactTrue,
+    // Off: a wrong "hidden" is a frozen picture, and only macOS was measured.
+    codeDefault: false,
+    // Global: a fact about the device's window, and DM calls have no server.
+    perServer: false,
+    clientVia: "GET /api/share/config (desktopHiddenVideoPause)",
   },
   linux_desktop_system_audio: {
     description:
@@ -807,6 +850,16 @@ export const FEATURE_FLAGS = {
     // and the call and DM paths have no server at all.
     perServer: false,
   },
+  client_wait_for_socket: {
+    description:
+      "Desligar o carregamento antecipado de mensagens: o cliente web ou desktop volta a pedir as primeiras mensagens só depois que o WebSocket conecta (mais lento em rede lenta). Vale a partir da próxima carga. Desligado (normal): pede na hora.",
+    env: "CLIENT_WAIT_FOR_SOCKET",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    // Read on `/api/me`, before the client has chosen a server.
+    perServer: false,
+    clientVia: "GET /api/me (waitForSocket)",
+  },
   client_force_update: {
     description:
       "Empurrar atualização: todo cliente web ou desktop fora do último build recebe o aviso na hora, sem esperar o horário diário (09:00 UTC), e o ícone de atualização fica em destaque. Não bloqueia a tela de ninguém e não recarrega ninguém numa call. Desligue quando o build bom já estiver na mão de todo mundo.",
@@ -815,6 +868,16 @@ export const FEATURE_FLAGS = {
     codeDefault: false,
     perServer: false,
     clientVia: "GET /api/client-update/config (forceUpdate)",
+  },
+  client_start_spread: {
+    description:
+      "Freio de carga inicial: o cliente web ou desktop volta a esperar de 0 a 3 s (aleatório) antes de carregar o app. Vale a partir da carga seguinte à que ouviu a resposta (quem nunca abriu o app não espera). Desligado (normal): abre na hora.",
+    env: "CLIENT_START_SPREAD",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    // Decided before the client knows any server.
+    perServer: false,
+    clientVia: "GET /api/me (startSpread)",
   },
   client_force_update_in_call: {
     description:

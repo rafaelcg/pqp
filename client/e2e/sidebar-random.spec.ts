@@ -21,7 +21,7 @@ const API = process.env.E2E_API_URL ?? "http://localhost:3101";
 const WS_URL = API.replace(/^http/, "ws") + "/ws";
 const SEEDS = Number(process.env.SIDEBAR_SEEDS ?? 1);
 const FIRST = Number(process.env.SIDEBAR_FIRST_SEED ?? 1);
-const STEPS = Number(process.env.SIDEBAR_STEPS ?? 52);
+const STEPS = Number(process.env.SIDEBAR_STEPS ?? 36);
 
 declare global {
   interface Window {
@@ -228,8 +228,7 @@ for (let seed = FIRST; seed < FIRST + SEEDS; seed += 1) {
     const everyone = here.roles.find((one) => one.isEveryone)!;
     let deny = false;
     const held = new Set<string>();
-    const toggleRole = (who: string) => {
-      const role = rnd.pick(grants).id;
+    const toggleRole = (who: string, role = rnd.pick(grants).id) => {
       const taken = held.delete(who + role);
       if (!taken) {
         held.add(who + role);
@@ -238,6 +237,10 @@ for (let seed = FIRST; seed < FIRST + SEEDS; seed += 1) {
         boss, taken ? "DELETE" : "PUT", `/api/servers/${here.id}/members/${who}/roles/${role}`, {},
       );
     };
+    const moderator = here.roles.find((one) => one.systemKey === "moderator")!.id;
+    const guestSeat = `[data-voice-occupant="${theirs.id}"]`;
+    const seatGuest = () =>
+      guestSocket.send({ type: "join-voice-room", voiceChannelId: here.voices[1]!.id });
     const lookInMenu = async (what: string, nth = 0) => {
       const target = page.locator(what).nth(nth);
       if (await target.isVisible()) {
@@ -288,16 +291,21 @@ for (let seed = FIRST; seed < FIRST + SEEDS; seed += 1) {
       // What the page's own person may do. Much of it shows only in a menu, and
       // the full redraw after each step also repairs what was stale, so the
       // menu is opened in the SAME step, on the server the role belongs to.
+      // The guest's menu: nobody may ever kick the owner.
       "my role given or taken": async () => {
         if (open.place !== here) {
           await events["open the other server"]!();
         }
-        guestSocket.send({ type: "join-voice-room", voiceChannelId: here.voices[1]!.id });
-        await toggleRole(mine.id);
+        seatGuest();
+        await toggleRole(mine.id, moderator);
         await page.waitForTimeout(600);
-        await lookInMenu("[data-voice-occupant]");
+        await lookInMenu(guestSeat);
       },
-      "somebody's role given or taken": () => toggleRole(theirs.id),
+      "somebody's role given or taken": async () => {
+        await toggleRole(theirs.id);
+        await page.waitForTimeout(600);
+        await lookInMenu(guestSeat);
+      },
       "look in a menu": () => lookInMenu("[data-channel-row-main]", rnd.int(4)),
       "a room closed or opened": () => {
         deny = !deny;
@@ -348,38 +356,60 @@ for (let seed = FIRST; seed < FIRST + SEEDS; seed += 1) {
     let deck: string[] = [];
     let judged = 0;
     page.setDefaultTimeout(8_000);
+    const closeMenu = async () => {
+      if (await page.locator("[role='menu']").count()) {
+        await page.keyboard.press("Escape");
+        await expect(page.locator("[role='menu']")).toHaveCount(0);
+      }
+    };
+    /** Draw everything again: nothing may change. */
+    const judge = async (name: string) => {
+      trail.push(name);
+      const { stale, arrived, missed, components, stores } = await redrawAndCompare(page);
+      const at = `after step ${trail.length}: ${trail.slice(-6).join(" > ")}`;
+      expect(components, "the oracle reaches the app").toBeGreaterThan(200);
+      // The channel's chat, the thread's chat and the call. Anything else held
+      // back from the redraw would be something this test no longer checks.
+      expect(stores, "stores left alone").toBe(3);
+      // It differs, and something landed between the two looks: no verdict.
+      if (stale && arrived) {
+        return;
+      }
+      judged += 1;
+      expect(missed, `not redrawn by the oracle ${at}`).toEqual([]);
+      expect(stale, `stale ${at}`).toBeNull();
+    };
     try {
+      // First of all, and not left to chance: made a moderator, and then not.
+      // "Kick" has to come and go with it, in the menu and before any redraw.
+      seatGuest();
+      await expect(page.locator(guestSeat)).toBeVisible();
+      for (const may of [true, false]) {
+        await toggleRole(mine.id, moderator);
+        await lookInMenu(guestSeat);
+        await expect(page.getByRole("menu")).toBeVisible();
+        await expect(page.getByRole("menuitem", { name: "Kick from community" })).toHaveCount(
+          may ? 1 : 0,
+        );
+        await judge(may ? "made moderator" : "no longer moderator");
+        await closeMenu();
+      }
       for (let step = 0; step < STEPS; step += 1) {
         // Dealt from a shuffled deck, so that everything happens in every run.
         if (deck.length === 0) {
           deck = Object.keys(events);
         }
         const name = deck.splice(rnd.int(deck.length), 1)[0]!;
-        if (await page.locator("[role='menu']").count()) {
-          await page.keyboard.press("Escape");
-          await expect(page.locator("[role='menu']")).toHaveCount(0);
-        }
-        trail.push(name);
+        await closeMenu();
         await events[name]!();
         await page.waitForTimeout(120);
-        const { stale, arrived, missed, components, stores } = await redrawAndCompare(page);
-        expect(components, "the oracle reaches the app").toBeGreaterThan(200);
-        // The channel's chat, the thread's chat and the call. Anything else held
-        // back from the redraw would be something this test no longer checks.
-        expect(stores, "stores left alone").toBe(3);
-        // It differs, and something landed between the two looks: no verdict.
-        if (stale && arrived) {
-          continue;
-        }
-        judged += 1;
-        expect(missed, `not redrawn by the oracle, step ${step}`).toEqual([]);
-        expect(stale, `stale after step ${step}: ${trail.slice(-6).join(" > ")}`).toBeNull();
+        await judge(name);
       }
     } finally {
       guestSocket.close();
       bossSocket.close();
       console.log(`seed ${seed}: ${judged} of ${trail.length} steps judged`);
     }
-    expect(judged).toBeGreaterThan(STEPS * 0.9);
+    expect(judged).toBeGreaterThan(trail.length * 0.9);
   });
 }

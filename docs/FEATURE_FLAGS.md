@@ -211,6 +211,16 @@ byte. Turn it on for one server with `PUT /api/admin/flag-overrides
 interruptores; open tabs pick it up on the next keyframe (30 s), no reload. See
 `docs/WATCH_PARTY.md` §"How many people watched".
 
+Born as a flag (no old reader): `WATCH_PARTY_KEEP_RECORDING`
+(`watch_party_keep_recording`, **per server**, default off): whether a new watch
+party broadcast is kept (`hls_sessions.keep_replay`) without the host switching
+"Manter gravação" on. Read when a row is written; a broadcast keeps the value it
+started with. No client config field: the history dialog shows each broadcast's
+own value. Turn it on for one server with `PUT /api/admin/flag-overrides
+{ "key": "watch_party_keep_recording", "serverId": "…", "enabled": true }` or from
+controles → interruptores. It never changes a row already written. See
+`docs/WATCH_PARTY.md` §"Past broadcasts".
+
 Born as a flag (no old reader): `MIXED_CHANNEL_LIST` (`mixed_channel_list`,
 default off, **per server**), the channel list with categories as the only
 headers and every type mixed in one order per parent
@@ -497,6 +507,20 @@ flag: the client reads the config without a server. On by default (Rafael,
 and the picker says sound is not available yet. Turn it off from controles →
 interruptores if the permission flow or the exclusion misbehaves; the page asks
 again before every share, so there is no reload and no desktop update.
+
+Born as a flag (no old reader): `DESKTOP_HIDDEN_VIDEO_PAUSE`
+(`desktop_hidden_video_pause`, default off, **global only**, only `true` turns
+the variable on), served by `GET /api/share/config` as
+`desktopHiddenVideoPause`. The desktop app keeps its page "visible" when
+minimised or hidden to the tray (background throttling is off so a call survives
+an API restart), so it kept receiving every camera and screen share. On, the
+client treats the shell's "minimised or hidden" like a hidden tab: remote video
+stops after the usual ten seconds and resumes at once. Audio, the person's own
+camera and share, watch party players and notifications are untouched; mesh
+calls have no pause. It does nothing in a browser or in a desktop build without
+`onWindowHiddenChange` (the shell half ships only with a desktop release).
+Flipping it off reaches an open app at its next config refresh, at most about
+ten minutes, and resumes its video.
 
 Born as a flag (no old reader): `SHARE_SOUND_PROMOTION`
 (`share_sound_promotion`, default **on**, **global only**, server only). A phone
@@ -1689,6 +1713,20 @@ the mode it loaded with; the next `/api/me` (a reload) picks the change up.
 Pinned by `server/src/api/age-gate.test.ts` (the field, pending only, and the
 switch) and `client/src/components/user/age-gate-dialog.test.tsx`.
 
+## `client_wait_for_socket` (global, default off)
+
+`CLIENT_WAIT_FOR_SOCKET`. The off switch for the early first read in the web and
+desktop client. Off, the client asks for the open channel's messages as soon as
+it knows the channel, and reads the same rows again once the socket is ready, to pick up what changed
+in between (`client/src/lib/early-history.ts`). On, it asks for them only when
+the socket is ready, one request per load, as before.
+
+The answer travels on `GET /api/me` (`waitForSocket: true`, absent when off), a
+read every load already makes, so it applies from the next load of each client.
+A page already open keeps what it loaded. An API without the flag sends nothing,
+and the client reads early; the reads it uses exist there too. Restarts nothing
+to flip.
+
 ## `ws_shared_deflate` (global, default off, server only)
 
 Compress-once fan-out. A frame that goes to many sockets (a voice roster, a
@@ -1821,3 +1859,49 @@ serves is defined twice**: in `server/src/lib/flags.ts` and in
 and whether it is per server have to agree, and its variable has to be passed to
 `api-rust` in `tools/api-host/compose.yaml`. The contract run fails when they do
 not.
+
+## `client_start_spread` (global, default off)
+
+`CLIENT_START_SPREAD`. The brake on a crowd of first loads in the web and
+desktop client. Off, an ordinary visit starts loading at once and the client
+spreads the load over 0 to 3 s only after it has itself seen something a crowd
+would reload over (`client/src/lib/reconnect-jitter.ts`). On, every load waits
+that random 0 to 3 s.
+
+The answer travels on `GET /api/me` (`startSpread: true`, absent when off), a
+read every load already makes. The client remembers the last answer and applies
+it to its **next** load. So it does not reach a browser that has never opened
+the app, nor the first load after the flip, and a page that stays open hears it
+only when it reads the account again. An API without the flag sends nothing,
+which clears the memory. Restarts nothing to flip.
+
+## `push_fanout_pacing` (global, default on, a kill switch)
+
+On, a fan-out to more than 20 devices (never a call) starts its sends in slices
+of a few milliseconds with the event loop free in between, keeps at most 3000
+unanswered per push service (6000 in total), gives its web pushes a 10 s timeout
+and reuses the VAPID header for up to an hour. Calls and small fan-outs are sent
+directly either way. It also covers the FCM access token: on, callers that find
+no cached token share one request. Off is the old behaviour for everything. Read once per
+fan-out, so a flip applies to the next one. `server/src/lib/push-pacer.ts`.
+
+## `audience_set_query` (global, default on)
+
+`AUDIENCE_SET_QUERY`. Who is told about a message is computed for the whole
+server in one query (`server/src/services/channel-viewers.ts`) instead of one
+`channel_viewable` call per member. Off is the rollback: the old queries, which
+are slow on large servers. It covers both callers, the channel audience and the
+audience of a channel list change. It takes effect on the next read; a cached
+audience lasts at most 3 seconds.
+
+This is access control written twice. A change to `channel_viewable`
+(`schema.sql`) has to change that query too, and
+`channel-viewers.test.ts` fails until it does.
+
+## `member_status_previous_read` (global, default off, server only)
+
+A rollback. `GET /api/servers/:serverId/members/status` reads only ids and the
+character flag; on, it reads the whole member list as it did before. Both give
+the same roster token and statuses (`member-status-route.test.ts`). Turn it on
+only if the new read misbehaves, and delete it, with the old path, once the new
+one has run in production for a while.

@@ -385,7 +385,7 @@ function StageQueueRow({
   };
 
   const action =
-    "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-secondary transition-colors hover:bg-[color:var(--button-ghost-hover)] hover:text-text disabled:pointer-events-none disabled:opacity-40";
+    "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-secondary transition-colors redesign:pointer-coarse:h-11 redesign:pointer-coarse:w-11 hover:bg-[color:var(--button-ghost-hover)] hover:text-text disabled:pointer-events-none disabled:opacity-40";
 
   return (
     <ContextMenu items={menuItems}>
