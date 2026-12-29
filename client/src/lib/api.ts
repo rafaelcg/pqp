@@ -1257,6 +1257,12 @@ export interface VoiceConfig {
    * (`lib/voice-fast-join.ts`). Global, default off; absent is off.
    */
   fastJoin?: boolean;
+  /**
+   * `instant_switch`: a channel or server opened a moment ago is shown at once
+   * from memory while the fresh copy is read (`lib/recent-places.ts`). Global,
+   * default off; absent is off.
+   */
+  instantSwitch?: boolean;
 }
 
 export const fetchVoiceConfig = (serverId: string) =>
