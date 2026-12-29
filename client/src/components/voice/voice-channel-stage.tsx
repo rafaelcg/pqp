@@ -62,6 +62,7 @@ export function VoiceChannelStage({
   onShapeChange,
   watchPartyChrome,
   isWatchPartyChannel,
+  phoneRoom,
   presenterStage,
 }: {
   channelId: string;
@@ -127,6 +128,8 @@ export function VoiceChannelStage({
   watchPartyChrome?: boolean;
   /** See `CallStage.isWatchPartyChannel`. */
   isWatchPartyChannel?: boolean;
+  /** See `CallStage.phoneRoom`. */
+  phoneRoom?: boolean;
   /** See `CallStage.presenterStage`. */
   presenterStage?: (stream: MediaStream | null) => ReactNode;
   /** The pane's divider owns the stage's height. See `CallSplit`. */
@@ -187,6 +190,7 @@ export function VoiceChannelStage({
       compactPeers={compactPeers}
       watchPartyChrome={watchPartyChrome}
       isWatchPartyChannel={isWatchPartyChannel}
+      phoneRoom={phoneRoom}
       presenterStage={presenterStage}
       ringWhenAlone={false}
       fill={fill}

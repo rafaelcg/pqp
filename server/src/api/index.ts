@@ -1877,6 +1877,9 @@ router.get("/api/me", async ({ user, ageGate }) => ({
   ...(ageGate === "pending"
     ? { ageGateReadback: isEnabled("age_gate_readback") }
     : {}),
+  // The off switch for reading the first messages before the socket is ready.
+  // Absent means off, so the client reads early.
+  ...(isEnabled("client_wait_for_socket") ? { waitForSocket: true } : {}),
 }));
 
 /**

@@ -49,7 +49,7 @@ enum PushPresentation {
         case .publicJam, .jamLinkUnsupported:
             // Same: a song is not a chat a banner could sit over.
             return true
-        case .invite, .server, .bau, .bauPost, .none:
+        case .invite, .invitedCall, .server, .bau, .bauPost, .none:
             return true
         }
     }
