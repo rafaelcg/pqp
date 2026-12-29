@@ -1498,6 +1498,37 @@ export function createChatController(
     },
 
     /**
+     * The same rows read again after the join (`lib/early-history.ts`).
+     * `onScreen` is what the first read had put there: any of those rows the
+     * page covers and no longer holds was deleted while nobody was listening.
+     * A page sharing none of them is further on than the window, which would
+     * leave a hole, so the old rows go and scrolling up fetches them again.
+     */
+    catchUp(
+      onScreen: ReadonlySet<string>,
+      page: Message[],
+      moreAvailable: boolean,
+    ) {
+      const fresh = new Set(page.map((message) => message.id));
+      const first = page[0] ? toStoredMessage(page[0]) : null;
+      if (moreAvailable && !page.some((message) => onScreen.has(message.id))) {
+        messages = messages.filter((entry) => !onScreen.has(entry.id));
+      } else {
+        forgetMessages(
+          messages
+            .filter(
+              (entry) =>
+                onScreen.has(entry.id) &&
+                !fresh.has(entry.id) &&
+                (!moreAvailable || first === null || byPosition(entry, first) > 0),
+            )
+            .map((entry) => entry.id),
+        );
+      }
+      applyPage(page, moreAvailable, false);
+    },
+
+    /**
      * Prepend one page of older history. Returns how many messages were added so
      * the caller can restore scroll position.
      */

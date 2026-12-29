@@ -1233,12 +1233,8 @@ extension APIClient {
         )
     }
 
-    func joinInvite(code: String) async throws -> String {
-        struct Response: Decodable { let serverId: String }
-        let response: Response = try await post(
-            "/api/invites/\(pathEscaped(code))/join"
-        )
-        return response.serverId
+    func joinInvite(code: String) async throws -> JoinedInvite {
+        try await post("/api/invites/\(pathEscaped(code))/join")
     }
 
     /// What an invite points at, without joining it. Readable by any signed-in

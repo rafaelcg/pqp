@@ -111,6 +111,18 @@ final class SessionStore {
     /// room. Cleared by the view that shows it.
     var arrivalCelebration: ArrivalCelebration?
 
+    /// The voice channel an invite was made in, while its offer stands: that
+    /// channel's screen says who is inside (`InvitedCallSlot`). Set by the
+    /// shell when it opens the screen, cleared by joining or by the X.
+    var invitedCallId: String?
+
+    /// The celebration goes with it (and goes first): the strip was its
+    /// greeting, so the arrival toast must not follow.
+    func clearInvitedCall() {
+        arrivalCelebration = nil
+        invitedCallId = nil
+    }
+
     /// "Encaminhado, Ver": set by the forward picker when it closes on a
     /// success, drawn at the app root so it outlives the sheet that made it.
     var forwardToast: ForwardToast?
@@ -590,7 +602,8 @@ final class SessionStore {
         await redeemInvite(code)
     }
 
-    /// `POST /api/invites/<code>/join`, then navigate into the server.
+    /// `POST /api/invites/<code>/join`, then navigate into the server, or to
+    /// the screen of the call the invite was made in (`JoinedInvite.landing`).
     ///
     /// ALREADY A MEMBER IS A SUCCESS, and needs no special case here: the server
     /// inserts `ON CONFLICT DO NOTHING`, does not burn a use, and returns the
@@ -611,10 +624,10 @@ final class SessionStore {
     private func redeemInvite(_ code: String) async {
         let run = firstRun.flatMap { $0.path == .invite && $0.inviteCode == code ? $0 : nil }
         do {
-            let serverId = try await joinRetryingTransient(code: code)
+            let joined = try await joinRetryingTransient(code: code)
             linkError = nil
-            run?.arrival = .joined(serverId: serverId)
-            navigationRequest = .server(id: serverId)
+            run?.arrival = .joined(serverId: joined.serverId)
+            navigationRequest = joined.landing
         } catch let error as APIError {
             if Self.isTransient(error) {
                 PendingInvite.stash(code)
@@ -634,7 +647,7 @@ final class SessionStore {
         }
     }
 
-    private func joinRetryingTransient(code: String) async throws -> String {
+    private func joinRetryingTransient(code: String) async throws -> JoinedInvite {
         var attempt = 0
         while true {
             do {
@@ -957,7 +970,7 @@ final class SessionStore {
         navigationRequest = nil
         clearLinkError()
         firstRun = nil
-        arrivalCelebration = nil
+        clearInvitedCall()
         // The next account's tiles are not lit by this one's unread.
         serverUnread = [:]
         openedServerId = nil

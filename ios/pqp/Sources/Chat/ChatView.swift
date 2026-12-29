@@ -246,16 +246,19 @@ struct ChatView: View {
         // Not over the film: the theater's only control outside the overlay
         // would be this one, one turn of the phone away in portrait.
         if watchTheater { return false }
-        if !voiceChannel.isWatchParty { return true }
+        // Not beside the invited call's strip, which has the one join.
+        if !voiceChannel.isWatchParty { return session.invitedCallId != voiceChannel.id }
         if watchPartyStageCard.isTheWayIn { return false }
         return watchPartyMayJoinRoom(canStartWatchParty: false, party: watchPartyHost.partyKnowledge(for: voiceChannel.id))
     }
 
-    /// The stage above the transcript: the host's card, then the picture.
+    /// The stage above the transcript: the call an invite brought them to, the
+    /// host's card, then the picture.
     /// Its own function so `body` stays small enough to type-check.
     private func watchStage(for voiceChannel: Channel) -> some View {
         let card = watchPartyStageCard
         return VStack(spacing: 0) {
+            InvitedCallSlot(channel: voiceChannel, serverName: server?.name)
             WatchPartyStageHostView(
                 channel: voiceChannel, serverName: server?.name, card: card,
                 lowLatencyAvailable: watchPartyLiveHlsConfig.lowLatency.available
