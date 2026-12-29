@@ -159,8 +159,9 @@ jobs:
       - name: Test deploy relevance
         run: node --test scripts/deploy/*.test.mjs
 
-      # Decides whether a pull request may leave the server suite to main.
-      - name: Test server suite relevance
+      # What decides which test runs where (or not at all): a mistake there is a
+      # test that silently stopped running.
+      - name: Test the CI scripts
         run: node --test scripts/ci/*.test.mjs
 
       # `tools/support-bot` is outside the workspace too, for the reason its
