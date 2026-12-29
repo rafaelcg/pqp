@@ -9,9 +9,21 @@ import { defineConfig } from "@playwright/test";
  */
 const everyEngine = !process.env.CI;
 
+/*
+ * CI runs this suite in two jobs, one test at a time in each (the emulators draw in software and starve when two run
+ * side by side). `LOCADORA_E2E_PART=main` is the big file, `rest` is every OTHER spec, so a new file always runs in
+ * one of them. Unset, the whole suite.
+ */
+const BIG = "**/locadora.spec.mts";
+const part = process.env.LOCADORA_E2E_PART;
+if (part !== undefined && part !== "main" && part !== "rest") {
+  throw new Error(`LOCADORA_E2E_PART is "${part}", not "main" or "rest"`);
+}
+
 export default defineConfig({
   testDir: ".",
-  testMatch: "**/*.spec.mts",
+  testMatch: part === "main" ? BIG : "**/*.spec.mts",
+  testIgnore: part === "rest" ? BIG : [],
   timeout: 90_000,
   expect: { timeout: 15_000 },
   workers: 1,
