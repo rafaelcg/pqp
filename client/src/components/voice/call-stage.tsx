@@ -271,7 +271,14 @@ import {
 import { VideoQualityMenu } from "@/components/voice/video-quality-menu";
 import { bindRemoteVideo } from "@/lib/remote-video-binding";
 import { reportStageExpanded } from "@/lib/viewer-fullscreen";
-import { VoiceAvatar } from "@/components/voice/voice-avatar";
+import { LiveVoiceAvatar, VoiceAvatar } from "@/components/voice/voice-avatar";
+import {
+  useLiveSpeakers,
+  useLiveSpeaking,
+  useSpeakingPeers,
+  useVoiceTransmitting,
+  type SpeakingRef,
+} from "@/lib/voice-activity-store";
 import {
   CallControlDivider,
   CallControlGroup,
@@ -403,14 +410,13 @@ import {
  */
 
 /** How one person appears on the stage, whatever transport carried them. */
-export interface StagePerson {
+export interface StagePerson extends SpeakingRef {
   key: string;
   userId?: string;
   name: string;
   avatarUrl: string | null;
   /** Camera video when they send it; null renders the avatar instead. */
   stream: MediaStream | null;
-  speaking: boolean;
   muted: boolean;
   /**
    * A moderator muted them for everyone. Drawn with its own glyph, because a
@@ -1450,7 +1456,6 @@ function ActiveCall({
   // The soundboard mute is offered only where a board exists: a server call
   // with the flag on (the call bar's button reads the same answer).
   const soundboardOn = useVoiceConfig(serverId).soundboard === true;
-  const speaking = new Set(voiceState.speakingPeerIds);
   const serverMuted = new Set(voiceState.serverMutedPeerIds);
   const selfServerMuted = voiceState.self?.serverMuted === true;
   const self: StagePerson | null = currentUser
@@ -1460,10 +1465,7 @@ function ActiveCall({
         name: currentUser.displayName,
         avatarUrl: currentUser.avatarUrl,
         stream: voiceState.localCameraStream,
-        speaking:
-          voiceState.peerId !== null &&
-          speaking.has(voiceState.peerId) &&
-          !voiceState.isMuted,
+        speakingPeerId: voiceState.isMuted ? null : voiceState.peerId,
         muted: voiceState.isMuted,
         serverMuted: selfServerMuted,
         deafened: voiceState.isDeafened,
@@ -1483,9 +1485,9 @@ function ActiveCall({
       name: peer.displayName ?? t("voice.share.someone"),
       avatarUrl: peer.avatarUrl ?? null,
       stream: peer.cameraStream,
-      // The hook already keeps a server-muted peer out of `speakingPeerIds`;
-      // the second check is so the ring cannot outlive that by one frame.
-      speaking: speaking.has(peer.peerId) && !serverMuted.has(peer.peerId),
+      // The hook already never says a server-muted peer is talking; the
+      // second check is so the ring cannot outlive that by one frame.
+      speakingPeerId: serverMuted.has(peer.peerId) ? null : peer.peerId,
       muted: rosterByPeerId.get(peer.peerId)?.muted ?? false,
       serverMuted: serverMuted.has(peer.peerId),
       deafened: rosterByPeerId.get(peer.peerId)?.deafened ?? false,
@@ -1750,7 +1752,7 @@ function ActiveCall({
     key: person.key,
     name: person.name,
     avatarUrl: person.avatarUrl,
-    speaking: person.speaking,
+    speakingPeerId: person.speakingPeerId,
     isHost:
       presenterPeerId != null &&
       (person.isSelf
@@ -1777,6 +1779,14 @@ function ActiveCall({
    * our own camera floats. See `stage-layout.ts` for the rules and for the
    * watch party that produced them.
    */
+  const tileLimit = wide ? STAGE_TILE_LIMIT_WIDE : STAGE_TILE_LIMIT_NARROW;
+  // Only a room with more pictures than places needs to know who is talking
+  // to lay itself out; every other ring listens for itself.
+  const speaking = useSpeakingPeers(
+    drawnScreenTiles.length +
+      allPeople.filter((person) => person.stream !== null).length >
+      tileLimit,
+  );
   const stage = planStage({
     screens: drawnScreenTiles.map((tile) => ({
       peerId: tile.peerId,
@@ -1788,7 +1798,7 @@ function ActiveCall({
     // laptop draws twelve pictures and a phone six. Everything past it becomes
     // a chip in the strip, and its stream stops arriving a second later
     // because nothing is bound to it (`remote-video-delivery.ts`).
-    tileLimit: wide ? STAGE_TILE_LIMIT_WIDE : STAGE_TILE_LIMIT_NARROW,
+    tileLimit,
     speakingKeys: speaking,
   });
   const staged = insertMusicStageTile(stage.tiles, stage.featured, musicOnStage);
@@ -2449,10 +2459,8 @@ function ActiveCall({
     }
   }, [dockComposer]);
   const [sharePickerOpen, setSharePickerOpen] = useState(false);
-  const pushToTalkHeld =
-    inputMode === "push-to-talk" &&
-    voiceState.isTransmitting &&
-    !voiceState.isMuted;
+  const isTransmitting = useVoiceTransmitting(inputMode === "push-to-talk");
+  const pushToTalkHeld = isTransmitting && !voiceState.isMuted;
   // A stream owns the stage: one picture alone (focused, or the only one), or
   // a screen share anywhere on it. A grid of cameras with no share is people,
   // and people keep their controls.
@@ -2742,9 +2750,9 @@ function ActiveCall({
                     : undefined,
                 displayName: person.displayName,
                 avatarUrl: person.avatarUrl,
-                speaking: isSelf
-                  ? Boolean(self?.speaking)
-                  : speaking.has(person.peerId),
+                speakingPeerId: isSelf
+                  ? (self?.speakingPeerId ?? null)
+                  : person.peerId,
                 volume: remote?.volume,
                 onSetVolume: remote?.onSetVolume,
                 shareVolume: remote?.shareVolume,
@@ -2762,7 +2770,7 @@ function ActiveCall({
                 : person.soundboardUserId,
               displayName: person.name,
               avatarUrl: person.avatarUrl,
-              speaking: person.speaking,
+              speakingPeerId: person.speakingPeerId,
               volume: person.volume,
               onSetVolume: person.onSetVolume,
               shareVolume: person.shareVolume,
@@ -3113,7 +3121,7 @@ function ActiveCall({
       onLeave={onLeave}
       pushToTalk={pushToTalk}
       pushToTalkBlocked={pushToTalkBlocked}
-      isTransmitting={voiceState.isTransmitting}
+      isTransmitting={isTransmitting}
       pushToTalkKeyLabel={pushToTalkKeyLabel}
       windowFocused={windowFocused}
       onPushToTalk={onPushToTalk}
@@ -3895,7 +3903,7 @@ function ActiveCall({
               soundboardUserId: personAudioTracks(person)?.soundboardUserId,
               name: person.name,
               avatarUrl: person.avatarUrl,
-              speaking: person.speaking,
+              speakingPeerId: person.speakingPeerId,
               muted: person.muted,
               serverMuted: person.serverMuted,
               isSelf: person.isSelf,
@@ -3976,10 +3984,10 @@ function ActiveCall({
               />
             ) : (
               <div className="flex h-full w-full items-center justify-center">
-                <VoiceAvatar
+                <LiveVoiceAvatar
+                  peerId={self.speakingPeerId ?? null}
                   name={self.name}
                   avatarUrl={self.avatarUrl}
-                  isSpeaking={self.speaking}
                   muted={self.muted}
                   size="md"
                 />
@@ -5963,7 +5971,7 @@ function TileRetry({
 
 /** The 1:1 stage: one remote person, as large as the stage itself. */
 function PrimaryTile({
-  person,
+  person: staged,
   videoRef,
   isFullscreen = false,
   onToggleFullscreen,
@@ -5978,6 +5986,7 @@ function PrimaryTile({
   pinned?: boolean;
 }) {
   const { t } = useTranslation();
+  const person = useLiveSpeaking(staged);
   const fit = useVideoFit("camera");
   const boxRef = useRef<HTMLDivElement>(null);
   const insets = useVideoInsets(boxRef, [person.stream, fit.fit]);
@@ -6060,7 +6069,7 @@ function PrimaryTile({
  * (`lib/video-fit.ts`).
  */
 export function CameraTile({
-  person,
+  person: staged,
   videoRef,
   youLabel,
   wideRow = false,
@@ -6102,6 +6111,7 @@ export function CameraTile({
   tapToPin?: boolean;
 }) {
   const { t } = useTranslation();
+  const person = useLiveSpeaking(staged);
   const fit = useVideoFit("camera");
   const boxRef = useRef<HTMLLIElement>(null);
   const insets = useVideoInsets(boxRef, [person.stream, fit.fit, hidden?.active]);
@@ -6281,7 +6291,6 @@ function roomTileEntry(key: string): RoomCardEntry {
     key,
     name: "",
     avatarUrl: null,
-    speaking: false,
     muted: false,
     deafened: false,
     serverMuted: false,
@@ -6298,7 +6307,7 @@ function roomCardEntry(person: StagePerson, camera: boolean): RoomCardEntry {
     userId: person.userId,
     name: person.name,
     avatarUrl: person.avatarUrl,
-    speaking: person.speaking,
+    speakingPeerId: person.speakingPeerId,
     muted: person.muted,
     deafened: person.deafened === true,
     serverMuted: person.serverMuted,
@@ -6353,6 +6362,10 @@ export function RoomView({
   menuFor?: RoomCardMenuFor;
 }) {
   const { t } = useTranslation();
+  const ranked = useLiveSpeakers(
+    people,
+    !cards && people.length > ROOM_VIEW_LIMIT + 1,
+  );
   if (cards) {
     return (
       <RoomCards
@@ -6362,7 +6375,7 @@ export function RoomView({
       />
     );
   }
-  const slots = listenerStripSlots(people, ROOM_VIEW_LIMIT);
+  const slots = listenerStripSlots(ranked, ROOM_VIEW_LIMIT);
   return (
     <div
       data-testid="stage-room"
@@ -6395,13 +6408,14 @@ export function RoomView({
  * other surface opens.
  */
 function RoomFace({
-  person,
+  person: staged,
   youLabel,
 }: {
   person: StagePerson;
   youLabel: string;
 }) {
   const { t } = useTranslation();
+  const person = useLiveSpeaking(staged);
   const menu = usePeerAudioMenu<HTMLLIElement>();
   const audio = personAudioTracks(person);
   const actionable = Boolean(audio || (person.failed && person.onRetry));
@@ -6666,7 +6680,7 @@ function TileBadge({
   );
 }
 
-export interface OccupantFace {
+export interface OccupantFace extends SpeakingRef {
   key: string;
   /** This is us. Our own menu has no switch, so we are not listed under "+N". */
   isSelf?: boolean;
@@ -6679,7 +6693,6 @@ export interface OccupantFace {
   soundboardUserId?: string;
   displayName: string;
   avatarUrl: string | null;
-  speaking?: boolean;
   volume?: number;
   onSetVolume?: (volume: number) => void;
   shareVolume?: number;
@@ -6844,13 +6857,14 @@ function BannerOverflow({ faces }: { faces: OccupantFace[] }) {
  * same mark the sidebar row does, and its name says so.
  */
 function OverflowPersonRow({
-  face,
+  face: listed,
   onPick,
 }: {
   face: OccupantFace;
   onPick: () => void;
 }) {
   const { t } = useTranslation();
+  const face = useLiveSpeaking(listed);
   const mark = useSoundboardMark(face.userId);
   const title = t("voice.audio.title", { name: face.displayName });
   const label = mark
@@ -6912,8 +6926,9 @@ function faceMenuProps(person: OccupantFace) {
  * phone it opened downward, under the message box. It opens upward and flips
  * when there is no room.
  */
-function BannerFace({ person }: { person: OccupantFace }) {
+function BannerFace({ person: listed }: { person: OccupantFace }) {
   const { t } = useTranslation();
+  const person = useLiveSpeaking(listed);
   const menu = usePeerAudioMenu<HTMLSpanElement>();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuProps = faceMenuProps(person);

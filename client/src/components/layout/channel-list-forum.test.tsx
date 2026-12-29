@@ -58,7 +58,6 @@ const baseProps = {
   channels: [ajuda, geral],
   selectedChannelId: null,
   canManage: true,
-  speakingPeerIds: [],
   activeVoiceChannelId: null,
   unread: {},
   onSelectChannel: () => {},

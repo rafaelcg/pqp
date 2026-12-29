@@ -424,7 +424,6 @@ interface ChannelListProps {
   channelLive?: Record<string, ChannelLive>;
   /** channelId -> what the room is playing (`channel-music`), for the row under the occupants. */
   channelMusic?: Record<string, ChannelMusicTrack | null>;
-  speakingPeerIds?: string[];
   activeVoiceChannelId: string | null;
   unread: Record<string, UnreadState>;
   onSelectChannel: (channelId: string) => void;
@@ -693,7 +692,6 @@ export const ChannelList = memo(function ChannelList({
   voiceOccupancy = {},
   channelLive = {},
   channelMusic = {},
-  speakingPeerIds = [],
   activeVoiceChannelId,
   unread,
   onSelectChannel,
@@ -868,7 +866,6 @@ export const ChannelList = memo(function ChannelList({
   // layout per row per render.
   const viewSteps = stepAvailability(viewLayout);
 
-  const speaking = new Set(speakingPeerIds);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchSeed, setSearchSeed] = useState("");
   const conversationsHome = useConversationsHome();
@@ -2144,11 +2141,6 @@ export const ChannelList = memo(function ChannelList({
                   key={person.peerId}
                   person={person}
                   channelId={channel.id}
-                  isSpeaking={
-                    speaking.has(person.peerId) &&
-                    !person.muted &&
-                    !person.deafened
-                  }
                   handPosition={handPositions.get(person.userId) ?? null}
                   canDrag={canDrag}
                   isDragging={draggedOccupant?.userId === person.userId}

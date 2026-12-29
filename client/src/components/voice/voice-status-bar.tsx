@@ -35,6 +35,7 @@ import {
 import { desktopContext } from "@/lib/desktop";
 import { VoiceQualityMeter } from "@/components/voice/voice-quality-meter";
 import { useVoiceLinkQuality } from "@/hooks/use-voice-link-quality";
+import { useVoiceTransmitting } from "@/lib/voice-activity-store";
 import { useTranslation } from "@/lib/i18n";
 import {
   aggregateQuality,
@@ -132,6 +133,17 @@ const STRIP_ICON_REDESIGN =
 /** Hang up: the danger tone, its soft fill on hover. */
 const LEAVE_REDESIGN =
   "redesign:text-danger redesign:hover:bg-danger-soft redesign:hover:text-on-danger-soft";
+
+/** The bar as the app mounts it: it hears push-to-talk by itself. */
+export function LiveVoiceStatusBar(
+  props: Omit<VoiceStatusBarProps, "isTransmitting">,
+) {
+  // Only push-to-talk says anything about it here.
+  const isTransmitting = useVoiceTransmitting(
+    props.inputMode === "push-to-talk",
+  );
+  return <VoiceStatusBar {...props} isTransmitting={isTransmitting} />;
+}
 
 /**
  * Discord's Voice Connected corner: status + hang-up, the channel, camera, share.

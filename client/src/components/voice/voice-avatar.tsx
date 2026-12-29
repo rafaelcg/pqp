@@ -1,4 +1,5 @@
 import { UserAvatar } from "@/components/user/user-avatar";
+import { usePeerSpeaking } from "@/lib/voice-activity-store";
 
 export type VoiceAvatarSize = "sm" | "md" | "lg" | "xl";
 
@@ -16,6 +17,17 @@ const SIZE_CLASS: Record<VoiceAvatarSize, string> = {
   lg: "h-12 w-12 text-base",
   xl: "h-16 w-16 text-2xl",
 };
+
+/**
+ * The face with its ring wired to one peer's voice: when they start or stop
+ * talking this redraws, and the row around it does not. Null never lights.
+ */
+export function LiveVoiceAvatar({
+  peerId,
+  ...props
+}: Omit<VoiceAvatarProps, "isSpeaking"> & { peerId: string | null }) {
+  return <VoiceAvatar {...props} isSpeaking={usePeerSpeaking(peerId)} />;
+}
 
 export function VoiceAvatar({
   name,

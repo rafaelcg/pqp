@@ -796,7 +796,7 @@ export const STRIP_LIMIT_NARROW = 4;
 
 export interface StripPerson {
   key: string;
-  speaking: boolean;
+  speaking?: boolean;
   isSelf: boolean;
 }
 
