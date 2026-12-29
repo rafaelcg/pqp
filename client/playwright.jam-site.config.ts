@@ -16,8 +16,11 @@ const PORT = Number(process.env.JAM_SITE_VITE_PORT ?? 5298);
 export default defineConfig({
   testDir: "./e2e/jam-site",
   testMatch: /.*\.spec\.ts/,
-  workers: 1,
-  fullyParallel: false,
+  // Every test opens its own page on a mocked API, so in CI they run three at a
+  // time on the four cores. One at a time by hand: the real-API block shares
+  // one database.
+  workers: process.env.CI ? 3 : 1,
+  fullyParallel: !!process.env.CI,
   forbidOnly: !!process.env.CI,
   retries: 0,
   reporter: "list",
