@@ -557,6 +557,11 @@ interface MessageListProps {
   hasNewer?: boolean;
   isLoadingOlder?: boolean;
   isLoadingNewer?: boolean;
+  /**
+   * The rows are a remembered copy and the server's page is still on its way
+   * (`lib/recent-places.ts`). Older history cannot be asked for until it lands.
+   */
+  fromMemory?: boolean;
   typingUsers?: TypingUser[];
   /** Why a server bot did not answer this member here, for them alone. */
   botNotice?: BotNotice | null;
@@ -1036,6 +1041,7 @@ export const MessageList = memo(function MessageList({
   onIntroEdit,
   hasNewer = false,
   isLoadingOlder = false,
+  fromMemory = false,
   isLoadingNewer = false,
   typingUsers = [],
   botNotice = null,
@@ -2976,6 +2982,23 @@ export const MessageList = memo(function MessageList({
     }
   }, [captureViewAnchor, loadNewer, loadOlder, planWindow]);
   handleScrollRef.current = handleScroll;
+
+  /**
+   * A reader who reached the top of a remembered copy asked for older messages
+   * and was refused, and they cannot ask again: at the top there is nowhere left
+   * to scroll. So where they stand is read once more when the server's page has
+   * taken the copy's place, a frame later so that its rows are laid out.
+   */
+  const wasFromMemoryRef = useRef(fromMemory);
+  useEffect(() => {
+    const landed = wasFromMemoryRef.current && !fromMemory;
+    wasFromMemoryRef.current = fromMemory;
+    if (!landed) {
+      return;
+    }
+    const frame = requestAnimationFrame(() => handleScrollRef.current());
+    return () => cancelAnimationFrame(frame);
+  }, [fromMemory]);
 
   // Who a voice note's "ouviu" names: the conversation's participants, then
   // the authors on screen. A stable function over a ref, so a new message
