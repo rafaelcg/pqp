@@ -384,6 +384,8 @@
     <string name="voice_promoted_cameras">This call became a large room so more cameras fit</string>
     <string name="voice_promoted_screens">This call became a large room so more screens fit</string>
     <string name="voice_promoted_room">This call became a large room so more people fit</string>
+    <string name="voice_seat_lost">Your place in the call was lost, so you joined again.</string>
+    <string name="voice_seat_lost_share">Your place in the call was lost, so you joined again. Your screen share stopped.</string>
 
     <!-- Push notifications -->
     <string name="push_channel_messages">Mentions and messages</string>

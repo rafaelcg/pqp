@@ -369,6 +369,8 @@
     <string name="voice_promoted_cameras">Essa call virou uma sala grande pra caber mais câmeras</string>
     <string name="voice_promoted_screens">Essa call virou uma sala grande pra caber mais telas</string>
     <string name="voice_promoted_room">Essa call virou uma sala grande pra caber mais gente</string>
+    <string name="voice_seat_lost">Tu perdeu o lugar na call e entrou de novo.</string>
+    <string name="voice_seat_lost_share">Tu perdeu o lugar na call e entrou de novo. O compartilhamento de tela parou.</string>
 
     <!-- Notificações -->
     <string name="push_channel_messages">Menções e mensagens</string>
