@@ -30,14 +30,25 @@ import {
 } from "@/components/voice/peer-audio-menu";
 import { SoundboardFloat } from "@/components/voice/soundboard-float";
 import {
+  ROOM_CARD_LIMIT,
   ROOM_CARD_RATIO,
+  fitPhoneCards,
   fitRoomCards,
+  phoneCardCapacity,
+  phonePictureHeight,
+  phoneFace,
+  phoneQueueHeight,
   planRoomCards,
   roomStripFit,
 } from "@/components/voice/stage-layout";
 import { copyInvitePaste } from "@/lib/invite-paste-copy";
 import { useInviteSpot } from "@/lib/invite-spot";
 import { setMusicOpen } from "@/lib/music-store";
+import {
+  useLiveSpeakers,
+  useLiveSpeaking,
+  type SpeakingRef,
+} from "@/lib/voice-activity-store";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -58,12 +69,11 @@ import { cn } from "@/lib/utils";
  * and how many columns is `planRoomCards`; this file only draws the answer.
  */
 
-export interface RoomCardEntry {
+export interface RoomCardEntry extends SpeakingRef {
   key: string;
   userId?: string;
   name: string;
   avatarUrl: string | null;
-  speaking: boolean;
   muted: boolean;
   deafened: boolean;
   serverMuted: boolean;
@@ -72,8 +82,16 @@ export interface RoomCardEntry {
   isSelf: boolean;
   failed?: boolean;
   onRetry?: () => void;
+  /** The weakest reading there is for their connection. */
+  badLink?: boolean;
   /** Their camera goes in this card (`renderCamera` draws it). */
   camera?: boolean;
+  /** They are not here: why, under their face. */
+  note?: string;
+  /** What else is known about it: a second line, or the only one on a small card. */
+  noteMore?: string;
+  /** Their phone is ringing: a ring breathes around the face. */
+  calling?: boolean;
   audio?: {
     voice?: PeerAudioTrack;
     share?: PeerAudioTrack;
@@ -88,6 +106,35 @@ const GAP = 12;
 const PAD = 12;
 /** "Ver todos" lays cards at least this wide and scrolls. */
 const SHOW_ALL_MIN_WIDTH = 200;
+
+/** Narrower than this, a sideways page is the queue without the faces. */
+const PHONE_QUEUE_BESIDE_FACES_PX = 640;
+
+/** On a phone the cards sit closer, and the column beside a sideways picture. */
+const PHONE_GAP = 8;
+const PHONE_SIDE_WIDTH = 148;
+/** On a phone, "Ver todos" is a scroll of cards about this wide. */
+const PHONE_SHOW_ALL_WIDTH = 104;
+
+/** What a phone's room needs said beside the people (`lib/phone-room.ts`). */
+export interface RoomCardsPhone {
+  /** The connection is coming up: nobody is "alone" yet. */
+  joining?: boolean;
+  /** One face has the page, whatever its shape (a private call). */
+  solo?: boolean;
+  /** The page's header says the name; the card keeps what the face cannot say. */
+  nameless?: boolean;
+  /** The chat is open under the picture, which is all there is room for. */
+  stageOnly?: boolean;
+  /**
+   * What `stage` is: video takes its picture's shape, a panel the most a
+   * picture may, the Rádio's player ("fit") the height of what is in it, and
+   * its open queue all but one row of faces. The people get the rest.
+   */
+  picture?: "video" | "panel" | "fit" | "queue";
+  /** Whose picture it is, for whoever lands on it. */
+  pictureLabel?: string;
+}
 
 /** How a card's size change animates: a camera or a share arriving. */
 const RESIZE =
@@ -118,6 +165,7 @@ export function RoomCards({
   below,
   renderCamera,
   menuFor,
+  phone,
 }: {
   people: RoomCardEntry[];
   youLabel: string;
@@ -146,9 +194,15 @@ export function RoomCards({
    * Absent, a card has no menu beyond the audio panel its click opens.
    */
   menuFor?: RoomCardMenuFor;
+  /** The room has a phone's screen. Absent, nothing here differs. */
+  phone?: RoomCardsPhone;
 }) {
   const { t } = useTranslation();
-  const [showAll, setShowAll] = useState(false);
+  const gap = phone ? PHONE_GAP : GAP;
+  const [cardsEl, setCardsEl] = useState<HTMLDivElement | null>(null);
+  const cardsBox = useElementSize(cardsEl);
+  const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null);
+  const [wantsAll, setShowAll] = useState(false);
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [banners, setBanners] = useState(0);
   const [dockReserve, setDockReserve] = useState(0);
@@ -219,18 +273,56 @@ export function RoomCards({
   }, []);
 
   const strip = stage !== undefined;
+  // A phone with a picture: the picture first, and the people in what is left,
+  // under it, or beside it when the phone is held sideways.
+  const phoneBeside = Boolean(phone) && strip && box.width > box.height * 1.3;
+  const phoneUnder = Boolean(phone?.picture) && !phoneBeside;
+  // The Rádio's open queue takes the faces' column too on a short, narrow
+  // phone, as it does upright: beside them a song's title was two letters.
+  const stageOnly =
+    phone?.stageOnly ||
+    (phoneBeside && phone?.picture === "queue" && box.width < PHONE_QUEUE_BESIDE_FACES_PX);
+  const phoneGrid = Boolean(phone) && (!strip || phoneBeside || phoneUnder);
+  const pictureAspect = usePictureAspect(
+    phone?.picture === "video" && phoneUnder ? stageEl : null,
+  );
+  const phoneBox = strip ? cardsBox : box;
   // One cell per person, plus the "+N" card only when they cannot all fit.
-  const stripFit = roomStripFit(box, GAP, people.length);
-  const plan = planRoomCards(people, {
-    aloneCard: !strip,
-    limit: strip ? Math.max(1, stripFit.perRow - 1) : undefined,
+  const stripFit = roomStripFit(box, gap, people.length);
+  const limit = phoneGrid
+    ? Math.max(1, phoneCardCapacity(phoneBox, gap) - 1)
+    : strip
+      ? Math.max(1, stripFit.perRow - 1)
+      : ROOM_CARD_LIMIT;
+  // Who is talking only decides a place once somebody has to go behind "+N".
+  const ranked = useLiveSpeakers(people, people.length > limit + 1);
+  const plan = planRoomCards(ranked, {
+    aloneCard: !strip && !phone?.joining,
+    selfLast: Boolean(phone) && strip,
+    limit,
   });
+  // On a phone, once everybody fits there is no "all" to be showing.
+  const showAll = wantsAll && (!phone || plan.overflow > 0);
   const shown = showAll ? people : plan.shown;
   const overflow = showAll ? 0 : plan.overflow;
   const cells = showAll ? people.length + 1 : plan.cells;
   let cardWidth = 0;
   let cardHeight = 0;
-  if (strip) {
+  if (phoneGrid && showAll && phoneBox.width > 0) {
+    const columns = Math.max(
+      1,
+      Math.floor((phoneBox.width + gap) / (PHONE_SHOW_ALL_WIDTH + gap)),
+    );
+    cardWidth = Math.floor((phoneBox.width - gap * (columns - 1)) / columns);
+    cardHeight = cardWidth;
+  } else if (phoneGrid && phone?.solo && cells === 1) {
+    cardWidth = Math.floor(phoneBox.width);
+    cardHeight = Math.floor(phoneBox.height);
+  } else if (phoneGrid) {
+    const fit = fitPhoneCards(cells, phoneBox, gap);
+    cardWidth = fit.width;
+    cardHeight = fit.height;
+  } else if (strip) {
     cardWidth = stripFit.width;
     cardHeight = stripFit.height;
   } else if (showAll && box.width > 0) {
@@ -246,27 +338,40 @@ export function RoomCards({
     cardHeight = fit.height;
   }
   // Unmeasured (the first paint, a test without layout): the plain grid.
-  const sized = box.width > 0 && cardWidth > 0;
+  /** Too short for a face and a name on one axis: the face moves up. */
+  const small = cardWidth > 0 && (cardWidth < 140 || cardHeight < 130);
+  const sized = (strip && phoneGrid ? phoneBox : box).width > 0 && cardWidth > 0;
   const cell: CSSProperties | undefined = sized
     ? { width: cardWidth, height: cardHeight }
     : undefined;
-  const alone = !strip && people.length === 1 && people[0]?.isSelf === true;
+  const alone =
+    !strip &&
+    !phone?.joining &&
+    people.length === 1 &&
+    people[0]?.isSelf === true;
   const firstCamera = shown.find(
     (person) => person.camera === true && renderCamera,
   )?.key;
   const cards = (
     <ul
       aria-label={t("voice.room.label")}
+      // Where the focus goes on joining: who is here, before any control.
+      tabIndex={phone ? -1 : undefined}
       className={cn(
         "flex w-full flex-wrap justify-center",
-        strip
+        phone && "outline-none",
+        strip && phoneGrid
+          ? showAll
+            ? "max-h-full content-start overflow-y-auto"
+            : "h-full content-center"
+          : strip
           ? cn("shrink-0", showAll && "max-h-[50%] overflow-y-auto")
           : showAll
             ? "content-start"
             : "h-full content-center",
       )}
       style={{
-        gap: GAP,
+        gap,
         ...(sized
           ? {}
           : {
@@ -284,7 +389,10 @@ export function RoomCards({
             person={person}
             youLabel={youLabel}
             style={cell}
-            compact={strip}
+            compact={strip || (Boolean(phone) && small)}
+            onPhone={Boolean(phone)}
+            faceUp={phoneGrid && small}
+            nameless={phone?.nameless}
             menuFor={menuFor}
           />
         ),
@@ -317,7 +425,13 @@ export function RoomCards({
           </button>
         </li>
       )}
-      {alone && <AloneCard style={cell} short={sized && cardHeight < ALONE_FULL_MIN} />}
+      {alone && (
+        <AloneCard
+          style={cell}
+          short={sized && cardHeight < ALONE_FULL_MIN}
+          touch={Boolean(phone)}
+        />
+      )}
     </ul>
   );
   return (
@@ -327,7 +441,9 @@ export function RoomCards({
       data-room-layout={strip ? "share" : "grid"}
       className={cn(
         "h-full w-full",
-        strip ? "flex flex-col" : showAll && "overflow-y-auto",
+        strip
+          ? cn("flex", phoneBeside ? "flex-row" : "flex-col")
+          : showAll && "overflow-y-auto",
       )}
       // Each side on its own: a `padding` shorthand beside `paddingTop` is
       // re-applied on update and wipes the banner offset.
@@ -336,26 +452,128 @@ export function RoomCards({
         paddingRight: PAD,
         paddingBottom: PAD + dockReserve,
         paddingLeft: PAD,
-        gap: GAP,
+        gap,
       }}
     >
       {strip && (
-        <div data-testid="room-cards-stage" className="relative min-h-0 flex-1">
+        <div
+          ref={setStageEl}
+          data-testid="room-cards-stage"
+          role={phone ? "group" : undefined}
+          aria-label={phone?.pictureLabel}
+          tabIndex={phone ? -1 : undefined}
+          className={cn(
+            "relative min-h-0",
+            phone && "outline-none",
+            phoneUnder && !stageOnly
+              ? "shrink-0 transition-[height] duration-[var(--duration-slow)] ease-out motion-reduce:transition-none"
+              : "min-w-0 flex-1",
+          )}
+          style={
+            phoneUnder && !stageOnly && box.height > 0
+              ? phone?.picture === "fit"
+                ? // Whatever is in it is never clipped: past the page it scrolls.
+                  { maxHeight: box.height, overflowY: "auto" }
+                : {
+                    height:
+                      phone?.picture === "queue"
+                        ? phoneQueueHeight(box, gap)
+                        : phonePictureHeight(
+                            box,
+                            phone?.picture === "panel" ? null : pictureAspect,
+                          ),
+                  }
+              : undefined
+          }
+        >
           {stage}
           {stageOverlay}
         </div>
       )}
-      {strip && below}
-      {cards}
+      {strip && !phoneBeside && below}
+      {stageOnly && strip ? null : strip && phoneGrid ? (
+        <div
+          ref={setCardsEl}
+          data-testid="room-cards-people"
+          className={cn("min-h-0", phoneBeside ? "h-full shrink-0" : "flex-1")}
+          style={phoneBeside ? { width: PHONE_SIDE_WIDTH } : undefined}
+        >
+          {cards}
+        </div>
+      ) : (
+        cards
+      )}
     </div>
   );
 }
 
+/** The box an element has, followed as it changes. */
+function useElementSize(element: HTMLElement | null) {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    if (!element || typeof ResizeObserver === "undefined") {
+      setSize({ width: 0, height: 0 });
+      return;
+    }
+    const read = () =>
+      setSize({ width: element.clientWidth, height: element.clientHeight });
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return size;
+}
+
+/**
+ * The shape of the one picture in `element`, 16:9 until it says. Null with
+ * several pictures, which share a box of their own. A phone's own screen is
+ * tall and a computer's is wide, and both arrive in the same place.
+ */
+function usePictureAspect(element: HTMLElement | null): number | null {
+  const [aspect, setAspect] = useState<number | null>(16 / 9);
+  useEffect(() => {
+    if (!element) {
+      return;
+    }
+    const read = () => {
+      const videos = element.querySelectorAll("video");
+      const video = videos[0];
+      setAspect(
+        videos.length > 1
+          ? null
+          : video && video.videoWidth > 0 && video.videoHeight > 0
+            ? video.videoWidth / video.videoHeight
+            : 16 / 9,
+      );
+    };
+    read();
+    // Neither bubbles, so they are heard on the way down.
+    element.addEventListener("loadedmetadata", read, true);
+    element.addEventListener("resize", read, true);
+    const mutations =
+      typeof MutationObserver === "undefined" ? null : new MutationObserver(read);
+    mutations?.observe(element, { childList: true, subtree: true });
+    return () => {
+      element.removeEventListener("loadedmetadata", read, true);
+      element.removeEventListener("resize", read, true);
+      mutations?.disconnect();
+    };
+  }, [element]);
+  return aspect;
+}
+
+/** A card this wide has room for the name's corner and a centred line. */
+const PHONE_NOTE_UNDER_FACE_PX = 260;
+
 function RoomCard({
-  person,
+  person: entry,
   youLabel,
   style,
   compact = false,
+  onPhone = false,
+  faceUp = false,
+  nameless = false,
   menuFor,
 }: {
   person: RoomCardEntry;
@@ -363,9 +581,19 @@ function RoomCard({
   style?: CSSProperties;
   /** In the row under a share: a smaller badge. */
   compact?: boolean;
+  /**
+   * On a phone the face is the card: larger, never dimmed (the red mic says
+   * muted, and a faded friend read as one who had left), and speaking is the
+   * card's ring alone.
+   */
+  onPhone?: boolean;
+  /** A small card on a phone: the face sits above the name, not behind it. */
+  faceUp?: boolean;
+  nameless?: boolean;
   menuFor?: RoomCardMenuFor;
 }) {
   const { t } = useTranslation();
+  const person = useLiveSpeaking(entry);
   const menu = usePeerAudioMenu<HTMLLIElement>();
   const actionable = Boolean(person.audio || (person.failed && person.onRetry));
   // The sidebar row's menu, on the card. "Their sound" leads it, as it does
@@ -391,30 +619,75 @@ function RoomCard({
         ]
       : personItems;
   const silent = person.muted || person.deafened || person.serverMuted;
-  const face = (
+  const face = phoneFace({
+    width: Number(style?.width) || 0,
+    height: Number(style?.height) || 0,
+  });
+  const smallNote = person.noteMore ?? person.note;
+  // Beside the name when the card is too narrow for a line of its own under
+  // the face: there it was drawn over the name in the corner.
+  const noteInBadge =
+    faceUp ||
+    (onPhone && !nameless && (Number(style?.width) || 0) < PHONE_NOTE_UNDER_FACE_PX);
+  const inside = (
     <>
       <span
         className={cn(
-          "aspect-square h-[42%] max-h-28 min-h-10 rounded-full transition-shadow duration-[var(--duration-fast)] motion-reduce:transition-none",
-          person.speaking && "shadow-[var(--shadow-speaking)]",
+          "relative aspect-square min-h-10 rounded-full transition-shadow duration-[var(--duration-fast)] motion-reduce:transition-none",
+          !onPhone && "h-[42%] max-h-28",
+          person.speaking && !onPhone && "shadow-[var(--shadow-speaking)]",
         )}
+        style={onPhone ? { width: face, height: face, fontSize: Math.max(14, face * 0.36) } : undefined}
       >
         <UserAvatar
           name={person.name}
           avatarUrl={person.avatarUrl}
-          className="h-full w-full text-[clamp(0.875rem,8cqw,2.5rem)]"
+          className={cn(
+            "h-full w-full",
+            onPhone
+              ? "text-[length:inherit]"
+              : "text-[clamp(0.875rem,8cqw,2.5rem)]",
+          )}
           rounded="full"
           tint={person.userId ?? person.key}
-          dimmed={silent}
+          dimmed={silent && !onPhone}
         />
+        {person.calling && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -inset-1 rounded-full opacity-70 ring-2 ring-[color:var(--call-speaking)] motion-safe:animate-[call-ring_1.6s_ease-in-out_infinite]"
+          />
+        )}
+        {/* Out of the flow: coming and going, it leaves the face where it is. */}
+        {person.note && !noteInBadge && (
+          <span
+            role="status"
+            className={cn(
+              "absolute left-1/2 top-full -translate-x-1/2 whitespace-nowrap text-center text-text-secondary",
+              compact ? "mt-1 text-xs" : "mt-4 text-base",
+            )}
+          >
+            {compact ? smallNote : person.note}
+            {!compact && person.noteMore && (
+              <span className="block text-sm text-text">{person.noteMore}</span>
+            )}
+          </span>
+        )}
       </span>
-      <RoomCardBadge person={person} youLabel={youLabel} compact={compact} />
+      <RoomCardBadge
+        person={person}
+        youLabel={youLabel}
+        compact={compact}
+        nameless={nameless}
+        note={noteInBadge ? smallNote : undefined}
+      />
     </>
   );
   const cardClass = cn(
     // select-none: a right-click on the initials selected them.
     "@container relative flex select-none h-full w-full flex-col items-center justify-center overflow-hidden rounded-[var(--call-tile-radius)] bg-[color:var(--call-tile-bg)] ring-2 ring-inset ring-[color:var(--call-tile-edge)] transition-shadow duration-[var(--duration-fast)] motion-reduce:transition-none",
     person.speaking && "ring-[color:var(--call-speaking)]",
+    faceUp && "pb-[18px]",
   );
   return (
     <li
@@ -438,10 +711,10 @@ function RoomCard({
               "hover:bg-[color:var(--call-control-hover)] focus-visible:outline-none focus-visible:ring-[color:var(--color-focus-ring)]",
             )}
           >
-            {face}
+            {inside}
           </button>
         ) : (
-          <div className={cardClass}>{face}</div>
+          <div className={cardClass}>{inside}</div>
         )}
       </ContextMenu>
       {person.failed && person.onRetry && (
@@ -480,16 +753,32 @@ function RoomCard({
  * no sound wins over muted (a person who cannot hear is muted too, and the
  * sidebar draws it the same way), and a moderator's mute has its own glyph.
  */
-function RoomCardBadge({
+export function RoomCardBadge({
   person,
   youLabel,
   compact = false,
+  nameless = false,
+  note,
 }: {
   person: RoomCardEntry;
   youLabel: string;
   compact?: boolean;
+  nameless?: boolean;
+  /** A small card has no room under the face for it. */
+  note?: string;
 }) {
   const { t } = useTranslation();
+  if (
+    nameless &&
+    !note &&
+    !person.serverMuted &&
+    !person.deafened &&
+    !person.muted &&
+    !person.connecting &&
+    person.handPosition === null
+  ) {
+    return null;
+  }
   return (
     <span
       className={cn(
@@ -533,9 +822,11 @@ function RoomCardBadge({
           <span className="tabular-nums">{person.handPosition}</span>
         </span>
       )}
-      <span className="truncate">
+      <span className={nameless ? "sr-only" : "truncate"}>
         {person.isSelf ? `${person.name} ${youLabel}` : person.name}
+        {note && !nameless && ` · ${note}`}
       </span>
+      {note && nameless && <span role="status">{note}</span>}
       {person.connecting && !person.isSelf && (
         <Icon
           icon={SpinnerGap}
@@ -560,9 +851,18 @@ const ALONE_FULL_MIN = 176;
  * `short`: beside an app the card is about 90 px tall, so it keeps the title
  * and the invite and nothing else.
  */
-function AloneCard({ style, short }: { style?: CSSProperties; short: boolean }) {
+function AloneCard({
+  style,
+  short,
+  touch = false,
+}: {
+  style?: CSSProperties;
+  short: boolean;
+  /** On a phone the buttons are a thumb's size. */
+  touch?: boolean;
+}) {
   const { t, locale } = useTranslation();
-  const { serverId, canCreateInvite } = useBringFriendsServer();
+  const { serverId, channelId, canCreateInvite } = useBringFriendsServer();
   const [state, setState] = useState<"idle" | "busy" | "copied" | "failed">(
     "idle",
   );
@@ -584,7 +884,7 @@ function AloneCard({ style, short }: { style?: CSSProperties; short: boolean }) 
     }
     setState("busy");
     try {
-      await copyInvitePaste({ serverId, locale });
+      await copyInvitePaste({ serverId, channelId, locale });
       setState("copied");
       if (timer.current !== null) {
         window.clearTimeout(timer.current);
@@ -625,7 +925,7 @@ function AloneCard({ style, short }: { style?: CSSProperties; short: boolean }) 
       <div className="flex flex-wrap items-center justify-center gap-2">
         {showInvite && (
           <Button
-            size="sm"
+            size={touch ? "lg" : "sm"}
             data-testid="room-cards-invite"
             disabled={state === "busy"}
             onClick={() => void copyInvite()}
@@ -638,7 +938,7 @@ function AloneCard({ style, short }: { style?: CSSProperties; short: boolean }) 
         )}
         {short && showInvite ? null : (
           <Button
-            size="sm"
+            size={touch ? "lg" : "sm"}
             variant="secondary"
             data-testid="room-cards-music"
             onClick={() => setMusicOpen(true)}

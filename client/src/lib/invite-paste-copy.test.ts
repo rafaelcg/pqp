@@ -40,6 +40,18 @@ describe("inviteCodeFor", () => {
     expect(createInvite).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a call's link apart from the server's, and says which call", async () => {
+    rememberInviteCode("s1", "server-link");
+    expect(await inviteCodeFor("s1", Date.now(), "c1")).toBe("fresh");
+    expect(createInvite).toHaveBeenCalledWith("s1", {
+      expiresInHours: 168,
+      channelId: "c1",
+    });
+    await inviteCodeFor("s1", Date.now(), "c1");
+    expect(createInvite).toHaveBeenCalledTimes(1);
+    expect(await inviteCodeFor("s1")).toBe("server-link");
+  });
+
   it("forgets everything when the account changes", async () => {
     setInviteCacheAccount("alice");
     rememberInviteCode("s1", "alices");

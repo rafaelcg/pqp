@@ -32,4 +32,6 @@ pub struct VoiceConfig {
     pub voice_gate: bool,
     pub raised_hand_sticky: bool,
     pub message_list_windowing: bool,
+    pub fast_join: bool,
+    pub instant_switch: bool,
 }

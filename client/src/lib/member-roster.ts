@@ -82,22 +82,41 @@ export function applyMemberStatuses<
  * does what it always did: read `/members`.
  */
 export async function readMemberStatusesIfSame(
-  read: () => Promise<{
-    roster: string;
-    count: number;
-    statuses: Record<string, UserStatus>;
-  }>,
+  read: () => Promise<MemberStatusAnswer>,
   held: { token: string | null; size: number },
 ): Promise<Record<string, UserStatus> | null> {
+  const answer = await readMemberStatuses(read, held);
+  return answer && !answer.membershipChanged ? answer.statuses : null;
+}
+
+interface MemberStatusAnswer {
+  roster: string;
+  count: number;
+  statuses: Record<string, UserStatus>;
+}
+
+/**
+ * The same read for a caller that can wait to learn who joined: the statuses
+ * hold for everybody it already has either way, and `membershipChanged` says the
+ * list itself is out of date. `null` when there is no usable answer at all.
+ */
+export async function readMemberStatuses(
+  read: () => Promise<MemberStatusAnswer>,
+  held: { token: string | null; size: number },
+): Promise<{
+  statuses: Record<string, UserStatus>;
+  membershipChanged: boolean;
+} | null> {
   if (!held.token || held.size <= LEAN_STATUS_POLL_MIN_MEMBERS) {
     return null;
   }
   try {
     const answer = await read();
-    if (answer.roster !== held.token || answer.count !== held.size) {
-      return null;
-    }
-    return answer.statuses;
+    return {
+      statuses: answer.statuses,
+      membershipChanged:
+        answer.roster !== held.token || answer.count !== held.size,
+    };
   } catch {
     return null;
   }

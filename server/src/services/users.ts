@@ -1,3 +1,4 @@
+import { isEnabled } from "../lib/flags.js";
 import type pg from "pg";
 import { createHash } from "node:crypto";
 import {
@@ -30,8 +31,10 @@ import { stampTurma1000 } from "./badges.js";
 import { isBusEnabled, publishToCluster, subscribeToCluster } from "../lib/bus.js";
 import {
   coalesce,
+  MAX_CACHEABLE_ROWS,
   invalidate as invalidateReadCache,
   invalidateExact as invalidateReadCacheExact,
+  peekCached,
 } from "../lib/read-cache.js";
 
 /** Every column of `DbUser`, single-sourced so the reads cannot drift apart. */
@@ -944,28 +947,44 @@ function channelMemberSql(viewer: string): string {
 export function channelVisibleSql(viewer: string): string {
   // --- threads ---
   //
-  // A thread's privacy FOLLOWS ITS PARENT. The privacy disjunction below is
-  // evaluated against `eff` — the row itself for an ordinary channel, the
-  // parent row for a thread — because a thread row is never private and never
+  // A thread's privacy FOLLOWS ITS PARENT. The privacy question below is
+  // asked about the effective channel — the row itself for an ordinary
+  // channel, the parent for a thread — because a thread row is never private and never
   // has members of its own, so asking the thread row directly would answer
   // "public" for every thread under a private channel: the exact leak this
   // predicate exists to make impossible. Threads cannot nest (enforced at
   // creation in services/threads.ts), so one level of parent is the whole
-  // story, and a thread whose parent is gone (`parent_id` nulled) matches no
-  // `eff` row and FAILS CLOSED.
+  // story, and a thread whose parent is gone (`parent_id` nulled) asks about
+  // NULL, which `channel_viewable` answers FALSE: it FAILS CLOSED.
+  //
+  // Call the function on that id directly. Do not wrap it in
+  // `EXISTS (SELECT 1 FROM channels ...)`: with a bound viewer the planner may
+  // hash that subquery and run `channel_viewable` on every channel in the
+  // database, once per statement.
   //
   // Server membership (`sm.user_id IS NOT NULL`) is unchanged. The inner
   // privacy question is `channel_viewable`: owner, Administrator, then the
   // Discord overwrite algorithm. Conversations still have no role escape
   // hatch at all.
+  //
+  // The flag `channel_access_previous_sql` puts the wrapped form back, for a
+  // plan regression nobody predicted. Read per call: never keep the result of
+  // this function in a module constant.
+  const effective = `CASE WHEN c.type = 'thread' THEN c.parent_id ELSE c.id END`;
+  const viewable = isEnabled("channel_access_previous_sql")
+    ? `EXISTS (
+             SELECT 1 FROM channels eff
+             WHERE eff.id = ${effective}
+               AND channel_viewable(eff.id, ${viewer})
+           )`
+    : `channel_viewable(
+             ${effective},
+             ${viewer}
+           )`;
   return `(
          CASE WHEN c.kind = 'server' THEN
            sm.user_id IS NOT NULL
-           AND EXISTS (
-             SELECT 1 FROM channels eff
-             WHERE eff.id = CASE WHEN c.type = 'thread' THEN c.parent_id ELSE c.id END
-               AND channel_viewable(eff.id, ${viewer})
-           )
+           AND ${viewable}
          ELSE ${channelMemberSql(viewer)}
          END
        )`;
@@ -1153,6 +1172,17 @@ function memberListCacheKey(serverId: string): string {
   return `members:server:${serverId}`;
 }
 
+function memberPresenceCacheKey(serverId: string): string {
+  return `member-presence:server:${serverId}`;
+}
+
+/** How long one `GET /members/status` answer is shared. See the route. */
+export const MEMBER_STATUS_TTL_MS = 2_000;
+
+export function memberStatusCacheKey(serverId: string): string {
+  return `member-status:server:${serverId}`;
+}
+
 /**
  * Drop a server's cached member list. Call after any write that changes who
  * is in it or how they are labelled there: join, leave, kick, ban, a role
@@ -1163,10 +1193,15 @@ function memberListCacheKey(serverId: string): string {
  * of write paths to keep in sync.
  */
 export function invalidateServerMemberList(serverId: string): void {
-  // The full key, not a prefix: `invalidateExact` drops it in O(1) rather
-  // than scanning the whole cache for a string match that can only ever be
-  // this one key.
+  // The only place any of these entries is dropped, and it always drops all
+  // three (`member-cache-keys.test.ts` fails on a second one). Full keys, not a
+  // prefix: `invalidateExact` drops one in O(1) rather than scanning the
+  // whole cache for a string match.
   invalidateReadCacheExact(memberListCacheKey(serverId));
+  invalidateReadCacheExact(memberPresenceCacheKey(serverId));
+  // The shared status answer carries the roster token. Left behind, a window
+  // that had just read the new list would get the old token and read it again.
+  invalidateReadCacheExact(memberStatusCacheKey(serverId));
 }
 
 /**
@@ -1193,6 +1228,15 @@ export async function invalidateMemberListsForUser(userId: string): Promise<void
   }
 }
 
+/**
+ * Member list order, for every read that has to agree on it. The id last, so
+ * two people with the same role and name never swap places between reads.
+ */
+const MEMBER_LIST_ORDER = `ORDER BY
+  CASE sm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,
+  COALESCE(sm.nickname, u.display_name) ASC,
+  u.id ASC`;
+
 async function fetchServerMembers(serverId: string): Promise<ServerMemberRow[]> {
   const result = await getPool().query<ServerMemberRow>(
     `SELECT u.id, u.display_name, u.username, u.discriminator, u.avatar_url, sm.role,
@@ -1217,9 +1261,7 @@ async function fetchServerMembers(serverId: string): Promise<ServerMemberRow[]> 
      FROM server_members sm
      JOIN users u ON u.id = sm.user_id
      WHERE sm.server_id = $1
-     ORDER BY
-       CASE sm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,
-       COALESCE(sm.nickname, u.display_name) ASC`,
+     ${MEMBER_LIST_ORDER}`,
     [serverId],
   );
   return result.rows;
@@ -1257,6 +1299,85 @@ export async function listServerMembers(serverId: string) {
     // the person is offline.
     customStatus: row.custom_status ?? null,
   }));
+}
+
+export interface MemberPresence {
+  members: ReadonlyArray<{ id: string; isCharacter: boolean }>;
+  /** Whether `members` is in member list order. False for a list too big to
+   *  cache, where sorting every name cost more than reading it. */
+  ordered: boolean;
+}
+
+async function readPresenceRows(serverId: string, order: string) {
+  const result = await getPool().query<{ id: string; isCharacter: boolean }>(
+    `SELECT u.id, COALESCE(u.is_character, FALSE) AS "isCharacter"
+       FROM server_members sm
+       JOIN users u ON u.id = sm.user_id
+      WHERE sm.server_id = $1 ${order}`,
+    [serverId],
+  );
+  return result.rows;
+}
+
+/**
+ * Who is in a server and which of them are characters: all
+ * `GET /members/status` needs. Every open member panel asks every 15 s, and a
+ * list over `MAX_CACHEABLE_ROWS` is never cached, so reading the whole list
+ * here cost a large server every name, avatar and role on every poll. Pollers
+ * that arrive together share one read.
+ *
+ * A full list already in the cache is used instead, so this and `/members` on
+ * the same instance do not answer from two different memberships.
+ *
+ * The flag `member_status_previous_read` reads the whole list, as before.
+ */
+export async function listServerMemberPresence(
+  serverId: string,
+): Promise<MemberPresence> {
+  if (isEnabled("member_status_previous_read")) {
+    const members = await listServerMembers(serverId);
+    return { members, ordered: true };
+  }
+  const full = peekCached<ServerMemberRow[]>(
+    memberListCacheKey(serverId),
+    MEMBER_LIST_TTL_MS,
+  );
+  if (full) {
+    return {
+      members: full.map((row) => ({ id: row.id, isCharacter: row.is_character })),
+      ordered: true,
+    };
+  }
+  return coalesce<MemberPresence>(
+    memberPresenceCacheKey(serverId),
+    MEMBER_LIST_TTL_MS,
+    async () => {
+      const members = await readPresenceRows(serverId, "");
+      return members.length > MAX_CACHEABLE_ROWS
+        ? { members, ordered: false }
+        : { members: await readPresenceRows(serverId, MEMBER_LIST_ORDER), ordered: true };
+    },
+    (presence) => presence.members.length <= MAX_CACHEABLE_ROWS,
+  );
+}
+
+/**
+ * These members, in member list order. Sorting the few who are not offline
+ * costs far less than sorting a large server's whole list.
+ */
+export async function sortAsMemberList(
+  serverId: string,
+  userIds: readonly string[],
+): Promise<string[]> {
+  const result = await getPool().query<{ id: string }>(
+    `SELECT u.id
+       FROM server_members sm
+       JOIN users u ON u.id = sm.user_id
+      WHERE sm.server_id = $1 AND sm.user_id = ANY($2::uuid[])
+      ${MEMBER_LIST_ORDER}`,
+    [serverId, userIds],
+  );
+  return result.rows.map((row) => row.id);
 }
 
 export async function updateMemberRole(
@@ -1509,6 +1630,43 @@ export async function liftBan(
  * unread from these keys.
  */
 export async function listUnread(serverId: string, userId: string) {
+  // The first half of the statement, per channel. `unread_previous_sql` puts
+  // the joined count back: same rows, one scan instead of one per channel.
+  const previous = isEnabled("unread_previous_sql");
+  const unreadMessages = `m.author_id <> $2
+          AND m.created_at > COALESCE(cr.last_read_at, TIMESTAMPTZ '-infinity')
+          AND ${notBlockedSql("$2", "m.author_id")}`;
+  const countColumns = `COUNT(m.id)::text AS count,
+              COUNT(DISTINCT CASE
+                WHEN mm.user_id IS NOT NULL OR m.mention_everyone THEN m.id
+              END)::text AS mentions`;
+  const mentionJoin = `LEFT JOIN message_mentions mm
+           ON mm.message_id = m.id AND mm.user_id = $2`;
+  const channelRows = `FROM channels c
+     JOIN server_members sm ON sm.server_id = c.server_id AND sm.user_id = $2
+     LEFT JOIN channel_reads cr
+       ON cr.channel_id = c.id AND cr.user_id = $2`;
+  const counted = previous
+    ? `SELECT c.id AS channel_id,
+            ${countColumns}
+     ${channelRows}
+     LEFT JOIN messages m
+       ON m.channel_id = c.id
+      AND ${unreadMessages}
+     ${mentionJoin}`
+    : `SELECT c.id AS channel_id, unread.count, unread.mentions
+     ${channelRows}
+     -- Counted one channel at a time, from that channel's own cursor, so the
+     -- index on (channel_id, created_at) does the skipping. Written as a plain
+     -- join, the planner read every message in the database for a large
+     -- account. The aggregate always returns one row, zeros included.
+     CROSS JOIN LATERAL (
+       SELECT ${countColumns}
+         FROM messages m
+         ${mentionJoin}
+        WHERE m.channel_id = c.id
+          AND ${unreadMessages}
+     ) unread`;
   const result = await getPool().query<{
     channel_id: string;
     count: string;
@@ -1539,22 +1697,7 @@ export async function listUnread(serverId: string, userId: string) {
          ) hit
         WHERE mm.user_id = $2
      )
-     SELECT c.id AS channel_id,
-            COUNT(m.id)::text AS count,
-            COUNT(DISTINCT CASE
-              WHEN mm.user_id IS NOT NULL OR m.mention_everyone THEN m.id
-            END)::text AS mentions
-     FROM channels c
-     JOIN server_members sm ON sm.server_id = c.server_id AND sm.user_id = $2
-     LEFT JOIN channel_reads cr
-       ON cr.channel_id = c.id AND cr.user_id = $2
-     LEFT JOIN messages m
-       ON m.channel_id = c.id
-      AND m.author_id <> $2
-      AND m.created_at > COALESCE(cr.last_read_at, TIMESTAMPTZ '-infinity')
-      AND ${notBlockedSql("$2", "m.author_id")}
-     LEFT JOIN message_mentions mm
-       ON mm.message_id = m.id AND mm.user_id = $2
+     ${counted}
      WHERE c.server_id = $1
        AND c.type <> 'forum'
        -- Not a forum post. Written against the parent rather than as a probe
@@ -1571,7 +1714,7 @@ export async function listUnread(serverId: string, userId: string) {
          )
        )
        AND ${channelVisibleSql("$2")}
-     GROUP BY c.id
+     ${previous ? "GROUP BY c.id" : ""}
 
      UNION ALL
 

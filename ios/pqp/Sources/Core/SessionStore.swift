@@ -111,6 +111,18 @@ final class SessionStore {
     /// room. Cleared by the view that shows it.
     var arrivalCelebration: ArrivalCelebration?
 
+    /// The voice channel an invite was made in, while its offer stands: that
+    /// channel's screen says who is inside (`InvitedCallSlot`). Set by the
+    /// shell when it opens the screen, cleared by joining or by the X.
+    var invitedCallId: String?
+
+    /// The celebration goes with it (and goes first): the strip was its
+    /// greeting, so the arrival toast must not follow.
+    func clearInvitedCall() {
+        arrivalCelebration = nil
+        invitedCallId = nil
+    }
+
     /// "Encaminhado, Ver": set by the forward picker when it closes on a
     /// success, drawn at the app root so it outlives the sheet that made it.
     var forwardToast: ForwardToast?
@@ -265,6 +277,9 @@ final class SessionStore {
     /// outside takes and the take notices. Fed from the socket for the whole
     /// session; see `JamPublicStore`. Inert while public jam is off.
     let jamPublic = JamPublicStore()
+    /// Messages on their way out. On the session, so that closing a channel
+    /// does not lose what the server has not answered for yet; see `Outbox`.
+    @ObservationIgnored private(set) var outbox: Outbox!
     /// Stories being posted in the background: the composer hands a story over
     /// and closes, so the post has to outlive the screen that started it.
     let storyPosts: StoryPostQueue
@@ -290,6 +305,15 @@ final class SessionStore {
         realtime = RealtimeClient(tokenProvider: provider)
         storyPosts = StoryPostQueue(backend: LiveStoryPostBackend(api: client))
         jamPublic.attach(api: client)
+        UnsentMedia.dropAll()
+        outbox = Outbox(
+            currentUserId: { [weak self] in
+                guard let self, self.phase.hasAccount else { return nil }
+                return self.currentUser?.id
+            },
+            appIsActive: { UIApplication.shared.applicationState == .active },
+            write: { [realtime] in await realtime.sendMessage($0) }
+        )
         // ONE door for a dead session: any authenticated call that is refused
         // with a 401 lands in `handleSessionExpired`, so no screen has to
         // notice for itself (it used to be every screen, which is how a dead
@@ -590,7 +614,8 @@ final class SessionStore {
         await redeemInvite(code)
     }
 
-    /// `POST /api/invites/<code>/join`, then navigate into the server.
+    /// `POST /api/invites/<code>/join`, then navigate into the server, or to
+    /// the screen of the call the invite was made in (`JoinedInvite.landing`).
     ///
     /// ALREADY A MEMBER IS A SUCCESS, and needs no special case here: the server
     /// inserts `ON CONFLICT DO NOTHING`, does not burn a use, and returns the
@@ -611,10 +636,10 @@ final class SessionStore {
     private func redeemInvite(_ code: String) async {
         let run = firstRun.flatMap { $0.path == .invite && $0.inviteCode == code ? $0 : nil }
         do {
-            let serverId = try await joinRetryingTransient(code: code)
+            let joined = try await joinRetryingTransient(code: code)
             linkError = nil
-            run?.arrival = .joined(serverId: serverId)
-            navigationRequest = .server(id: serverId)
+            run?.arrival = .joined(serverId: joined.serverId)
+            navigationRequest = joined.landing
         } catch let error as APIError {
             if Self.isTransient(error) {
                 PendingInvite.stash(code)
@@ -634,7 +659,7 @@ final class SessionStore {
         }
     }
 
-    private func joinRetryingTransient(code: String) async throws -> String {
+    private func joinRetryingTransient(code: String) async throws -> JoinedInvite {
         var attempt = 0
         while true {
             do {
@@ -957,7 +982,7 @@ final class SessionStore {
         navigationRequest = nil
         clearLinkError()
         firstRun = nil
-        arrivalCelebration = nil
+        clearInvitedCall()
         // The next account's tiles are not lit by this one's unread.
         serverUnread = [:]
         openedServerId = nil
@@ -977,6 +1002,7 @@ final class SessionStore {
         // The next account to use this device must not be dropped into the
         // previous one's conversation.
         LastVisited.clear()
+        outbox.clear()
         await realtime.stop()
         eventTask?.cancel()
         eventTask = nil
@@ -1165,6 +1191,7 @@ final class SessionStore {
                     Task { await self.realtime.sendIdle(true) }
                 }
                 self.applyAccountFrame(event)
+                self.outbox.apply(event)
                 for handler in self.eventHandlers.values {
                     handler(event)
                 }

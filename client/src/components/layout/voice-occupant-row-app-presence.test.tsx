@@ -98,7 +98,6 @@ beforeEach(async () => {
           <VoiceOccupantRow
             person={ana}
             channelId="c1"
-            isSpeaking={false}
             canDrag={false}
             items={[]}
             onDragStart={() => {}}

@@ -13,8 +13,9 @@
  *   2. A presenter's share is not republished when the room crosses the
  *      large-room line (`reconcileScreenPlan("room")`): only the top layer's
  *      ceiling moves, in place.
- *   3. A presenter's capture really comes down to the planned height
- *      (`screen-capture-ceiling.ts`).
+ *   3. A height the presenter chose by name really reaches the capture
+ *      (`screen-capture-ceiling.ts`). The large-room cap stays a bitrate
+ *      ceiling and never shrinks it.
  *
  * Off, none of the three runs and the session behaves exactly as before.
  *

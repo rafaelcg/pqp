@@ -190,7 +190,13 @@ class PqpApplication : Application(), SingletonImageLoader.Factory {
             requestFn = { id -> gg.pqp.app.attachments.AttachmentApi(session.api).requestTranscript(id) },
         )
         registerActivityLifecycleCallbacks(BackgroundPause { voiceNotes.onAppBackgrounded() })
-        registerActivityLifecycleCallbacks(ForegroundEntry { voice.onAppForeground() })
+        registerActivityLifecycleCallbacks(
+            ForegroundEntry {
+                voice.onAppForeground()
+                // Not left waiting on a reconnect timer in front of the person.
+                session.realtime.retryOnForeground()
+            },
+        )
     }
 
     /**

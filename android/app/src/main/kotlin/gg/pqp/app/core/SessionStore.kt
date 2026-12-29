@@ -30,6 +30,8 @@ data class Landing(
     val serverName: String,
     val kind: Kind,
     val inviteCode: String? = null,
+    /** The call the invite was made in: its screen opens instead (`InviteCall`). */
+    val callChannelId: String? = null,
 ) {
     enum class Kind {
         /** Arrived on an invite (the link, or the room step's invite door). */
@@ -157,6 +159,27 @@ class SessionStore(
     val api: ApiClient = ApiClient(delegating, http)
     val realtime: RealtimeClient = RealtimeClient(delegating, scope, http)
 
+    /** Messages the server has not confirmed yet. See [Outbox]. */
+    val outbox: Outbox = Outbox(
+        scope = scope,
+        transmit = {
+            realtime.sendMessage(
+                it.channelId,
+                it.message.body,
+                it.nonce,
+                replyToId = it.message.replyTo?.id,
+                attachmentIds = it.attachmentIds,
+            )
+        },
+        connected = { realtime.state.value == RealtimeState.Ready },
+        confirmed = { realtime.releaseIfUnwatched() },
+        now = android.os.SystemClock::elapsedRealtime,
+    )
+
+    /** Member lists for this account. Emptied when the session ends or another account signs in. */
+    val members = MemberRosterCache(scope, { api.memberList(it) }, { api.memberStatus(it) })
+    private var membersAccount: String? = null
+
     /** Signed in as somebody, whatever the gate says: the phases a dead session is torn down from. */
     private fun hasAccount(): Boolean = when (_phase.value) {
         is SessionPhase.Ready, is SessionPhase.AgeGate, is SessionPhase.Blocked -> true
@@ -229,9 +252,14 @@ class SessionStore(
     }
 
     private fun onAccountFrame(frame: JsonObject) {
-        AccountFrames.staleServer(frame)?.let(PermissionsCache::invalidate)
+        AccountFrames.staleServer(frame)?.let {
+            PermissionsCache.invalidate(it)
+            members.invalidate(it)
+        }
+        AccountFrames.profile(frame)?.let { members.onProfile(it.userId, it.displayName, it.username, it.avatarUrl) }
         when ((frame["type"] as? JsonPrimitive)?.contentOrNull) {
             "server-removed" -> AccountFrames.serverRemoved(frame)?.let { removed ->
+                members.remove(removed.serverId)
                 val lost = synchronized(orderLock) {
                     val (rest, lost) = AccountFrames.apply(_servers.value, removed) ?: return@synchronized null
                     _servers.value = rest
@@ -397,7 +425,10 @@ class SessionStore(
                     }
                 }
                 "passed" -> {
+                    if (membersAccount != me.id) members.clear()
+                    membersAccount = me.id
                     _phase.value = SessionPhase.Ready(me)
+                    outbox.signedIn(me.id)
                     realtime.connect()
                     followRemoteServerOrder()
                     refreshServers()
@@ -509,7 +540,12 @@ class SessionStore(
             scope.launch {
                 val joined = join.await() ?: return@launch
                 if ((_phase.value as? SessionPhase.Ready)?.me?.id == current.id) {
-                    _landing.value = Landing(joined.serverId, joined.serverName, Landing.Kind.Arrived)
+                    _landing.value = Landing(
+                        joined.serverId,
+                        joined.serverName,
+                        Landing.Kind.Arrived,
+                        callChannelId = joined.channelId,
+                    )
                 }
             }
         }
@@ -770,9 +806,11 @@ class SessionStore(
         _sessionExpired.value = expired
         // A call outlives nothing: it leaves while its socket can still say so.
         _sessionEnded.tryEmit(Unit)
+        if (expired) outbox.pause() else outbox.clear()
         realtime.disconnect()
         http.dispatcher.cancelAll()
         PermissionsCache.clear()
+        members.clear()
         _servers.value = emptyList()
         _serversLoaded.value = false
         _linkError.value = null
@@ -849,12 +887,16 @@ class SessionStore(
         realtime.onAuthRefused = { scope.launch { handleSessionExpired() } }
         if (Backend.authMode == AuthMode.Clerk) scope.launch { watchClerk() }
         scope.launch { realtime.frames.collect(::onAccountFrame) }
+        scope.launch { realtime.frames.collect(outbox::onFrame) }
         // A reconnect may have missed a permissions-update: nothing cached before it is trusted after it.
         scope.launch {
             var seenReady = false
             realtime.state.collect { state ->
                 if (state != RealtimeState.Ready) return@collect
-                if (seenReady) PermissionsCache.clear()
+                if (seenReady) {
+                    PermissionsCache.clear()
+                    members.expire()
+                }
                 seenReady = true
             }
         }

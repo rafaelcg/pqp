@@ -14,12 +14,12 @@
   },
   "dependencies": {
     "@pqp/shared": "workspace:*",
-    "vite": "6.4.3"
+    "vite": "6.4.6"
   },
   "devDependencies": {
-    "@types/node": "^24.19.2",
-    "tsx": "^4.23.15",
+    "@types/node": "^24.19.5",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   }
 }

@@ -1,6 +1,12 @@
 import { Music } from "lucide-react";
 import { MusicNotes } from "@phosphor-icons/react";
-import { useLayoutEffect, useMemo, useRef, type MutableRefObject } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type ComponentProps,
+  type MutableRefObject,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
@@ -39,7 +45,27 @@ import {
   shouldKeepMusicEmbed,
 } from "@/components/voice/music-player-embed";
 import { useMusicEmbedDock } from "@/components/voice/music-embed-host";
+import {
+  useSpeakingPeerCount,
+  useVoiceTransmitting,
+} from "@/lib/voice-activity-store";
 import type { YTPlayer } from "@/lib/youtube-iframe";
+
+/** The player, turned down while anybody talks. Nothing around it redraws. */
+function DuckingMusicPlayer(
+  props: Omit<
+    ComponentProps<typeof MusicPlayer>,
+    "speakingPeerCount" | "transmitting"
+  >,
+) {
+  return (
+    <MusicPlayer
+      {...props}
+      speakingPeerCount={useSpeakingPeerCount()}
+      transmitting={useVoiceTransmitting()}
+    />
+  );
+}
 
 /**
  * THE EMBED, AND THE SIDEBAR RADIO WHEN THE COMPOSER IS NOT THIS CALL.
@@ -156,7 +182,7 @@ export function MusicMiniPlayer({
 
   const keepEmbed = embed && embedHeldRef.current;
   const player = keepEmbed ? (
-    <MusicPlayer
+    <DuckingMusicPlayer
       music={music}
       isActor={isActor}
       volume={local.volume}
@@ -165,8 +191,6 @@ export function MusicMiniPlayer({
       onNeedsTap={setMusicLocalNeedsTap}
       onPlaybackFailed={setMusicLocalPlaybackFailed}
       duckEnabled={prefs.ducking}
-      speakingPeerCount={voiceState.speakingPeerIds.length}
-      transmitting={voiceState.isTransmitting}
       deafened={voiceState.isDeafened}
     />
   ) : null;

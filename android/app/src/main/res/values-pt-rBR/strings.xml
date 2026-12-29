@@ -98,6 +98,12 @@
     <string name="chat_reject_database_unavailable">Serviço temporariamente indisponível. Tenta de novo em instantes.</string>
     <string name="chat_reject_locked">Esse post tá fechado. Só a staff responde aqui.</string>
     <string name="chat_reject_generic">Falha ao enviar</string>
+    <string name="chat_unsent_sending">Enviando…</string>
+    <string name="chat_unsent_offline">Vai enviar quando a conexão voltar</string>
+    <string name="chat_unsent_failed">Não enviada</string>
+    <string name="chat_unsent_retry">Tentar de novo</string>
+    <string name="chat_unsent_delete">Apagar</string>
+    <string name="chat_unsent_copy">Copiar texto</string>
     <string name="chat_slow_mode_wait">Slow mode. Espera %1$ds pra mandar de novo.</string>
     <string name="chat_reply">Responder</string>
     <string name="chat_replying_to">Respondendo a %1$s</string>
@@ -369,6 +375,8 @@
     <string name="voice_promoted_cameras">Essa call virou uma sala grande pra caber mais câmeras</string>
     <string name="voice_promoted_screens">Essa call virou uma sala grande pra caber mais telas</string>
     <string name="voice_promoted_room">Essa call virou uma sala grande pra caber mais gente</string>
+    <string name="voice_seat_lost">Tu perdeu o lugar na call e entrou de novo.</string>
+    <string name="voice_seat_lost_share">Tu perdeu o lugar na call e entrou de novo. O compartilhamento de tela parou.</string>
 
     <!-- Notificações -->
     <string name="push_channel_messages">Menções e mensagens</string>
@@ -759,6 +767,17 @@
     <string name="arrival_owner_copy">Copiar convite</string>
     <string name="arrival_owner_copied">Copiado</string>
     <string name="arrival_dismiss">Entendi</string>
+    <plurals name="call_invite_title">
+        <item quantity="one">%1$s tá na call</item>
+        <item quantity="other">%1$s tão na call</item>
+    </plurals>
+    <plurals name="call_invite_more">
+        <item quantity="one">mais %1$d</item>
+        <item quantity="other">mais %1$d</item>
+    </plurals>
+    <string name="call_invite_body">Teu mic só abre quando tu entrar.</string>
+    <string name="call_invite_title_empty">Te chamaram pra esta call</string>
+    <string name="call_invite_body_empty">Entra e espera a galera. Teu mic só abre quando tu entrar.</string>
     <plurals name="onboarding_you_members">
         <item quantity="one">%1$d pessoa lá dentro</item>
         <item quantity="many">%1$d pessoas lá dentro</item>

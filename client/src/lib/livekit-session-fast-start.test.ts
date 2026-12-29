@@ -430,14 +430,32 @@ describe("presenter: the capture really comes down", () => {
     expect(last.width).toEqual({ max: 1920 });
   });
 
-  it("flag on: the width ceiling is scaled to the height", async () => {
+  it("flag on: a height chosen by name goes out with the width scaled to it", async () => {
     flagOn();
-    const { room, session } = await connect();
-    fillRoom(room, 22);
+    const { session } = await connect();
+    await session.setScreenQuality("720p");
     await session.publishScreen(screenStream());
     const last = constraintsSeen.at(-1)!;
     expect(last.height).toEqual({ max: 720 });
     expect(last.width).toEqual({ max: 1280 });
     expect(last.frameRate).toEqual({ ideal: 30, max: 30 });
+  });
+
+  it("flag on: a big room caps the bitrate, not the capture, and a room that empties gets it back in place", async () => {
+    flagOn();
+    const { room, session } = await connect();
+    fillRoom(room, 22);
+    await session.publishScreen(screenStream());
+    await settle();
+    expect(constraintsSeen.at(-1)!.height).toEqual({ max: 1080 });
+    for (const identity of [...room.remoteParticipants.keys()].slice(0, 8)) {
+      const gone = room.remoteParticipants.get(identity);
+      room.remoteParticipants.delete(identity);
+      room.emit(RoomEvent.ParticipantDisconnected, gone);
+    }
+    await settle();
+    expect(unpublished).toHaveLength(0);
+    expect(published).toHaveLength(1);
+    expect(senderTops.at(-1)).toBeGreaterThan(1_500_000);
   });
 });

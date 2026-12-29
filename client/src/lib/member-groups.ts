@@ -1,4 +1,5 @@
 import type { UserStatus } from "@pqp/shared";
+import { compareNames } from "@/lib/intl-kept";
 
 /**
  * How a roster becomes the sections a member list draws.
@@ -144,9 +145,7 @@ export function compareMembers(
 ): number {
   const nameA = a.nickname?.trim() || a.displayName;
   const nameB = b.nickname?.trim() || b.displayName;
-  const byName = nameA.localeCompare(nameB, undefined, {
-    sensitivity: "base",
-  });
+  const byName = compareNames(nameA, nameB);
   return byName !== 0 ? byName : a.id.localeCompare(b.id);
 }
 

@@ -5,12 +5,20 @@ import {
   BOOTSTRAP_RETRY_MAX_MS,
   DRAIN_JITTER_MAX_MS,
   DRAIN_JITTER_MIN_MS,
-  bootstrapJitterMs,
+  CROWD_NOTE_KEY,
+  CROWD_NOTE_RENEW_MS,
+  CROWD_NOTE_TTL_MS,
+  rememberStartSpread,
+  bootstrapDelayMs,
   bootstrapRetryDelayMs,
+  catchUpDelayMs,
   drainJitterMs,
   isFreshEnough,
+  noteCrowdEvent,
+  noteCrowdWhile,
   parseRetryAfterMs,
   uniformJitterMs,
+  wasOwnNetworkLoss,
 } from "./reconnect-jitter";
 
 afterEach(() => {
@@ -31,6 +39,42 @@ describe("uniformJitterMs", () => {
     expect(uniformJitterMs(100, 300)).toBe(100);
     vi.spyOn(Math, "random").mockReturnValue(1);
     expect(uniformJitterMs(100, 300)).toBe(300);
+  });
+});
+
+describe("catchUpDelayMs", () => {
+  beforeEach(() => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => kept.set(key, value),
+      removeItem: (key: string) => kept.delete(key),
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("nothing for this machine's own outage, the spread for everybody else's", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    expect(catchUpDelayMs(true, 300, 2_000)).toBe(0);
+    expect(catchUpDelayMs(false, 300, 2_000)).toBe(1_150);
+  });
+
+  it("the operator's brake brings the spread back for all", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    rememberStartSpread(true);
+    expect(catchUpDelayMs(true, 0, 2_000)).toBe(1_000);
+  });
+});
+
+describe("wasOwnNetworkLoss", () => {
+  it("needs a recent network event from around this outage", () => {
+    expect(wasOwnNetworkLoss(null, 1_000, 2_000)).toBe(false);
+    expect(wasOwnNetworkLoss(1_000, null, 2_000)).toBe(false);
+    expect(wasOwnNetworkLoss(5_000, 1_000, 6_000)).toBe(true);
+    expect(wasOwnNetworkLoss(5_000, 9_000, 10_000)).toBe(true);
+    expect(wasOwnNetworkLoss(5_000, 21_000, 22_000)).toBe(false);
+    // The network came back, but the socket only much later: the server.
+    expect(wasOwnNetworkLoss(5_000, 1_000, 36_000)).toBe(false);
   });
 });
 
@@ -75,18 +119,101 @@ describe("isFreshEnough", () => {
   });
 });
 
-describe("bootstrapJitterMs", () => {
-  it("stays within [0, BOOTSTRAP_JITTER_MAX_MS] across many draws", () => {
-    for (let i = 0; i < 500; i++) {
-      const delay = bootstrapJitterMs();
-      expect(delay).toBeGreaterThanOrEqual(0);
-      expect(delay).toBeLessThanOrEqual(BOOTSTRAP_JITTER_MAX_MS);
+describe("bootstrapDelayMs", () => {
+  const stored = new Map<string, string>();
+  const session = new Map<string, string>();
+  beforeEach(() => {
+    stored.clear();
+    session.clear();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => session.get(key) ?? null,
+      setItem: (key: string, value: string) => void session.set(key, value),
+    });
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+      removeItem: (key: string) => void stored.delete(key),
+    });
+    vi.spyOn(Math, "random").mockReturnValue(1);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("starts an ordinary visit at once", () => {
+    expect(bootstrapDelayMs(1_000_000)).toBe(0);
+  });
+
+  it("spreads a load that follows a crowd event, for a couple of minutes", () => {
+    noteCrowdEvent(1_000_000);
+    expect(bootstrapDelayMs(1_000_000)).toBe(BOOTSTRAP_JITTER_MAX_MS);
+    expect(bootstrapDelayMs(1_000_000 + CROWD_NOTE_TTL_MS - 1)).toBe(
+      BOOTSTRAP_JITTER_MAX_MS,
+    );
+    expect(bootstrapDelayMs(1_000_000 + CROWD_NOTE_TTL_MS)).toBe(0);
+  });
+
+  it("still spreads after the clock steps back a little", () => {
+    noteCrowdEvent(1_000_000);
+    expect(bootstrapDelayMs(990_000)).toBe(BOOTSTRAP_JITTER_MAX_MS);
+  });
+
+  it("lets one quick reload through and holds the next one", () => {
+    const load = (at: number) => bootstrapDelayMs(at, at);
+    expect(load(1_000_000)).toBe(0);
+    expect(load(1_001_000)).toBe(0);
+    expect(load(1_002_000)).toBe(BOOTSTRAP_JITTER_MAX_MS);
+    expect(load(1_003_000)).toBe(BOOTSTRAP_JITTER_MAX_MS);
+    // Unhurried again.
+    expect(load(1_020_000)).toBe(0);
+    expect(load(1_021_000)).toBe(0);
+  });
+
+  it("counts a page once however often it asks", () => {
+    for (let i = 0; i < 5; i++) {
+      expect(bootstrapDelayMs(1_000_000 + i, 1_000_000)).toBe(0);
     }
   });
 
-  it("can resolve to zero (a lucky tab bootstraps immediately)", () => {
-    vi.spyOn(Math, "random").mockReturnValue(0);
-    expect(bootstrapJitterMs()).toBe(0);
+  it("spreads while the last account answer asked for it, and not after", () => {
+    rememberStartSpread(true);
+    expect(bootstrapDelayMs(1_000_000)).toBe(BOOTSTRAP_JITTER_MAX_MS);
+    // Still there a day later: it is the operator's answer, not a crowd note.
+    expect(bootstrapDelayMs(90_000_000)).toBe(BOOTSTRAP_JITTER_MAX_MS);
+    rememberStartSpread(false);
+    expect(bootstrapDelayMs(90_100_000)).toBe(0);
+  });
+
+  it("ignores a note it cannot read", () => {
+    stored.set(CROWD_NOTE_KEY, "nonsense");
+    expect(bootstrapDelayMs(1_000_000)).toBe(0);
+  });
+
+  it("starts at once when storage is unavailable", () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => {
+        throw new Error("denied");
+      },
+      setItem: () => {
+        throw new Error("denied");
+      },
+    });
+    expect(() => noteCrowdEvent()).not.toThrow();
+    expect(bootstrapDelayMs()).toBe(0);
+  });
+
+  it("keeps the note fresh while a surface stays up, then stops", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const stop = noteCrowdWhile();
+    vi.advanceTimersByTime(10 * CROWD_NOTE_RENEW_MS);
+    expect(stored.get(CROWD_NOTE_KEY)).toBe(String(Date.now()));
+    vi.advanceTimersByTime(1);
+    stop();
+    const last = String(Date.now());
+    vi.advanceTimersByTime(10 * CROWD_NOTE_RENEW_MS);
+    expect(stored.get(CROWD_NOTE_KEY)).toBe(last);
   });
 });
 

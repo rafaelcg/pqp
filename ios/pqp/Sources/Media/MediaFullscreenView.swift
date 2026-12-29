@@ -159,7 +159,8 @@ struct MediaFullscreenView: View {
     private func loadImageOrGif(url: URL) async {
         do {
             let (data, response) = try await URLSession.shared.data(from: url)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            // A photo still on its way out is a file on this phone: no status.
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 throw APIError.transport("Bad response")
             }
             if attachment.isGif {

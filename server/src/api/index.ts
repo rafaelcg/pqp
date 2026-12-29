@@ -63,6 +63,7 @@ import {
   createInviteSchema,
   normalizeJoinRef,
   normalizeCommunityJoinVia,
+  startFirstNightSchema,
   createServerSchema,
   createWebhookSchema,
   deleteAccountSchema,
@@ -310,6 +311,7 @@ import {
   setVoiceAudienceSpeaker,
 } from "../ws/voice.js";
 import { audienceModeEnabledFor } from "../voice/audience.js";
+import { coalesce } from "../lib/read-cache.js";
 import { voiceConfigForServer } from "../lib/voice-config.js";
 import {
   FORUM_CHANNELS_OFF,
@@ -890,6 +892,7 @@ import {
 } from "../services/feedback.js";
 import { recordCallRating } from "../services/call-ratings.js";
 import { placeInDefaultCommunity } from "../services/default-community.js";
+import { firstNightState, startFirstNight } from "../services/first-night.js";
 import {
   ADMIN_ACQUISITION_PATH,
   acquisitionQuery,
@@ -1002,12 +1005,16 @@ import {
   invalidateMemberListsForUser,
   isServerMember,
   leaveServer,
+  listServerMemberPresence,
   listServerMembers,
   listUnread,
   markChannelRead,
+  MEMBER_STATUS_TTL_MS,
+  memberStatusCacheKey,
   resolveMemberName,
   searchUsersByPrefix,
   setMemberNickname,
+  sortAsMemberList,
   toPublicUser,
   updateMemberRole,
   updateProfile,
@@ -1870,11 +1877,17 @@ router.get("/api/me", async ({ user, ageGate }) => ({
   // Reachable while the gate is still pending or blocked — it is how the client
   // finds out which of the two it is looking at.
   ageGate,
+  // The web client's brake on a crowd of first loads. It remembers the answer
+  // for its next load, so it costs no request of its own; absent means off.
+  ...(isEnabled("client_start_spread") ? { startSpread: true } : {}),
   // Only while the gate is open, and only here: a pending account can reach
   // nothing else, so this is the one place the client can learn the switch.
   ...(ageGate === "pending"
     ? { ageGateReadback: isEnabled("age_gate_readback") }
     : {}),
+  // The off switch for reading the first messages before the socket is ready.
+  // Absent means off, so the client reads early.
+  ...(isEnabled("client_wait_for_socket") ? { waitForSocket: true } : {}),
 }));
 
 /**
@@ -7653,6 +7666,20 @@ router.get("/api/onboarding/config", async () => ({
 }));
 
 /**
+ * The first-night test (`first_night_test`, off by default;
+ * docs/FIRST_NIGHT_TEST.md). The GET says where this account stands and
+ * changes nothing: the first run asks it on a reload, and to keep the live
+ * call's count honest while the screen is open. The POST is the end of the
+ * profile step: it enrols an eligible account and makes the test half's one
+ * room. `active: false` is all the control half, an ineligible account and a
+ * flag that is off are ever told.
+ */
+router.get("/api/onboarding/first-night", async ({ user }) => firstNightState(user.id));
+router.post("/api/onboarding/first-night", async ({ req, user }) =>
+  startFirstNight(user.id, startFirstNightSchema.parse(await readJsonBody(req))),
+);
+
+/**
  * The small, playful switches a client reads with its other configs
  * (`client/src/lib/config-refresh.ts` asks again on focus and every 10 min).
  * `nudge`, the runtime flag of the same name (global, off by default;
@@ -11861,22 +11888,38 @@ function rosterToken(members: ReadonlyArray<{ id: string }>): string {
  * same membership check, the same `resolveStatuses` and the same character rule
  * as `/members` (one function, `resolveMemberStatuses`), so the two cannot
  * disagree about who is online.
+ *
+ * Every member of a server gets the same answer, so it is built once and shared
+ * for 2 s (up to 4 s while a fresh one is built). The membership check stays
+ * outside, per request. NOTHING that depends on who is asking may go into
+ * `buildMemberStatusAnswer`: add it in the route, after the shared read.
  */
 router.get(
   "/api/servers/:serverId/members/status",
   async ({ user }, { serverId }) => {
     await requireServerMember(serverId!, user.id);
-    const members = await listServerMembers(serverId!);
-    const resolved = await resolveMemberStatuses(serverId!, members);
-    const statuses: Record<string, UserStatus> = {};
-    for (const [id, status] of resolved) {
-      if (status !== "offline") {
-        statuses[id] = status;
-      }
-    }
-    return { roster: rosterToken(members), count: members.length, statuses };
+    return coalesce(
+      memberStatusCacheKey(serverId!),
+      MEMBER_STATUS_TTL_MS,
+      () => buildMemberStatusAnswer(serverId!),
+    );
   },
 );
+
+async function buildMemberStatusAnswer(serverId: string) {
+  const { members, ordered } = await listServerMemberPresence(serverId);
+  const resolved = await resolveMemberStatuses(serverId, members);
+  let ids = [...resolved.keys()].filter((id) => resolved.get(id) !== "offline");
+  // The keys of `statuses` are written in member list order.
+  if (!ordered && ids.length > 1) {
+    ids = await sortAsMemberList(serverId, ids);
+  }
+  const statuses: Record<string, UserStatus> = {};
+  for (const id of ids) {
+    statuses[id] = resolved.get(id)!;
+  }
+  return { roster: rosterToken(members), count: members.length, statuses };
+}
 
 router.get(
   "/api/servers/:serverId/permissions",
@@ -14554,6 +14597,7 @@ router.post(
     const invite = await createInvite(serverId!, user.id, {
       maxUses: body.maxUses,
       expiresInHours: body.expiresInHours,
+      channelId: body.channelId,
     });
     await logAudit({
       serverId: serverId!,

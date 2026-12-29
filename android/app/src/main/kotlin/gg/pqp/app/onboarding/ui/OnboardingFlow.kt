@@ -114,6 +114,7 @@ import gg.pqp.app.R
 import gg.pqp.app.core.ApiException
 import gg.pqp.app.core.Backend
 import gg.pqp.app.core.IdempotencyAttempt
+import gg.pqp.app.core.JoinInviteResponse
 import gg.pqp.app.core.Landing
 import gg.pqp.app.core.Me
 import gg.pqp.app.core.ServerMember
@@ -305,7 +306,12 @@ fun OnboardingFlow(session: SessionStore, push: PushController) {
                                     if (joined != null) haptics.celebrate()
                                     finish(
                                         joined?.let {
-                                            Landing(it.first, it.second, Landing.Kind.Arrived)
+                                            Landing(
+                                                it.serverId,
+                                                it.serverName,
+                                                Landing.Kind.Arrived,
+                                                callChannelId = it.channelId,
+                                            )
                                         },
                                     )
                                 }
@@ -321,9 +327,16 @@ fun OnboardingFlow(session: SessionStore, push: PushController) {
                             created = made
                             goTo(OnboardingStep.Ready)
                         },
-                        onJoined = { serverId, name ->
+                        onJoined = { joined ->
                             haptics.celebrate()
-                            finish(Landing(serverId, name, Landing.Kind.Arrived))
+                            finish(
+                                Landing(
+                                    joined.serverId,
+                                    joined.serverName,
+                                    Landing.Kind.Arrived,
+                                    callChannelId = joined.channelId,
+                                ),
+                            )
                         },
                     )
 
@@ -455,8 +468,8 @@ private fun StepScaffold(
 private class ArrivalState {
     var preview by mutableStateOf<InvitePreview?>(null)
 
-    /** `serverId` to `serverName` once the join landed. */
-    var joined by mutableStateOf<Pair<String, String>?>(null)
+    /** The join's answer once it landed, with a name to show. */
+    var joined by mutableStateOf<JoinInviteResponse?>(null)
     var failed by mutableStateOf(false)
 
     /** Everybody else in the room, counted once when the list lands. */
@@ -484,7 +497,7 @@ private fun rememberArrival(session: SessionStore, code: String?): ArrivalState 
             state.failed = true
         } else {
             val name = joined.serverName.ifBlank { state.preview?.serverName.orEmpty() }
-            state.joined = joined.serverId to name
+            state.joined = joined.copy(serverName = name)
             // Reduced to a count and five faces here, once, so the card does
             // no work over the whole roster on every recomposition.
             val selfId = (session.phase.value as? SessionPhase.Ready)?.me?.id
@@ -544,7 +557,7 @@ private fun YouStep(
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val invite = path == OnboardingPath.Invite
-    val serverName = arrival.joined?.second ?: arrival.preview?.serverName
+    val serverName = arrival.joined?.serverName ?: arrival.preview?.serverName
     val handleChanged = form.editingHandle && form.username != me.username.orEmpty()
     val canSubmit = !form.saving && !form.waitingForJoin &&
         (!handleChanged || isValidUsername(form.username))
@@ -744,7 +757,7 @@ private fun ErrorLine(text: String) {
  */
 @Composable
 private fun ArrivalCard(arrival: ArrivalState) {
-    val name = arrival.joined?.second ?: arrival.preview?.serverName
+    val name = arrival.joined?.serverName ?: arrival.preview?.serverName
     val iconUrl = arrival.preview?.iconUrl
     val count = arrival.others ?: arrival.preview?.memberCount
     val faces = arrival.faces
@@ -772,7 +785,7 @@ private fun ArrivalCard(arrival: ArrivalState) {
                     url = iconUrl,
                     size = 56.dp,
                     cornerRadius = 14.dp,
-                    seed = arrival.joined?.first ?: name,
+                    seed = arrival.joined?.serverId ?: name,
                     place = true,
                 )
             }
@@ -1201,7 +1214,7 @@ private fun RoomStep(
     form: RoomForm,
     haptics: OnboardingHaptics,
     onCreated: (CreatedRoom) -> Unit,
-    onJoined: (serverId: String, name: String) -> Unit,
+    onJoined: (JoinInviteResponse) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -1271,7 +1284,7 @@ private fun RoomStep(
                 form.busy = false
                 return@launch
             }
-            onJoined(joined.serverId, joined.serverName)
+            onJoined(joined)
         }
     }
 

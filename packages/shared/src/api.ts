@@ -1439,7 +1439,25 @@ export type ChannelsUpdate = z.infer<typeof channelsUpdateSchema>;
 export const createInviteSchema = z.object({
   maxUses: z.number().int().positive().nullable().optional(),
   expiresInHours: z.number().int().positive().nullable().optional(),
+  /**
+   * The voice channel the invite was made in. Whoever opens the link lands on
+   * it, before joining the call. One the server cannot honour (not a voice
+   * channel, another server's, hidden from the inviter) is dropped and the
+   * invite is an ordinary one; never an error.
+   */
+  channelId: z.string().guid().nullable().optional(),
 });
+
+/**
+ * `POST /api/invites/:code/join`. `channelId` is there only when the invite was
+ * made in a voice channel AND this person, now a member, may see and enter it.
+ * It appears nowhere else: neither invite preview says an invite has one.
+ */
+export interface JoinInviteResponse {
+  serverId: string;
+  serverName: string;
+  channelId?: string;
+}
 
 /**
  * The `?ref=` an invite link carried, as `POST /api/invites/:code/join` stores it.

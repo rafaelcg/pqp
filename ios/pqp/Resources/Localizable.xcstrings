@@ -31,6 +31,16 @@
         }
       }
     },
+    "%@ are in the call" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tão na call"
+          }
+        }
+      }
+    },
     "%@ can speak again." : {
       "localizations" : {
         "pt-BR" : {
@@ -57,6 +67,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ tá ocupado agora. Manda uma mensagem."
+          }
+        }
+      }
+    },
+    "%@ is not in this server anymore, so the report could not be sent from here. Email us instead." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ não está mais neste servidor, então não deu pra enviar a denúncia por aqui. Manda pra gente por e-mail."
+          }
+        }
+      }
+    },
+    "%@ is in the call" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tá na call"
           }
         }
       }
@@ -217,6 +247,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ · respondeu"
+          }
+        }
+      }
+    },
+    "%lld more" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mais %lld"
           }
         }
       }
@@ -571,6 +611,16 @@
         }
       }
     },
+    "Email %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escrever para %@"
+          }
+        }
+      }
+    },
     "Estimated delay %lld ms" : {
       "localizations" : {
         "pt-BR" : {
@@ -807,6 +857,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Só sai depois de salvar."
+          }
+        }
+      }
+    },
+    "Join and wait for the others. Your mic only opens once you join." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entra e espera a galera. Teu mic só abre quando tu entrar."
           }
         }
       }
@@ -1974,6 +2034,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remover a foto"
+          }
+        }
+      }
+    },
+    "Report the part by %@ in %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denunciar a parte de %1$@ em %2$@"
+          }
+        }
+      }
+    },
+    "Report the song %@ by %@" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denunciar a música %1$@, de %2$@"
           }
         }
       }
@@ -3518,6 +3598,16 @@
         }
       }
     },
+    "The song's name and link go with your report." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O nome e o link da música vão junto com a tua denúncia."
+          }
+        }
+      }
+    },
     "The video came out too large to send, so only the sound goes. Record a shorter part to send the video too." : {
       "localizations" : {
         "pt-BR" : {
@@ -3798,6 +3888,16 @@
         }
       }
     },
+    "This report was not sent" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essa denúncia não foi enviada"
+          }
+        }
+      }
+    },
     "This server cannot store recordings yet." : {
       "localizations" : {
         "pt-BR" : {
@@ -3888,12 +3988,12 @@
         }
       }
     },
-    "To report a message, a Baú post or comment, a person or a community, open its menu and choose Report." : {
+    "To report a message, a Baú post or comment, a Jam song or part, a person or a community, open its menu and choose Report." : {
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para denunciar uma mensagem, um post ou comentário do Baú, uma pessoa ou uma comunidade, abre o menu e escolhe Denunciar."
+            "value" : "Para denunciar uma mensagem, um post ou comentário do Baú, uma música ou parte da Jam, uma pessoa ou uma comunidade, abre o menu e escolhe Denunciar."
           }
         }
       }
@@ -10354,6 +10454,16 @@
         }
       }
     },
+    "Every song here is by somebody you blocked." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todas as músicas daqui são de gente que tu bloqueou."
+          }
+        }
+      }
+    },
     "Report" : {
       "localizations" : {
         "pt-BR" : {
@@ -11804,16 +11914,6 @@
         }
       }
     },
-    "The connection dropped and some messages were not sent." : {
-      "localizations" : {
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A conexão caiu e algumas mensagens não foram enviadas."
-          }
-        }
-      }
-    },
     "The connection to the stream server dropped, so the stream stopped. Try again to come back." : {
       "localizations" : {
         "pt-BR" : {
@@ -13154,6 +13254,16 @@
         }
       }
     },
+    "You already have an open report about %@, and this one was not added to it. Email us about this one." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu já tem uma denúncia aberta sobre %@, e essa não entrou nela. Manda essa pra gente por e-mail."
+          }
+        }
+      }
+    },
     "You already sent too many tracks to this song." : {
       "localizations" : {
         "pt-BR" : {
@@ -13484,12 +13594,32 @@
         }
       }
     },
+    "You were invited to this call" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te chamaram pra esta call"
+          }
+        }
+      }
+    },
     "You'll need a new invite to get back in." : {
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tu vai precisar de um novo convite para voltar."
+          }
+        }
+      }
+    },
+    "Your mic only opens once you join." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teu mic só abre quando tu entrar."
           }
         }
       }

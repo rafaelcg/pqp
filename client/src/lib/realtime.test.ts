@@ -206,6 +206,21 @@ describe("createRealtimeTransport", () => {
     expect(payloads).toContain("leave-channel");
   });
 
+  it("sends a join made before connect, even when the first socket dies", async () => {
+    // Boot opens the first channel before the socket exists.
+    const transport = createRealtimeTransport();
+    const join = { type: "join-channel", channelId: "c1" } as const;
+    transport.sendChat(join);
+    transport.connect(async () => "t");
+    await flush();
+    sockets[0]!.close(1006);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await flush();
+    sockets[1]!.accept();
+    const payloads = sockets[1]!.sent.map((raw) => JSON.parse(raw));
+    expect(payloads.filter((one) => one.type === "join-channel")).toEqual([join]);
+  });
+
   it("drains a deep offline queue in paced chunks, never one burst", async () => {
     // The server closes any connection that exceeds its 60-message burst
     // budget (server/src/ws/index.ts, close code 4429). A full-queue flush on
@@ -362,6 +377,41 @@ describe("createRealtimeTransport", () => {
     const types = sockets[1]!.sent.map((raw) => JSON.parse(raw).type);
     expect(types).toEqual(["auth"]);
   });
+
+  it.each([1001, 1006, 1012])(
+    "tabs dropped in the same instant (%d) do not reconnect in the same instant",
+    async (closeCode) => {
+      // An API restart with many open tabs: the reconnect, not the page load,
+      // is what they all do at once, and it has to stay spread.
+      let draw = 0;
+      vi.spyOn(Math, "random").mockImplementation(() => ((draw += 37) % 100) / 100);
+      const tabs = Array.from({ length: 100 }, () => createRealtimeTransport());
+      for (const tab of tabs) {
+        tab.connect(async () => "t");
+      }
+      await flush();
+      for (const socket of [...sockets]) {
+        socket.accept();
+      }
+      for (const socket of [...sockets]) {
+        socket.close(closeCode);
+      }
+      const redialled: number[] = [];
+      for (let ms = 100; ms <= 4_100; ms += 100) {
+        await vi.advanceTimersByTimeAsync(100);
+        await flush();
+        redialled.push(sockets.length - tabs.length);
+      }
+      expect(redialled.at(-1)).toBe(tabs.length);
+      const most = Math.max(
+        ...redialled.map((count, i) => count - (redialled[i - 1] ?? 0)),
+      );
+      expect(most).toBeLessThanOrEqual(15);
+      for (const tab of tabs) {
+        tab.disconnect();
+      }
+    },
+  );
 
   it("delays the first reconnect after a drain close (1001) instead of reconnecting immediately", async () => {
     // 141 tabs reconnecting the instant a deploy's drain closed them pinned
@@ -605,6 +655,71 @@ describe("createRealtimeTransport", () => {
       .map((raw) => JSON.parse(raw).type)
       .filter((type) => type !== "auth");
     expect(types).toEqual(["join-voice-room", "ice-candidate"]);
+  });
+});
+
+describe("whose network was it", () => {
+  async function connected() {
+    let online = () => {};
+    vi.stubGlobal("window", {
+      addEventListener: (type: string, listener: () => void) => {
+        if (type === "online") {
+          online = listener;
+        }
+      },
+      removeEventListener: () => {},
+      location: { protocol: "https:", host: "example.test" },
+    });
+    const seen: Array<[boolean, boolean]> = [];
+    const transport = createRealtimeTransport();
+    transport.onReady((reconnected, ownNetwork) => {
+      seen.push([reconnected, ownNetwork]);
+    });
+    transport.connect(async () => "t");
+    await flush();
+    sockets[0]!.accept();
+    return { seen, online: () => online() };
+  }
+
+  async function backAfter(ms: number) {
+    await vi.advanceTimersByTimeAsync(ms);
+    await flush();
+    sockets.at(-1)!.accept();
+    await flush();
+  }
+
+  it("the browser says the network is back during the outage: this machine's own", async () => {
+    const { seen, online } = await connected();
+    sockets[0]!.close(1006);
+    online();
+    await backAfter(0);
+    expect(seen).toEqual([[false, false], [true, true]]);
+  });
+
+  it("the network is back first and the old socket turns out dead: still this machine's own", async () => {
+    const { seen, online } = await connected();
+    online();
+    await vi.advanceTimersByTimeAsync(3_000);
+    sockets[0]!.close(1006);
+    await backAfter(2_000);
+    expect(seen.at(-1)).toEqual([true, true]);
+  });
+
+  it.each([1001, 1006, 1012])("a close %i with no word from the browser is a crowd", async (code) => {
+    const { seen } = await connected();
+    sockets[0]!.close(code);
+    await backAfter(1_600);
+    expect(seen.at(-1)).toEqual([true, false]);
+  });
+
+  it("an old network event does not excuse a later deploy", async () => {
+    const { seen, online } = await connected();
+    online();
+    await vi.advanceTimersByTimeAsync(20_000);
+    sockets.at(-1)!.accept();
+    sockets.at(-1)!.close(1001);
+    await backAfter(1_600);
+    expect(seen.at(-1)).toEqual([true, false]);
   });
 });
 

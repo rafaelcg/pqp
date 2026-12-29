@@ -27,8 +27,10 @@ const CLEAN_VOICE_DEFAULT: Flag = Flag::on("clean_voice_default");
 const VOICE_GATE: Flag = Flag::on("voice_gate");
 const RAISED_HAND_STICKY: Flag = Flag::on("raised_hand_sticky");
 const MESSAGE_LIST_WINDOWING: Flag = Flag::on("message_list_windowing");
+const FAST_JOIN: Flag = Flag::off("voice_fast_join");
+const INSTANT_SWITCH: Flag = Flag::off("instant_switch");
 
-pub const FLAGS: [Flag; 16] = [
+pub const FLAGS: [Flag; 18] = [
     NUDGE,
     RETRO_LOOK,
     PQP_LOOK,
@@ -45,6 +47,8 @@ pub const FLAGS: [Flag; 16] = [
     VOICE_GATE,
     RAISED_HAND_STICKY,
     MESSAGE_LIST_WINDOWING,
+    FAST_JOIN,
+    INSTANT_SWITCH,
 ];
 
 pub fn fun(flags: &Reading, server: Option<Uuid>) -> FunConfig {
@@ -78,6 +82,8 @@ pub fn voice(flags: &Reading, server: Option<Uuid>) -> VoiceConfig {
         voice_gate: on(&VOICE_GATE),
         raised_hand_sticky: on(&RAISED_HAND_STICKY),
         message_list_windowing: on(&MESSAGE_LIST_WINDOWING),
+        fast_join: on(&FAST_JOIN),
+        instant_switch: on(&INSTANT_SWITCH),
     }
 }
 

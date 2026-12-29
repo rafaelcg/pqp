@@ -80,6 +80,7 @@ struct ChatView: View {
     var onJumped: () -> Void = {}
 
     @State private var model = ChatModel()
+    @State private var rowActions = MessageRowActions()
     /// Encaminhar: the flag (`GET /api/forwards/config`), the message whose
     /// picker is up, and the message a jump landed on.
     @State private var forwardsEnabled = false
@@ -245,16 +246,19 @@ struct ChatView: View {
         // Not over the film: the theater's only control outside the overlay
         // would be this one, one turn of the phone away in portrait.
         if watchTheater { return false }
-        if !voiceChannel.isWatchParty { return true }
+        // Not beside the invited call's strip, which has the one join.
+        if !voiceChannel.isWatchParty { return session.invitedCallId != voiceChannel.id }
         if watchPartyStageCard.isTheWayIn { return false }
         return watchPartyMayJoinRoom(canStartWatchParty: false, party: watchPartyHost.partyKnowledge(for: voiceChannel.id))
     }
 
-    /// The stage above the transcript: the host's card, then the picture.
+    /// The stage above the transcript: the call an invite brought them to, the
+    /// host's card, then the picture.
     /// Its own function so `body` stays small enough to type-check.
     private func watchStage(for voiceChannel: Channel) -> some View {
         let card = watchPartyStageCard
         return VStack(spacing: 0) {
+            InvitedCallSlot(channel: voiceChannel, serverName: server?.name)
             WatchPartyStageHostView(
                 channel: voiceChannel, serverName: server?.name, card: card,
                 lowLatencyAvailable: watchPartyLiveHlsConfig.lowLatency.available
@@ -293,7 +297,12 @@ struct ChatView: View {
                 sanctionRow
                 errorRow
                 composerContext
-                mentionStrip
+                MentionStrip(
+                    model: model,
+                    candidates: mentionCandidates,
+                    offered: forumPost == nil,
+                    loadCandidates: loadMentionCandidates
+                )
                 attachmentStrip
                 slowModeRow
                 voiceNoteNotices
@@ -307,8 +316,8 @@ struct ChatView: View {
                     if forumPost?.isLocked == true {
                         ForumLockedStaffNote()
                     }
-                    Composer(
-                        text: $model.draft,
+                    DraftComposer(
+                        model: model,
                         isSending: model.isSending,
                         isHeld: model.isHeldBySlowMode,
                         canAttach: model.attachmentsEnabled,
@@ -359,7 +368,8 @@ struct ChatView: View {
             }
 
             if let target = actionTarget {
-                messageActions(for: target)
+                // The row as it is now: it may have been refused meanwhile.
+                messageActions(for: model.messages.first { $0.id == target.id } ?? target)
                     .zIndex(10)
             }
 
@@ -794,6 +804,20 @@ struct ChatView: View {
         }
     }
 
+    /// The one `MessageRowActions` of this screen, pointed at what it does now.
+    private var boundRowActions: MessageRowActions {
+        // No closure here may capture `self`: the object is held in this view's
+        // state, so that would keep the screen's model alive for good.
+        rowActions.toggleReaction = { [model] emoji, message in
+            Task { await model.toggleReaction(emoji, on: message) }
+        }
+        rowActions.openThread = { [thread = $openedThread] in thread.wrappedValue = $0 }
+        rowActions.openProfile = { [profile = $profileSubject] in profile.wrappedValue = $0 }
+        rowActions.retrySend = { [model] in model.retrySend($0) }
+        rowActions.discardUnsent = { [model] in model.discardUnsent($0) }
+        return rowActions
+    }
+
     private var messageList: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -834,6 +858,7 @@ struct ChatView: View {
                     // Without anybody the reader blocked, and live: see
                     // `ChatModel.visibleMessages`.
                     let rows = model.visibleMessages
+                    let actions = boundRowActions
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, message in
                         // A new calendar day opens with a row that says which
                         // day, the way the web transcript does. The oldest
@@ -859,8 +884,7 @@ struct ChatView: View {
                             .highPriorityGesture(
                                 LongPressGesture(minimumDuration: 0.35)
                                     .onEnded { _ in
-                                        Haptics.menuOpened()
-                                        withAnimation(Motion.standard) { actionTarget = message }
+                                        openActions(for: message)
                                     }
                             )
                         } else {
@@ -872,13 +896,10 @@ struct ChatView: View {
                             // A day boundary always breaks the block.
                             isGrouped: model.isGrouped(at: index, in: rows) && !model.startsDay(at: index, in: rows)
                                 && !forumBreaksGroup(at: index, message: message),
-                            onToggleReaction: { emoji in
-                                Task { await model.toggleReaction(emoji, on: message) }
-                            },
-                            onOpenThread: { openedThread = $0 },
-                            onOpenProfile: { profileSubject = $0 },
-                            isOriginalPoster: forumPost?.post.map { $0.authorId == message.authorId } ?? false
+                            isOriginalPoster: forumPost?.post.map { $0.authorId == message.authorId } ?? false,
+                            actions: actions
                         )
+                        .equatable()
                         .overlay(alignment: .leading) {
                             if let answerId = forumPost?.post?.acceptedAnswerId, answerId == message.id {
                                 // The chosen reply, marked in the stream too.
@@ -908,8 +929,7 @@ struct ChatView: View {
                         .highPriorityGesture(
                             LongPressGesture(minimumDuration: 0.35)
                                 .onEnded { _ in
-                                    Haptics.menuOpened()
-                                    withAnimation(Motion.standard) { actionTarget = message }
+                                    openActions(for: message)
                                 }
                         )
 
@@ -1003,7 +1023,7 @@ struct ChatView: View {
             // is prepended (which must not scroll anybody) and stays put when
             // the network page replaces the cached one one-for-one, which is
             // exactly when the tail moved.
-            .onChange(of: model.messages.last?.id) {
+            .onChange(of: model.tail) {
                 // A post lands where `ForumLanding` says, not on the tail.
                 if forumPost != nil && forumLanding == nil { return }
                 guard let last = model.messages.last else { return }
@@ -1146,6 +1166,13 @@ struct ChatView: View {
         }
     }
 
+    private func openActions(for message: Message) {
+        // A photo on its way out has nothing to offer yet.
+        guard !message.isPending || !UnsentAction.offered(for: message).isEmpty else { return }
+        Haptics.menuOpened()
+        withAnimation(Motion.standard) { actionTarget = message }
+    }
+
     /// The long-press menu. Editing is yours alone; deleting is yours OR
     /// anybody's when you manage this server; pinning is free in a DM and
     /// manager-only in a server channel; reporting is other people's only. Every
@@ -1184,6 +1211,8 @@ struct ChatView: View {
                 }
             },
             onCopy: { UIPasteboard.general.string = message.body },
+            onRetrySend: { model.retrySend(message) },
+            onDiscardUnsent: { model.discardUnsent(message) },
             onTogglePin: { Task { await model.togglePin(message) } },
             onReport: {
                 reportTarget = .message(id: message.id, authorName: message.authorName)
@@ -1308,78 +1337,6 @@ struct ChatView: View {
             .background(Palette.inkDeep)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
-    }
-
-    // MARK: - @mention autocomplete
-
-    /// The members matching the `@token` at the end of the draft, best first
-    /// (`MentionAutocomplete`, the web's rules). Nothing while no token is being
-    /// typed, and nothing for a forum post's reply (its replies are not mentions
-    /// of the people in a channel).
-    private var mentionSuggestions: [MentionCandidate] {
-        guard forumPost == nil, let active = MentionAutocomplete.findAtEnd(of: model.draft) else { return [] }
-        let me = session.currentUser?.id
-        return MentionAutocomplete.filter(mentionCandidates.filter { $0.id != me }, query: active.query)
-    }
-
-    @ViewBuilder
-    private var mentionStrip: some View {
-        let suggestions = mentionSuggestions
-        // The members are read the first time a `@` is typed, not on every open.
-        Color.clear.frame(height: 0)
-            // Keyed on the draft's length while a token is open, so a members read
-            // that failed is tried again on the next keystroke (`mentionsLoaded`
-            // keeps a read that worked from repeating).
-            .task(id: forumPost == nil && MentionAutocomplete.findAtEnd(of: model.draft) != nil ? model.draft.count : -1) {
-                if forumPost == nil, MentionAutocomplete.findAtEnd(of: model.draft) != nil {
-                    await loadMentionCandidates()
-                }
-            }
-        if !suggestions.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(suggestions) { candidate in
-                        Button {
-                            insertMention(candidate)
-                        } label: {
-                            HStack(spacing: 8) {
-                                Avatar(name: candidate.displayName, seed: candidate.id, size: 24, url: candidate.avatarUrl)
-                                VStack(alignment: .leading, spacing: 0) {
-                                    Text(verbatim: candidate.displayName)
-                                        .font(Typography.callout.weight(.semibold))
-                                        .foregroundStyle(Palette.paper)
-                                        .lineLimit(1)
-                                    if let username = candidate.username {
-                                        Text(verbatim: "@\(username)")
-                                            .font(Typography.caption)
-                                            .foregroundStyle(Palette.paperMuted)
-                                            .lineLimit(1)
-                                    }
-                                }
-                            }
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 44)
-                            .background(Capsule().fill(Palette.surfaceRaised))
-                            .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text(verbatim: "@\(candidate.username ?? candidate.displayName)"))
-                        .accessibilityIdentifier("mention.suggestion.\(candidate.username ?? candidate.id)")
-                    }
-                }
-                .padding(.horizontal, Metrics.hPadding)
-                .padding(.vertical, 6)
-            }
-            .background(Palette.surface)
-            .transition(.opacity)
-            .accessibilityIdentifier("mention.strip")
-        }
-    }
-
-    private func insertMention(_ candidate: MentionCandidate) {
-        guard let username = candidate.username, let active = MentionAutocomplete.findAtEnd(of: model.draft) else { return }
-        model.draft = MentionAutocomplete.apply(to: model.draft, active: active, username: username).value
-        model.noteTyping()
     }
 
     /// The people a mention may name here, read the first time a `@` is typed: a
@@ -1584,6 +1541,126 @@ struct ChatView: View {
 ///
 /// One smiley, not a smiley and a "GIF": emoji and GIFs are the same errand
 /// ("put something expressive in this message") and they now share one sheet.
+/// The composer bound to the draft, in a view of its own: reading the draft
+/// here keeps a keystroke from re-running the whole of `ChatView`.
+private struct DraftComposer: View {
+    @Bindable var model: ChatModel
+    let isSending: Bool
+    let isHeld: Bool
+    let canAttach: Bool
+    let hasAttachments: Bool
+    let isExpressing: Bool
+    let onSend: () -> Void
+    let onType: () -> Void
+    let onAttach: () -> Void
+    let onExpress: () -> Void
+    let recorder: VoiceRecorder?
+    let callIsLive: Bool
+    let seatedInVoiceRoom: Bool
+    let placeholder: LocalizedStringKey
+
+    var body: some View {
+        Composer(
+            text: $model.draft,
+            isSending: isSending,
+            isHeld: isHeld,
+            canAttach: canAttach,
+            hasAttachments: hasAttachments,
+            isExpressing: isExpressing,
+            onSend: onSend,
+            onType: onType,
+            onAttach: onAttach,
+            onExpress: onExpress,
+            recorder: recorder,
+            callIsLive: callIsLive,
+            seatedInVoiceRoom: seatedInVoiceRoom,
+            placeholder: placeholder
+        )
+    }
+}
+
+/// The `@` suggestions above the composer. A view of its own for the same
+/// reason as `DraftComposer`: it reads the draft on every keystroke.
+private struct MentionStrip: View {
+    let model: ChatModel
+    let candidates: [MentionCandidate]
+    /// False for a forum post's reply.
+    let offered: Bool
+    let loadCandidates: @MainActor () async -> Void
+    @Environment(SessionStore.self) private var session
+
+    private var isTyping: Bool {
+        offered && MentionAutocomplete.findAtEnd(of: model.draft) != nil
+    }
+
+    /// The members matching the `@token` at the end of the draft, best first
+    /// (`MentionAutocomplete`, the web's rules). Nothing while no token is being
+    /// typed, and nothing for a forum post's reply (its replies are not mentions
+    /// of the people in a channel).
+    private var suggestions: [MentionCandidate] {
+        guard offered, let active = MentionAutocomplete.findAtEnd(of: model.draft) else { return [] }
+        let me = session.currentUser?.id
+        return MentionAutocomplete.filter(candidates.filter { $0.id != me }, query: active.query)
+    }
+
+    var body: some View {
+        let suggestions = self.suggestions
+        // The members are read the first time a `@` is typed, not on every open.
+        Color.clear.frame(height: 0)
+            // Keyed on the draft's length while a token is open, so a members read
+            // that failed is tried again on the next keystroke (`mentionsLoaded`
+            // keeps a read that worked from repeating).
+            .task(id: isTyping ? model.draft.count : -1) {
+                if isTyping { await loadCandidates() }
+            }
+        if !suggestions.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(suggestions) { candidate in
+                        Button {
+                            insertMention(candidate)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Avatar(name: candidate.displayName, seed: candidate.id, size: 24, url: candidate.avatarUrl)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Text(verbatim: candidate.displayName)
+                                        .font(Typography.callout.weight(.semibold))
+                                        .foregroundStyle(Palette.paper)
+                                        .lineLimit(1)
+                                    if let username = candidate.username {
+                                        Text(verbatim: "@\(username)")
+                                            .font(Typography.caption)
+                                            .foregroundStyle(Palette.paperMuted)
+                                            .lineLimit(1)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 44)
+                            .background(Capsule().fill(Palette.surfaceRaised))
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(verbatim: "@\(candidate.username ?? candidate.displayName)"))
+                        .accessibilityIdentifier("mention.suggestion.\(candidate.username ?? candidate.id)")
+                    }
+                }
+                .padding(.horizontal, Metrics.hPadding)
+                .padding(.vertical, 6)
+            }
+            .background(Palette.surface)
+            .transition(.opacity)
+            .accessibilityIdentifier("mention.strip")
+        }
+    }
+
+    private func insertMention(_ candidate: MentionCandidate) {
+        guard let username = candidate.username, let active = MentionAutocomplete.findAtEnd(of: model.draft) else { return }
+        model.draft = MentionAutocomplete.apply(to: model.draft, active: active, username: username).value
+        model.noteTyping()
+    }
+}
+
 struct Composer: View {
     @Environment(\.appLook) private var look
     @Binding var text: String
@@ -1770,19 +1847,79 @@ struct DaySeparator: View {
     }
 }
 
-struct MessageRow: View {
-    let message: Message
-    let isGrouped: Bool
-    var onToggleReaction: (String) -> Void = { _ in }
-    var onOpenThread: (ThreadSummary) -> Void = { _ in }
+/// What a transcript row can ask its screen to do.
+///
+/// One object for the screen's life, so that handing it to a row never makes the
+/// row look changed. The screen re-points the closures on every pass
+/// (`ChatView.boundRowActions`), and every row reads them at the moment of the
+/// tap, so a row that was not drawn again never acts on an old state.
+@MainActor
+final class MessageRowActions {
+    /// For a transcript that only shows messages (the reported-message preview).
+    static let inert = MessageRowActions()
+
+    var toggleReaction: (String, Message) -> Void = { _, _ in }
+    var openThread: (ThreadSummary) -> Void = { _ in }
     /// Tapping who said it opens them. This is the discovery path that was
     /// missing: before it, the only way to befriend someone you were talking to
     /// was to already know their full `name#1234` and type it into a different
     /// screen.
-    var onOpenProfile: (ProfileSubject) -> Void = { _ in }
+    var openProfile: (ProfileSubject) -> Void = { _ in }
+    /// On a row that was not sent.
+    var retrySend: (Message) -> Void = { _ in }
+    var discardUnsent: (Message) -> Void = { _ in }
+}
+
+/// Everything the screen tells a row. The row is drawn again only when one of
+/// these differs, so whatever a new feature needs from the screen belongs here,
+/// where `==` is written by the compiler and cannot forget a field.
+struct MessageRowContent: Equatable, Sendable {
+    let message: Message
+    let isGrouped: Bool
     /// In a forum post, the person who asked: an "OP" beside their name
     /// wherever they appear in it.
-    var isOriginalPoster = false
+    let isOriginalPoster: Bool
+    /// The minute, for a row with a thread: its chip says how long ago the last
+    /// reply was, and whether the thread has been archived by age. Nil for every
+    /// other row, which shows nothing that goes stale.
+    let minute: Int?
+
+    init(message: Message, isGrouped: Bool, isOriginalPoster: Bool = false, now: Date = Date()) {
+        self.message = message
+        self.isGrouped = isGrouped
+        self.isOriginalPoster = isOriginalPoster
+        minute = message.thread == nil ? nil : Int(now.timeIntervalSinceReferenceDate / 60)
+    }
+}
+
+/// `Equatable` so that a keystroke, a typing frame or somebody else's message
+/// does not redraw every row on screen. What a row reads for itself (the look,
+/// the session, the block list, custom emoji pictures) still redraws it: SwiftUI
+/// follows those separately from `==`.
+///
+/// A new stored property here has to be either in `==` or a property wrapper
+/// SwiftUI watches. `MessageRowEqualityTests` fails on any other.
+struct MessageRow: View, Equatable {
+    let content: MessageRowContent
+    let actions: MessageRowActions
+
+    init(
+        message: Message,
+        isGrouped: Bool,
+        isOriginalPoster: Bool = false,
+        actions: MessageRowActions = .inert
+    ) {
+        content = MessageRowContent(message: message, isGrouped: isGrouped, isOriginalPoster: isOriginalPoster)
+        self.actions = actions
+    }
+
+    nonisolated static func == (lhs: MessageRow, rhs: MessageRow) -> Bool {
+        lhs.content == rhs.content && lhs.actions === rhs.actions
+    }
+
+    private var message: Message { content.message }
+    private var isGrouped: Bool { content.isGrouped }
+    private var isOriginalPoster: Bool { content.isOriginalPoster }
 
     /// A webhook has no account behind it, so there is nobody to open.
     private var isPerson: Bool { !message.isWebhook }
@@ -1830,7 +1967,7 @@ struct MessageRow: View {
                 Color.clear.frame(width: 36, height: 1)
             } else {
                 Button {
-                    onOpenProfile(ProfileSubject(message: message))
+                    actions.openProfile(ProfileSubject(message: message))
                 } label: {
                     Avatar(name: message.authorName, seed: message.authorId, size: 36,
                            url: message.authorAvatarUrl)
@@ -1845,7 +1982,7 @@ struct MessageRow: View {
                 if !isGrouped {
                     HStack(spacing: 6) {
                         Button {
-                            onOpenProfile(ProfileSubject(message: message))
+                            actions.openProfile(ProfileSubject(message: message))
                         } label: {
                             Text(message.authorName)
                                 .font(Typography.bodyMedium)
@@ -1953,6 +2090,14 @@ struct MessageRow: View {
                     WebhookEmbedCard(embed: embed)
                 }
 
+                if let failure = message.sendFailure {
+                    UnsentNotice(
+                        failure: failure,
+                        onRetry: { actions.retrySend(message) },
+                        onDiscard: { actions.discardUnsent(message) }
+                    )
+                }
+
                 if message.editedAt != nil {
                     Text("edited")
                         .font(Typography.text(10))
@@ -1960,11 +2105,11 @@ struct MessageRow: View {
                 }
 
                 if !message.reactions.isEmpty {
-                    ReactionRow(reactions: message.reactions, onTap: onToggleReaction)
+                    ReactionRow(reactions: message.reactions) { actions.toggleReaction($0, message) }
                 }
 
                 if let thread = message.thread {
-                    ThreadChip(thread: thread) { onOpenThread(thread) }
+                    ThreadChip(thread: thread) { actions.openThread(thread) }
                 }
             }
 
@@ -1987,8 +2132,10 @@ struct MessageRow: View {
         }
         // A pending message is dimmed rather than hidden, so the text is
         // visibly "yours already" while the round trip completes.
-        .opacity(message.isPending ? 0.55 : 1)
+        // One that is not going out by itself is not on its way: it says so.
+        .opacity(message.isPending && message.sendFailure == nil ? 0.55 : 1)
         .animation(Motion.standard, value: message.isPending)
+        .animation(Motion.standard, value: message.sendFailure)
         .task(id: bauSelection?.link.ref) { await loadBauCard() }
     }
 
@@ -2103,6 +2250,64 @@ struct MessageBodyText: View {
     }
 }
 
+/// Under a message of ours that did not go: why, and what to do about it.
+struct UnsentNotice: View {
+    let failure: SendFailure
+    let onRetry: () -> Void
+    let onDiscard: () -> Void
+
+    private var reason: String {
+        switch failure {
+        case .unanswered: ChatModel.rejectionCopy(for: "")
+        case .refused(let copy): copy
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Label {
+                Text(reason)
+                    .foregroundStyle(Palette.paper)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("message.unsent")
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.danger)
+            }
+            .labelStyle(.titleAndIcon)
+            // Side by side, or one under the other when the text is too large.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 20) { buttons }
+                VStack(alignment: .leading, spacing: 0) { buttons }
+            }
+            .buttonStyle(.plain)
+            .fontWeight(.semibold)
+        }
+        .font(Typography.caption)
+        .padding(.top, 2)
+        .transition(.opacity)
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        Button(action: onRetry) {
+            Text("Try again")
+                .foregroundStyle(Palette.signal)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("message.unsent.retry")
+        Button(action: onDiscard) {
+            Text("Discard")
+                .foregroundStyle(Palette.paperMuted)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("message.unsent.discard")
+    }
+}
+
 struct ReplyChip: View {
     @Environment(\.appLook) private var look
     let reply: MessageReplyRef
@@ -2178,7 +2383,7 @@ struct AttachmentChip: View {
             .frame(maxWidth: 260, maxHeight: 260)
             .clipShape(RoundedRectangle(cornerRadius: Metrics.cornerRadiusSmall, style: .continuous))
         } else if let url = refreshedUrl ?? URL(string: attachment.url) {
-            AsyncImage(url: url) { phase in
+            CachedImage(key: attachment.id, url: url, maxEdge: 260) { phase in
                 switch phase {
                 case .success(let image):
                     image.resizable().scaledToFit()

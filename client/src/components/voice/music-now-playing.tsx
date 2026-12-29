@@ -219,6 +219,8 @@ export function MusicNowPlaying({
   onToggleFullscreen,
   stageFooter,
   onStageShrink,
+  stagePhone,
+  stageQueue,
 }: {
   current: MusicTrack;
   music: MusicSnapshot;
@@ -256,6 +258,10 @@ export function MusicNowPlaying({
   stageFooter?: ReactNode;
   /** The stage tone: give the stage back and become a card in the row. */
   onStageShrink?: () => void;
+  /** The stage tone on a phone: `PhoneStagePlayer`'s two shapes. */
+  stagePhone?: "upright" | "sideways";
+  /** The queue, open on a phone under (or beside) the video that stays. */
+  stageQueue?: ReactNode;
 }) {
   const { t } = useTranslation();
   const onStage = useMusicPlacement() === "stage";
@@ -634,6 +640,8 @@ export function MusicNowPlaying({
         listenerCount={listenerCount}
         addedBy={addedBy}
         compact={stageCompact}
+        phone={stagePhone}
+        phoneQueue={stageQueue}
         video={stageVideo}
         onToggleFullscreen={onToggleFullscreen}
         onShrink={onStageShrink}
@@ -648,9 +656,31 @@ export function MusicNowPlaying({
             autoplay={music.state?.autoplay === true}
             repeat={music.state?.repeat ?? "off"}
             queueLength={music.state?.queue.length ?? 0}
-            modes="menu"
+            modes={stagePhone ? "all" : "menu"}
             side="bottom"
-            triggerClassName={overflowTrigger}
+            triggerClassName={cn(overflowTrigger, stagePhone && "h-11 w-11")}
+            extraItems={
+              stagePhone
+                ? [
+                    {
+                      id: "stage-watch",
+                      label: t(onStage ? "music.stage.hide" : "music.stage.watch"),
+                      icon: Television,
+                      onSelect: () => setMusicPlacement(onStage ? "hidden" : "stage"),
+                    },
+                    ...(onStageShrink
+                      ? [
+                          {
+                            id: "stage-shrink",
+                            label: t("music.stage.shrink"),
+                            icon: CornersIn,
+                            onSelect: onStageShrink,
+                          },
+                        ]
+                      : []),
+                  ]
+                : undefined
+            }
           />
         }
         speaker={
@@ -658,7 +688,7 @@ export function MusicNowPlaying({
             <MusicSpeakerControl
               volume={volume}
               muted={muted}
-              slider={!stageCompact}
+              slider={!stageCompact && !stagePhone}
               onMute={onMute}
               onVolume={onVolume}
             />
@@ -900,6 +930,8 @@ function StagePlayer({
   listenerCount,
   addedBy,
   compact,
+  phone,
+  phoneQueue,
   video,
   onToggleFullscreen,
   onShrink,
@@ -925,6 +957,8 @@ function StagePlayer({
   listenerCount: number;
   addedBy: { name: string; avatarUrl: string | null };
   compact: boolean;
+  phone?: "upright" | "sideways";
+  phoneQueue?: ReactNode;
   video: boolean;
   onToggleFullscreen?: () => void;
   onShrink?: () => void;
@@ -1238,7 +1272,7 @@ function StagePlayer({
             data-music-play=""
             className={cn(
               "shrink-0 rounded-full",
-              compact ? "h-10 w-10" : "h-12 w-12",
+              phone ? "h-11 w-11" : compact ? "h-10 w-10" : "h-12 w-12",
               "transition-transform duration-150 ease-out hover:scale-[1.06] active:scale-95",
               "motion-reduce:transition-none motion-reduce:transform-none",
               "disabled:bg-surface-2 disabled:opacity-100 disabled:text-text-tertiary",
@@ -1259,7 +1293,7 @@ function StagePlayer({
     </Tooltip>
   );
 
-  const transportIcon = cn("shrink-0 rounded-full", compact ? "h-8 w-8" : "h-10 w-10", LOCKED_BUTTON);
+  const transportIcon = cn("shrink-0 rounded-full", phone ? "h-11 w-11" : compact ? "h-8 w-8" : "h-10 w-10", LOCKED_BUTTON);
   const previous = (
     <Tooltip label={t("music.previous")} detail={canManage ? undefined : lockDetail}>
       <span className="inline-flex">
@@ -1300,6 +1334,7 @@ function StagePlayer({
       userId={voiceState.self?.userId ?? null}
       roomSize={room.length}
       seatedUserIds={room.map((person) => person.userId)}
+      className={phone && "h-11 w-11"}
     />
   );
   const mode = cn("h-8 w-8", LOCKED_BUTTON);
@@ -1358,6 +1393,215 @@ function StagePlayer({
       </div>
     </div>
   );
+
+  if (phone) {
+    /*
+     * A PHONE'S PLAYER. Everything is in the flow and the panel is as tall as
+     * its lines, so a long title, a small screen or a sideways one can make it
+     * taller or wrap a row, and never draw one thing over another. The desktop
+     * player pins its controls to the bottom of a box a phone does not have.
+     * Repeat, autoplay, the video's switch and "Diminuir" are in the menu.
+     */
+    const sideways = phone === "sideways";
+    const picture = video ? (
+      <div
+        data-music-stage-video=""
+        className={cn(
+          // 200 by 200 is the smallest YouTube lets its player be.
+          "relative min-h-[200px] min-w-[200px] shrink-0 overflow-hidden rounded-[calc(var(--call-tile-radius)-6px)] bg-black",
+          sideways ? "aspect-video w-[58%]" : "aspect-video w-full",
+        )}
+      >
+        <MusicEmbedOutlet />
+      </div>
+    ) : (
+      <button
+        key={`stage-art-${current.id}`}
+        data-music-art=""
+        type="button"
+        className="relative flex aspect-video w-20 shrink-0 animate-fade-in items-center justify-center overflow-hidden rounded-lg bg-surface-3"
+        aria-label={t("music.open")}
+        onClick={onOpenFila}
+      >
+        {current.thumbnailUrl ? (
+          <img
+            src={current.thumbnailUrl}
+            alt=""
+            className={cn("h-full w-full object-cover", stopped && "opacity-50")}
+          />
+        ) : (
+          <Icon icon={MusicNotes} size="md" className="text-text-tertiary" />
+        )}
+      </button>
+    );
+    const queueButton = (
+      <button
+        type="button"
+        data-music-queue-toggle=""
+        aria-expanded={music.open}
+        aria-label={queueLabel}
+        className={cn(
+          "relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors",
+          music.open ? "bg-accent-soft text-on-accent-soft" : "text-text-secondary",
+        )}
+        onClick={toggleMusicOpen}
+      >
+        <Icon icon={Queue} kind="symbol" size="md" />
+        {queueCount > 0 ? (
+          <span
+            data-music-queue-count=""
+            className="absolute right-0.5 top-0.5 min-w-4 rounded-full bg-accent-soft px-1 text-center text-[10px] font-semibold leading-4 tabular-nums text-on-accent-soft"
+          >
+            {queueCount}
+          </span>
+        ) : null}
+      </button>
+    );
+    const lines = (
+      <div className="min-w-0 flex-1">
+        <p
+          key={`stage-title-${current.id}`}
+          data-music-title=""
+          title={current.title}
+          className={cn(
+            "line-clamp-2 animate-fade-in break-words text-sm font-semibold leading-snug",
+            stopped ? "text-text-secondary" : "text-text",
+          )}
+        >
+          {current.title}
+        </p>
+        <p className="truncate text-xs text-text-secondary">
+          {headerState ? (
+            <span data-music-state={headerState.kind} role="status">
+              {headerState.text}
+            </span>
+          ) : (
+            <>
+              {current.autoplayed
+                ? t("music.autoplayed")
+                : t("music.requestedBy", { name: addedBy.name })}
+              {/* YouTube's name goes with its pictures. */}
+              {" · YouTube"}
+            </>
+          )}
+        </p>
+      </div>
+    );
+    const transport = (
+      <>
+        {previous}
+        {play}
+        {next}
+      </>
+    );
+    const sound = (
+      <>
+        {video ? <MusicCaptionsButton className="h-11 w-11 bg-transparent" /> : null}
+        {video && onToggleFullscreen ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            data-music-stage-fullscreen=""
+            className="h-11 w-11 shrink-0 rounded-full"
+            aria-label={t("voice.share.fullscreen")}
+            onClick={onToggleFullscreen}
+          >
+            <Icon icon={CornersOut} kind="symbol" size="sm" />
+          </Button>
+        ) : null}
+      </>
+    );
+    const seek = <div className="w-full min-w-0">{seekBar}</div>;
+    if (video && phoneQueue) {
+      // The queue is open: the video keeps its place and its size, one row
+      // plays, skips and closes the queue, and the queue has what is left.
+      return (
+        <div
+          data-music-now-playing="stage"
+          data-music-stage-phone={phone}
+          data-music-listening={stopped ? "off" : undefined}
+          className={cn("flex h-full w-full min-w-0 gap-1.5 p-1.5", !sideways && "flex-col")}
+        >
+          <div
+            data-music-stage-video=""
+            className={cn(
+              "relative aspect-video min-h-[200px] min-w-[200px] shrink-0 overflow-hidden rounded-[calc(var(--call-tile-radius)-6px)] bg-black",
+              sideways ? "w-[45%] self-center" : "w-full",
+            )}
+          >
+            <MusicEmbedOutlet />
+          </div>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1">
+            <div className="flex w-full min-w-0 shrink-0 items-center gap-1 pl-1.5">
+              <p
+                data-music-title=""
+                title={current.title}
+                className="line-clamp-2 min-w-0 flex-1 break-words text-xs font-semibold leading-snug text-text"
+              >
+                {current.title}
+              </p>
+              {play}
+              {next}
+              {queueButton}
+            </div>
+            {stateBar}
+            <div data-music-stage-queue="" className="min-h-0 flex-1">
+              {phoneQueue}
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div
+        data-music-now-playing="stage"
+        data-music-stage-phone={phone}
+        data-music-listening={stopped ? "off" : undefined}
+        className={cn(
+          "flex w-full min-w-0 p-1.5",
+          sideways && video ? "min-h-full items-center gap-3" : "flex-col gap-1.5",
+          sideways && !video && "min-h-full justify-center",
+        )}
+      >
+        {video ? picture : null}
+        {sideways && video ? (
+          // Beside the picture there is no room for a button on the title's
+          // line: one row of them that wraps.
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            {lines}
+            {stateBar}
+            {seek}
+            <div className="flex w-full flex-wrap items-center justify-center">
+              {transport}
+              {queueButton}
+              {sound}
+              {overflow}
+              {speaker}
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className={cn("flex w-full min-w-0 items-center gap-2.5", video && "pl-1.5")}>
+              {video ? null : picture}
+              {lines}
+              <div className="flex shrink-0 items-center">
+                {queueButton}
+                {overflow}
+              </div>
+            </div>
+            {stateBar}
+            <div className="w-full min-w-0 px-1.5">{seekBar}</div>
+            <div className="flex w-full flex-wrap items-center justify-evenly">
+              {transport}
+              {sound}
+              {speaker}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
 
   if (compact && video) {
     /*

@@ -98,11 +98,11 @@ final class AttachmentUploadTests: XCTestCase {
             for await event in stream {
                 if case .ready = event {
                     await realtime.join(channelId: channelId)
-                    _ = await realtime.sendMessage(
+                    _ = await realtime.sendMessage(OutgoingMessage(
                         channelId: channelId,
                         body: "photo test",
                         attachmentIds: [attachmentId]
-                    )
+                    ))
                 }
                 if case .messageCreated(let message, _) = event, !message.attachments.isEmpty {
                     return message

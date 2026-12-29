@@ -51,51 +51,65 @@ export function rememberInviteCode(
   serverId: string,
   code: string,
   now: number = Date.now(),
+  /** The voice channel the invite was made in, when it was made in one. */
+  channelId: string | null = null,
 ): void {
-  minted.set(serverId, { code, at: now });
+  minted.set(cacheKey(serverId, channelId), { code, at: now });
+}
+
+/** A call's link is not the server's link, so each is remembered apart. */
+function cacheKey(serverId: string, channelId: string | null): string {
+  return channelId ? `${serverId}:${channelId}` : serverId;
 }
 
 export function inviteCodeFor(
   serverId: string,
   now: number = Date.now(),
+  /** The voice channel it is copied from. */
+  channelId: string | null = null,
 ): Promise<string> {
-  const cached = minted.get(serverId);
+  const key = cacheKey(serverId, channelId);
+  const cached = minted.get(key);
   if (cached && now - cached.at < REUSE_MS) {
     return Promise.resolve(cached.code);
   }
-  const pending = inFlight.get(serverId);
+  const pending = inFlight.get(key);
   if (pending) {
     return pending;
   }
   const request = createInvite(serverId, {
     expiresInHours: DEFAULT_EXPIRY_HOURS,
+    ...(channelId ? { channelId } : {}),
   })
     .then(({ invite }) => {
-      minted.set(serverId, { code: invite.code, at: Date.now() });
+      minted.set(key, { code: invite.code, at: Date.now() });
       return invite.code;
     })
     .finally(() => {
-      inFlight.delete(serverId);
+      inFlight.delete(key);
     });
-  inFlight.set(serverId, request);
+  inFlight.set(key, request);
   return request;
 }
 
 /** Mint (or briefly reuse) and copy the short paste. Throws when either fails. */
 export async function copyInvitePaste({
   serverId,
+  channelId = null,
   locale,
   inviteRef = "convite",
   clipboard = navigator.clipboard,
   origin = window.location.origin,
 }: {
   serverId: string;
+  /** Copied from a call: the friend lands on it (`lib/invite-call.ts`). */
+  channelId?: string | null;
   locale: string;
   inviteRef?: InviteRef;
   clipboard?: Pick<Clipboard, "writeText">;
   origin?: string;
 }): Promise<string> {
-  const code = await inviteCodeFor(serverId);
+  const code = await inviteCodeFor(serverId, Date.now(), channelId);
   const text = shareInviteText(
     "short",
     locale,

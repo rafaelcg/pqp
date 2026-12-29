@@ -105,7 +105,6 @@ function mount(soundboard: boolean) {
             selectedChannelId={lobby.id}
             canManage={false}
             voiceOccupancy={{ [lobby.id]: [andre, rafa] }}
-            speakingPeerIds={[]}
             activeVoiceChannelId={lobby.id}
             unread={{}}
             currentUserId={andre.userId}

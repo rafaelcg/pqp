@@ -109,6 +109,14 @@ ceiling to the height (`screen-capture-ceiling.ts`). It is never applied to a
 watch party's source; the same constraint is how the watch party's 720p hold is
 applied, which is worth checking separately.
 
+**Changed 2026-12-29: the flag no longer shrinks the capture for a big room.**
+A room change never republishes with the flag on, so nothing raised the capture
+again: a share started above twenty stayed at 720 lines for the rest of its life
+after the room emptied (4 of 4 viewers), and a fullscreen viewer had 720 lines
+where the flag off gives 1080. The cap is a bitrate ceiling only, as it has
+always been in Chrome; a height chosen by name still reaches the capture.
+`--shrink N` makes N idle participants leave eight seconds after the viewers join.
+
 ### What the rig could not show
 
 - A two-minute ramp. Nothing here took longer than 1.7 s to reach the stage's

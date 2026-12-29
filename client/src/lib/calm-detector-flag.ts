@@ -1,5 +1,7 @@
 import { fetchGlobalVoiceConfig } from "@/lib/api";
 import { onConfigRefresh } from "@/lib/config-refresh";
+import { applyInstantSwitch, resetInstantSwitch } from "@/lib/recent-places";
+import { applyVoiceFastJoin, resetVoiceFastJoin } from "@/lib/voice-fast-join";
 
 /**
  * `voice_calm_detector` as the client learns it: `calmDetector` on the global
@@ -34,6 +36,8 @@ export async function loadCalmDetectorFlag(): Promise<void> {
     if (mine > applied) {
       applied = mine;
       enabled = answer.calmDetector === true;
+      applyVoiceFastJoin(answer);
+      applyInstantSwitch(answer);
     }
   } catch {
     // An older API or a network blip: keep what was there.
@@ -51,6 +55,8 @@ export function startCalmDetectorFlag(): () => void {
     asked += 1;
     applied = asked;
     enabled = false;
+    resetVoiceFastJoin();
+    resetInstantSwitch();
   };
 }
 

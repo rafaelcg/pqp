@@ -7,6 +7,7 @@ import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -54,6 +55,8 @@ class RealtimeClient(
     private val scope: CoroutineScope,
     private val http: OkHttpClient,
     private val url: String = Backend.wsUrl,
+    /** A seam for tests, which cannot sit through a real schedule. */
+    private val backoff: (attempt: Int, throttled: Boolean) -> Long = ::backoffMillis,
 ) {
     private val _state = MutableStateFlow(RealtimeState.Idle)
     val state: StateFlow<RealtimeState> = _state.asStateFlow()
@@ -77,6 +80,12 @@ class RealtimeClient(
 
     /** Completed by [retryNow] to cut the current backoff short. */
     @Volatile private var skipBackoff: CompletableDeferred<Unit>? = null
+
+    /** Whether the wait running now is the slow one, for a refusal or a rate limit. */
+    @Volatile private var waitThrottled = false
+
+    /** When the latest socket was opened, on [System.nanoTime]. */
+    @Volatile private var lastAttemptNanos = 0L
 
     @Volatile private var _lastClose: RealtimeClose? = null
 
@@ -115,6 +124,15 @@ class RealtimeClient(
      */
     @Volatile private var subscribedThreadId: String? = null
 
+    /** Test seams: the state and the frames a socket would deliver, with no socket. */
+    internal fun seedStateForTesting(next: RealtimeState) {
+        _state.value = next
+    }
+
+    internal fun deliverForTesting(frame: JsonObject) {
+        _frames.tryEmit(frame)
+    }
+
     fun connect() {
         wanted = true
         if (connectJob?.isActive == true) return
@@ -150,6 +168,32 @@ class RealtimeClient(
         if (connectJob?.isActive != true) connect()
     }
 
+    /**
+     * The app came to the front: if a reconnect is only waiting for its timer,
+     * try now. The person is looking, and the wait may have grown long while
+     * they were not.
+     *
+     * Narrower than [retryNow] on purpose, because nobody asked for this. It
+     * does nothing to a connection that is open or an attempt in flight, leaves
+     * the slow schedule alone (the server said to back off), keeps the attempt
+     * count so a server that is down is not restarted at half a second, and
+     * never opens sockets closer together than [MIN_FOREGROUND_GAP_MS], however
+     * fast somebody switches apps.
+     */
+    fun retryOnForeground() {
+        val waiting = skipBackoff ?: return
+        if (!wanted || waitThrottled) return
+        val early = MIN_FOREGROUND_GAP_MS - (System.nanoTime() - lastAttemptNanos) / 1_000_000
+        if (early <= 0) {
+            waiting.complete(Unit)
+        } else {
+            scope.launch {
+                delay(early)
+                waiting.complete(Unit)
+            }
+        }
+    }
+
     private suspend fun runLoop() {
         while (wanted) {
             val token = tokens.currentToken()
@@ -162,7 +206,7 @@ class RealtimeClient(
                 // nothing ever trying again.
                 settle(AttemptOutcome.NoToken)
                 attempt += 1
-                waitBackoff(backoffMillis(attempt, throttled = true))
+                waitBackoff(attempt, throttled = true)
                 continue
             }
 
@@ -189,6 +233,7 @@ class RealtimeClient(
                 .build()
                 .newWebSocket(request, listener(token, closed))
 
+            lastAttemptNanos = System.nanoTime()
             socket = ws
             val reason = closed.await()
             socket = null
@@ -236,7 +281,7 @@ class RealtimeClient(
             } else {
                 settle(AttemptOutcome.Dropped)
             }
-            waitBackoff(backoffMillis(attempt, throttled = throttles(reason.code)))
+            waitBackoff(attempt, throttled = throttles(reason.code))
         }
     }
 
@@ -253,7 +298,9 @@ class RealtimeClient(
     }
 
     /** A delay that [retryNow] can cut short. */
-    private suspend fun waitBackoff(millis: Long) {
+    private suspend fun waitBackoff(attempt: Int, throttled: Boolean) {
+        val millis = backoff(attempt, throttled)
+        waitThrottled = throttled
         val skip = CompletableDeferred<Unit>()
         skipBackoff = skip
         try {
@@ -401,6 +448,14 @@ class RealtimeClient(
     }
 
     /**
+     * A `message-create` sent after its screen closed subscribes this socket to
+     * the channel on the server. Undo that when nothing here is watching.
+     */
+    fun releaseIfUnwatched() {
+        if (subscribedChannelId == null) send(buildJsonObject { put("type", "leave-channel") })
+    }
+
+    /**
      * [attachmentIds] are rows already minted by
      * `POST /api/channels/:channelId/attachments` and not yet claimed. Ids and
      * nothing else travel: filename, type and size are re-read server-side from
@@ -488,6 +543,8 @@ class RealtimeClient(
 
     companion object {
         private const val TAG = "pqp.realtime"
+
+        internal const val MIN_FOREGROUND_GAP_MS = 3_000L
 
         /**
          * OPTIONAL WIRE FEATURES THIS BUILD UNDERSTANDS, declared on `auth`.

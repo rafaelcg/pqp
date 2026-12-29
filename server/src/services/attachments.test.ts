@@ -38,7 +38,8 @@ const storage = vi.hoisted(() => ({
 vi.mock("../lib/s3.js", () => ({
   isStorageConfigured: () => true,
   presignPut: (key: string) => `https://storage.test/${key}?sig=put`,
-  presignGet: (key: string) => `https://storage.test/${key}?sig=get`,
+  presignGet: (key: string, options: { stableWindowSeconds?: number }) =>
+    `https://storage.test/${key}?sig=get${options.stableWindowSeconds ? "&stable" : ""}`,
   headObject: async (key: string) => {
     if (storage.unreachableKeys.has(key)) {
       throw new Error("storage unreachable");
@@ -468,6 +469,27 @@ describeDb("attachments", () => {
       const byMessage = await listAttachmentsForMessages([messageId]);
       const attachment = byMessage.get(messageId)![0]!;
       expect([attachment.width, attachment.height]).toEqual([640, 480]);
+    });
+
+    it("answers a refresh with a different address than the list's", async () => {
+      const row = await upload();
+      const messageId = await postMessage();
+      await claim(messageId, [row.id]);
+
+      const listed = async () =>
+        (await listAttachmentsForMessages([messageId])).get(messageId)![0]!.url;
+      const refreshed = async () => (await getAttachmentForViewer(row.id, uploader.id))!.url;
+      try {
+        vi.stubEnv("STABLE_MEDIA_URLS", "true");
+        expect(await listed()).toContain("&stable");
+        expect(await refreshed()).not.toContain("&stable");
+        // The off switch: both signed per request, as before.
+        vi.stubEnv("STABLE_MEDIA_URLS", "false");
+        expect(await listed()).not.toContain("&stable");
+        expect(await refreshed()).not.toContain("&stable");
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     it("hands a refreshed URL only to someone who can see the channel", async () => {

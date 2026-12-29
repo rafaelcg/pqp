@@ -530,6 +530,11 @@ CREATE TABLE IF NOT EXISTS server_invites (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- The voice channel an invite was made in: the join lands there. NULL is every
+-- ordinary invite. No foreign key on purpose: it is a hint that is checked again
+-- on every join, so an id whose channel is gone simply lands nobody.
+ALTER TABLE server_invites ADD COLUMN IF NOT EXISTS channel_id UUID;
+
 -- Bans outlive membership, so a kicked user cannot walk back in with an invite.
 CREATE TABLE IF NOT EXISTS server_bans (
   server_id UUID NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
@@ -8340,3 +8345,21 @@ CREATE TABLE IF NOT EXISTS jam_public_audit (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_jam_public_audit_song ON jam_public_audit (song_id, created_at);
+
+-- THE FIRST-NIGHT TEST (services/first-night.ts, docs/FIRST_NIGHT_TEST.md,
+-- runtime flag `first_night_test`). One row per account that reached the point
+-- where the two halves differ: which half it is in, when, and the one room
+-- made for it (test half only). Both halves get a row at the same moment, so
+-- the comparison is between people who got equally far. `room_created_at`
+-- outlives the room: a deleted room is never made again. No other person is
+-- named here; company and return are read from `user_daily_stats` and
+-- `user_activity_days`, which hold counts. Gone with the account.
+CREATE TABLE IF NOT EXISTS first_night_test (
+  user_id         UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  arm             TEXT NOT NULL CHECK (arm IN ('test', 'control')),
+  enrolled_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  room_id         UUID REFERENCES servers(id) ON DELETE SET NULL,
+  room_created_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_first_night_test_room
+  ON first_night_test (room_id) WHERE room_id IS NOT NULL;

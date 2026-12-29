@@ -4534,7 +4534,9 @@ What it does, with the flag on:
 - **The player chunk is fetched early** (`preloadHlsEngine`, from the app shell as soon as the server's answer says on) instead of when the playlist URL arrives. Worth about 0.6 s on a cold browser (a first visit, an in-app browser), about nothing behind the service worker.
 - **The wait is told truthfully.** Before the first frame the holding screen used to say "The stream stalled, reconnecting", the default answer of `resolveHoldingScreenReason`, which cannot tell a first load from a stall. It now says "Connecting to the stream", then "Loading the first seconds of the picture", then counts seconds out loud from 5 s. The two rotating lines with a censored swear are dropped.
 
-What it deliberately does not do: pick a lower first rung (hls.js already opens a multi-rung ladder on its lowest level, `testBandwidth`, and an LL master carries one rung), shorten manifest retries (the LL master retry is paced to the edge's `Retry-After` on purpose), or touch the LL governor's hold-back.
+- **The first segment downloaded is the first one shown.** Only matters on a ladder of two rungs or more. With `startLevel: -1` hls.js by default fetches the first segment of the lowest rung just to time it, throws it away ("will not be buffered") and fetches the same segment again from the rung it picked, so the picture waits for two downloads. The flag passes `testBandwidth: false`, and the rung is picked from the bandwidth estimate the player already seeds (`lib/hls-slow-start.ts`). In the bench, three rungs, flag on before and after this: Wi-Fi 0.50 to 0.31 s, 4G 1.79 to 1.15 s, fast 3G 7.8 to 5.2 s, 0.8 Mbit/s 17.0 to 13.8 s, same 480p first picture and no added stall. A single rung (the default ladder, and every LL master) was never tested and does not change.
+
+What it deliberately does not do: pick a lower first rung, shorten manifest retries (the LL master retry is paced to the edge's `Retry-After` on purpose), or touch the LL governor's hold-back.
 
 Measure it with `tools/party-first-frame-bench/` (README there): local mock HLS origin, CDP throttle, modelled numbers, not a real egress.
 

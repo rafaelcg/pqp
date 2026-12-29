@@ -3,6 +3,7 @@ import {
   MESH_VOICE_WARNING,
   SCREEN_SHARE_LIMIT,
   meshVideoLimit,
+  type CallRingStateMessage,
   type ClientRelayMessage,
   type ChannelMusicTrack,
   type VoiceParticipant,
@@ -220,7 +221,13 @@ import {
   SPEAKING_THRESHOLD,
   tuneAnalyserForPoll,
 } from "@/lib/voice-audio";
+import {
+  publishVoiceActivity,
+  type VoiceActivity,
+} from "@/lib/voice-activity-store";
+import { reuseEqual } from "@/lib/reuse-equal";
 import { calmDetectorEnabled } from "@/lib/calm-detector-flag";
+import { joinWaitsForCue } from "@/lib/voice-fast-join";
 import {
   createGateClock,
   createSpeakingScheduler,
@@ -427,6 +434,11 @@ export interface MicFallbackNotice {
   label: string | null;
 }
 
+/**
+ * What the app draws the call from. Who is talking, and whether our own voice
+ * is going out, are not here: they change several times a second, and this is
+ * `App`'s state. Read them from `lib/voice-activity-store.ts`.
+ */
 export interface VoiceState {
   status: VoiceStatus;
   peerId: string | null;
@@ -472,15 +484,6 @@ export interface VoiceState {
   /** `Permission.MANAGE_SOUNDBOARD`. False until welcome says otherwise. */
   canManageSoundboard: boolean;
   inputMode: VoiceInputMode;
-  /**
-   * Whether audio is actually leaving this machine right now — the one thing
-   * a push-to-talk or voice-activity user needs to be able to check at a glance.
-   *
-   * Derived, never set: `!muted && !deafened && (voice-activity speaking ||
-   * key held)`. The UI reads this rather than `isMuted` when it wants to say
-   * "you are live", because those two answer different questions.
-   */
-  isTransmitting: boolean;
   error: string | null;
   /**
    * What `error` is about, when the stage can do something with that.
@@ -530,7 +533,6 @@ export interface VoiceState {
   micNotice?: "lost" | "muted-by-system" | null;
   voiceChannelId: string | null;
   self: VoiceParticipant | null;
-  speakingPeerIds: string[];
   /**
    * peerIds in OUR room that a moderator has muted for everyone, from the
    * roster's `serverMuted`. Never includes our own peer id: that case is
@@ -841,6 +843,15 @@ export interface VoiceState {
   localCameraStream: MediaStream | null;
   /** Users who declined the current call's ring (cleared on join/leave). */
   callDeclinedUserIds: string[];
+  /** When this seat rang the conversation. Absent when it did not. */
+  callRungAt?: number | null;
+  /** Who has been in this mesh call with us, gone or not (cleared on join/leave). */
+  callMetUserIds?: string[];
+  /**
+   * What the server last said about our ring (`call-ring-state`). Absent on a
+   * server that never says, and then the 45 seconds are ours to count.
+   */
+  callRing?: Pick<CallRingStateMessage, "state" | "busyUserIds" | "reason"> | null;
 }
 
 /** One channel's `channel-live` answer. `stream: null` is "nothing live". */
@@ -896,6 +907,38 @@ function clampVolume(value: number): number {
     return 1;
   }
   return Math.min(2, Math.max(0, value));
+}
+
+/** How deep an unchanged field is recognised. One level is the default. */
+const REUSE_DEPTH: Partial<Record<keyof VoiceState, number>> = {
+  // channel, then seat, then the seat's own fields
+  occupancy: 3,
+  channelLive: 2,
+  remotePeers: 2,
+  incomingCalls: 2,
+};
+
+/**
+ * `next`, holding `previous`'s copy of every field that says the same. Always
+ * a new object: the app also reads the controller while it draws (the mic
+ * meter), so an `emit` must still redraw it.
+ */
+function reuseSnapshot(previous: VoiceState, next: VoiceState): VoiceState {
+  const merged = { ...next };
+  const keep = <K extends keyof VoiceState>(key: K) => {
+    merged[key] = reuseEqual(previous[key], next[key], REUSE_DEPTH[key] ?? 1);
+  };
+  (Object.keys(next) as (keyof VoiceState)[]).forEach(keep);
+  return merged;
+}
+
+/** Field by field, by identity: `reuseSnapshot` already kept what is equal. */
+function sameFields(a: VoiceState, b: VoiceState): boolean {
+  const keys = Object.keys(b) as (keyof VoiceState)[];
+  return (
+    Object.keys(a).length === keys.length &&
+    keys.every((key) => Object.is(a[key], b[key]))
+  );
 }
 
 function sameSpeaking(a: string[], b: string[]): boolean {
@@ -2212,7 +2255,7 @@ export function createVoiceController(transport: RealtimeTransport) {
   let cameraDeviceId = "";
   // What this browser remembered from an earlier session (issue 1592).
   const storedVolumes = loadPeerVolumes();
-  let state: VoiceState = {
+  let state: VoiceState & VoiceActivity = {
     status: "idle",
     peerId: null,
     remotePeers: [],
@@ -2560,7 +2603,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     return state.roomTransport === "mesh" && sessionProvider !== null;
   }
 
-  function snapshot(): VoiceState {
+  function snapshot(): VoiceState & VoiceActivity {
     const self = state.self ? overlayLocalSelfVoice(state.self) : null;
     const occupancy = overlayOccupancy(state.occupancy);
     return {
@@ -2638,7 +2681,13 @@ export function createVoiceController(transport: RealtimeTransport) {
   let soundboardRoom: string | null = null;
   let soundboardDeafened = false;
 
-  function emit() {
+  /** What the listener was last given, so an unchanged list keeps its identity. */
+  let handedOut: VoiceState | null = null;
+  /** The mic meter's analyser as of then: `App` reads it while it draws. */
+  let handedOutAnalyser: AnalyserNode | null = null;
+
+  /** Everything a change of state does besides telling the app about it. */
+  function runStateEffects() {
     pushAudioDelivery();
     // Deafening cuts the clips already sounding: the check at the start of a
     // play only stops the next one. Muting is not deafening, so a muted
@@ -2647,6 +2696,7 @@ export function createVoiceController(transport: RealtimeTransport) {
       silenceSoundboardClips();
     }
     soundboardDeafened = state.isDeafened;
+    noteCallMet();
     if (state.voiceChannelId !== soundboardRoom) {
       if (soundboardRoom !== null) {
         stopSoundboardClips();
@@ -2660,7 +2710,69 @@ export function createVoiceController(transport: RealtimeTransport) {
     if (hlsSourceRefreshOwed()) {
       void refreshHlsSource();
     }
-    listener?.(snapshot());
+  }
+
+  function emit() {
+    deliver(true);
+  }
+
+  /**
+   * `emit`, for a change that may be nobody's business but the rings'.
+   *
+   * Somebody started or stopped talking, or our own voice opened or closed:
+   * only the readers of that hear about it (`lib/voice-activity-store.ts`),
+   * because redrawing the whole app on every syllable is what this replaced.
+   *
+   * It compares what would be drawn now with what was drawn last, so a change
+   * from outside `state` (`sessionProvider`, the microphone in use) or one that
+   * forgot its own `emit` still reaches the screen with the next syllable, as
+   * it always did. The one thing it cannot see is a seat or a peer edited in
+   * place, because the last snapshot holds the same object: replace them.
+   * `use-voice-handover.test.ts` checks both.
+   */
+  function emitIfChanged() {
+    deliver(false);
+  }
+
+  function deliver(always: boolean) {
+    runStateEffects();
+    publishVoiceActivity(state);
+    // `getState()` gives out plain copies; only the app's snapshot reuses.
+    const { speakingPeerIds: _s, isTransmitting: _t, ...fresh } = snapshot();
+    const was = handedOut;
+    const next = was ? reuseSnapshot(was, fresh) : fresh;
+    const analyser = pipeline?.analyser ?? null;
+    if (
+      !always &&
+      was !== null &&
+      analyser === handedOutAnalyser &&
+      sameFields(was, next)
+    ) {
+      return;
+    }
+    handedOut = next;
+    handedOutAnalyser = analyser;
+    listener?.(next);
+  }
+
+  function sendCallRing(conversationId: string) {
+    transport.sendVoice({ type: "call-ring", conversationId });
+    state.callRungAt = Date.now();
+    state.callRing = null;
+  }
+
+  /** Every conversation call is mesh, and a mesh is a handful of people. */
+  function noteCallMet() {
+    if (state.roomTransport !== "mesh") {
+      return;
+    }
+    const met = state.callMetUserIds ?? [];
+    const fresh = state.remotePeers.flatMap((peer) =>
+      peer.userId && !met.includes(peer.userId) ? [peer.userId] : [],
+    );
+    if (fresh.length > 0) {
+      state.callMetUserIds = [...new Set([...met, ...fresh])];
+    }
   }
 
   function sendRelay(message: ClientRelayMessage) {
@@ -2745,7 +2857,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     voiceActivityOpen = voiceActivityTracker.update("local", level, true);
     if (micShouldBeOpen() !== state.isTransmitting) {
       applyMute();
-      emit();
+      emitIfChanged();
     }
   }
 
@@ -4018,7 +4130,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     voiceActivityOpen = false;
     if (state.speakingPeerIds.length > 0) {
       state.speakingPeerIds = [];
-      emit();
+      emitIfChanged();
     }
   }
 
@@ -4075,7 +4187,7 @@ export function createVoiceController(transport: RealtimeTransport) {
       next.sort();
       if (!sameSpeaking(state.speakingPeerIds, next)) {
         state.speakingPeerIds = next;
-        emit();
+        emitIfChanged();
       }
       speakingScheduler.next(tick);
     };
@@ -5004,6 +5116,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     const measured = await manager?.measureUplinkBps();
     if (measured !== null && measured !== undefined) {
       state.uplinkBps = measured;
+      emitIfChanged();
     }
   }
 
@@ -6548,10 +6661,7 @@ export function createVoiceController(transport: RealtimeTransport) {
             // never for a join that is about to be refused.
             if (ringOnWelcomeChannelId === channelId) {
               ringOnWelcomeChannelId = null;
-              transport.sendVoice({
-                type: "call-ring",
-                conversationId: channelId,
-              });
+              sendCallRing(channelId);
             }
             startSpeakingLoop();
             emit();
@@ -6566,7 +6676,7 @@ export function createVoiceController(transport: RealtimeTransport) {
         switchingRooms = false;
         if (ringOnWelcomeChannelId === channelId) {
           ringOnWelcomeChannelId = null;
-          transport.sendVoice({ type: "call-ring", conversationId: channelId });
+          sendCallRing(channelId);
         }
         startMeshSession(peerId, welcomePeers);
         if (wasSwitchingRooms) {
@@ -6746,6 +6856,9 @@ export function createVoiceController(transport: RealtimeTransport) {
           message.peer.sharingScreen,
         );
         applyPeerServerMute(message.peer);
+        // The mesh emits as it connects; on the SFU nothing else would say
+        // that somebody arrived already muted by a moderator.
+        emitIfChanged();
         if (!alreadyKnown) {
           playRosterSoundCue("voiceJoin");
         }
@@ -6812,6 +6925,7 @@ export function createVoiceController(transport: RealtimeTransport) {
             remoteAnalysers.delete(message.peerId);
           }
         }
+        emitIfChanged();
         playRosterSoundCue("voiceLeave");
         break;
       case "offer":
@@ -6917,6 +7031,22 @@ export function createVoiceController(transport: RealtimeTransport) {
           ];
           emit();
         }
+        break;
+      case "call-ring-state":
+        // Every device of ours gets it; only the one in the call has a use.
+        if (message.conversationId !== state.voiceChannelId) {
+          return;
+        }
+        state.callRing = {
+          state: message.state,
+          busyUserIds: message.busyUserIds,
+          reason: message.reason,
+        };
+        // A ring of ours this page does not remember placing.
+        if (message.state === "ringing") {
+          state.callRungAt ??= Date.now();
+        }
+        emit();
         break;
       case "voice-stream":
         if (message.channelId !== state.voiceChannelId) {
@@ -7142,6 +7272,11 @@ export function createVoiceController(transport: RealtimeTransport) {
     ) {
       sessionProvider = provider;
       legacyRoomTransport = provider ? legacyTransport : "mesh";
+      // `canPromoteTransport` is read off the provider, and only a mesh room
+      // can tell the difference.
+      if (state.roomTransport === "mesh") {
+        emitIfChanged();
+      }
     },
 
     setIceServers(servers: IceServerConfig[]) {
@@ -7258,6 +7393,9 @@ export function createVoiceController(transport: RealtimeTransport) {
       // invitation surface for it comes down; declines belong to the last call.
       removeIncomingCall(voiceChannelId);
       state.callDeclinedUserIds = [];
+      state.callRungAt = null;
+      state.callMetUserIds = [];
+      state.callRing = null;
       // A ring armed for a previous join must not fire for this one.
       if (ringOnWelcomeChannelId && ringOnWelcomeChannelId !== voiceChannelId) {
         ringOnWelcomeChannelId = null;
@@ -7304,7 +7442,9 @@ export function createVoiceController(transport: RealtimeTransport) {
       const generation = armJoinTimeout();
 
       try {
-        if (!switching) {
+        // The join sound first, so that opening the microphone cannot cut it.
+        // A seat that opens no microphone has nothing to wait for.
+        if (!switching && !options?.audienceOnly && joinWaitsForCue()) {
           await whenCueSettled();
         }
         if (generation !== joinGeneration) {
@@ -7663,7 +7803,8 @@ export function createVoiceController(transport: RealtimeTransport) {
         return;
       }
       if (state.status === "idle") {
-        // Left mid-await: nothing left to apply this to.
+        // Left mid-await: nothing left to apply this to but the switch.
+        emitIfChanged();
         return;
       }
       if (screenMix && pipeline) {
@@ -7757,6 +7898,7 @@ export function createVoiceController(transport: RealtimeTransport) {
       // below — same reasoning as `setMicInStream`.
       await refreshVoiceTrackAvailable();
       if (state.status === "idle") {
+        emitIfChanged();
         return;
       }
       if (screenMix && state.isSharingMic) {
@@ -8605,6 +8747,23 @@ export function createVoiceController(transport: RealtimeTransport) {
       await this.join(conversationId, options);
     },
 
+    /**
+     * Ring the conversation again from the seat we already have: nobody came,
+     * or they left. Joining again would do nothing, we are in the room.
+     */
+    ringAgain(conversationId: string) {
+      if (
+        state.status !== "connected" ||
+        state.voiceChannelId !== conversationId
+      ) {
+        return;
+      }
+      state.callDeclinedUserIds = [];
+      state.callMetUserIds = [];
+      sendCallRing(conversationId);
+      emit();
+    },
+
     /** Accepting an incoming call is joining its room — no extra frame. */
     async acceptIncomingCall(
       conversationId: string,
@@ -8968,7 +9127,7 @@ export function createVoiceController(transport: RealtimeTransport) {
       }
       pushToTalkHeld = active;
       applyMute();
-      emit();
+      emitIfChanged();
     },
 
     async setInputDevice(deviceId: string) {

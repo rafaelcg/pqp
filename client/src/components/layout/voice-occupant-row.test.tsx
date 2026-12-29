@@ -38,7 +38,6 @@ function mount(soundboard = true) {
           <VoiceOccupantRow
             person={ana}
             channelId="c1"
-            isSpeaking={false}
             canDrag={false}
             items={[]}
             audio={{ voice: { volume: 1, onSetVolume: vi.fn() }, soundboard }}

@@ -274,6 +274,8 @@ fun ChatScreen(
     val voiceNotes = rememberVoiceNotes()
     val state by model.state.collectAsStateWithLifecycle()
     val phase by session.phase.collectAsStateWithLifecycle()
+    val connection by session.realtime.state.collectAsStateWithLifecycle()
+    val online = connection == gg.pqp.app.core.RealtimeState.Ready
     val me = (phase as? SessionPhase.Ready)?.me
     // Whether the composer is offered at all. A server channel (and a forum
     // post, which asks its forum's bit) reads the permission snapshot once per
@@ -878,13 +880,19 @@ fun ChatScreen(
                                                 otherName = nudgeName ?: title ?: channelName,
                                             )
                                         }
-                                    } else MessageRow(
+                                    } else UnsentRow(
+                                        status = state.unsent[message.id],
+                                        online = online,
+                                        body = message.body,
+                                        onRetry = { model.retryUnsent(message.id) },
+                                        onDiscard = { model.discardUnsent(message.id) },
+                                    ) { MessageRow(
                                         message = message,
                                         grouped = !startsDay && !afterBelow && !unreadStart &&
                                             shouldGroup(previous, message),
                                         selfUsername = me?.username,
                                         selfId = me?.id,
-                                        onOpenActions = { acting = message },
+                                        onOpenActions = { if (message.id !in state.unsent) acting = message },
                                         onToggleReaction = { emoji ->
                                             model.toggleReaction(message.id, emoji, me)
                                         },
@@ -903,7 +911,7 @@ fun ChatScreen(
                                             gg.pqp.app.bots.ServerBots.isServerBot(message) &&
                                             message.authorId !in memberIds,
                                         flash = message.id == flashId,
-                                    )
+                                    ) }
                                     if (message.id == extras?.belowMessageId) {
                                         extras.belowMessage?.invoke()
                                     }
@@ -1297,6 +1305,76 @@ private val TEXT_COLUMN_INSET = Sizes.avatarRow + Spacing.md
 
 /** How far a mention's fill stands in from the edge. The text does not move. */
 private val MENTION_ROW_INSET = 8.dp
+
+/**
+ * A row the server has not confirmed: dimmed while it is on its way, with a line
+ * saying so once that stops being instant, and the way out when it has stopped.
+ * A confirmed row ([status] null) is drawn as it always was.
+ */
+@Composable
+private fun UnsentRow(
+    status: UnsentStatus?,
+    online: Boolean,
+    body: String,
+    onRetry: () -> Unit,
+    onDiscard: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    if (status == null) {
+        content()
+        return
+    }
+    // Not on an ordinary send, which is confirmed before anybody could read it.
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(UNSENT_LABEL_DELAY_MS)
+        slow = true
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Box(if (status.failed) Modifier else Modifier.alpha(UNSENT_ALPHA)) { content() }
+        val line = Modifier.padding(start = Spacing.gutter + TEXT_COLUMN_INSET, end = Spacing.gutter)
+        if (status.failed) {
+            val context = LocalContext.current
+            // Wraps: at large text sizes the three do not fit on one line, and a
+            // plain row squeezes the last one letter by letter, then off screen.
+            FlowRow(
+                modifier = line.testTag("message.unsent.failed"),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.chat_unsent_failed),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                if (status.canRetry) {
+                    TextButton(onClick = onRetry, modifier = Modifier.testTag("message.unsent.retry")) {
+                        Text(stringResource(R.string.chat_unsent_retry))
+                    }
+                } else if (body.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            context.getSystemService(android.content.ClipboardManager::class.java)
+                                ?.setPrimaryClip(android.content.ClipData.newPlainText("pqp", body))
+                        },
+                    ) { Text(stringResource(R.string.chat_unsent_copy)) }
+                }
+                TextButton(onClick = onDiscard, modifier = Modifier.testTag("message.unsent.delete")) {
+                    Text(stringResource(R.string.chat_unsent_delete))
+                }
+            }
+        } else if (slow || !online) {
+            Text(
+                text = stringResource(if (online) R.string.chat_unsent_sending else R.string.chat_unsent_offline),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = line.testTag("message.unsent.pending"),
+            )
+        }
+    }
+}
+
+private const val UNSENT_ALPHA = 0.55f
+private const val UNSENT_LABEL_DELAY_MS = 3_000L
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

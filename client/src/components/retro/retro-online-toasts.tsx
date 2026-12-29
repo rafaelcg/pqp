@@ -43,7 +43,9 @@ export function OnlineToasts({
   focusedPeerId: string | null;
   onOpen: (friendId: string) => void;
 }) {
-  const friends = useFriends();
+  // The card and its sound are for somebody looking elsewhere, so the poll they
+  // are made from keeps running in a hidden tab while the cards are on.
+  const friends = useFriends({ pollWhileHidden: enabled });
   const memory = useRef(EMPTY_PRESENCE);
   const pacing = useRef(EMPTY_PACING);
   const hiddenSince = useRef<number | null>(null);
