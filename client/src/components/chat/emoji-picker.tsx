@@ -1,6 +1,7 @@
 import type { ServerEmoji } from "@pqp/shared";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { loadedComponent } from "@/components/deferred";
 import { ContainedChunkBoundary } from "@/components/error-boundary";
 import {
   EMOJI_PICKER_SIZE,
@@ -14,8 +15,10 @@ import { POPOVER_SURFACE } from "@/components/ui/popover";
 /**
  * `@emoji-mart/data` is ~80 KB gzipped of pure data. Loading it lazily keeps it
  * out of the initial bundle for the (many) sessions that never open the picker.
+ * `loadedComponent` and not `lazy`, which would hold the panel back until 300 ms
+ * after its placeholder painted, however early the chunk came.
  */
-const LazyPanel = lazy(() =>
+const { Loaded: LoadedPanel } = loadedComponent(() =>
   import("./emoji-picker-panel").then((module) => ({
     default: module.EmojiPickerPanel,
   })),
@@ -151,9 +154,10 @@ export function EmojiPickerPanel({
       {/* A stale chunk costs this panel and nothing else: the root boundary
           would take the whole app, a call's screens included. */}
       <ContainedChunkBoundary nested>
-        <Suspense fallback={<div className="h-full w-full animate-pulse bg-ink-2 redesign:bg-[color:var(--popover-surface)]" />}>
-          <LazyPanel onSelect={onSelect} customEmoji={customEmoji} />
-        </Suspense>
+        <LoadedPanel
+          fallback={<div className="h-full w-full animate-pulse bg-ink-2 redesign:bg-[color:var(--popover-surface)]" />}
+          panelProps={{ onSelect, customEmoji }}
+        />
       </ContainedChunkBoundary>
     </div>
   );
