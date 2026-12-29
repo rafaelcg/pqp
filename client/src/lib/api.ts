@@ -133,11 +133,13 @@ import type {
   BaselineStatus,
   CreateAutomodRuleInput,
   UpdateAutomodRuleInput,
+  JoinInviteResponse,
   PublicInvitePreview,
   CreateForwardRequest,
   CreateForwardResponse,
   ForwardDestinations,
 } from "@pqp/shared";
+import { noteInviteCall } from "@/lib/invite-call";
 import {
   LIVE_PREVIEW_ENDED_ERROR,
   livePreviewListingSchema,
@@ -2772,7 +2774,12 @@ export const unblockUser = (userId: string) =>
 
 export const createInvite = (
   serverId: string,
-  body: { maxUses?: number | null; expiresInHours?: number | null } = {},
+  body: {
+    maxUses?: number | null;
+    expiresInHours?: number | null;
+    /** The voice channel it is made in: whoever opens it lands there. */
+    channelId?: string | null;
+  } = {},
 ) => post<{ invite: Invite }>(`/api/servers/${serverId}/invites`, body);
 
 export const listInvites = (serverId: string) =>
@@ -2791,10 +2798,13 @@ export const deleteInvite = (serverId: string, inviteId: string) =>
  * dashboard); the join behaves the same with or without it.
  */
 export const joinInvite = (code: string, ref?: string | null) =>
-  post<{ serverId: string; serverName: string }>(
+  post<JoinInviteResponse>(
     `/api/invites/${encodeURIComponent(code)}/join`,
     ref ? { ref } : undefined,
-  );
+  ).then((joined) => {
+    noteInviteCall(joined.serverId, joined.channelId);
+    return joined;
+  });
 
 export const previewInvite = (code: string) =>
   apiFetch<{ invite: Invite }>(`/api/invites/${encodeURIComponent(code)}`);
