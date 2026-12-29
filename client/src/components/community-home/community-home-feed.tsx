@@ -142,6 +142,7 @@ import {
 import { ComposeCover } from "./community-home-compose-cover";
 import { ComposeMobileRendition } from "./community-home-compose-mobile";
 import { UnlockedMedia } from "./community-home-media";
+import { RetryFailedMedia } from "./retry-failed-media";
 import { VipUnlockCard } from "./community-home-vip-unlock";
 import { Badge } from "@/components/ui/badge";
 import { BauPlusMembershipStrip } from "@/components/bau-plus/bau-plus-membership-strip";
@@ -1015,21 +1016,23 @@ export function PostCard({
         />
       )}
       {showMedia && post.media ? (
-        <UnlockedMedia
-          media={post.media}
-          flush
-          reserveCorner={showCardMenu}
-          captions={
-            post.captions && !isPreview
-              ? {
-                  serverId: post.serverId,
-                  postId: post.id,
-                  sourceLang: post.captions.sourceLang,
-                  durationMs: post.captions.durationMs,
-                }
-              : null
-          }
-        />
+        <RetryFailedMedia media={post.media}>
+          <UnlockedMedia
+            media={post.media}
+            flush
+            reserveCorner={showCardMenu}
+            captions={
+              post.captions && !isPreview
+                ? {
+                    serverId: post.serverId,
+                    postId: post.id,
+                    sourceLang: post.captions.sourceLang,
+                    durationMs: post.captions.durationMs,
+                  }
+                : null
+            }
+          />
+        </RetryFailedMedia>
       ) : null}
       {showCardMenu && (
         <div

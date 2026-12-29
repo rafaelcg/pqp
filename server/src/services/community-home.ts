@@ -44,6 +44,7 @@ import {
   presignGet,
   presignPut,
 } from "../lib/s3.js";
+import { stablePrivateRead } from "../lib/stable-image-read.js";
 import {
   computeMemberPermissions,
   listServerMemberIds,
@@ -82,6 +83,15 @@ const IMAGE_CONTENT_TYPES: ReadonlySet<string> = new Set(
 
 const UPLOAD_URL_TTL_SECONDS = 15 * 60;
 const READ_URL_TTL_SECONDS = 12 * 60 * 60;
+/**
+ * How a member's Baú pictures and videos are signed: the same address for three
+ * hours, so a feed that refreshes because somebody posted does not swap the
+ * address under a video being watched (the web player is keyed by it), and the
+ * browser reuses what it has. Three hours and not the chat's six: a Baú card
+ * does not ask again when its address expires, and this leaves at least nine.
+ */
+const MEMBER_MEDIA_READ = stablePrivateRead(READ_URL_TTL_SECONDS, 3 * 60 * 60);
+type MediaRead = ReturnType<typeof stablePrivateRead>;
 const ORPHAN_GRACE = "1 hour";
 const SWEEP_BATCH = 200;
 
@@ -412,11 +422,11 @@ export function buildMedia(
   row: PostRow,
   unlocked: boolean,
   /**
-   * How long the signed GETs live. The members' feed keeps the long default;
-   * the public page asks for a short one (`PUBLIC_MEDIA_TTL_SECONDS`) so a post
-   * that stops being public stops being served soon after.
+   * Only the public page passes one (`BAU_PUBLIC_MEDIA_TTL_SECONDS`): short, and
+   * signed per request, so a post that stops being public stops being served
+   * soon after. Without it this is a member's read, `MEMBER_MEDIA_READ`.
    */
-  ttlSeconds: number = READ_URL_TTL_SECONDS,
+  publicTtlSeconds?: number,
 ): CommunityHomeMedia | null {
   if (!unlocked || !row.media_kind) {
     return null;
@@ -453,18 +463,26 @@ export function buildMedia(
       posterUrl: null,
     };
   }
+  const read: MediaRead =
+    publicTtlSeconds === undefined
+      ? MEMBER_MEDIA_READ
+      : { ttlSeconds: publicTtlSeconds };
   let url: string | null = null;
   if (row.media_storage_key && isStorageConfigured()) {
     try {
-      url = presignGet(row.media_storage_key, {
-        ttlSeconds,
+      url = presignGet(
+        row.media_storage_key,
         // Same rule as attachments: anything that is not an inline image or
         // video is signed as a download, so a PDF never renders as a
-        // top-level document on the bucket's origin.
-        ...(row.media_kind === "file" && row.media_name
-          ? { downloadFilename: row.media_name }
-          : {}),
-      });
+        // top-level document on the bucket's origin. And per request: a file
+        // loads on a tap, so there is nothing to reuse.
+        row.media_kind === "file"
+          ? {
+              ttlSeconds: read.ttlSeconds,
+              ...(row.media_name ? { downloadFilename: row.media_name } : {}),
+            }
+          : read,
+      );
     } catch {
       url = null;
     }
@@ -477,8 +495,8 @@ export function buildMedia(
     url,
     youtubeUrl: null,
     twitchUrl: null,
-    mobile: buildMobileRendition(row, ttlSeconds),
-    posterUrl: buildPosterUrl(row, ttlSeconds),
+    mobile: buildMobileRendition(row, read),
+    posterUrl: buildPosterUrl(row, read),
   };
 }
 
@@ -487,7 +505,7 @@ export function buildMedia(
  * flag is on for the server: off (or no cover), null, and the player paints
  * the first frame as it always did.
  */
-function buildPosterUrl(row: PostRow, ttlSeconds: number): string | null {
+function buildPosterUrl(row: PostRow, read: MediaRead): string | null {
   if (
     row.media_kind !== "video" ||
     !row.poster_storage_key ||
@@ -497,7 +515,7 @@ function buildPosterUrl(row: PostRow, ttlSeconds: number): string | null {
     return null;
   }
   try {
-    return presignGet(row.poster_storage_key, { ttlSeconds });
+    return presignGet(row.poster_storage_key, read);
   } catch {
     return null;
   }
@@ -510,7 +528,7 @@ function buildPosterUrl(row: PostRow, ttlSeconds: number): string | null {
  */
 function buildMobileRendition(
   row: PostRow,
-  ttlSeconds: number,
+  read: MediaRead,
 ): CommunityHomeMobileRendition | null {
   if (
     row.media_kind !== "video" ||
@@ -522,7 +540,7 @@ function buildMobileRendition(
   let url: string | null = null;
   if (isStorageConfigured()) {
     try {
-      url = presignGet(row.mobile_media_storage_key, { ttlSeconds });
+      url = presignGet(row.mobile_media_storage_key, read);
     } catch {
       url = null;
     }

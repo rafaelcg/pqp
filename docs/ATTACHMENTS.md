@@ -332,8 +332,17 @@ A forum channel (`docs/plans/FORUM_CHANNELS.md`) would add one more composer. Th
 
 ## Read URLs and expiry
 
-Read URLs are presigned per read and live for `ATTACHMENT_URL_TTL_SECONDS` (default 12h). They
-are not stored anywhere.
+Read URLs are presigned per read, after the access check, and live for
+`ATTACHMENT_URL_TTL_SECONDS` (default 12h). They are not stored anywhere.
+
+A **picture's** URL is dated at the start of the current window (half the TTL, so 6h) instead of at
+the request (`stablePrivateRead` in `server/src/lib/stable-image-read.ts`). Every read inside the
+window returns the same address, so a browser reuses the picture it already downloaded instead of
+fetching it again each time a channel opens. The signature starts earlier and lives as long, so the
+address never works for longer than a per-request one would: it has between 6h and 12h left when it
+is handed out. Files, videos and sounds are still signed per request.
+`GET /api/attachments/:attachmentId/url` is always signed per request, because a client calls it
+when an address failed and needs a different one.
 
 A tab left open past the TTL would show a broken image, so the client handles `<img>` `onError`
 by refetching a fresh URL from `GET /api/attachments/:attachmentId/url` — authenticated and
