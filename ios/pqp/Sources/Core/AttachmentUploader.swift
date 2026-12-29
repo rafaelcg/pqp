@@ -44,6 +44,38 @@ struct PendingAttachment: Identifiable, Sendable {
     var byteSize: Int { data.count }
 }
 
+/// The phone's own copy of a photo whose message is still on its way out, so
+/// its row can show it. The `Outbox` deletes it with the message.
+enum UnsentMedia {
+    private static let folder = FileManager.default.temporaryDirectory
+        .appendingPathComponent("unsent-media", isDirectory: true)
+
+    /// What the row draws. Under the id the server gave it, so the picture is
+    /// already decoded when the confirmed message takes the row's place. If the
+    /// file cannot be written, the row falls back to the attachment's name.
+    nonisolated static func keep(_ item: PendingAttachment, as id: String) async -> Attachment {
+        let file = folder.appendingPathComponent(id)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? item.data.write(to: file)
+        return Attachment(
+            id: id, filename: item.filename, contentType: item.contentType, byteSize: item.byteSize,
+            width: item.width, height: item.height, url: file.absoluteString
+        )
+    }
+
+    /// Only files of this folder: a voice note's recording has its own keeper.
+    static func drop(_ attachments: [Attachment]) {
+        for attachment in attachments {
+            guard let url = URL(string: attachment.url), url.isFileURL,
+                  url.deletingLastPathComponent().lastPathComponent == folder.lastPathComponent else { continue }
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// Left behind by a run of the app that ended with messages unsent.
+    static func dropAll() { try? FileManager.default.removeItem(at: folder) }
+}
+
 /// Uploads follow the server's three-step dance, and the order matters:
 ///
 /// 1. `POST /api/channels/:id/attachments` mints a row and a presigned PUT.

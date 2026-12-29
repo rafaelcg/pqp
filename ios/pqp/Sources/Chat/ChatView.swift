@@ -368,7 +368,8 @@ struct ChatView: View {
             }
 
             if let target = actionTarget {
-                messageActions(for: target)
+                // The row as it is now: it may have been refused meanwhile.
+                messageActions(for: model.messages.first { $0.id == target.id } ?? target)
                     .zIndex(10)
             }
 
@@ -812,6 +813,8 @@ struct ChatView: View {
         }
         rowActions.openThread = { [thread = $openedThread] in thread.wrappedValue = $0 }
         rowActions.openProfile = { [profile = $profileSubject] in profile.wrappedValue = $0 }
+        rowActions.retrySend = { [model] in model.retrySend($0) }
+        rowActions.discardUnsent = { [model] in model.discardUnsent($0) }
         return rowActions
     }
 
@@ -881,8 +884,7 @@ struct ChatView: View {
                             .highPriorityGesture(
                                 LongPressGesture(minimumDuration: 0.35)
                                     .onEnded { _ in
-                                        Haptics.menuOpened()
-                                        withAnimation(Motion.standard) { actionTarget = message }
+                                        openActions(for: message)
                                     }
                             )
                         } else {
@@ -927,8 +929,7 @@ struct ChatView: View {
                         .highPriorityGesture(
                             LongPressGesture(minimumDuration: 0.35)
                                 .onEnded { _ in
-                                    Haptics.menuOpened()
-                                    withAnimation(Motion.standard) { actionTarget = message }
+                                    openActions(for: message)
                                 }
                         )
 
@@ -1022,7 +1023,7 @@ struct ChatView: View {
             // is prepended (which must not scroll anybody) and stays put when
             // the network page replaces the cached one one-for-one, which is
             // exactly when the tail moved.
-            .onChange(of: model.messages.last?.id) {
+            .onChange(of: model.tail) {
                 // A post lands where `ForumLanding` says, not on the tail.
                 if forumPost != nil && forumLanding == nil { return }
                 guard let last = model.messages.last else { return }
@@ -1165,6 +1166,13 @@ struct ChatView: View {
         }
     }
 
+    private func openActions(for message: Message) {
+        // A photo on its way out has nothing to offer yet.
+        guard !message.isPending || !UnsentAction.offered(for: message).isEmpty else { return }
+        Haptics.menuOpened()
+        withAnimation(Motion.standard) { actionTarget = message }
+    }
+
     /// The long-press menu. Editing is yours alone; deleting is yours OR
     /// anybody's when you manage this server; pinning is free in a DM and
     /// manager-only in a server channel; reporting is other people's only. Every
@@ -1203,6 +1211,8 @@ struct ChatView: View {
                 }
             },
             onCopy: { UIPasteboard.general.string = message.body },
+            onRetrySend: { model.retrySend(message) },
+            onDiscardUnsent: { model.discardUnsent(message) },
             onTogglePin: { Task { await model.togglePin(message) } },
             onReport: {
                 reportTarget = .message(id: message.id, authorName: message.authorName)
@@ -1855,6 +1865,9 @@ final class MessageRowActions {
     /// was to already know their full `name#1234` and type it into a different
     /// screen.
     var openProfile: (ProfileSubject) -> Void = { _ in }
+    /// On a row that was not sent.
+    var retrySend: (Message) -> Void = { _ in }
+    var discardUnsent: (Message) -> Void = { _ in }
 }
 
 /// Everything the screen tells a row. The row is drawn again only when one of
@@ -2077,6 +2090,14 @@ struct MessageRow: View, Equatable {
                     WebhookEmbedCard(embed: embed)
                 }
 
+                if let failure = message.sendFailure {
+                    UnsentNotice(
+                        failure: failure,
+                        onRetry: { actions.retrySend(message) },
+                        onDiscard: { actions.discardUnsent(message) }
+                    )
+                }
+
                 if message.editedAt != nil {
                     Text("edited")
                         .font(Typography.text(10))
@@ -2111,8 +2132,10 @@ struct MessageRow: View, Equatable {
         }
         // A pending message is dimmed rather than hidden, so the text is
         // visibly "yours already" while the round trip completes.
-        .opacity(message.isPending ? 0.55 : 1)
+        // One that is not going out by itself is not on its way: it says so.
+        .opacity(message.isPending && message.sendFailure == nil ? 0.55 : 1)
         .animation(Motion.standard, value: message.isPending)
+        .animation(Motion.standard, value: message.sendFailure)
         .task(id: bauSelection?.link.ref) { await loadBauCard() }
     }
 
@@ -2224,6 +2247,64 @@ struct MessageBodyText: View {
             index = after
         }
         return result + Text(AttributedString(parsed[pieceStart..<parsed.endIndex]))
+    }
+}
+
+/// Under a message of ours that did not go: why, and what to do about it.
+struct UnsentNotice: View {
+    let failure: SendFailure
+    let onRetry: () -> Void
+    let onDiscard: () -> Void
+
+    private var reason: String {
+        switch failure {
+        case .unanswered: ChatModel.rejectionCopy(for: "")
+        case .refused(let copy): copy
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Label {
+                Text(reason)
+                    .foregroundStyle(Palette.paper)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("message.unsent")
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.danger)
+            }
+            .labelStyle(.titleAndIcon)
+            // Side by side, or one under the other when the text is too large.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 20) { buttons }
+                VStack(alignment: .leading, spacing: 0) { buttons }
+            }
+            .buttonStyle(.plain)
+            .fontWeight(.semibold)
+        }
+        .font(Typography.caption)
+        .padding(.top, 2)
+        .transition(.opacity)
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        Button(action: onRetry) {
+            Text("Try again")
+                .foregroundStyle(Palette.signal)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("message.unsent.retry")
+        Button(action: onDiscard) {
+            Text("Discard")
+                .foregroundStyle(Palette.paperMuted)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("message.unsent.discard")
     }
 }
 

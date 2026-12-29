@@ -932,7 +932,7 @@ extension APIClient {
 
     /// GIFs are attached by URL rather than uploaded — the server fetches the
     /// bytes itself, so there is no presign/PUT step.
-    func attachGif(channelId: String, gif: Gif) async throws -> String {
+    func attachGif(channelId: String, gif: Gif) async throws -> Attachment {
         struct Body: Encodable {
             let url: String
             let width: Int
@@ -944,7 +944,7 @@ extension APIClient {
             "/api/channels/\(channelId)/attachments/gif",
             body: Body(url: gif.url, width: gif.width, height: gif.height, title: gif.title)
         )
-        return response.attachment.id
+        return response.attachment
     }
 
     // MARK: Moderation

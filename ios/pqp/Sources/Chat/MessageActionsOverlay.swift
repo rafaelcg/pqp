@@ -46,6 +46,10 @@ struct MessageActionsOverlay: View {
     var onReply: () -> Void
     var onOpenThread: () -> Void
     var onCopy: () -> Void
+    /// On a message that is not stored yet, with `onCopy` the only things here
+    /// that can work: everything else needs the server's message.
+    var onRetrySend: () -> Void = {}
+    var onDiscardUnsent: () -> Void = {}
     var onTogglePin: () -> Void
     var onReport: () -> Void
     var onEdit: () -> Void
@@ -81,8 +85,12 @@ struct MessageActionsOverlay: View {
                 .accessibilityAddTraits(.isButton)
 
             VStack(spacing: 10) {
-                reactionBar
-                actionList
+                if message.isPending {
+                    unsentList
+                } else {
+                    reactionBar
+                    actionList
+                }
             }
             .padding(.horizontal, Metrics.hPadding)
             .padding(.bottom, 10)
@@ -251,6 +259,33 @@ struct MessageActionsOverlay: View {
         .pqpSurface(cornerRadius: Metrics.cornerRadius)
     }
 
+    private var unsentList: some View {
+        let offered = UnsentAction.offered(for: message)
+        return VStack(spacing: 0) {
+            ForEach(offered, id: \.self) { action in
+                if action != offered.first { divider }
+                switch action {
+                case .retry:
+                    row("Try again", icon: "arrow.clockwise") {
+                        onRetrySend()
+                        onDismiss()
+                    }
+                case .copy:
+                    row("Copy text", icon: "doc.on.doc") {
+                        onCopy()
+                        onDismiss()
+                    }
+                case .discard:
+                    row("Discard", icon: "trash", tint: Palette.danger) {
+                        onDiscardUnsent()
+                        onDismiss()
+                    }
+                }
+            }
+        }
+        .pqpSurface(cornerRadius: Metrics.cornerRadius)
+    }
+
     private var divider: some View {
         Rectangle()
             .fill(Palette.border)
@@ -292,6 +327,18 @@ enum Haptics {
 
     static func selection() {
         UISelectionFeedbackGenerator().selectionChanged()
+    }
+}
+
+/// What the long-press menu offers on a message the server has not stored.
+enum UnsentAction: Equatable {
+    case retry, copy, discard
+
+    /// While it is still on its way it cannot be taken back (it may already
+    /// have arrived), so only its text can be used.
+    static func offered(for message: Message) -> [UnsentAction] {
+        let copy: [UnsentAction] = message.body.isEmpty ? [] : [.copy]
+        return message.sendFailure == nil ? copy : [.retry] + copy + [.discard]
     }
 }
 

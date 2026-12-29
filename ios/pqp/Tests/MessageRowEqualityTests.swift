@@ -58,6 +58,7 @@ final class MessageRowEqualityTests: XCTestCase {
             ("blocked", { $0.blocked = true }),
             ("pinned", { $0.pinnedAt = Date() }),
             ("send state", { $0.isPending = true }),
+            ("send failure", { $0.sendFailure = .unanswered }),
         ]
         for (name, change) in changes {
             var after = before
