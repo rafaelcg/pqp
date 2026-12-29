@@ -476,7 +476,6 @@ import { createVoiceController, type VoiceState } from "@/hooks/use-voice";
 import {
   ApiError,
   putChannelLayout,
-  createConversation,
   blockUser,
   bulkDeleteMessages,
   createChannel,
@@ -532,6 +531,10 @@ import {
 } from "@/lib/api";
 import { clearBootPrefetch } from "@/lib/boot-prefetch";
 import { createOpeningRead } from "@/lib/opening-read";
+import {
+  lendHeldConversations,
+  openPersonConversation,
+} from "@/lib/person-conversation";
 import {
   GAP_READ_LIMIT,
   startGapRead,
@@ -3195,6 +3198,8 @@ function MainAppContent({
    */
   const conversationsRef = useRef<DmSummary[]>(conversations);
   conversationsRef.current = conversations;
+  /** Whose list it is: an account switch must not open the last one's. */
+  const conversationsOwnerRef = useRef<string | null>(null);
   /**
    * The `lastMessageAt` a `channel-activity` frame gave a conversation row,
    * by channel. That value is this device's clock, not the server's, and a
@@ -4176,7 +4181,7 @@ function MainAppContent({
     const askedBy = userIdRef.current;
     void (async () => {
       try {
-        const { conversation } = await createConversation([userId]);
+        const { conversation } = await openPersonConversation(userId);
         if (userIdRef.current !== askedBy) {
           return;
         }
@@ -4592,10 +4597,13 @@ function MainAppContent({
       // reader is looking at to redraw the same rows is a flash for nothing.
       setConversationsLoading(conversationsRef.current.length === 0);
       try {
+        const askedBy = userIdRef.current;
         const { conversations: list } = await fetchConversations();
         const sorted = sortConversations(list);
         setConversations(sorted);
         conversationsRef.current = sorted;
+        // The first load starts before the account has been rendered.
+        conversationsOwnerRef.current = askedBy ?? userIdRef.current;
         setUnread((prev) => {
           const openId = selectedChannelIdRef.current;
           const seeded = unreadFromConversations(
@@ -7720,6 +7728,43 @@ function MainAppContent({
     },
     [openChannel, syncRoute, setSelection],
   );
+
+  /**
+   * "Message" opens a listed conversation at once and asks the server behind
+   * it (`lib/person-conversation.ts`). One that was closed on another device
+   * refuses its history until that request has brought it back, so it is opened
+   * once more when both have answered, in whichever order.
+   */
+  const [confirmedConversationId, setConfirmedConversationId] = useState<
+    string | null
+  >(null);
+  useEffect(
+    () =>
+      lendHeldConversations({
+        list: () =>
+          conversationsOwnerRef.current !== null &&
+          conversationsOwnerRef.current === userIdRef.current
+            ? conversationsRef.current
+            : [],
+        confirmed: (conversation) => {
+          setConversations((prev) => upsertConversation(prev, conversation));
+          setConfirmedConversationId(conversation.channelId);
+        },
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (
+      confirmedConversationId === null ||
+      confirmedConversationId !== historyFailedChannelId ||
+      confirmedConversationId !== selectedChannelIdRef.current ||
+      historyCanHealRef.current
+    ) {
+      return;
+    }
+    setConfirmedConversationId(null);
+    void openChannel(confirmedConversationId);
+  }, [confirmedConversationId, historyFailedChannelId, openChannel]);
 
   const handleShortcut = useCallback(
     (action: ShortcutAction) => {

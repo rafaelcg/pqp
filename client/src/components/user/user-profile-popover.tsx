@@ -44,6 +44,7 @@ import {
   cohostActionFor,
   type ProfileCohostAction,
 } from "@/lib/profile-cohost";
+import { openPersonConversation } from "@/lib/person-conversation";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusDot } from "@/components/user/status-dot";
@@ -814,7 +815,7 @@ function UserProfileCard({
 
   function handleMessage() {
     void run(async () => {
-      const { conversation } = await createConversation([subject.id]);
+      const { conversation } = await openPersonConversation(subject.id);
       onOpenConversation(conversation);
       onClose();
     });
@@ -823,7 +824,7 @@ function UserProfileCard({
   /**
    * Ring this person.
    *
-   * The SAME `createConversation` the Message button uses, on purpose: a DM
+   * The same conversation the Message button opens, on purpose: a DM
    * call is a conversation with a ring on it, there is exactly one 1:1 per
    * pair, and a second path to it would be a second set of rules about who may
    * open one. The app takes it from there — navigate to the conversation and
@@ -847,14 +848,14 @@ function UserProfileCard({
    * The fork out of the depoimento composer: open the DM instead, carrying what
    * they had already typed.
    *
-   * This is the same `createConversation` the Message button uses, deliberately
+   * This is the same conversation the Message button opens, deliberately
    * — there is no second path and no special "private depoimento", because the
    * whole point is that the private thing they are trying to say has a real,
    * ordinary home. §02 is what happens when it does not.
    */
   function handleSendAsDm(body: string) {
     void run(async () => {
-      const { conversation } = await createConversation([subject.id]);
+      const { conversation } = await openPersonConversation(subject.id);
       onOpenConversation(conversation);
       onComposeDraft?.(body);
       setWriting(false);
