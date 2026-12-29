@@ -20,6 +20,7 @@ import gg.pqp.app.core.Attachment
 import gg.pqp.app.core.CreateGifAttachmentRequest
 import gg.pqp.app.core.Gif
 import gg.pqp.app.core.Message
+import gg.pqp.app.core.Unsent
 import gg.pqp.app.core.MessagesResponse
 import gg.pqp.app.core.PqpJson
 import gg.pqp.app.core.RealtimeState
@@ -60,6 +61,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -128,8 +130,13 @@ sealed class SendRefusal {
     data class Sanctioned(val message: String) : SendRefusal()
 }
 
+/** How an unconfirmed row looks: on its way, or stopped, and whether it can be tried again. */
+data class UnsentStatus(val failed: Boolean, val canRetry: Boolean)
+
 data class ChatState(
     val messages: List<Message> = emptyList(),
+    /** By message id, for the rows at the end of [messages] the server has not confirmed. */
+    val unsent: Map<String, UnsentStatus> = emptyMap(),
     val loading: Boolean = true,
     val hasMore: Boolean = false,
     val loadingOlder: Boolean = false,
@@ -242,14 +249,11 @@ data class ChatState(
  * History comes over HTTP; everything live comes over the socket, and so does
  * **sending**. This API has no `POST /api/channels/:id/messages`, only a
  * `message-create` frame. The only correlation the protocol offers is the
- * `nonce` echoed back on `message-broadcast`, so that is what retires an
- * optimistic row. There is no ack. There is a refusal: since PR #204 the server
- * answers a create it will not land with `message-rejected`, addressed to the
- * sender only and echoing the same nonce, and a timed-out sender gets a
- * `sanction-notice` instead. A malformed frame is still dropped in silence,
- * so a row can still sit pending forever, but only for a bug in this client.
- * For a long time this class had no branch for either refusal, and a message
- * the server refused looked sent, on this phone, until the app was restarted.
+ * `nonce` echoed back on `message-broadcast`. What has not been echoed back
+ * lives in [gg.pqp.app.core.Outbox], which sends it again after a reconnect;
+ * this class draws those rows at the end of the transcript. There is also a
+ * refusal: `message-rejected`, addressed to the sender only and echoing the
+ * same nonce, or `sanction-notice` for a timed-out sender.
  */
 class ChatViewModel(
     private val session: SessionStore,
@@ -297,18 +301,13 @@ class ChatViewModel(
     private val _state = MutableStateFlow(ChatState(slowmodeSeconds = slowmodeSeconds.coerceAtLeast(0)))
     val state: StateFlow<ChatState> = _state.asStateFlow()
 
-    /** What a message looked like when it left, kept until the server answers. */
-    private data class PendingSend(val body: String, val attachments: List<PendingAttachment>)
-
     /**
-     * Nonces this client is still waiting to hear about, with what they carried.
-     *
-     * A map and not a set because a refusal hands the words back: by the time
-     * `message-rejected` arrives the composer has been cleared and the
-     * optimistic row is the only copy, and that row is about to be removed.
-     * Insertion-ordered, so the newest pending send is the last entry.
+     * The nonces of this channel's messages that went through the outbox. Their
+     * rows are the outbox's to add and remove; a server id is never one of them.
      */
-    private val pending = linkedMapOf<String, PendingSend>()
+    private val mine = HashSet<String>()
+
+    private var stopHandingBack: (() -> Unit)? = null
 
     /** True while the socket has been up since before the first fetch left: the join beat it. */
     private var joinedBeforeFetch = session.realtime.state.value == RealtimeState.Ready
@@ -320,6 +319,8 @@ class ChatViewModel(
         // Listening and joining come before the fetch, in this order: whatever
         // is posted from here on arrives as a frame or is in the page.
         viewModelScope.launch { listen() }
+        stopHandingBack = session.outbox.onComposer(channelId, ::handBack)
+        viewModelScope.launch { session.outbox.entries.collect { syncUnsent() } }
         viewModelScope.launch { followConnection() }
         viewModelScope.launch { loadInitial() }
         viewModelScope.launch { loadAttachmentConfig() }
@@ -336,12 +337,12 @@ class ChatViewModel(
     // --- edit, delete, reply, pin ---
 
     fun reply(message: Message) {
-        if (message.id in pending) return
+        if (message.id in mine) return
         _state.value = _state.value.copy(composer = ComposerTarget.Reply(message))
     }
 
     fun edit(message: Message) {
-        if (message.id in pending) return
+        if (message.id in mine) return
         _state.value = _state.value.copy(composer = ComposerTarget.Edit(message))
     }
 
@@ -386,7 +387,7 @@ class ChatViewModel(
      * broadcast that follows is a no-op against the local removal.
      */
     fun delete(messageId: String) {
-        if (messageId in pending) return
+        if (messageId in mine) return
         viewModelScope.launch {
             runCatching { session.api.deleteMessage(messageId) }
                 .onSuccess {
@@ -400,7 +401,7 @@ class ChatViewModel(
     }
 
     fun pin(messageId: String) {
-        if (messageId in pending) return
+        if (messageId in mine) return
         viewModelScope.launch {
             runCatching { session.api.pinMessage(messageId) }
                 .onSuccess { replaceMessage(it) }
@@ -979,11 +980,12 @@ class ChatViewModel(
         initial
             .onSuccess { page ->
                 _state.value = _state.value.copy(
-                    messages = TranscriptMerge.merge(page.messages, _state.value.messages, pending.keys, page.hasNewer),
+                    messages = TranscriptMerge.merge(page.messages, _state.value.messages, mine, page.hasNewer),
                     hasMore = page.hasMore,
                     hasNewer = page.hasNewer,
                     loading = false,
                 )
+                syncUnsent()
             }
             .onFailure { failure ->
                 // `it.message` alone is not safe to test for "did this fail".
@@ -1094,7 +1096,7 @@ class ChatViewModel(
     fun loadNewer() {
         val current = _state.value
         if (!current.hasNewer || current.loadingNewer || jumping) return
-        val newest = current.messages.lastOrNull { it.id !in pending }?.id ?: return
+        val newest = current.messages.lastOrNull { it.id !in mine }?.id ?: return
         val generation = pagingGeneration
         _state.value = current.copy(loadingNewer = true)
         viewModelScope.launch {
@@ -1110,6 +1112,7 @@ class ChatViewModel(
                         hasNewer = page.hasNewer && page.messages.isNotEmpty(),
                         loadingNewer = false,
                     )
+                    syncUnsent()
                     // Live messages were held back until now: fetch anything
                     // that arrived while the last page was in flight.
                     if (!_state.value.hasNewer) catchUp()
@@ -1140,6 +1143,7 @@ class ChatViewModel(
                             loadingOlder = false,
                             latestToken = _state.value.latestToken + 1,
                         )
+                        syncUnsent()
                         // Live messages were held back while `hasNewer` was true, and
                         // one may have arrived after this page was cut: ask for
                         // anything past its newest.
@@ -1172,12 +1176,57 @@ class ChatViewModel(
             }
             subscribe()
             when {
-                !_state.value.loading -> catchUp()
+                !_state.value.loading -> {
+                    // What was missed is counted from before our own resends
+                    // land, or their echo would move the cursor past it.
+                    val anchor = if (_state.value.error != null) null else newestConfirmed()
+                    awaitUnsent()
+                    catchUp(fromLoad = true, anchor = anchor)
+                }
                 // The page on its way already covers this join.
                 !joinedBeforeFetch -> catchUpOwed = true
             }
         }
     }
+
+    private fun newestConfirmed(): String? = _state.value.messages.lastOrNull { it.id !in mine }?.id
+
+    /**
+     * Give the resends a moment to be confirmed before reading what was missed:
+     * one that the server already had would otherwise be in the page and on
+     * screen as an unsent row at the same time.
+     */
+    private suspend fun awaitUnsent() {
+        withTimeoutOrNull(RESEND_WAIT_MS) {
+            session.outbox.entries.first { all -> all.none { it.channelId == channelId && it.failure == null } }
+        }
+    }
+
+    /** Make the unconfirmed rows at the end of the transcript match the outbox. */
+    private fun syncUnsent() {
+        val current = _state.value
+        val entries = session.outbox.entries.value.filter { it.channelId == channelId }
+        mine += entries.map { it.nonce }
+        if (entries.isEmpty() && current.unsent.isEmpty() && current.messages.none { it.id in mine }) return
+        val confirmed = current.messages.filterNot { it.id in mine }
+        val rows = if (current.hasNewer) emptyList() else entries
+        _state.value = current.copy(
+            messages = confirmed + rows.map { it.message },
+            unsent = rows.associate {
+                it.nonce to UnsentStatus(failed = it.failure != null, canRetry = session.outbox.canRetry(it))
+            },
+        )
+    }
+
+    fun retryUnsent(id: String) {
+        session.outbox.retry(id)
+        // An upload can expire while the row sits there: the retry is then
+        // turned down, and the row has to stop offering it.
+        syncUnsent()
+        session.realtime.retryNow()
+    }
+
+    fun discardUnsent(id: String) = session.outbox.discard(id)
 
     /**
      * Fetch what was posted past the newest message held. Right after the first
@@ -1199,7 +1248,7 @@ class ChatViewModel(
                 fromLoad -> anchor
                 // The first load failed: whatever frames are held, the history is still owed.
                 _state.value.error != null -> null
-                else -> _state.value.messages.lastOrNull { it.id !in pending }?.id
+                else -> newestConfirmed()
             }
             val page = runSuspendCatching {
                 if (newest != null) session.api.messages(channelId, after = newest) else session.api.messages(channelId)
@@ -1209,7 +1258,7 @@ class ChatViewModel(
                 if (newest == null) _state.value = _state.value.copy(hasMore = page.hasMore, error = null)
                 if (page.messages.isEmpty()) return
                 _state.value = _state.value.copy(
-                    messages = TranscriptMerge.merge(page.messages, _state.value.messages, pending.keys, hasNewer = false),
+                    messages = TranscriptMerge.merge(page.messages, _state.value.messages, mine, hasNewer = false),
                 )
                 page.messages.forEach { noticeAuthor(it, live = false) }
                 return
@@ -1293,14 +1342,10 @@ class ChatViewModel(
         val nonce = frame.string("nonce")
         // Opened in the middle of history: a live message would land after a
         // gap. `loadNewer` fetches it in order. Our own echo is the exception.
-        if (_state.value.hasNewer && (nonce == null || nonce !in pending)) return
+        if (_state.value.hasNewer && (nonce == null || nonce !in mine)) return
 
         val current = _state.value.messages
-        val withoutOptimistic = if (nonce != null && pending.remove(nonce) != null) {
-            current.filterNot { it.id == nonce }
-        } else {
-            current
-        }
+        val withoutOptimistic = if (nonce != null) current.filterNot { it.id == nonce } else current
         if (withoutOptimistic.any { it.id == message.id }) {
             // The page had it already: the optimistic row still has to go.
             if (withoutOptimistic.size != current.size) _state.value = _state.value.copy(messages = withoutOptimistic)
@@ -1308,7 +1353,12 @@ class ChatViewModel(
         }
         noticeAuthor(message, live = true)
         botSpoke(message.authorId)
-        _state.value = _state.value.copy(messages = withoutOptimistic + message)
+        // Ahead of anything still unconfirmed, which was written to follow it.
+        val (waiting, sent) = withoutOptimistic.partition { it.id in mine }
+        _state.value = _state.value.copy(
+            messages = sent + message + waiting,
+            unsent = if (nonce != null) _state.value.unsent - nonce else _state.value.unsent,
+        )
         if (gg.pqp.app.nudge.Nudge.isFresh(message, currentUserId, System.currentTimeMillis())) {
             _nudged.tryEmit(message.authorName)
         }
@@ -1321,11 +1371,9 @@ class ChatViewModel(
     /**
      * The server refused a `message-create` of ours.
      *
-     * Three things happen, and the order is the point. The optimistic row comes
-     * down, because a bubble that stays is a message the person believes was
-     * sent. The words go back to the composer, because that row was the only
-     * copy of them. And the reason goes on the composer in plain language,
-     * because "that did not work" is the sentence this frame exists to replace.
+     * The reason goes on the composer in plain language. A first send with
+     * nothing behind it gets its words back ([handBack]); one that was waiting
+     * or resent stays in the transcript, marked, or waits and goes again.
      *
      * A wait (`rate-limited`, `slow-mode`) is taken from `retryAfterMs` when
      * the server says how long, and from the channel's slow mode when it does
@@ -1343,9 +1391,9 @@ class ChatViewModel(
         val retryAfterMs = (frame["retryAfterMs"] as? JsonPrimitive)?.longOrNull ?: 0L
         val automodMessage = frame.string("automodMessage")?.takeIf { it.isNotBlank() }
 
-        val sent = nonce?.let { pending.remove(it) }
-        retireAndRestore(listOfNotNull(nonce), sent, SendRefusal.Rejected(reason, automodMessage))
-
+        // The row, and whether the words go back to the box, are the outbox's
+        // decision; see [handBack].
+        _state.value = _state.value.copy(sendRefusal = SendRefusal.Rejected(reason, automodMessage))
         val waitMs = when (reason) {
             MessageRejectReason.RateLimited -> retryAfterMs
             MessageRejectReason.SlowMode ->
@@ -1363,37 +1411,28 @@ class ChatViewModel(
      * A moderator's timeout, told to the sender on the send it stopped.
      *
      * The server drops every `message-create` from a timed-out person and
-     * answers with this frame instead of `message-rejected`, so without a
-     * branch here their bubbles sat pending forever, which the plan called out
-     * (`B11`) as the one silent frame that was a moderation problem rather
-     * than a missing feature. The frame names no nonce, so every row still
-     * pending in this channel comes down and the newest text goes back.
+     * answers with this frame instead of `message-rejected` (`B11` in the plan).
+     * It names no nonce; what that does to the waiting rows is the outbox's.
      */
     private fun onSanctioned(frame: JsonObject) {
         if (frame.string("channelId") != channelId) return
         val message = frame.string("message") ?: return
-        val nonces = pending.keys.toList()
-        val newest = pending.values.lastOrNull()
-        pending.clear()
-        retireAndRestore(nonces, newest, SendRefusal.Sanctioned(message))
+        _state.value = _state.value.copy(sendRefusal = SendRefusal.Sanctioned(message))
         clearHold()
     }
 
-    private fun retireAndRestore(nonces: List<String>, sent: PendingSend?, refusal: SendRefusal) {
+    /**
+     * A message refused on its first try, with nothing waiting behind it: the
+     * words go back to the composer and the row comes down. Attachments too,
+     * since the refusal came before the claim and they are still claimable.
+     */
+    private fun handBack(entry: Unsent) {
         val current = _state.value
-        // Attachments are handed back too. The refusal came before the claim,
-        // so the uploaded objects are still claimable and a retry costs
-        // nothing; what the composer has picked since is kept alongside them.
-        val attachments = if (sent == null) {
-            current.attachments
-        } else {
-            (current.attachments + sent.attachments).distinctBy { it.localId }
-        }
         _state.value = current.copy(
-            messages = current.messages.filterNot { it.id in nonces },
-            attachments = attachments,
-            restoredDraft = sent?.body?.takeIf { it.isNotEmpty() } ?: current.restoredDraft,
-            sendRefusal = refusal,
+            messages = current.messages.filterNot { it.id == entry.nonce },
+            unsent = current.unsent - entry.nonce,
+            attachments = (current.attachments + entry.attachments).distinctBy { it.localId },
+            restoredDraft = entry.message.body.takeIf { it.isNotEmpty() } ?: current.restoredDraft,
         )
     }
 
@@ -1534,7 +1573,7 @@ class ChatViewModel(
         // no message on the server. The frame would be dropped in silence (this
         // socket has no ack and no error frame) and the pill would sit there
         // looking applied forever. The web client refuses the same case.
-        if (messageId in pending) return
+        if (messageId in mine) return
 
         val before = _state.value.messages
         val userId = author?.id ?: return
@@ -1676,7 +1715,6 @@ class ChatViewModel(
         }
 
         val nonce = UUID.randomUUID().toString()
-        pending[nonce] = PendingSend(trimmed, attachments)
 
         // The optimistic row borrows the nonce as its id, which is what makes
         // retiring it a plain filter when the broadcast arrives.
@@ -1719,27 +1757,22 @@ class ChatViewModel(
                 }
             },
         )
-        _state.value = _state.value.copy(messages = _state.value.messages + optimistic)
-
-        val left = session.realtime.sendMessage(
-            channelId,
-            trimmed,
-            nonce,
-            replyToId = replyTo?.id,
-            attachmentIds = attachmentIds,
+        // False means the frame did not leave the phone and nothing is waiting
+        // ahead of it: the words stay in the box. `RealtimeClient` is already
+        // reconnecting. Once accepted, the outbox keeps it until the server
+        // confirms or refuses it.
+        mine += nonce
+        val accepted = session.outbox.submit(
+            Unsent(
+                nonce = nonce,
+                channelId = channelId,
+                message = optimistic,
+                attachmentIds = attachmentIds,
+                attachments = attachments,
+            ),
         )
-        if (!left) {
-            // The frame did not leave the phone. `RealtimeClient` is already
-            // reconnecting; the row is dropped rather than left looking sent,
-            // because a message that silently never arrives is the failure this
-            // whole path exists to avoid. The attachments stay in the composer:
-            // they are uploaded and still claimable, so a retry costs nothing.
-            pending -= nonce
-            _state.value = _state.value.copy(
-                messages = _state.value.messages.filterNot { it.id == nonce },
-            )
-            return false
-        }
+        if (!accepted) return false
+        syncUnsent()
         _state.value = _state.value.copy(
             attachments = emptyList(),
             attachmentRefusal = null,
@@ -1788,6 +1821,7 @@ class ChatViewModel(
         recordingJob?.cancel()
         recorder?.cancel()
         dropDiscarded()
+        stopHandingBack?.invoke()
         // Named, because there is more than one chat surface now and the
         // subscription is one per connection. See RealtimeClient.leaveChannel.
         // A forum post leaves only its thread slot: the forum's list, still
@@ -1822,6 +1856,7 @@ class ChatViewModel(
     companion object {
         private const val TYPING_TTL_MS = 4_000L
 
+        private const val RESEND_WAIT_MS = 5_000L
         private const val CATCH_UP_ATTEMPTS = 3
         private const val CATCH_UP_RETRY_MS = 1_000L
 
