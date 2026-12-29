@@ -340,8 +340,24 @@ export interface MemberPermissionContext {
 export async function loadMemberPermissionContext(
   serverId: string,
   userId: string,
+  /** Ask both statements at once, on two connections, instead of in turn. */
+  options?: { together?: boolean },
 ): Promise<MemberPermissionContext | null> {
   const pool = getPool();
+  const readRoles = () =>
+    pool.query<RoleRow>(
+      `SELECT r.id, r.permissions::text AS permissions, r.position, r.is_everyone,
+              r.system_key, (mr.user_id IS NOT NULL) AS held
+         FROM roles r
+         LEFT JOIN member_roles mr
+           ON mr.role_id = r.id AND mr.server_id = r.server_id AND mr.user_id = $2
+        WHERE r.server_id = $1`,
+      [serverId, userId],
+    );
+  const early = options?.together ? readRoles() : null;
+  // Awaited below; a failure of the first statement must not leave this one
+  // rejecting with nobody listening.
+  early?.catch(() => {});
   const server = await pool.query<{
     owner_id: string;
     role: string | null;
@@ -367,15 +383,7 @@ export async function loadMemberPermissionContext(
   // old filter and is dropped by the join. Every permission check in the app
   // pays for this one, and a voice join pays for it twice (join, then the SFU
   // token mint).
-  const roles = await pool.query<RoleRow>(
-    `SELECT r.id, r.permissions::text AS permissions, r.position, r.is_everyone,
-            r.system_key, (mr.user_id IS NOT NULL) AS held
-       FROM roles r
-       LEFT JOIN member_roles mr
-         ON mr.role_id = r.id AND mr.server_id = r.server_id AND mr.user_id = $2
-      WHERE r.server_id = $1`,
-    [serverId, userId],
-  );
+  const roles = await (early ?? readRoles());
 
   const everyone = roles.rows.find((role) => role.is_everyone);
   const heldRoles = roles.rows
@@ -475,6 +483,48 @@ export async function resolveMemberChannelPermissions(
     permissions: await applyChannelOverwrites(ctx, channel ?? null, options),
     nickname: ctx.nickname,
   };
+}
+
+/**
+ * The same answer from the same three statements, asked together instead of one
+ * after another, for a caller that already holds the channel's row (which is
+ * what says whose overwrites apply, so nothing has to be looked up first). For
+ * the paths where somebody is waiting: a message send.
+ */
+export async function resolveMemberChannelPermissionsTogether(
+  serverId: string,
+  userId: string,
+  channel: PermissionChannelRef,
+): Promise<MemberChannelPermissions> {
+  const [ctx, rows] = await Promise.all([
+    loadMemberPermissionContext(serverId, userId, { together: true }),
+    readChannelOverwrites(overwriteChannelIdOf(channel)),
+  ]);
+  if (!ctx) {
+    return { permissions: 0n, nickname: null };
+  }
+  return {
+    permissions: permissionsFromOverwriteRows(ctx, rows),
+    nickname: ctx.nickname,
+  };
+}
+
+/** A thread has no overwrites of its own: its parent's apply. */
+function overwriteChannelIdOf(channel: PermissionChannelRef): string {
+  return channel.type === "thread" && channel.parent_id
+    ? channel.parent_id
+    : channel.id;
+}
+
+async function readChannelOverwrites(
+  channelId: string,
+): Promise<readonly OverwriteRow[]> {
+  const result = await getPool().query<OverwriteRow>(
+    `SELECT target_type, target_id, allow::text AS allow, deny::text AS deny
+       FROM channel_overwrites WHERE channel_id = $1`,
+    [channelId],
+  );
+  return result.rows;
 }
 
 /**
@@ -611,17 +661,9 @@ async function applyChannelOverwrites(
       );
       overwriteChannelId = effective.rows[0]?.id ?? channel;
     } else {
-      overwriteChannelId =
-        channel.type === "thread" && channel.parent_id
-          ? channel.parent_id
-          : channel.id;
+      overwriteChannelId = overwriteChannelIdOf(channel);
     }
-    const overwrites = await getPool().query<OverwriteRow>(
-      `SELECT target_type, target_id, allow::text AS allow, deny::text AS deny
-         FROM channel_overwrites WHERE channel_id = $1`,
-      [overwriteChannelId],
-    );
-    rows = overwrites.rows;
+    rows = await readChannelOverwrites(overwriteChannelId);
   }
 
   return permissionsFromOverwriteRows(ctx, rows, options);

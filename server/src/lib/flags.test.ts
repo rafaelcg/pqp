@@ -177,6 +177,8 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   notify_open_channel: (raw) => raw === "true",
   mention_ids_from_db: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
+  send_fewer_trips: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
   newcomer_invite_moment: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   first_night_test: (raw) => raw === "true",

@@ -41,7 +41,11 @@ import {
   botNoticeSchema,
 } from "@pqp/shared";
 import type { DbUser } from "../db.js";
-import { DatabaseUnavailableError, isDatabaseUnreachableError } from "../db.js";
+import {
+  DatabaseUnavailableError,
+  isDatabaseUnreachableError,
+  poolHasRoom,
+} from "../db.js";
 import {
   isBusConnected,
   isBusEnabled,
@@ -102,6 +106,8 @@ import {
   bumpPermissionsVersion,
   computeMemberPermissions,
   listServerMemberIds,
+  resolveMemberChannelPermissions,
+  resolveMemberChannelPermissionsTogether,
 } from "../services/permissions.js";
 import { chargeSlowMode, refundSlowMode } from "../services/slow-mode.js";
 import {
@@ -121,6 +127,7 @@ import {
 } from "../services/forums.js";
 import {
   canAccessChannel,
+  invalidateChannelAccessForChannel,
   invalidateChannelAccessForServer,
   listCurrentMemberships,
 } from "../services/users.js";
@@ -2616,6 +2623,22 @@ async function postChannelMessageAttempt(
   input: PostChannelMessageInput,
   progress: PostProgress,
 ): Promise<PostChannelMessageResult> {
+  // `send_fewer_trips`: the reads below that do not depend on each other are
+  // asked together, and the ones a server channel can never need are skipped.
+  // Every rule is still judged one by one, in the order written here; only the
+  // waiting is shared. Read once per send, so a flip cannot split one. Together
+  // only while the pool has room: in a crowd they go one by one, as before.
+  const fewerTrips = isEnabled("send_fewer_trips");
+  const together = fewerTrips && poolHasRoom();
+  const nonceRead =
+    together && input.nonce
+      ? findMessageByNonce(input.channelId, input.author.id, input.nonce)
+      : null;
+  const channelRead = together ? getChannel(input.channelId) : null;
+  // Awaited below, unless an earlier refusal returns first.
+  nonceRead?.catch(() => {});
+  channelRead?.catch(() => {});
+
   if (!(await canAccessChannel(input.channelId, input.author.id))) {
     return { ok: false, reason: "no-access" };
   }
@@ -2636,11 +2659,8 @@ async function postChannelMessageAttempt(
   // this is the far more common case, a replay that lands after the original
   // already committed.
   if (input.nonce) {
-    const existing = await findMessageByNonce(
-      input.channelId,
-      input.author.id,
-      input.nonce,
-    );
+    const existing = await (nonceRead ??
+      findMessageByNonce(input.channelId, input.author.id, input.nonce));
     if (existing) {
       const message = mapMessage(existing);
       if (input.senderSocket && input.senderSocket.readyState === 1) {
@@ -2656,7 +2676,7 @@ async function postChannelMessageAttempt(
     }
   }
 
-  const channel = await getChannel(input.channelId);
+  const channel = await (channelRead ?? getChannel(input.channelId));
   // --- forums --- a forum never holds a message of its own: what is said in
   // it is said in a post, and a message stored on the forum row is one no
   // surface ever shows. Refused as `no-access`, the answer an older client
@@ -2671,12 +2691,25 @@ async function postChannelMessageAttempt(
   }
   let canMentionEveryone = false;
   let memberPerms = 0n;
+  let authorNickname: string | null | undefined;
   if (channel?.kind === "server" && channel.server_id) {
-    memberPerms = await computeMemberPermissions(
-      channel.server_id,
-      input.author.id,
-      input.channelId,
-    );
+    if (fewerTrips) {
+      const member = await (poolHasRoom()
+        ? resolveMemberChannelPermissionsTogether
+        : resolveMemberChannelPermissions)(
+        channel.server_id,
+        input.author.id,
+        channel,
+      );
+      memberPerms = member.permissions;
+      authorNickname = member.nickname;
+    } else {
+      memberPerms = await computeMemberPermissions(
+        channel.server_id,
+        input.author.id,
+        input.channelId,
+      );
+    }
     if (!hasPermission(memberPerms, Permission.SEND_MESSAGES)) {
       return { ok: false, reason: "cannot-send" };
     }
@@ -2699,7 +2732,11 @@ async function postChannelMessageAttempt(
   if (input.author.is_character && channel?.kind !== "server") {
     return { ok: false, reason: "cannot-send" };
   }
-  if (await isDmSendBlocked(input.channelId, input.author.id)) {
+  // Both reads are about conversations only: the block between two people
+  // alone, and a hidden 1:1 coming back. Neither finds a row for a server
+  // channel, which is why one is not asked.
+  const conversation = !fewerTrips || channel?.kind !== "server";
+  if (conversation && (await isDmSendBlocked(input.channelId, input.author.id))) {
     return { ok: false, reason: "undeliverable" };
   }
 
@@ -2709,7 +2746,13 @@ async function postChannelMessageAttempt(
   // through `channel_members`. It runs after the block guard so a blocked
   // sender cannot use it to put the conversation back in the blocker's
   // list. Shared with HTTP so a future human send cannot swallow a hide.
-  await restoreDmParticipants(input.channelId);
+  if (conversation) {
+    await restoreDmParticipants(input.channelId);
+  } else {
+    // The other half of that call, kept as it was: a send drops the channel's
+    // cached access answers.
+    invalidateChannelAccessForChannel(input.channelId);
+  }
 
   let parent = null;
   if (input.replyToId) {
@@ -2863,6 +2906,7 @@ async function postChannelMessageAttempt(
       : undefined,
     input.nonce,
     channel?.kind !== "server" ? (input.storyId ?? null) : null,
+    authorNickname,
   );
   if (dbMessage?.duplicate) {
     // The first copy was stored, fanned out and charged. Answer only the
@@ -2907,17 +2951,22 @@ async function postChannelMessageAttempt(
     await recordActivationStep(input.author.id, "first_message");
   }
 
-  try {
-    await enqueueOutgoingMessageCreated({
-      channelId: input.channelId,
-      messageId: dbMessage.id,
-      authorId: input.author.id,
-      body: dbMessage.body,
-      createdAt: dbMessage.created_at,
-      replyToId: dbMessage.reply_to_id ?? null,
-    });
-  } catch (error) {
-    console.error("[outgoing-webhooks] enqueue failed:", error);
+  const enqueueWebhooks = async () => {
+    try {
+      await enqueueOutgoingMessageCreated({
+        channelId: input.channelId,
+        messageId: dbMessage.id,
+        authorId: input.author.id,
+        body: dbMessage.body,
+        createdAt: dbMessage.created_at,
+        replyToId: dbMessage.reply_to_id ?? null,
+      });
+    } catch (error) {
+      console.error("[outgoing-webhooks] enqueue failed:", error);
+    }
+  };
+  if (!fewerTrips) {
+    await enqueueWebhooks();
   }
 
   // A forward is its own preview: the fallback line's URL is the card's
@@ -2947,6 +2996,11 @@ async function postChannelMessageAttempt(
     },
     input.senderSocket,
   );
+
+  // The people in the channel do not wait for somebody else's webhook.
+  if (fewerTrips) {
+    await enqueueWebhooks();
+  }
 
   // A server bot answers a mention or a reply to it (services/bots.ts). After
   // the broadcast, so the people in the channel never wait on the bot, and

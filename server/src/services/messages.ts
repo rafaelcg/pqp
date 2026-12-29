@@ -730,6 +730,8 @@ export async function createMessage(
   nonce?: string | null,
   /** A reply to a story (`POST /api/stories/:id/reply`): the story it quotes. */
   storyId?: string | null,
+  /** The author's name in this server when the caller has read it (null: none). */
+  authorNickname?: string | null,
 ): Promise<CreateMessageResult | null> {
   if (interactive?.chance && interactive.poll) {
     return null;
@@ -747,6 +749,7 @@ export async function createMessage(
       nonce ?? null,
       progress,
       storyId ?? null,
+      authorNickname,
     );
     if (created || !progress.nonceAlreadyStored || !nonce) {
       return created;
@@ -774,6 +777,7 @@ async function insertMessage(
   nonce: string | null,
   progress: InsertProgress,
   storyId: string | null,
+  authorNickname: string | null | undefined,
 ): Promise<CreateMessageResult | null> {
   let storedBody = clampChatNewlines(body);
   let chance: ChanceResult | null = null;
@@ -837,15 +841,20 @@ async function insertMessage(
         )
       : [];
 
-  const nickRow = await getPool().query<{ nickname: string | null }>(
-    `SELECT sm.nickname
-       FROM channels c
-       LEFT JOIN server_members sm
-         ON sm.server_id = c.server_id AND sm.user_id = $2
-      WHERE c.id = $1`,
-    [channelId, author.id],
-  );
-  const authorName = nickRow.rows[0]?.nickname || author.display_name;
+  const nickname =
+    authorNickname === undefined
+      ? (
+          await getPool().query<{ nickname: string | null }>(
+            `SELECT sm.nickname
+               FROM channels c
+               LEFT JOIN server_members sm
+                 ON sm.server_id = c.server_id AND sm.user_id = $2
+              WHERE c.id = $1`,
+            [channelId, author.id],
+          )
+        ).rows[0]?.nickname
+      : authorNickname;
+  const authorName = nickname || author.display_name;
 
   const client = await getPool().connect();
   let destroyClient = false;

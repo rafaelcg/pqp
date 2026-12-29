@@ -1121,6 +1121,21 @@ function boundOperatorReads(target: pg.Pool): void {
       : query(...args);
 }
 
+/**
+ * Whether the pool is quiet enough for one caller to use several connections at
+ * once: nobody is waiting and at least half of it is free. A path that asks its
+ * reads together to save time (`send_fewer_trips`) checks this first and asks
+ * them one by one otherwise, so in a crowd it never holds more than before and
+ * never lengthens the queue the breaker watches.
+ */
+export function poolHasRoom(): boolean {
+  if (!pool || pool.waitingCount > 0) {
+    return false;
+  }
+  const max = pool.options.max ?? 10;
+  return (max - pool.totalCount + pool.idleCount) * 2 >= max;
+}
+
 export function getPool(): pg.Pool {
   if (!pool) {
     const connectionString = process.env.DATABASE_URL;

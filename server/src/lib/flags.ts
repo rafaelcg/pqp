@@ -956,6 +956,16 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/client-update/config (interruptCalls)",
   },
+  send_fewer_trips: {
+    description:
+      "Mensagem chega antes: no envio, as leituras do banco que não dependem uma da outra saem juntas e as que não valem pra canal de servidor são puladas. As regras (acesso, permissão, bloqueio, modo lento, automod) são as mesmas, na mesma ordem.",
+    env: "SEND_FEWER_TRIPS",
+    parseEnv: exactTrue,
+    // Off until it has carried real messages on production.
+    codeDefault: false,
+    // Read once per send, before the channel (and so the server) is known.
+    perServer: false,
+  },
   mention_ids_from_db: {
     description:
       "Menção de cargo (@cargo) avisa de verdade: o selo ao vivo e o push usam as pessoas que a mensagem registrou, não só o @usuário digitado (desligado: só quem foi citado pelo nome recebe).",

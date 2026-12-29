@@ -704,6 +704,20 @@ focused stays quiet, as before. Served as `notifyOpenChannel` on
 10 min). Global on purpose: that endpoint has no server in hand, so a
 per-server override would never be read.
 
+Born as a flag (no old reader): `SEND_FEWER_TRIPS` (`send_fewer_trips`, default
+off, **global**, server-only), a message that reaches the others after fewer
+trips to the database. A plain send in a server channel ran 16 statements one
+after another before anybody else saw it. On, the reads that do not depend on
+each other are asked together (`postChannelMessageAttempt` in
+`server/src/ws/chat.ts`), the two that can only match a conversation are skipped
+for a server channel, the author's nickname comes from the membership row the
+permission check already read, and outgoing webhooks are queued after the
+broadcast instead of before it. Every rule (access, permission, block, slow
+mode, automod) is the same and is judged in the same order. Together means up
+to three pooled connections for a moment, so it only happens while nobody waits
+for one and half the pool is free (`poolHasRoom` in `server/src/db.ts`); in a
+crowd the reads go one by one as before, still fewer in all. Pinned by `server/src/ws/send-fewer-trips.test.ts`.
+
 Born as a flag (no old reader): `MENTION_IDS_FROM_DB` (`mention_ids_from_db`,
 default off, **global**), role mentions that actually notify. `recordMentions`
 always wrote `message_mentions` rows for the members of a mentioned role (the

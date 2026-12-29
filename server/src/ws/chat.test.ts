@@ -23,6 +23,7 @@ vi.mock("../services/users.js", () => ({
     user: { display_name: string },
   ) => user.display_name,
   canAccessChannel: vi.fn(async () => true),
+  invalidateChannelAccessForChannel: () => {},
   // Who is back in a server before a delayed removal notice is republished.
   listCurrentMemberships: vi.fn(async () => new Set<string>()),
 }));
@@ -52,11 +53,21 @@ vi.mock("../services/servers.js", () => ({
   getChannel: vi.fn(async () => ({ kind: "dm", server_id: null })),
 }));
 
-vi.mock("../services/permissions.js", () => ({
-  bumpPermissionsVersion: async () => 1,
-  computeMemberPermissions: vi.fn(async () => 0n),
-  listServerMemberIds: vi.fn(async (): Promise<string[]> => []),
-}));
+vi.mock("../services/permissions.js", () => {
+  const computeMemberPermissions = vi.fn(async (..._args: unknown[]) => 0n);
+  const withNickname = async (...args: unknown[]) => ({
+    permissions: await computeMemberPermissions(...args),
+    nickname: null,
+  });
+  return {
+    bumpPermissionsVersion: async () => 1,
+    computeMemberPermissions,
+    // The same answer by the other doors (`send_fewer_trips`).
+    resolveMemberChannelPermissions: withNickname,
+    resolveMemberChannelPermissionsTogether: withNickname,
+    listServerMemberIds: vi.fn(async (): Promise<string[]> => []),
+  };
+});
 
 vi.mock("../services/embeds.js", () => ({
   extractFirstUrl: () => null,
@@ -937,7 +948,14 @@ describe("notifyServerRemoved", () => {
   });
 });
 
-describe("message-rejected", () => {
+describe.each(["false", "true"])("message-rejected (send_fewer_trips %s)", (fewerTrips) => {
+  beforeEach(() => {
+    process.env.SEND_FEWER_TRIPS = fewerTrips;
+  });
+  afterEach(() => {
+    delete process.env.SEND_FEWER_TRIPS;
+  });
+
   const nonce = "n1";
 
   beforeEach(() => {
