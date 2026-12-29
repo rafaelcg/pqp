@@ -285,6 +285,17 @@ to 0, the renderer's main thread 2.3 % to 0.8 %), 120 animation frames a second
 to none. What is left is the RNNoise worklet and the audio service. Only
 `false` / `0` / `off` turn the variable off.
 
+Born as a flag (no old reader): `VOICE_FAST_JOIN` (`voice_fast_join`, default
+**off**, global, client-only), joining a call without waiting for the join sound
+(`client/src/lib/voice-fast-join.ts`). A join plays a sound of about 0.58 s and
+used to start nothing until it ended, so that opening the microphone could not
+cut the sound. On, a computer opens the microphone and takes the seat at the
+click. Phones keep the wait. **Before turning it on, listen with a Bluetooth
+headset**: opening the microphone can switch the headset's mode and cut the
+sound. Served as `fastJoin` on the global `GET /api/voice/config`; unknown is
+off; a flip applies to the next join after the config refresh. A listen-only
+seat (watch party audience) opens no microphone and never waits, flag or not.
+
 Born as a flag (no old reader): `VOICE_GATE` (`voice_gate`, default **on**,
 global, client-only), the adaptive gate after RNNoise in "Voz limpa"
 (`client/src/lib/voice-gate/`, `docs/NOISE_SUPPRESSION.md` §"The voice gate").
@@ -1936,6 +1947,10 @@ desktop client. Off, an ordinary visit starts loading at once and the client
 spreads the load over 0 to 3 s only after it has itself seen something a crowd
 would reload over (`client/src/lib/reconnect-jitter.ts`). On, every load waits
 that random 0 to 3 s.
+
+On, it also brings back the 0 to 2 s wait before a browser reads the messages and
+unread counts it missed while its own network was down (`catchUpDelayMs`). After
+a deploy or a crash that wait is always there, flag or not.
 
 The answer travels on `GET /api/me` (`startSpread: true`, absent when off), a
 read every load already makes. The client remembers the last answer and applies

@@ -223,6 +223,7 @@ import {
   noteCrowdEvent,
   noteCrowdWhile,
   bootstrapRetryDelayMs,
+  catchUpDelayMs,
 } from "@/lib/reconnect-jitter";
 import { useShareCursor } from "@/lib/screen-capture-cursor";
 import {
@@ -5777,7 +5778,10 @@ function MainAppContent({
     // enough to have missed frames comes back. One slot, like the Baú re-read.
     let unreadRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     let unreadSocketClosedAt: number | null = null;
-    const scheduleUnreadRefresh = (includeSelected: boolean) => {
+    const scheduleUnreadRefresh = (
+      includeSelected: boolean,
+      ownNetwork = false,
+    ) => {
       if (unreadRefreshTimer !== null) {
         clearTimeout(unreadRefreshTimer);
       }
@@ -5792,7 +5796,7 @@ function MainAppContent({
             void hydrateAllUnreadRef.current({ includeSelected });
           }
         },
-        uniformJitterMs(300, RECONNECT_MESSAGES_JITTER_MAX_MS),
+        catchUpDelayMs(ownNetwork, 300, RECONNECT_MESSAGES_JITTER_MAX_MS),
       );
     };
 
@@ -5807,7 +5811,10 @@ function MainAppContent({
       return state;
     }
 
-    function scheduleReconnectMessagesRefetch(channelId: string) {
+    function scheduleReconnectMessagesRefetch(
+      channelId: string,
+      ownNetwork = false,
+    ) {
       // Guards the `.finally()` retry path too (below): a fetch that was
       // still in flight when this effect tore down must not schedule a
       // fresh timer after the fact — cleanup already ran and nothing will
@@ -5829,11 +5836,12 @@ function MainAppContent({
       // Spread the refetch itself: every open tab on this channel just
       // reconnected within the same drain-jitter window (realtime.ts), so
       // firing the HTTP request the instant `ready` lands would
-      // re-concentrate exactly the herd that window just spread out.
+      // re-concentrate exactly the herd that window just spread out. A tab
+      // whose own network came back is no herd and reads at once.
       state.timer = setTimeout(() => {
         state.timer = null;
         runReconnectMessagesRefetch(channelId, state);
-      }, uniformJitterMs(0, RECONNECT_MESSAGES_JITTER_MAX_MS));
+      }, catchUpDelayMs(ownNetwork, 0, RECONNECT_MESSAGES_JITTER_MAX_MS));
     }
 
     /**
@@ -6969,7 +6977,7 @@ function MainAppContent({
           voice.notifyAuthLost();
         });
 
-        transport.onReady((reconnected) => {
+        transport.onReady((reconnected, ownNetwork) => {
           if (cancelled) {
             return;
           }
@@ -7070,7 +7078,7 @@ function MainAppContent({
           // Unread badges are fed by live frames, which are not replayed: what
           // arrived while the socket was down is only in the server's count.
           if (reconnectNeedsUnreadRefresh(unreadSocketClosedAt, Date.now())) {
-            scheduleUnreadRefresh(true);
+            scheduleUnreadRefresh(true, ownNetwork);
           }
           unreadSocketClosedAt = null;
           // Friends and pending depoimentos: a `friend-activity` frame sent
@@ -7091,7 +7099,7 @@ function MainAppContent({
           // Join with resumePeerId before any other voice frames.
           const rejoin = voice.notifyReconnected();
           if (channelId) {
-            scheduleReconnectMessagesRefetch(channelId);
+            scheduleReconnectMessagesRefetch(channelId, ownNetwork);
           }
           return rejoin;
         });

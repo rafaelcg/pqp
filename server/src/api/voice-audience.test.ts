@@ -140,6 +140,7 @@ describeDb("audience mode routes", () => {
       voiceGate: true,
       raisedHandSticky: true,
       messageListWindowing: true,
+      fastJoin: false,
     });
     process.env.AUDIENCE_MODE = "false";
     expect((await call(owner, "GET", `/api/voice/config?serverId=${serverId}`)).body).toEqual({
@@ -151,6 +152,7 @@ describeDb("audience mode routes", () => {
       voiceGate: true,
       raisedHandSticky: true,
       messageListWindowing: true,
+      fastJoin: false,
     });
   });
 

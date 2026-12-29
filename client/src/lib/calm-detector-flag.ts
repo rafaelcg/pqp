@@ -1,5 +1,6 @@
 import { fetchGlobalVoiceConfig } from "@/lib/api";
 import { onConfigRefresh } from "@/lib/config-refresh";
+import { applyVoiceFastJoin, resetVoiceFastJoin } from "@/lib/voice-fast-join";
 
 /**
  * `voice_calm_detector` as the client learns it: `calmDetector` on the global
@@ -34,6 +35,7 @@ export async function loadCalmDetectorFlag(): Promise<void> {
     if (mine > applied) {
       applied = mine;
       enabled = answer.calmDetector === true;
+      applyVoiceFastJoin(answer);
     }
   } catch {
     // An older API or a network blip: keep what was there.
@@ -51,6 +53,7 @@ export function startCalmDetectorFlag(): () => void {
     asked += 1;
     applied = asked;
     enabled = false;
+    resetVoiceFastJoin();
   };
 }
 
