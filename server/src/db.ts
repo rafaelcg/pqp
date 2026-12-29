@@ -1795,6 +1795,8 @@ export interface DbInvite {
   uses: number;
   expires_at: Date | null;
   created_at: Date;
+  /** The voice channel it was made in. Read by the join, never sent as is. */
+  channel_id?: string | null;
   server_name?: string;
 }
 

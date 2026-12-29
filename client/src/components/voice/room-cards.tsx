@@ -783,7 +783,7 @@ function AloneCard({
   touch?: boolean;
 }) {
   const { t, locale } = useTranslation();
-  const { serverId, canCreateInvite } = useBringFriendsServer();
+  const { serverId, channelId, canCreateInvite } = useBringFriendsServer();
   const [state, setState] = useState<"idle" | "busy" | "copied" | "failed">(
     "idle",
   );
@@ -805,7 +805,7 @@ function AloneCard({
     }
     setState("busy");
     try {
-      await copyInvitePaste({ serverId, locale });
+      await copyInvitePaste({ serverId, channelId, locale });
       setState("copied");
       if (timer.current !== null) {
         window.clearTimeout(timer.current);
