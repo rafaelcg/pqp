@@ -476,7 +476,6 @@ import { createVoiceController, type VoiceState } from "@/hooks/use-voice";
 import {
   ApiError,
   putChannelLayout,
-  createConversation,
   blockUser,
   bulkDeleteMessages,
   createChannel,
@@ -532,6 +531,10 @@ import {
 } from "@/lib/api";
 import { clearBootPrefetch } from "@/lib/boot-prefetch";
 import { createOpeningRead } from "@/lib/opening-read";
+import {
+  lendHeldConversations,
+  openPersonConversation,
+} from "@/lib/person-conversation";
 import {
   GAP_READ_LIMIT,
   startGapRead,
@@ -653,7 +656,7 @@ import { startNotifyConfig } from "@/lib/notify-config";
 import { preloadDeferredPanels } from "@/components/deferred";
 import { startCalmDetectorFlag } from "@/lib/calm-detector-flag";
 import { createAskedPlace } from "@/lib/late-answer";
-import { recentPlaces } from "@/lib/recent-places";
+import { recentPlaces, rememberedTarget } from "@/lib/recent-places";
 import { startAudioSelfHealFlag } from "@/lib/audio-self-heal-flag";
 import {
   startCleanVoiceDefaultFlag,
@@ -913,6 +916,10 @@ import {
   CHANNEL_LIST_STORIES,
   ChannelListSlots,
 } from "@/components/layout/channel-list-slots";
+import {
+  historyFailureCanHeal,
+  useHistorySelfHeal,
+} from "@/hooks/use-history-self-heal";
 import { useChannelLayoutConfig } from "@/hooks/use-channel-layout-config";
 import type { ApplyLayoutResult } from "@/components/layout/channel-list";
 import { useMemberSidebar } from "@/hooks/use-member-sidebar";
@@ -3191,6 +3198,8 @@ function MainAppContent({
    */
   const conversationsRef = useRef<DmSummary[]>(conversations);
   conversationsRef.current = conversations;
+  /** Whose list it is: an account switch must not open the last one's. */
+  const conversationsOwnerRef = useRef<string | null>(null);
   /**
    * The `lastMessageAt` a `channel-activity` frame gave a conversation row,
    * by channel. That value is this device's clock, not the server's, and a
@@ -4172,7 +4181,7 @@ function MainAppContent({
     const askedBy = userIdRef.current;
     void (async () => {
       try {
-        const { conversation } = await createConversation([userId]);
+        const { conversation } = await openPersonConversation(userId);
         if (userIdRef.current !== askedBy) {
           return;
         }
@@ -4456,6 +4465,14 @@ function MainAppContent({
       move: (channelId) => clearUnreadRef.current(channelId),
     }),
   );
+  // The thread panel's own: a thread can be open beside its channel.
+  const [threadOpeningRead] = useState(() =>
+    createOpeningRead({
+      isOpen: (channelId) => openThreadChannelIdRef.current === channelId,
+      isHeld: (channelId) => unreadHoldRef.current.has(channelId),
+      move: (channelId) => clearUnreadRef.current(channelId),
+    }),
+  );
   const clearUnreadRef = useRef(clearUnread);
   clearUnreadRef.current = clearUnread;
 
@@ -4580,10 +4597,13 @@ function MainAppContent({
       // reader is looking at to redraw the same rows is a flash for nothing.
       setConversationsLoading(conversationsRef.current.length === 0);
       try {
+        const askedBy = userIdRef.current;
         const { conversations: list } = await fetchConversations();
         const sorted = sortConversations(list);
         setConversations(sorted);
         conversationsRef.current = sorted;
+        // The first load starts before the account has been rendered.
+        conversationsOwnerRef.current = askedBy ?? userIdRef.current;
         setUnread((prev) => {
           const openId = selectedChannelIdRef.current;
           const seeded = unreadFromConversations(
@@ -5115,6 +5135,8 @@ function MainAppContent({
   } | null>(null);
   /** The channel whose history the chat has read since it was opened. */
   const loadedChannelRef = useRef<string | null>(null);
+  /** Whether the failure on screen is one that a later try can fix. */
+  const historyCanHealRef = useRef(false);
   const openChannel = useCallback(
     async (channelId: string) => {
       const leaving = selectedChannelIdRef.current;
@@ -5229,7 +5251,7 @@ function MainAppContent({
             : null,
         );
         refresh();
-      } catch {
+      } catch (error) {
         // Not the app banner: the raw server string ("database_unavailable")
         // is not copy, and the list below would still say the channel is
         // empty. The list shows the failure in place, with a retry.
@@ -5237,6 +5259,7 @@ function MainAppContent({
         if (selectedChannelIdRef.current === channelId) {
           chat.forgetRemembered();
           if (load.failureStands()) {
+            historyCanHealRef.current = historyFailureCanHeal(error);
             setHistoryFailedChannelId(channelId);
           }
         }
@@ -5287,11 +5310,12 @@ function MainAppContent({
       loadedChannelRef.current = channelId;
       openingRead.shown(channelId);
       refresh();
-    } catch {
+    } catch (error) {
       if (
         selectedChannelIdRef.current === channelId &&
         load.failureStands()
       ) {
+        historyCanHealRef.current = historyFailureCanHeal(error);
         setHistoryFailedChannelId(channelId);
       }
     } finally {
@@ -5300,6 +5324,33 @@ function MainAppContent({
       }
     }
   }, [chat, clearHistoryFailed, historyLoads, openingRead, refresh]);
+  /**
+   * The same read without being asked, once the connection may be back. Quiet:
+   * the error and its button stay until the page is in.
+   */
+  useHistorySelfHeal(historyFailedChannelId, async () => {
+    const channelId = selectedChannelIdRef.current;
+    if (
+      !channelId ||
+      channelId !== historyFailedChannelId ||
+      !historyCanHealRef.current
+    ) {
+      return;
+    }
+    const load = historyLoads.quiet(channelId);
+    const page = await fetchMessages(channelId);
+    if (selectedChannelIdRef.current !== channelId) {
+      return;
+    }
+    clearHistoryFailed(channelId);
+    if (!load.succeeded()) {
+      return;
+    }
+    chat.setMessages(page.messages, page.hasMore);
+    loadedChannelRef.current = channelId;
+    openingRead.shown(channelId);
+    refresh();
+  });
   const handleRetryHistory = useCallback(() => {
     void retryChannelHistory();
   }, [retryChannelHistory]);
@@ -5528,14 +5579,18 @@ function MainAppContent({
     }
     // The read cursor moves on close, not per message: the panel was on
     // screen, so everything it showed is read, and this is what keeps the
-    // chip's unread dot honest after the next reload.
-    if (!unreadHoldRef.current.has(openThreadChannelIdRef.current)) {
+    // chip's unread dot honest after the next reload. Closed before its
+    // messages came, it showed nothing and the thread is still unread.
+    if (
+      !unreadHoldRef.current.has(openThreadChannelIdRef.current) &&
+      !threadOpeningRead.owes(openThreadChannelIdRef.current)
+    ) {
       void clearUnread(openThreadChannelIdRef.current);
     }
     threadChat.leaveChannel();
     setOpenThread(null);
     setThreadUnreadSince(null);
-  }, [clearUnread, threadChat]);
+  }, [clearUnread, threadChat, threadOpeningRead]);
 
   /**
    * The switch's "Members" half: give the column to the roster but remember
@@ -5565,19 +5620,22 @@ function MainAppContent({
       setThreadUnreadSince(null);
       threadChat.joinChannel(thread.channelId);
       const held = unreadHoldRef.current.has(thread.channelId);
+      threadOpeningRead.opened(thread.channelId);
       try {
-        const [page, previousLastReadAt] = await Promise.all([
-          fetchMessages(thread.channelId),
-          held
-            ? Promise.resolve(
-                unreadCursorByChannelRef.current[thread.channelId] ?? null,
-              )
-            : clearUnread(thread.channelId),
-        ]);
+        // Read once its messages are on screen, as a channel is: see
+        // `opening-read.ts`.
+        const readPage = () => fetchMessages(thread.channelId, { cursor: true });
+        const page = await (readCursorQueue.busy(thread.channelId)
+          ? readCursorQueue.run(thread.channelId, readPage)
+          : readPage());
+        const previousLastReadAt = held
+          ? (unreadCursorByChannelRef.current[thread.channelId] ?? null)
+          : await threadOpeningRead.stoppedAt(thread.channelId, page);
         if (openThreadChannelIdRef.current !== thread.channelId) {
           return;
         }
         threadChat.setMessages(page.messages, page.hasMore);
+        threadOpeningRead.shown(thread.channelId);
         setThreadUnreadSince(
           previousLastReadAt &&
             findFirstUnreadMessageId(
@@ -5598,7 +5656,7 @@ function MainAppContent({
         }
       }
     },
-    [clearUnread, refresh, threadChat],
+    [readCursorQueue, refresh, threadChat, threadOpeningRead],
   );
 
   /**
@@ -7493,7 +7551,17 @@ function MainAppContent({
   });
 
   const selectChannel = useCallback(
-    async (channelId: string, serverIdOverride?: string) => {
+    async (
+      channelId: string,
+      serverIdOverride?: string,
+      /**
+       * The address to end on when something opens on top of the channel (a
+       * post, a song). Writing the channel's own first and this one after it
+       * made the deep-link effect follow both as links, and the first could
+       * win: the channel opened without the post.
+       */
+      onTopPath?: string,
+    ) => {
       // The override matters when a server was only just chosen: `selection` is
       // still the previous one this render, and the URL has to name the server
       // whose channel is being opened rather than the one being left.
@@ -7501,15 +7569,19 @@ function MainAppContent({
         ? { kind: "server" as const, serverId: serverIdOverride }
         : selection;
       // Home is not a real channel id in the address bar — keep `/app/server/<id>`.
-      syncRoute(
-        nextSelection,
-        isCommunityHomeChannelId(channelId) ? null : channelId,
-      );
+      if (onTopPath) {
+        syncPath(onTopPath);
+      } else {
+        syncRoute(
+          nextSelection,
+          isCommunityHomeChannelId(channelId) ? null : channelId,
+        );
+      }
       // Voice deliberately survives navigating away: leaving a call because you
       // clicked another channel is not how a chat app should behave.
       await openChannel(channelId);
     },
-    [openChannel, selection, syncRoute],
+    [openChannel, selection, syncPath, syncRoute],
   );
   selectChannelRef.current = selectChannel;
 
@@ -7656,6 +7728,43 @@ function MainAppContent({
     },
     [openChannel, syncRoute, setSelection],
   );
+
+  /**
+   * "Message" opens a listed conversation at once and asks the server behind
+   * it (`lib/person-conversation.ts`). One that was closed on another device
+   * refuses its history until that request has brought it back, so it is opened
+   * once more when both have answered, in whichever order.
+   */
+  const [confirmedConversationId, setConfirmedConversationId] = useState<
+    string | null
+  >(null);
+  useEffect(
+    () =>
+      lendHeldConversations({
+        list: () =>
+          conversationsOwnerRef.current !== null &&
+          conversationsOwnerRef.current === userIdRef.current
+            ? conversationsRef.current
+            : [],
+        confirmed: (conversation) => {
+          setConversations((prev) => upsertConversation(prev, conversation));
+          setConfirmedConversationId(conversation.channelId);
+        },
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (
+      confirmedConversationId === null ||
+      confirmedConversationId !== historyFailedChannelId ||
+      confirmedConversationId !== selectedChannelIdRef.current ||
+      historyCanHealRef.current
+    ) {
+      return;
+    }
+    setConfirmedConversationId(null);
+    void openChannel(confirmedConversationId);
+  }, [confirmedConversationId, historyFailedChannelId, openChannel]);
 
   const handleShortcut = useCallback(
     (action: ShortcutAction) => {
@@ -10203,6 +10312,32 @@ function MainAppContent({
       const targetPostId = usedFallback ? null : postId;
       const targetSongId = usedFallback ? null : songId;
       const routeApply = ++routeApplySeqRef.current;
+      const landingOn = (list: readonly Channel[]) => {
+        const server = serversRef.current.find((row) => row.id === targetServerId);
+        return pickServerLandingTarget(
+          list,
+          communityHomeOn() && server?.communityHomeEnabled === true,
+          server?.isCommunity === true,
+        );
+      };
+      // `instant_switch`, as in `loadChannels`: the back button and a link to a
+      // place this tab had open a moment ago do not wait for the list. An id the
+      // remembered list lacks (a post, a thread, something new) does, and so do
+      // links to a post or a song, which open something on top.
+      const remembered =
+        targetPostId || targetSongId ? null : recentPlaces.channels(targetServerId);
+      const early = rememberedTarget(remembered, targetChannelId, landingOn);
+      const openRequested = async (requestedId: string, onTopPath?: string) => {
+        await selectChannel(requestedId, targetServerId, onTopPath);
+        if (targetMessageId && !sentSince(requestedId, linkedAt)) {
+          setHighlightMessageId(targetMessageId);
+        }
+      };
+      if (remembered && early) {
+        setSelection({ kind: "server", serverId: targetServerId });
+        setChannels(remembered);
+        void openRequested(early.id);
+      }
       // Taken before the first wait (the channel list), so a click made while
       // any of this is out wins over the link.
       const navigationBefore = navigationSeqRef.current;
@@ -10212,19 +10347,27 @@ function MainAppContent({
         askedPlaceRef.current.mark() !== askedBefore ||
         navigationSeqRef.current !== navigationBefore ||
         routeApplySeqRef.current !== routeApply;
+      // Shown already: another channel of that server is still that server, and
+      // its list is wanted. Otherwise any move since makes this one late.
+      const leftIt = () =>
+        early ? !askedPlaceRef.current.is(targetServerId) : movedOn();
 
-      setChannelsLoading(true);
+      setChannelsLoading(!early);
       beginChannelLoad(targetServerId);
       const ticket = channelListTickets.take();
       try {
         const { channels: list } = await fetchChannels(targetServerId);
-        if (movedOn()) {
+        if (leftIt()) {
           // As in `loadChannels`: a late answer never moves the reader.
           recentPlaces.keepChannels(targetServerId, list);
           return;
         }
         waitingForList = false;
-        setSelection({ kind: "server", serverId: targetServerId });
+        // Shown already, it is not asked for again: that would make a newer link
+        // still waiting for this server's list look late.
+        if (!early) {
+          setSelection({ kind: "server", serverId: targetServerId });
+        }
         setAppError(null);
         setChannels(list);
         channelListTickets.wrote(ticket);
@@ -10233,6 +10376,13 @@ function MainAppContent({
           refreshChannelListRef.current(targetServerId);
         }
         void loadUnread(targetServerId);
+        if (
+          early &&
+          (isCommunityHomeChannelId(early.id) ||
+            list.some((row) => row.id === early.id))
+        ) {
+          return;
+        }
         const requested = targetChannelId
           ? list.find((c) => c.id === targetChannelId)
           : undefined;
@@ -10271,7 +10421,15 @@ function MainAppContent({
           selectedChannelIdRef.current === channelId &&
           routeApplySeqRef.current === routeApply;
         if (routedThread?.kind === "forum-post") {
-          await selectChannel(routedThread.forumId, targetServerId);
+          await selectChannel(
+            routedThread.forumId,
+            targetServerId,
+            forumPostRoutePath(
+              targetServerId,
+              routedThread.forumId,
+              routedThread.post.id,
+            ),
+          );
           if (stillOn(routedThread.forumId)) {
             setForumPostRoute(routedThread.forumId, routedThread.post.id);
           }
@@ -10282,10 +10440,14 @@ function MainAppContent({
             await openThreadFromSidebar(routedThread.thread);
           }
         } else if (requested) {
-          await selectChannel(requested.id, targetServerId);
-          if (targetMessageId && !sentSince(requested.id, linkedAt)) {
-            setHighlightMessageId(targetMessageId);
-          }
+          await openRequested(
+            requested.id,
+            targetPostId && requested.type === "forum"
+              ? forumPostRoutePath(targetServerId, requested.id, targetPostId)
+              : targetSongId && requested.type === "jam"
+                ? jamSongRoutePath(targetServerId, requested.id, targetSongId)
+                : undefined,
+          );
           // `/channel/<forumId>/post/<postId>`: the forum, with the post on
           // top. The pane reads the post itself and says so when it is gone.
           if (targetPostId && requested.type === "forum" && stillOn(requested.id)) {
@@ -10300,14 +10462,7 @@ function MainAppContent({
             setJamRouteSong(null);
           }
         } else {
-          const targetServer = serversRef.current.find(
-            (row) => row.id === targetServerId,
-          );
-          const land = pickServerLandingTarget(
-            list,
-            communityHomeOn() && targetServer?.communityHomeEnabled === true,
-            targetServer?.isCommunity === true,
-          );
+          const land = landingOn(list);
           if (land) {
             await selectChannel(land.id, targetServerId);
           } else {
@@ -10317,8 +10472,19 @@ function MainAppContent({
         }
       } catch (error) {
         const gone = error instanceof ApiError && error.status === 404;
-        if (waitingForList && movedOn()) {
+        const refused =
+          gone || (error instanceof ApiError && error.status === 403);
+        if (refused) {
+          recentPlaces.forgetServer(targetServerId);
+        }
+        if (waitingForList && leftIt()) {
           return;
+        }
+        if (early && refused) {
+          setChannels([]);
+          setSelectedChannelId(null);
+          selectedChannelIdRef.current = null;
+          chat.leaveChannel();
         }
         // Same as in `loadChannels`: a failed load must not strand a nudge
         // refetch its ticket silenced.
@@ -10345,6 +10511,7 @@ function MainAppContent({
     [
       setSelection,
       channelListTickets,
+      chat,
       communityHomeOn,
       loadUnread,
       openThreadFromSidebar,

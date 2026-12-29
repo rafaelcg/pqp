@@ -438,8 +438,14 @@ export function JamPane({
     return () => window.cancelAnimationFrame(frame);
   }, [openSongId]);
 
-  // Another channel, another wall.
+  // Another channel, another wall. The first render keeps the song it started
+  // on: a loaded or reloaded song address names it before the pane exists.
+  const wallChannelRef = useRef(channelId);
   useEffect(() => {
+    if (wallChannelRef.current === channelId) {
+      return;
+    }
+    wallChannelRef.current = channelId;
     setOpenSongIdState(null);
     setStudio(null);
     setFilter("all");

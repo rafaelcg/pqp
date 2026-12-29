@@ -39,7 +39,8 @@ import { StatusDot } from "@/components/user/status-dot";
 import { UserAvatar } from "@/components/user/user-avatar";
 import { useProfilePopover } from "@/components/user/user-profile-popover";
 import { UserSearch } from "@/components/user/user-search";
-import { ApiError, createConversation } from "@/lib/api";
+import { ApiError } from "@/lib/api";
+import { openPersonConversation } from "@/lib/person-conversation";
 import { useTranslation } from "@/lib/i18n";
 import {
   directConversationWith,
@@ -297,7 +298,7 @@ export function FriendsView({
 
   async function handleMessage(friendId: string) {
     await run(friendId, async () => {
-      const { conversation } = await createConversation([friendId]);
+      const { conversation } = await openPersonConversation(friendId);
       onOpenConversation(conversation);
     });
   }

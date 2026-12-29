@@ -11,6 +11,7 @@ import { UserAvatar } from "@/components/user/user-avatar";
 import { PICKED_CHIP_REDESIGN } from "@/components/conversations/picker-redesign";
 import { cn } from "@/lib/utils";
 import { ApiError, createConversation } from "@/lib/api";
+import { openPersonConversation } from "@/lib/person-conversation";
 import { useTranslation } from "@/lib/i18n";
 
 interface NewDmDialogProps {
@@ -87,9 +88,9 @@ function ClassicNewDmDialog({
     setBusy(true);
     setError(null);
     try {
-      const { conversation } = await createConversation(
-        picked.map((person) => person.id),
-      );
+      const { conversation } = await (picked.length === 1
+        ? openPersonConversation(picked[0]!.id)
+        : createConversation(picked.map((person) => person.id)));
       onCreated(conversation);
       onClose();
     } catch (err) {
