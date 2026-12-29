@@ -4602,7 +4602,8 @@ function MainAppContent({
         const sorted = sortConversations(list);
         setConversations(sorted);
         conversationsRef.current = sorted;
-        conversationsOwnerRef.current = askedBy;
+        // The first load starts before the account has been rendered.
+        conversationsOwnerRef.current = askedBy ?? userIdRef.current;
         setUnread((prev) => {
           const openId = selectedChannelIdRef.current;
           const seeded = unreadFromConversations(
