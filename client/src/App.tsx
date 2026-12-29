@@ -908,6 +908,10 @@ import {
   CHANNEL_LIST_STORIES,
   ChannelListSlots,
 } from "@/components/layout/channel-list-slots";
+import {
+  historyFailureCanHeal,
+  useHistorySelfHeal,
+} from "@/hooks/use-history-self-heal";
 import { useChannelLayoutConfig } from "@/hooks/use-channel-layout-config";
 import type { ApplyLayoutResult } from "@/components/layout/channel-list";
 import { useMemberSidebar } from "@/hooks/use-member-sidebar";
@@ -5088,6 +5092,8 @@ function MainAppContent({
   } | null>(null);
   /** The channel whose history the chat has read since it was opened. */
   const loadedChannelRef = useRef<string | null>(null);
+  /** Whether the failure on screen is one that a later try can fix. */
+  const historyCanHealRef = useRef(false);
   const openChannel = useCallback(
     async (channelId: string) => {
       const leaving = selectedChannelIdRef.current;
@@ -5191,7 +5197,7 @@ function MainAppContent({
             : null,
         );
         refresh();
-      } catch {
+      } catch (error) {
         // Not the app banner: the raw server string ("database_unavailable")
         // is not copy, and the list below would still say the channel is
         // empty. The list shows the failure in place, with a retry.
@@ -5199,6 +5205,7 @@ function MainAppContent({
         if (selectedChannelIdRef.current === channelId) {
           chat.forgetRemembered();
           if (load.failureStands()) {
+            historyCanHealRef.current = historyFailureCanHeal(error);
             setHistoryFailedChannelId(channelId);
           }
         }
@@ -5240,11 +5247,12 @@ function MainAppContent({
       chat.setMessages(page.messages, page.hasMore);
       loadedChannelRef.current = channelId;
       refresh();
-    } catch {
+    } catch (error) {
       if (
         selectedChannelIdRef.current === channelId &&
         load.failureStands()
       ) {
+        historyCanHealRef.current = historyFailureCanHeal(error);
         setHistoryFailedChannelId(channelId);
       }
     } finally {
@@ -5253,6 +5261,32 @@ function MainAppContent({
       }
     }
   }, [chat, clearHistoryFailed, historyLoads, refresh]);
+  /**
+   * The same read without being asked, once the connection may be back. Quiet:
+   * the error and its button stay until the page is in.
+   */
+  useHistorySelfHeal(historyFailedChannelId, async () => {
+    const channelId = selectedChannelIdRef.current;
+    if (
+      !channelId ||
+      channelId !== historyFailedChannelId ||
+      !historyCanHealRef.current
+    ) {
+      return;
+    }
+    const load = historyLoads.quiet(channelId);
+    const page = await fetchMessages(channelId);
+    if (selectedChannelIdRef.current !== channelId) {
+      return;
+    }
+    clearHistoryFailed(channelId);
+    if (!load.succeeded()) {
+      return;
+    }
+    chat.setMessages(page.messages, page.hasMore);
+    loadedChannelRef.current = channelId;
+    refresh();
+  });
   const handleRetryHistory = useCallback(() => {
     void retryChannelHistory();
   }, [retryChannelHistory]);
