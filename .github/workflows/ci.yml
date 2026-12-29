@@ -159,9 +159,9 @@ jobs:
       - name: Test deploy relevance
         run: node --test scripts/deploy/*.test.mjs
 
-      # Decides which spec runs in which e2e lane; a file it lost would be a
+      # What decides which test runs where (or not at all): a mistake there is a
       # test that silently stopped running.
-      - name: Test the e2e lane planner
+      - name: Test the CI scripts
         run: node --test scripts/ci/*.test.mjs
 
       # `tools/support-bot` is outside the workspace too, for the reason its
@@ -413,37 +413,33 @@ jobs:
       matrix:
         include:
           - suite: browser
-            total: 16
+            total: 14
             shards: "1 2"
-            label: 1+2/16
+            label: 1+2/14
           - suite: browser
-            total: 16
+            total: 14
             shards: "3 4"
-            label: 3+4/16
+            label: 3+4/14
           - suite: browser
-            total: 16
+            total: 14
             shards: "5 6"
-            label: 5+6/16
+            label: 5+6/14
           - suite: browser
-            total: 16
+            total: 14
             shards: "7 8"
-            label: 7+8/16
+            label: 7+8/14
           - suite: browser
-            total: 16
+            total: 14
             shards: "9 10"
-            label: 9+10/16
+            label: 9+10/14
           - suite: browser
-            total: 16
+            total: 14
             shards: "11 12"
-            label: 11+12/16
+            label: 11+12/14
           - suite: browser
-            total: 16
+            total: 14
             shards: "13 14"
-            label: 13+14/16
-          - suite: browser
-            total: 16
-            shards: "15 16"
-            label: 15+16/16
+            label: 13+14/14
           # No lanes: camera sync needs no API and no database (about 3 min).
           # The jam engine rig rides in this job too (about 1 min).
           - suite: camera-sync

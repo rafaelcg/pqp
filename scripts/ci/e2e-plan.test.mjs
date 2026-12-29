@@ -47,7 +47,7 @@ test("every test lands in exactly one lane, whatever the timings say", () => {
   for (let i = 0; i < 97; i += 2) {
     timings[`[chromium] ${i}.spec.ts`] = (i * 37) % 120;
   }
-  const lanes = planLanes(units, timings, 16);
+  const lanes = planLanes(units, timings, 14);
   const placed = lanes.flatMap((lane) => lane.units.map((unit) => unit.file));
   assert.equal(placed.length, 97);
   assert.equal(new Set(placed).size, 97);
@@ -58,7 +58,7 @@ test("every test lands in exactly one lane, whatever the timings say", () => {
   );
   const seconds = lanes.map((lane) => lane.seconds);
   assert.ok(Math.max(...seconds) - Math.min(...seconds) < 30, String(seconds));
-  assert.deepEqual(planLanes([...units].reverse(), timings, 16), lanes);
+  assert.deepEqual(planLanes([...units].reverse(), timings, 14), lanes);
 });
 
 test("a plan that lost or repeated a file is refused", () => {
