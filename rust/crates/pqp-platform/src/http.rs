@@ -27,7 +27,7 @@ impl Cors {
         for (name, value) in [
             (
                 header::ACCESS_CONTROL_ALLOW_HEADERS,
-                "Content-Type, Authorization, If-None-Match, Idempotency-Key",
+                "Content-Type, Authorization, If-None-Match, Idempotency-Key, X-Pqp-Read",
             ),
             (header::ACCESS_CONTROL_EXPOSE_HEADERS, "ETag"),
             (
