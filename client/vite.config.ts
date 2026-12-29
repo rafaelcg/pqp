@@ -7,6 +7,7 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 import faroUploader from "@grafana/faro-rollup-plugin";
 import { apiPreconnect } from "./src/lib/api-preconnect";
+import { clerkPreconnect } from "./src/lib/clerk-preconnect";
 import { deferEntryScript } from "./src/lib/defer-entry";
 import { deferredScriptTag } from "./src/lib/deferred-tag";
 import { googleAds } from "./src/lib/google-ads-tag";
@@ -222,6 +223,26 @@ function umami(): Plugin {
         return [];
       }
       return [deferredScriptTag(src, { attrs: { "data-website-id": websiteId } })];
+    },
+  };
+}
+
+/** Opens the connections to Clerk early. See `src/lib/clerk-preconnect.ts`. */
+function preconnectClerk(): Plugin {
+  let key: string | undefined;
+  return {
+    name: "pqp-clerk-preconnect",
+    apply: "build",
+    configResolved(config) {
+      const env = config.env as Record<string, string>;
+      // The bypass mounts no `ClerkProvider`: nobody would use them.
+      key =
+        env.VITE_DEV_AUTH_BYPASS === "true"
+          ? undefined
+          : env.VITE_CLERK_PUBLISHABLE_KEY;
+    },
+    transformIndexHtml(_html, ctx) {
+      return ctx.path === "/index.html" ? clerkPreconnect(key) : [];
     },
   };
 }
@@ -451,6 +472,7 @@ export default defineConfig(({ command }) => ({
     versionManifest(),
     umami(),
     preconnectApi(),
+    preconnectClerk(),
     // Same gate as Umami above, same reason. See `src/lib/google-ads-tag.ts`;
     // it lives under `src/` so `vitest` can prove the gate holds.
     googleAds(process.env),
