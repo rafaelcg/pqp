@@ -126,14 +126,18 @@ class MemberRosterCache(
      */
     fun noticeAuthor(serverId: String, authorId: String, authorName: String?): Boolean = synchronized(lock) {
         val entry = entries[serverId] ?: return@synchronized false
-        val member = _rosters.value[serverId]?.firstOrNull { it.id == authorId }
+        val held = _rosters.value[serverId].orEmpty()
+        val member = held.firstOrNull { it.id == authorId }
         val key = when {
             member == null -> "$serverId:$authorId"
             authorName != null && authorName != member.shownName -> "$serverId:$authorId:$authorName"
             else -> return@synchronized false
         }
         // A busy room must not turn one list into a download a second.
-        if (clock() - entry.readAt < NOTICE_FLOOR_MS) return@synchronized false
+        // In a very large server every phone on the channel would download it
+        // together, for one name, so there it waits for the list to grow old.
+        val floor = if (held.size > HUGE_MIN_MEMBERS) MAX_AGE_MS else NOTICE_FLOOR_MS
+        if (clock() - entry.readAt < floor) return@synchronized false
         if (asked.size >= ASKED_KEPT) asked.clear()
         if (!asked.add(key)) return@synchronized false
         markInvalid(serverId)
@@ -203,6 +207,7 @@ class MemberRosterCache(
         const val MAX_AGE_MS = 5 * 60_000L
         const val NOTICE_FLOOR_MS = 30_000L
         const val LEAN_MIN_MEMBERS = 100
+        const val HUGE_MIN_MEMBERS = 500
         const val SERVERS_KEPT = 4
         private const val ASKED_KEPT = 500
     }

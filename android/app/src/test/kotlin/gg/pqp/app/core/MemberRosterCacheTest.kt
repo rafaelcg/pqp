@@ -157,6 +157,19 @@ class MemberRosterCacheTest {
     }
 
     @Test
+    fun `in a very large server an unknown writer waits for the list to grow old`() = runTest {
+        val server = Server()
+        server.members = (1..MemberRosterCache.HUGE_MIN_MEMBERS + 1).map { member("u$it", "User $it") }
+        val cache = server.cache(this)
+        cache.refresh("s")
+        server.now += MemberRosterCache.MAX_AGE_MS - 1
+        assertFalse(cache.noticeAuthor("s", "cleo", "Cleo"))
+        server.now += 1
+        assertTrue(cache.noticeAuthor("s", "cleo", "Cleo"))
+        assertFalse(cache.noticeAuthor("s", "cleo", "Cleo"))
+    }
+
+    @Test
     fun `lost access drops the list, a dropped connection keeps it`() = runTest {
         val server = Server()
         val cache = server.cache(this)
