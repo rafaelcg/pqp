@@ -63,7 +63,7 @@ export function loadedComponent<C extends AnyComponent>(
   load: Loader<C>,
 ): {
   fetch: () => Promise<unknown>;
-  Loaded: ComponentType<{ fallback: ReactNode; panelProps: object }>;
+  Loaded: ComponentType<{ fallback: ReactNode; panelProps: ComponentProps<C> }>;
 } {
   let ready: C | null = null;
   const fetch = () =>
@@ -71,7 +71,13 @@ export function loadedComponent<C extends AnyComponent>(
       ready = module.default;
       return module.default;
     });
-  function Loaded({ fallback, panelProps }: { fallback: ReactNode; panelProps: object }) {
+  function Loaded({
+    fallback,
+    panelProps,
+  }: {
+    fallback: ReactNode;
+    panelProps: ComponentProps<C>;
+  }) {
     const [found, setFound] = useState<{ Panel: C } | { error: unknown } | null>(
       () => (ready ? { Panel: ready } : null),
     );
