@@ -227,6 +227,7 @@ import {
 } from "@/lib/voice-activity-store";
 import { reuseEqual } from "@/lib/reuse-equal";
 import { calmDetectorEnabled } from "@/lib/calm-detector-flag";
+import { joinWaitsForCue } from "@/lib/voice-fast-join";
 import {
   createGateClock,
   createSpeakingScheduler,
@@ -7441,7 +7442,9 @@ export function createVoiceController(transport: RealtimeTransport) {
       const generation = armJoinTimeout();
 
       try {
-        if (!switching) {
+        // The join sound first, so that opening the microphone cannot cut it.
+        // A seat that opens no microphone has nothing to wait for.
+        if (!switching && !options?.audienceOnly && joinWaitsForCue()) {
           await whenCueSettled();
         }
         if (generation !== joinGeneration) {

@@ -707,6 +707,17 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/voice/config (calmDetector)",
   },
+  voice_fast_join: {
+    description:
+      "Entrar na call sem esperar o som de entrada: no computador, o microfone abre e a pessoa senta na hora do clique, uns 0,6 s mais cedo, com o som tocando por cima (desligado: tudo espera o som acabar). No celular continua esperando.",
+    env: "VOICE_FAST_JOIN",
+    parseEnv: exactTrue,
+    // Off until somebody has listened to it with a Bluetooth headset: opening
+    // the microphone there can switch the headset's mode and cut the sound.
+    codeDefault: false,
+    perServer: false,
+    clientVia: "GET /api/voice/config (fastJoin)",
+  },
   raised_hand_sticky: {
     description:
       "Mão levantada que fica: só quem levantou, quem modera ou sair da call abaixa a mão. Liberar o microfone na plateia não abaixa mais, clicar na própria mão abaixa, e quem modera ganha \"Baixar todas\" (desligado: liberar o microfone na plateia abaixa a mão, sem clique na mão e sem \"Baixar todas\").",
