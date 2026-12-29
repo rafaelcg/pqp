@@ -11,7 +11,7 @@ export const privacyEn: LegalDocument = {
   description:
     "How pqp.gg handles personal data: what we collect, our legal bases, where it is processed, retention, and your rights under the LGPD and UK data protection law.",
   heading: "Privacy Policy",
-  updated: "27 December 2026",
+  updated: "28 December 2026",
   sections: [
     {
       id: "intro",
@@ -332,18 +332,40 @@ export const privacyEn: LegalDocument = {
             hosted a watch party. The operator uses them to count daily,
             weekly and monthly active accounts, whether people who sign up come
             back, and how far new accounts get. The reports the operator reads
-            hold counts, not names. Both records are deleted with your
-            account. The data export does not include them yet.
+            hold counts, not names. Both records are deleted with your account. The data export includes the days,
+            but not the first steps yet.
           </p>
           <p>
             <strong>Year in review.</strong> For each account and each day, in
             São Paulo time, we also count how long you spent in calls with at
-            least one other person, how long you shared your screen, and how
-            many tracks you added to a call&apos;s music queue. We also keep a
-            list of the watch parties you watched. We do not record who was in
-            a call with you. We use these counts only to build your own year in
-            review. They are deleted with your account. The data export does
-            not include them yet.
+            least one other person, how much of that time your microphone was
+            open, how long you shared your screen, how much of that was with
+            your microphone closed, and how many tracks you added to a
+            call&apos;s music queue. We also keep a list of the watch parties
+            you watched. We do not record who was in a call with you, or
+            anything that was said.
+          </p>
+          <p>
+            Your year in review is put together when you open it. It uses these
+            counts, the days your account was active, and what your account
+            already holds: the messages you wrote, how many messages you and
+            each person you talk to one to one sent each other, your reactions,
+            your servers, and the watch parties you hosted. To pick its genre,
+            it compares your call time and the tracks you queued with the level
+            that one account in ten reaches, a number that names nobody. The
+            first time you open it after the year is over, we save the result:
+            numbers, the reaction you used most, and the internal ids of the
+            people, servers, channels and watch parties in it, never a name or
+            the text of a message. Only you can open it. The microphone counts
+            are not shown in it. We use those to understand how calls are used.
+          </p>
+          <p>
+            You can turn this off in Settings, under Privacy. That deletes the
+            saved result and stops these counts and the list of watch parties.
+            The days your account was active are still recorded, for the counts
+            described above. What was already counted stays until you delete
+            your account, in case you turn it back on. The data export includes
+            all of it.
           </p>
           <p>
             <strong>Technical.</strong> Application logs of errors and
@@ -856,6 +878,19 @@ export const privacyEn: LegalDocument = {
               </em>
             </li>
             <li>
+              <strong>Understanding how calls are used.</strong> Counting, for
+              each account and each day, how long your microphone was open in
+              calls, and how long you shared your screen with it closed. This
+              shows whether people talk or just watch, so we know what to improve
+              in calls. We keep only the minutes: no audio, nothing that was
+              said, and not who was with you.{" "}
+              <em>
+                (Basis: legitimate interest, art. 7, IX. Object by turning off
+                &quot;Count my year&quot; in Settings, under Privacy, or by
+                writing to us.)
+              </em>
+            </li>
+            <li>
               <strong>Measuring our advertising.</strong> Counting how many
               sign-ups an ad campaign produced, through the Google Ads tag
               described above. The tag reports each page view to Google, and
@@ -878,7 +913,7 @@ export const privacyEn: LegalDocument = {
             </li>
           </ul>
           <p>
-            Under UK law the same eight activities rest on the equivalent bases
+            Under UK law the same nine activities rest on the equivalent bases
             in UK GDPR art. 6 — contract, legitimate interests, legal
             obligation, vital interests and consent, in that order. The
             processing is the same either way; only the article numbers change.
@@ -1182,7 +1217,8 @@ export const privacyEn: LegalDocument = {
             </li>
             <li>
               <strong>Year in review counts and watched parties</strong>: until
-              your account is deleted.
+              your account is deleted. The saved year in review: until then, or
+              until you turn it off.
             </li>
             <li>
               <strong>AutoMod alert cards</strong>: as long as any other
@@ -1347,13 +1383,11 @@ export const privacyEn: LegalDocument = {
               each, every message you wrote with the channel and server it was
               in and the files attached to it, linked game accounts, the
               conversations you took part
-              in, who you have blocked, reports you filed, and moderation
-              actions you took. It does not yet include your public{" "}
+              in, who you have blocked, reports you filed, moderation actions you took, the days
+              you were active, and your year in review counts, saved years and
+              the watch parties you watched. It does not yet include your public{" "}
               <code>@handle</code>, your banner, depoimentos, the campaign
-              parameters from your sign-up, your stored country, your activity days
-              and first-step times, your year in review counts and the watch
-              parties you watched, your push
-              registrations, your watch party waitlist answers, watch party recordings, your
+              parameters from your sign-up, your stored country, your first-step times, your push registrations, your watch party waitlist answers, watch party recordings, your
               reactions, your friends list, feedback you sent, call ratings, your Jam songs and recordings, or reminders you asked a server bot for. For those, email us. Very large accounts are capped, and the file
               says so when it has been cut short. (Server <em>owners</em> can
               also export a whole server from Server Settings, but that is an

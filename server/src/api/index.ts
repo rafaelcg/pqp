@@ -387,6 +387,7 @@ import {
 import { registerAppRoutes } from "./app-routes.js";
 import { registerJamRoutes } from "./jam-routes.js";
 import { registerJamBetaRoutes, resetJamBetaRateLimits } from "./jam-beta-routes.js";
+import { registerYearRecapRoutes, resetYearRecapRateLimits } from "./year-recap-routes.js";
 import { OPERATOR_JAM_BETA_PATH, listJamBetaForOperator } from "../services/jam-beta.js";
 import { registerJamFunnelRoutes, resetJamFunnelRateLimits } from "./jam-funnel-routes.js";
 import {
@@ -1548,6 +1549,7 @@ export function resetApiRateLimits(): void {
   reportRevealLimiter.reset();
   watchPartyWaitlistLimiter.reset();
   resetJamBetaRateLimits();
+  resetYearRecapRateLimits();
   resetJamFunnelRateLimits();
   // Declared in the depoimentos section at the foot of this file. Safe to name
   // here: this function only ever runs after module evaluation, so the `const`
@@ -1786,6 +1788,7 @@ registerJamRoutes(router);
 registerJamPublicRoutes(router);
 // The Jam beta list (`jam-beta-routes.ts`), behind the global `jam_teaser` flag.
 registerJamBetaRoutes(router);
+registerYearRecapRoutes(router);
 // The Jam beta's funnel (`jam-funnel-routes.ts`), behind the global `jam_funnel_events` flag.
 registerJamFunnelRoutes(router);
 registerBauPaymentsRoutes(router);

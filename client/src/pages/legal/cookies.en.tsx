@@ -11,7 +11,7 @@ export const cookiesEn: LegalDocument = {
   description:
     "Exactly which cookies, local storage keys and caches pqp.gg puts on your device, and which third parties your browser contacts.",
   heading: "Cookie notice",
-  updated: "24 December 2026",
+  updated: "27 December 2026",
   sections: [
     {
       id: "intro",
@@ -269,8 +269,10 @@ export const cookiesEn: LegalDocument = {
               <code>pqp:obs-virtual-camera-hint-dismissed</code>,{" "}
               <code>pqp:linux-share-audio-hint-2026-09</code>, every key that starts
               with <code>pqp:feature-hint-</code> or{" "}
-              <code>pqp:seasonal-look-</code>, and{" "}
-              <code>pqp:voice-capacity-</code> followed by a voice channel id.
+              <code>pqp:seasonal-look-</code>,{" "}
+              <code>pqp:voice-capacity-</code> followed by a voice channel id,
+              and <code>pqp:year-recap:</code> followed by your account id and a
+              year.
             </li>
           </ul>
           <p>

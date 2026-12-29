@@ -117,6 +117,12 @@ export interface ConversationHomeListProps {
    * Draws nothing while the friends audience is off or nobody has a story up.
    */
   storiesSlot?: ReactNode;
+  /**
+   * A card on top of the rows, scrolling with them (the Retrospectiva's). Not
+   * drawn while the list is searched or filtered, nor over a new account's
+   * checklist.
+   */
+  leadCard?: ReactNode;
 }
 
 /**
@@ -162,6 +168,7 @@ export function ConversationHomeList({
   phoneShell = false,
   phoneLead,
   storiesSlot = null,
+  leadCard = null,
 }: ConversationHomeListProps) {
   const { t } = useTranslation();
   const redesign = useRedesign();
@@ -422,6 +429,7 @@ export function ConversationHomeList({
           phoneShell && redesign && !isLoading && conversations.length === 0 && "[@container_convs_(width<16rem)_or_(height<20.5rem)]:pb-2",
         )}
       >
+        {!isLoading && !phoneLead && filter === "all" && !query.trim() && leadCard}
         {isLoading ? (
           <ChannelListSkeleton />
         ) : phoneLead ? (

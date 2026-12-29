@@ -42,6 +42,7 @@ import { rememberJamIntentFromLocation } from "./lib/jam-intent";
 import { withPqpPtBrCopy } from "./lib/clerk-pt-br";
 import { desktopSignedOutPath } from "./lib/desktop-auth-flow";
 import { isDesktopApp } from "./lib/desktop";
+import { YEAR_RECAP_PATH } from "./lib/year-recap-path";
 import { isDevAuthBypassEnabled } from "./lib/dev-auth";
 import { initFaro } from "./lib/faro";
 import { withoutCacheBuster } from "./lib/update-ladder";
@@ -469,6 +470,9 @@ function AppRouteTable({ devBypass }: { devBypass: boolean }) {
             A full navigation, not `<Navigate>`: the locale is read once at
             boot, so only a reload with `?lang=es` switches it. */}
         <Route path="/ven" element={<SpanishCampaignRedirect />} />
+        {/* The Retrospectiva's short address: what a phone app opens in the
+            browser and what people type. It lives over the app. */}
+        <Route path="/retrospectiva" element={<Navigate to={YEAR_RECAP_PATH} replace />} />
         <Route
           path="/app/*"
           element={
