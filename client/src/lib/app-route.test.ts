@@ -192,6 +192,12 @@ describe("signedOutRedirectPath", () => {
     expect(signedOutRedirectPath("/app/invite/a%2Fb")).toBe("/app/invite/a%2Fb");
   });
 
+  it("keeps the Retrospectiva, which is a layer and not a route form", () => {
+    expect(signedOutRedirectPath("/app/retrospectiva")).toBe("/app/retrospectiva");
+    expect(signedOutRedirectPath("/app/retrospectiva/")).toBe("/app/retrospectiva");
+    expect(signedOutRedirectPath("/app/retrospectiva/x")).toBe("/app");
+  });
+
   it("sends a bare /app back to /app", () => {
     expect(signedOutRedirectPath("/app")).toBe("/app");
     expect(signedOutRedirectPath("/app/")).toBe("/app");

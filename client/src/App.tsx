@@ -531,6 +531,7 @@ import {
   type ServerRole,
 } from "@/lib/api";
 import { clearBootPrefetch } from "@/lib/boot-prefetch";
+import { createOpeningRead } from "@/lib/opening-read";
 import {
   GAP_READ_LIMIT,
   startGapRead,
@@ -607,6 +608,9 @@ import { JamArrivalCard } from "@/components/onboarding/jam-arrival-card";
 import { JamHoldingScreen } from "@/components/onboarding/jam-holding-screen";
 import { JamModeApp } from "@/components/jam/jam-mode-app";
 import { JamPublicHost } from "@/components/jam/jam-public-host";
+import { YearRecapHost } from "@/components/year-recap/year-recap-host";
+import { YearRecapEntry } from "@/components/year-recap/year-recap-entry";
+import { isYearRecapPath, YEAR_RECAP_PATH, type YearRecapLocationState } from "@/lib/year-recap-path";
 import {
   addIntentFromSearch,
   CREATE_INTENT_PARAMS,
@@ -3283,6 +3287,7 @@ function MainAppContent({
    */
   const { layout: channelLayout, adopt: adoptChannelLayout } =
     useChannelLayoutConfig(selectedServerId, channels, {
+      listOnItsWay: (serverId) => channelLoadsRef.current.has(serverId),
       onDrift: (serverId) => refreshChannelListRef.current?.(serverId),
     });
 
@@ -4444,6 +4449,15 @@ function MainAppContent({
       return null;
     }
   }, [readCursorQueue, touchUnread]);
+  const [openingRead] = useState(() =>
+    createOpeningRead({
+      isOpen: (channelId) => selectedChannelIdRef.current === channelId,
+      isHeld: (channelId) => unreadHoldRef.current.has(channelId),
+      move: (channelId) => clearUnreadRef.current(channelId),
+    }),
+  );
+  const clearUnreadRef = useRef(clearUnread);
+  clearUnreadRef.current = clearUnread;
 
   const loadUnread = useCallback(async (serverId: string): Promise<boolean> => {
     const touch = unreadTouchRef.current;
@@ -4477,7 +4491,10 @@ function MainAppContent({
       setUnread((prev) => {
         const next = { ...prev };
         for (const row of rows) {
-          const isOpen = row.channelId === selectedChannelIdRef.current;
+          // Opened, with nothing on screen yet, is still unread.
+          const isOpen =
+            row.channelId === selectedChannelIdRef.current &&
+            !openingRead.owes(row.channelId);
           const held = unreadHoldRef.current.has(row.channelId);
           // A forum's row can carry mentions with no count: somebody named
           // this reader in a reply inside a post, and no new post arrived
@@ -4500,7 +4517,7 @@ function MainAppContent({
       // so a hydration pass can try that server once more.
       return false;
     }
-  }, []);
+  }, [openingRead]);
 
   /**
    * Fill the unread map for the servers that are not on screen (and, with
@@ -5137,6 +5154,7 @@ function MainAppContent({
       }
 
       const unreadHeld = unreadHoldRef.current.has(channelId);
+      openingRead.opened(channelId);
       const returning = chat.getChannelId() !== channelId;
       chat.joinChannel(channelId);
       const remembered = returning ? recentPlaces.messages(channelId) : null;
@@ -5148,19 +5166,27 @@ function MainAppContent({
       }
       setMessagesLoading(!remembered);
       const load = historyLoads.begin(channelId);
+      // Behind any write to this channel's marker that is still out (the ack of
+      // the last visit), so the marker it answers is not from before that.
+      const pageRead = readCursorQueue.busy(channelId)
+        ? readCursorQueue.run(channelId, () =>
+            fetchMessages(channelId, { cursor: true }),
+          )
+        : fetchMessages(channelId, { cursor: true });
       const readCursor = unreadHeld
         ? Promise.resolve(unreadCursorByChannelRef.current[channelId] ?? null)
-        : clearUnread(channelId);
+        : pageRead.then((page) => openingRead.stoppedAt(channelId, page));
+      // Its failure is handled below, and by `forumMarkRead`.
+      readCursor.catch(() => {});
       // --- forums --- the forum pane measures "Novo" against the cursor as
-      // it was BEFORE this visit, and this mark-read is what moves it: keep
-      // its answer for the pane's first ask (`forumMarkRead`). A new channel
+      // it was BEFORE this visit, and this visit is what moves it: keep its
+      // answer for the pane's first ask (`forumMarkRead`). A new channel
       // also closes whatever post or drop the last forum had.
       visitReadCursorRef.current = { channelId, cursor: readCursor, taken: false };
       setForumRoutePost(null);
       setJamRouteSong(null);
       setForumDroppedFiles(null);
 
-      const pageRead = fetchMessages(channelId);
       // For the first `ready`: this page, once it is on screen.
       let shown!: (page: ReturnType<typeof fetchMessages>) => void;
       const onScreen = new Promise<Awaited<ReturnType<typeof fetchMessages>>>(
@@ -5186,10 +5212,12 @@ function MainAppContent({
           // Leaving and coming back, or a retry beside a reconnect: a newer
           // page is already on screen, with whatever arrived since, and this
           // one would take those messages away again.
+          openingRead.shown(channelId);
           return;
         }
         chat.setMessages(page.messages, page.hasMore);
         loadedChannelRef.current = channelId;
+        openingRead.shown(channelId);
         setUnreadSince(
           previousLastReadAt &&
             findFirstUnreadMessageId(
@@ -5219,7 +5247,15 @@ function MainAppContent({
         }
       }
     },
-    [chat, clearHistoryFailed, clearUnread, historyLoads, liveReadAck, refresh],
+    [
+      chat,
+      clearHistoryFailed,
+      historyLoads,
+      liveReadAck,
+      openingRead,
+      readCursorQueue,
+      refresh,
+    ],
   );
 
   /**
@@ -5249,6 +5285,7 @@ function MainAppContent({
       }
       chat.setMessages(page.messages, page.hasMore);
       loadedChannelRef.current = channelId;
+      openingRead.shown(channelId);
       refresh();
     } catch {
       if (
@@ -5262,7 +5299,7 @@ function MainAppContent({
         setMessagesLoading(false);
       }
     }
-  }, [chat, clearHistoryFailed, historyLoads, refresh]);
+  }, [chat, clearHistoryFailed, historyLoads, openingRead, refresh]);
   const handleRetryHistory = useCallback(() => {
     void retryChannelHistory();
   }, [retryChannelHistory]);
@@ -5922,6 +5959,7 @@ function MainAppContent({
             if (current) {
               chat.setMessages(page.messages, page.hasMore);
               loadedChannelRef.current = channelId;
+              openingRead.shown(channelId);
               refresh();
             }
           }
@@ -7263,6 +7301,10 @@ function MainAppContent({
       if (parsePublicJamPath(window.location.pathname)) {
         return;
       }
+      // The Retrospectiva is the same kind of layer, at `/app/retrospectiva`.
+      if (isYearRecapPath(window.location.pathname)) {
+        return;
+      }
       const path = selectionRoutePath(target, channelId);
       if (routeRef.current === path) {
         return;
@@ -7276,7 +7318,11 @@ function MainAppContent({
   /** `syncRoute` for an address that is not a plain channel (a forum post). */
   const syncPath = useCallback(
     (path: string) => {
-      if (routeRef.current === path || parsePublicJamPath(window.location.pathname)) {
+      if (
+        routeRef.current === path ||
+        parsePublicJamPath(window.location.pathname) ||
+        isYearRecapPath(window.location.pathname)
+      ) {
         return;
       }
       routeRef.current = path;
@@ -7285,8 +7331,14 @@ function MainAppContent({
     [navigate],
   );
 
-  /** A public jam was left with nothing of ours to go back to: the selection's own address comes back. */
-  const closePublicJam = useCallback(() => {
+  const openYearRecap = useCallback(() => {
+    const state: YearRecapLocationState = { yearRecapInside: true };
+    navigate(YEAR_RECAP_PATH, { state });
+  }, [navigate]);
+
+  /** A layer with an address (a public jam, the Retrospectiva) was left with nothing of ours to go back to: the selection's own address comes back. */
+  
+  const closeAddressedLayer = useCallback(() => {
     routeRef.current = "";
     const path = selectionRoutePath(selection, selectedChannelId);
     routeRef.current = path;
@@ -7352,15 +7404,18 @@ function MainAppContent({
 
   /**
    * `markRead` for the forum pane: the first ask for the channel this visit
-   * opened answers the cursor from before the visit (`openChannel` already
-   * moved it), every other ask moves the cursor, as `markChannelRead` does.
+   * opened answers the cursor from before the visit (`openChannel` moves it),
+   * every other ask moves the cursor, as `markChannelRead` does. So does the
+   * first when the channel's own messages failed: the pane has its posts.
    */
   const forumMarkRead = useCallback(
     (channelId: string): Promise<string | null> => {
       const visit = visitReadCursorRef.current;
       if (visit && visit.channelId === channelId && !visit.taken) {
         visit.taken = true;
-        return visit.cursor;
+        return visit.cursor.catch(() =>
+          selectedChannelIdRef.current === channelId ? clearUnread(channelId) : null,
+        );
       }
       return clearUnread(channelId);
     },
@@ -7438,7 +7493,17 @@ function MainAppContent({
   });
 
   const selectChannel = useCallback(
-    async (channelId: string, serverIdOverride?: string) => {
+    async (
+      channelId: string,
+      serverIdOverride?: string,
+      /**
+       * The address to end on when something opens on top of the channel (a
+       * post, a song). Writing the channel's own first and this one after it
+       * made the deep-link effect follow both as links, and the first could
+       * win: the channel opened without the post.
+       */
+      onTopPath?: string,
+    ) => {
       // The override matters when a server was only just chosen: `selection` is
       // still the previous one this render, and the URL has to name the server
       // whose channel is being opened rather than the one being left.
@@ -7446,15 +7511,19 @@ function MainAppContent({
         ? { kind: "server" as const, serverId: serverIdOverride }
         : selection;
       // Home is not a real channel id in the address bar — keep `/app/server/<id>`.
-      syncRoute(
-        nextSelection,
-        isCommunityHomeChannelId(channelId) ? null : channelId,
-      );
+      if (onTopPath) {
+        syncPath(onTopPath);
+      } else {
+        syncRoute(
+          nextSelection,
+          isCommunityHomeChannelId(channelId) ? null : channelId,
+        );
+      }
       // Voice deliberately survives navigating away: leaving a call because you
       // clicked another channel is not how a chat app should behave.
       await openChannel(channelId);
     },
-    [openChannel, selection, syncRoute],
+    [openChannel, selection, syncPath, syncRoute],
   );
   selectChannelRef.current = selectChannel;
 
@@ -7854,10 +7923,28 @@ function MainAppContent({
       // below correct it. An arrival that has a say in the landing waits.
       const remembered =
         liveParties || preferredChannelId ? null : recentPlaces.channels(serverId);
-      const early = remembered ? landingOn(remembered) : null;
+      // No list from this tab: open where the server opened last time, so that
+      // its messages are asked for beside the list and not after it. The list
+      // below still has the last word on whether that channel is there.
+      // A community always opens on its page, whatever is on the list.
+      const lastLanding =
+        liveParties || preferredChannelId || remembered || !recentPlaces.on()
+          ? null
+          : serversRef.current.find((row) => row.id === serverId)?.isCommunity
+            ? COMMUNITY_HOME_CHANNEL_ID
+            : landingOn([])
+              ? null
+              : recentPlaces.landing(serverId);
+      const early = remembered
+        ? landingOn(remembered)
+        : lastLanding
+          ? { id: lastLanding }
+          : null;
       if (remembered && early) {
         setChannels(remembered);
         setChannelsLoading(false);
+      }
+      if (early) {
         void selectChannel(early.id, serverId);
       }
       try {
@@ -10145,8 +10232,8 @@ function MainAppContent({
       const remembered =
         targetPostId || targetSongId ? null : recentPlaces.channels(targetServerId);
       const early = rememberedTarget(remembered, targetChannelId, landingOn);
-      const openRequested = async (requestedId: string) => {
-        await selectChannel(requestedId, targetServerId);
+      const openRequested = async (requestedId: string, onTopPath?: string) => {
+        await selectChannel(requestedId, targetServerId, onTopPath);
         if (targetMessageId && !sentSince(requestedId, linkedAt)) {
           setHighlightMessageId(targetMessageId);
         }
@@ -10181,7 +10268,11 @@ function MainAppContent({
           return;
         }
         waitingForList = false;
-        setSelection({ kind: "server", serverId: targetServerId });
+        // Shown already, it is not asked for again: that would make a newer link
+        // still waiting for this server's list look late.
+        if (!early) {
+          setSelection({ kind: "server", serverId: targetServerId });
+        }
         setAppError(null);
         setChannels(list);
         channelListTickets.wrote(ticket);
@@ -10235,7 +10326,15 @@ function MainAppContent({
           selectedChannelIdRef.current === channelId &&
           routeApplySeqRef.current === routeApply;
         if (routedThread?.kind === "forum-post") {
-          await selectChannel(routedThread.forumId, targetServerId);
+          await selectChannel(
+            routedThread.forumId,
+            targetServerId,
+            forumPostRoutePath(
+              targetServerId,
+              routedThread.forumId,
+              routedThread.post.id,
+            ),
+          );
           if (stillOn(routedThread.forumId)) {
             setForumPostRoute(routedThread.forumId, routedThread.post.id);
           }
@@ -10246,7 +10345,14 @@ function MainAppContent({
             await openThreadFromSidebar(routedThread.thread);
           }
         } else if (requested) {
-          await openRequested(requested.id);
+          await openRequested(
+            requested.id,
+            targetPostId && requested.type === "forum"
+              ? forumPostRoutePath(targetServerId, requested.id, targetPostId)
+              : targetSongId && requested.type === "jam"
+                ? jamSongRoutePath(targetServerId, requested.id, targetSongId)
+                : undefined,
+          );
           // `/channel/<forumId>/post/<postId>`: the forum, with the post on
           // top. The pane reads the post itself and says so when it is gone.
           if (targetPostId && requested.type === "forum" && stillOn(requested.id)) {
@@ -12660,7 +12766,7 @@ function MainAppContent({
     );
   }
   if (jamMode === "on") {
-    return <JamModeApp viewerId={user?.id ?? null} handover={jamArrival} onClosed={closePublicJam} />;
+    return <JamModeApp viewerId={user?.id ?? null} handover={jamArrival} onClosed={closeAddressedLayer} />;
   }
 
   const activeConversation =
@@ -13729,7 +13835,12 @@ function MainAppContent({
   const publicJamOpen =
     bootstrapReady && parsePublicJamPath(location.pathname) !== null;
   const effectiveCornerHint =
-    dmToastActive || jamHintContext.studio || jamHintContext.notice || publicJamOpen ? null : cornerHint;
+    dmToastActive ||
+    jamHintContext.studio ||
+    jamHintContext.notice ||
+    publicJamOpen ||
+    isYearRecapPath(location.pathname)
+      ? null : cornerHint;
   const liveAttachedHint =
     !hintsQuiet &&
     !publicJamOpen &&
@@ -16266,6 +16377,11 @@ function MainAppContent({
               />
             ) : null
           }
+          leadCard={
+            user ? (
+              <YearRecapEntry viewerId={user.id} name={user.displayName} onOpen={openYearRecap} />
+            ) : null
+          }
         />
       ) : (
         <ChannelListSlots.Provider
@@ -17032,6 +17148,7 @@ function MainAppContent({
 
       <SettingsModal
         open={settingsOpen}
+        onOpenYearRecap={openYearRecap}
         requestedSection={settingsSection}
         user={user}
         localSettings={localSettings}
@@ -17287,7 +17404,7 @@ function MainAppContent({
 
       {selectedServerId && (
         <EmulatorRoom
-          serverId={selectedServerId}
+          enabled={emulatorOnHere}
           open={emulatorRoomOpen}
           onClose={() => setEmulatorRoomOpen(false)}
         />
@@ -17309,7 +17426,17 @@ function MainAppContent({
       <JamPublicHost
         viewerId={user?.id ?? null}
         ready={bootstrapReady}
-        onClosed={closePublicJam}
+        onClosed={closeAddressedLayer}
+      />
+      <YearRecapHost
+        user={user}
+        ready={bootstrapReady}
+        onClosed={closeAddressedLayer}
+        onInvite={
+          selectedServerId && perms.can(Permission.CREATE_INVITE)
+            ? () => setInviteMode("create")
+            : null
+        }
       />
       <ForwardedToast
         summary={forwardedToast}

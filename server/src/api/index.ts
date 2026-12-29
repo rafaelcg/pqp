@@ -387,6 +387,7 @@ import {
 import { registerAppRoutes } from "./app-routes.js";
 import { registerJamRoutes } from "./jam-routes.js";
 import { registerJamBetaRoutes, resetJamBetaRateLimits } from "./jam-beta-routes.js";
+import { registerYearRecapRoutes, resetYearRecapRateLimits } from "./year-recap-routes.js";
 import { OPERATOR_JAM_BETA_PATH, listJamBetaForOperator } from "../services/jam-beta.js";
 import { registerJamFunnelRoutes, resetJamFunnelRateLimits } from "./jam-funnel-routes.js";
 import {
@@ -1007,6 +1008,7 @@ import {
   listServerMemberPresence,
   listServerMembers,
   listUnread,
+  getChannelReadCursor,
   markChannelRead,
   MEMBER_STATUS_TTL_MS,
   memberStatusCacheKey,
@@ -1547,6 +1549,7 @@ export function resetApiRateLimits(): void {
   reportRevealLimiter.reset();
   watchPartyWaitlistLimiter.reset();
   resetJamBetaRateLimits();
+  resetYearRecapRateLimits();
   resetJamFunnelRateLimits();
   // Declared in the depoimentos section at the foot of this file. Safe to name
   // here: this function only ever runs after module evaluation, so the `const`
@@ -1785,6 +1788,7 @@ registerJamRoutes(router);
 registerJamPublicRoutes(router);
 // The Jam beta list (`jam-beta-routes.ts`), behind the global `jam_teaser` flag.
 registerJamBetaRoutes(router);
+registerYearRecapRoutes(router);
 // The Jam beta's funnel (`jam-funnel-routes.ts`), behind the global `jam_funnel_events` flag.
 registerJamFunnelRoutes(router);
 registerBauPaymentsRoutes(router);
@@ -10759,20 +10763,31 @@ router.get(
       throw new HttpError(400, "Use one cursor at a time");
     }
 
+    // `?cursor=1`: also where the caller's own reading had stopped, so that a
+    // page load can draw its first messages, NEW line included, without waiting
+    // for the mark-read that tells it the same (`openChannel` in the client).
+    const wantsCursor = url.searchParams.get("cursor") === "1";
+
     try {
-      const page = await listMessages(channelId!, {
-        limit,
-        before,
-        after,
-        around,
-        viewerId: user.id,
-      });
+      const [page, readCursor] = await Promise.all([
+        listMessages(channelId!, {
+          limit,
+          before,
+          after,
+          around,
+          viewerId: user.id,
+        }),
+        wantsCursor ? getChannelReadCursor(channelId!, user.id) : null,
+      ]);
       // Conditional: this is the read a client makes every single time a
       // channel is opened, and most of those opens find nothing changed.
       return etagged({
         messages: page.messages.map(mapMessage),
         hasMore: page.hasMore,
         hasNewer: page.hasNewer,
+        ...(wantsCursor
+          ? { lastReadAt: readCursor?.toISOString() ?? null }
+          : {}),
       });
     } catch (error) {
       if (error instanceof UnknownCursorError) {

@@ -49,6 +49,8 @@ const STATIC_PATHS: ReadonlySet<string> = new Set([
   "/ven",
   // Redirected to `/vem` by `_redirects` and by the router.
   "/vem/gratis",
+  // Redirected to `/app/retrospectiva` by the router.
+  "/retrospectiva",
   "/blog",
   "/qa/ui",
   "/qa/bots",

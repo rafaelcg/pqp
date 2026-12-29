@@ -17,7 +17,7 @@ export const cookiesPtBr: LegalDocument = {
   description:
     "Exatamente quais cookies, chaves de armazenamento local e caches o pqp.gg coloca no seu dispositivo, e quais terceiros o seu navegador contata.",
   heading: "Aviso de cookies",
-  updated: "24 de dezembro de 2026",
+  updated: "27 de dezembro de 2026",
   sections: [
     {
       id: "intro",
@@ -106,7 +106,7 @@ export const cookiesPtBr: LegalDocument = {
     },
     {
       id: "local-storage",
-      sourceRev: "c951059f",
+      sourceRev: "8e80120b",
       heading: "Armazenamento local",
       body: (
         <>
@@ -291,8 +291,10 @@ export const cookiesPtBr: LegalDocument = {
               <code>pqp:obs-virtual-camera-hint-dismissed</code>,{" "}
               <code>pqp:linux-share-audio-hint-2026-09</code>, toda chave que começa
               com <code>pqp:feature-hint-</code> ou{" "}
-              <code>pqp:seasonal-look-</code>, e{" "}
-              <code>pqp:voice-capacity-</code> seguido do id de um canal de voz.
+              <code>pqp:seasonal-look-</code>,{" "}
+              <code>pqp:voice-capacity-</code> seguido do id de um canal de voz,
+              e <code>pqp:year-recap:</code> seguido do id da sua conta e de um
+              ano.
             </li>
           </ul>
           <p>

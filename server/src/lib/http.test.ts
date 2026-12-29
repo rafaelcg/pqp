@@ -104,4 +104,9 @@ describe("corsHeaders", () => {
     const headers = corsHeaders({ headers: {} } as IncomingMessage);
     expect(headers["Access-Control-Allow-Headers"]).toContain("Idempotency-Key");
   });
+
+  it("lets the client read how long it was asked to wait", () => {
+    const headers = corsHeaders({ headers: {} } as IncomingMessage);
+    expect(headers["Access-Control-Expose-Headers"]).toBe("ETag, Retry-After");
+  });
 });

@@ -9,7 +9,9 @@ import { fetchChannelLayoutConfig } from "@/lib/api";
  * Asked when the server opens and again whenever its channel list changes
  * (a `channels-update` refetch, a create, a delete, our own reorder): every
  * one of those can move the version, and a drag sent with an old one is a
- * 409. Debounced, so a burst of list changes is one request.
+ * 409. Debounced, so a burst of list changes is one request. A server that was
+ * just opened is asked once its list is in: the list's arrival asks anyway, and
+ * an answer from before it was thrown away.
  *
  * The last answer per server is remembered in localStorage so reopening a
  * server draws the right list on the first frame instead of flashing the old
@@ -62,6 +64,8 @@ export function useChannelLayoutConfig(
      * refetches the list, and the version follows it.
      */
     onDrift?: (serverId: string) => void;
+    /** Whether an open of this server is still waiting for its channel list. */
+    listOnItsWay?: (serverId: string) => boolean;
   } = {},
 ): {
   layout: ChannelLayoutState;
@@ -78,6 +82,10 @@ export function useChannelLayoutConfig(
   layoutRef.current = layout;
   const onDriftRef = useRef(options.onDrift);
   onDriftRef.current = options.onDrift;
+  const listOnItsWayRef = useRef(options.listOnItsWay);
+  listOnItsWayRef.current = options.listOnItsWay;
+  /** The server the effect below last ran for: a new one was just opened. */
+  const openedRef = useRef<string | null>(null);
 
   // A different server: start from what we remember of it, version unknown.
   if (layout.serverId !== serverId) {
@@ -120,10 +128,20 @@ export function useChannelLayoutConfig(
 
   useEffect(() => {
     if (!serverId) {
+      openedRef.current = null;
       return;
     }
     const request = ++requestRef.current;
-    const timer = window.setTimeout(() => {
+    const justOpened = openedRef.current !== serverId;
+    openedRef.current = serverId;
+    let timer = 0;
+    const ask = () => {
+      if (justOpened && listOnItsWayRef.current?.(serverId)) {
+        // Its arrival changes `channels` and starts this effect over. Looked at
+        // again rather than given up on: a list that failed never arrives.
+        timer = window.setTimeout(ask, REFRESH_DEBOUNCE_MS);
+        return;
+      }
       fetchChannelLayoutConfig(serverId).then(
         (config) => {
           if (request !== requestRef.current) {
@@ -140,7 +158,8 @@ export function useChannelLayoutConfig(
           setLayout({ serverId, mixed: false, version: null });
         },
       );
-    }, REFRESH_DEBOUNCE_MS);
+    };
+    timer = window.setTimeout(ask, REFRESH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [serverId, channels]);
 

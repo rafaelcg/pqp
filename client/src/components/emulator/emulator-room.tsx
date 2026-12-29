@@ -2,7 +2,6 @@ import { FileUp, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody } from "@/components/ui/dialog";
-import { useEmulatorEnabledFor } from "@/lib/emulator/use-emulator-enabled";
 import {
   EMULATOR_ACCEPT,
   EMULATOR_MAX_BYTES,
@@ -56,8 +55,12 @@ const FRAME_LANGUAGE: Record<Locale, string> = {
 type Problem = "unsupported" | "too-big" | "load";
 
 interface EmulatorRoomProps {
-  /** The server the room was opened from (the flag is per server). */
-  serverId: string;
+  /**
+   * The flag's answer for the open server (`useEmulatorEnabledFor`). Handed in
+   * because the app already asks it for the menu entry: a second ask here was
+   * the same request twice on every server switch.
+   */
+  enabled: boolean;
   open: boolean;
   onClose: () => void;
 }
@@ -67,8 +70,7 @@ interface EmulatorRoomProps {
  * it. Flag off, or closed: nothing at all (no frame, no emulator file asked
  * for).
  */
-export function EmulatorRoom({ serverId, open, onClose }: EmulatorRoomProps) {
-  const enabled = useEmulatorEnabledFor(serverId);
+export function EmulatorRoom({ enabled, open, onClose }: EmulatorRoomProps) {
   if (!enabled || !open) {
     return null;
   }

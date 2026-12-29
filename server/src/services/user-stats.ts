@@ -73,6 +73,11 @@ import { activityDay } from "./user-activity.js";
  * A retried flush can count a batch twice; for a recap that is acceptable,
  * and it is why this is a count and not a ledger.
  *
+ * OPTING OUT
+ * While somebody has the Retrospectiva off (`year_recap_opt_outs`, see
+ * `services/year-recap.ts`) nothing here is written for them, and what they did
+ * meanwhile is not written later either, once they turn it back on.
+ *
  * Runtime flag `user_stats` (env `USER_STATS`, on by default) stops every
  * write here. Counters on `GET /api/admin/metrics` under `userStats`.
  */
@@ -106,6 +111,21 @@ const MAX_PENDING_MUSIC = 50_000;
 const CREDITED_TRACK_WINDOW_MS = 6 * 60 * 60_000;
 const MAX_CREDITED_TRACKS = 50_000;
 const BLIND_WARNING_INTERVAL_MS = 60 * 60_000;
+
+/**
+ * Somebody who has the Retrospectiva off is not counted, and neither is what
+ * happened while they had it off: every write here lands later than the thing
+ * it counts, by which time they may have turned it back on. `from` and `to` are
+ * when it happened. A count that spans the switch is left out whole.
+ *
+ * Applied to the write and never to who is in the room: their call partner is
+ * still in a call with a real person, and that minute is the partner's.
+ */
+const NOT_OPTED_OUT = (user: string, from: string, to = from): string =>
+  `NOT EXISTS (SELECT 1 FROM year_recap_opt_outs o
+                WHERE o.user_id = ${user}
+                  AND (o.opted_in_at IS NULL
+                       OR (o.opted_out_at <= ${to} AND o.opted_in_at > ${from})))`;
 
 export type UserStatsSource = "registry" | "local" | "unavailable" | "off";
 
@@ -252,6 +272,15 @@ export interface UserStatsRecorder {
   resetForTests(): void;
 }
 
+/** `from` and `to` are the first and last add in it, in ms. */
+interface PendingMusic {
+  userId: string;
+  day: string;
+  count: number;
+  from: number;
+  to: number;
+}
+
 export function createUserStatsRecorder(
   options: {
     now?: () => number;
@@ -271,7 +300,7 @@ export function createUserStatsRecorder(
     options.flushIntervalMs ?? USER_STATS_MUSIC_FLUSH_INTERVAL_MS;
 
   /** Noted and not yet stored, keyed `day|userId`. */
-  let pendingMusic = new Map<string, { userId: string; day: string; count: number }>();
+  let pendingMusic = new Map<string, PendingMusic>();
   let flushing: Promise<number> | null = null;
   /**
    * `userId|trackId` already counted, oldest first, bounded. `seq` numbers
@@ -412,6 +441,7 @@ export function createUserStatsRecorder(
                 CASE WHEN sharing AND NOT mic_open THEN 60 ELSE 0 END,
                 $5::timestamptz
            FROM people
+          WHERE ${NOT_OPTED_OUT("people.user_id", "$5::timestamptz")}
          ON CONFLICT (user_id, day) DO UPDATE SET
            voice_seconds    = user_daily_stats.voice_seconds + EXCLUDED.voice_seconds,
            share_seconds    = user_daily_stats.share_seconds + EXCLUDED.share_seconds,
@@ -478,16 +508,18 @@ export function createUserStatsRecorder(
     if (count <= 0 || !enabled()) {
       return false;
     }
-    const day = activityDay(now());
+    const at = now();
+    const day = activityDay(at);
     const key = `${day}|${userId}`;
     const entry = pendingMusic.get(key);
     if (entry) {
       entry.count += count;
+      entry.to = at;
     } else if (pendingMusic.size >= maxPendingMusic) {
       m.musicDropped += count;
       return false;
     } else {
-      pendingMusic.set(key, { userId, day, count });
+      pendingMusic.set(key, { userId, day, count, from: at, to: at });
     }
     m.musicNoted += count;
     return true;
@@ -566,15 +598,19 @@ export function createUserStatsRecorder(
       const result = await pool().query(
         `INSERT INTO user_daily_stats (user_id, day, music_queued)
          SELECT v.user_id, v.day, v.count
-           FROM unnest($1::uuid[], $2::date[], $3::int[]) AS v(user_id, day, count)
+           FROM unnest($1::uuid[], $2::date[], $3::int[], $4::timestamptz[], $5::timestamptz[])
+                  AS v(user_id, day, count, noted_from, noted_to)
            JOIN users u ON u.id = v.user_id
           WHERE NOT u.is_webhook AND NOT u.is_character AND NOT u.is_bot
+            AND ${NOT_OPTED_OUT("u.id", "v.noted_from", "v.noted_to")}
          ON CONFLICT (user_id, day) DO UPDATE SET
            music_queued = user_daily_stats.music_queued + EXCLUDED.music_queued`,
         [
           entries.map((e) => e.userId),
           entries.map((e) => e.day),
           entries.map((e) => e.count),
+          entries.map((e) => new Date(e.from).toISOString()),
+          entries.map((e) => new Date(e.to).toISOString()),
         ],
       );
       m.musicFlushes += 1;
@@ -587,6 +623,7 @@ export function createUserStatsRecorder(
         const current = pendingMusic.get(key);
         if (current) {
           current.count += entry.count;
+          current.from = entry.from;
         } else if (pendingMusic.size >= MAX_PENDING_MUSIC) {
           m.musicDropped += entry.count;
         } else {
@@ -623,6 +660,7 @@ export function createUserStatsRecorder(
            JOIN users u ON u.id = v.user_id
           WHERE v.last_seen_at > now() - interval '${WATCH_PARTY_COPY_LOOKBACK_HOURS} hours'
             AND NOT u.is_webhook AND NOT u.is_character AND NOT u.is_bot
+            AND ${NOT_OPTED_OUT("u.id", "v.first_seen_at")}
          ON CONFLICT DO NOTHING`,
       );
       const copied = result.rowCount ?? 0;

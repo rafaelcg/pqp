@@ -238,6 +238,21 @@ describe("deferredPanel", () => {
     expect(document.querySelector('[data-testid="panel"]')?.textContent).toBe("forum");
   });
 
+  it("a panel with an address of its own can offer a way out when its chunk is gone", async () => {
+    setInCall(true);
+    const onClose = vi.fn();
+    const Deferred = deferredPanel<(props: { onClose: () => void }) => null>(
+      () => Promise.reject(new TypeError("Failed to fetch dynamically imported module: /assets/x.js")),
+      null,
+      (props) => <button onClick={props.onClose}>close</button>,
+    );
+    await render(<Deferred onClose={onClose} />);
+    await settle();
+    expect(document.querySelector("[data-contained-chunk-error]")).toBeNull();
+    act(() => document.querySelector("button")!.click());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("a stale chunk says so in place and leaves the page standing", async () => {
     const Deferred = deferredPanel(() =>
       Promise.reject(new TypeError("Failed to fetch dynamically imported module: /assets/y.js")),
