@@ -190,6 +190,7 @@ import {
 import { usePrefersReducedMotion } from "@/hooks/use-reduced-motion";
 import { StreamStartingSoon } from "@/components/voice/stream-starting-soon";
 import {
+  partyFastStartActive,
   usePartyFastStart,
   startupCaption,
   type StartupStage,
@@ -2384,6 +2385,9 @@ export function HlsWatchPlayer({
               }),
           startLevel: start.startLevel,
           abrEwmaDefaultEstimate: start.abrEwmaDefaultEstimate,
+          // `party_fast_start`: show the first segment instead of measuring
+          // with it (see `lib/party-fast-start.ts`, 4). Absent, hls.js's default, when off.
+          ...(!isVod && partyFastStartActive() ? { testBandwidth: false } : {}),
           // Playlist is written after the first 2 s segment. Retry the
           // initial 404 instead of giving up while egress is still starting.
           manifestLoadingMaxRetry: 12,

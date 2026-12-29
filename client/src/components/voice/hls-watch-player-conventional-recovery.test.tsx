@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import Hls from "hls.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setPartyFastStart } from "@/lib/party-fast-start";
 import { HlsWatchPlayer } from "./hls-watch-player";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
@@ -205,6 +206,22 @@ describe("the conventional recovery ladder is what it was before #646", () => {
       });
     }
   }
+
+  it("times the first segment and throws it away only with party_fast_start off", async () => {
+    await mount();
+    expect(lastConfig.testBandwidth).toBe(true);
+    act(() => root.unmount());
+    handlers.clear();
+    root = createRoot(container);
+    setPartyFastStart(true);
+    try {
+      await mount();
+      expect(lastConfig.testBandwidth).toBe(false);
+      expect(lastConfig.startLevel).toBe(-1);
+    } finally {
+      setPartyFastStart(false);
+    }
+  });
 
   /**
    * THE CONSTRUCTOR CONFIG. #646 added an LL `fragLoadPolicy` paced to a 500
