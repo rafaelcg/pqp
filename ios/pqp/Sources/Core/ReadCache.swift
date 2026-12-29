@@ -141,6 +141,8 @@ enum CacheKey: Hashable, Sendable {
     case servers
     case conversations
     case channels(serverId: String)
+    /// The signed-in account, as the server last described it.
+    case account
 
     var filename: String {
         switch self {
@@ -148,6 +150,7 @@ enum CacheKey: Hashable, Sendable {
         case .servers: "servers.json"
         case .conversations: "conversations.json"
         case .channels(let serverId): "channels-\(serverId).json"
+        case .account: "account.json"
         }
     }
 }
@@ -251,6 +254,21 @@ actor ReadCache {
     func setList<Item: Codable & Sendable>(_ list: CachedList<Item>, for key: CacheKey) {
         guard let data = try? Self.encoder.encode(list) else { return }
         storage.write(data, to: key.filename)
+    }
+
+    /// The account a launch may open as while the server is asked. Gone with
+    /// everything else on sign-out (`clear`).
+    func account() -> CurrentUser? {
+        storage.read(CacheKey.account.filename)
+            .flatMap { try? Self.decoder.decode(CurrentUser.self, from: $0) }
+    }
+
+    func setAccount(_ user: CurrentUser?) {
+        guard let user, let data = try? Self.encoder.encode(user) else {
+            storage.remove(CacheKey.account.filename)
+            return
+        }
+        storage.write(data, to: CacheKey.account.filename)
     }
 
     func clear() {

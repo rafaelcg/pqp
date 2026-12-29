@@ -57,6 +57,19 @@ func withDeadline<T: Sendable>(
     }
 }
 
+/// Which saved account a launch may open as while the server is asked.
+enum SavedLaunch {
+    static func isPastGate(_ user: CurrentUser) -> Bool {
+        user.ageGate == nil || user.ageGate == "passed"
+    }
+
+    static func mayOpen(as saved: CurrentUser, signedInAs clerkId: String?) -> Bool {
+        isPastGate(saved)
+            && !(saved.preferences?.onboardedAt ?? "").isEmpty
+            && saved.clerkId == clerkId
+    }
+}
+
 @MainActor
 @Observable
 final class SessionStore {
@@ -390,6 +403,10 @@ final class SessionStore {
             phase = .onboarding
             return
         }
+        if let saved = await savedAccount() {
+            await open(from: saved)
+            return
+        }
         // Not being able to ask is not an answer. A person with a session waits
         // here, told why, until the server says who they are: the sign-in
         // screen is for somebody who has to sign in.
@@ -502,6 +519,64 @@ final class SessionStore {
         launchPath = nil
     }
 
+    /// True from a launch drawn from the phone's own copy until the server has
+    /// answered for the account. See `open(from:)`.
+    private(set) var openedFromSaved = false
+
+    /// The account this phone may open as before the server answers, or nil.
+    ///
+    /// Only one the server let in last time, past the age gate and the wizard,
+    /// and only for the person the sign-in on this phone still belongs to.
+    private func savedAccount() async -> CurrentUser? {
+        guard let saved = await api.savedAccount(),
+              SavedLaunch.mayOpen(
+                as: saved,
+                signedInAs: authMode == .clerk ? Clerk.shared.user?.id : saved.clerkId
+              )
+        else { return nil }
+        return saved
+    }
+
+    /// Opens the app on what the phone already holds and asks the server
+    /// beside it, instead of keeping the splash up for the answer. The answer
+    /// decides: a dead session is signed out, an age gate takes the screen, and
+    /// no connection leaves the saved copy up until there is one.
+    private func open(from saved: CurrentUser) async {
+        currentUser = saved
+        openedFromSaved = true
+        storyPosts.restore(userId: saved.id)
+        phase = .ready
+        // Beside, not before: opening a socket waits for a token and for the
+        // connection, and with no connection that never ends.
+        Task { await startRealtime() }
+        blocked.startLoading(using: api)
+        var delay = 1.0
+        while openedFromSaved, phase == .ready, currentUser?.id == saved.id {
+            do {
+                let user = try await api.currentUser()
+                guard phase == .ready, currentUser?.id == saved.id else { break }
+                openedFromSaved = false
+                if user.id == saved.id, SavedLaunch.isPastGate(user) {
+                    currentUser = user
+                    await api.saveAccount(user)
+                    // A socket that found no token while offline has given up.
+                    if realtimeStatus == .unauthorized { await realtime.connect() }
+                    await uploadPushToken()
+                    await consumePendingInvite()
+                } else {
+                    await api.saveAccount(nil)
+                    await route(user)
+                }
+            } catch {
+                if case APIError.unauthorized = error { await handleSessionExpired() }
+                guard phase == .ready else { break }
+                try? await Task.sleep(for: .seconds(delay))
+                delay = min(delay * 2, 30)
+            }
+        }
+        openedFromSaved = false
+    }
+
     /// Tries to reuse a keychain Clerk session before the sign-in sheet is
     /// shown. Returns true when it works and the user has been routed onward.
     ///
@@ -594,6 +669,7 @@ final class SessionStore {
     /// because it navigates, and navigating before `HomeView` exists is a
     /// request nobody is listening for.
     private func becomeReady() async {
+        await api.saveAccount(currentUser)
         await startRealtime()
         // BEFORE `.ready`, so the hub never flashes between the gate and the
         // wizard that is about to cover it.
