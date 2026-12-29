@@ -16,6 +16,7 @@ import {
 import { coalesce, invalidate as invalidateReadCache } from "../lib/read-cache.js";
 import { deleteObject, isStorageConfigured } from "../lib/s3.js";
 import { recordActivationStep } from "./activation.js";
+import { serverChannelViewersSql } from "./channel-viewers.js";
 import { isEnabled } from "../lib/flags.js";
 import {
   MIXED_CHANNEL_LIST_FLAG,
@@ -1500,8 +1501,9 @@ export interface ChannelAudience {
  * Two branches because the two kinds draw their candidates from different
  * tables, not merely filter them differently: a server channel's candidates are
  * the server's members, and a conversation's are its participants. The first
- * branch is the set-returning form of `channelVisibleSql` and interpolates that
- * same fragment, so it cannot drift from `canAccessChannel`. The second is the
+ * branch is `channel_viewable` answered for the whole server at once
+ * (`serverChannelViewersSql`); with the `audience_set_query` flag off it is
+ * `channelVisibleSql`, one function call per member. The second is the
  * set-returning form of the conversation branch — `channel_members` and nothing
  * else, with no role that overrides it.
  *
@@ -1527,6 +1529,16 @@ async function readChannelAudience(
   //
   // GROUP BY yields no row at all for a channel that does not exist, which is
   // the same "no rows" the caller already treats as "no such channel".
+  const serverMembers = isEnabled("audience_set_query")
+    ? `SELECT c.server_id, c.kind, viewers.user_id
+       FROM channels c,
+            (${serverChannelViewersSql("c.id = $1")}) viewers
+       WHERE c.id = $1`
+    : `SELECT c.server_id, c.kind, sm.user_id
+       FROM channels c
+       JOIN server_members sm ON sm.server_id = c.server_id
+       WHERE c.id = $1
+         AND ${channelVisibleSql("sm.user_id")}`;
   const result = await getPool().query<{
     server_id: string | null;
     kind: ChannelKind;
@@ -1534,11 +1546,7 @@ async function readChannelAudience(
   }>(
     `SELECT server_id, kind, array_agg(user_id) AS user_ids
      FROM (
-       SELECT c.server_id, c.kind, sm.user_id
-       FROM channels c
-       JOIN server_members sm ON sm.server_id = c.server_id
-       WHERE c.id = $1
-         AND ${channelVisibleSql("sm.user_id")}
+       ${serverMembers}
        UNION
        SELECT c.server_id, c.kind, cm.user_id
        FROM channels c
@@ -1951,36 +1959,39 @@ export async function listServerChannelIds(
  * and not the category still sees that child's place change.
  *
  * One query and one round trip however many channels are named. Visibility
- * is the same `channelVisibleSql` predicate `listChannels` filters by, asked
- * once per member under EXISTS, so it stops at the first channel the member
- * can see. For a channel everyone can see, that is one check per member.
- * Aggregated into arrays for the reason `readChannelAudience` gives.
+ * is the rule `listChannels` filters by, answered for the whole server at once
+ * (`serverChannelViewersSql`); with `audience_set_query` off it is
+ * `channelVisibleSql`, asked once per member under EXISTS. Aggregated into arrays for the reason `readChannelAudience` gives.
  */
 export async function readChannelsUpdateAudience(
   serverId: string,
   channelIds: readonly string[],
   carriesChildren: boolean,
 ): Promise<{ memberIds: string[]; viewerIds: string[] }> {
-  const result = await getPool().query<{
-    member_ids: string[] | null;
-    viewer_ids: string[] | null;
-  }>(
-    `SELECT array_agg(sm.user_id) AS member_ids,
+  const named = `c.server_id = $1
+    AND (
+      c.id = ANY($2::uuid[])
+      OR ($3 AND c.parent_id = ANY($2::uuid[]) AND c.type <> 'thread')
+    )`;
+  const sql = isEnabled("audience_set_query")
+    ? `SELECT (SELECT array_agg(user_id) FROM server_members
+               WHERE server_id = $1) AS member_ids,
+              (SELECT array_agg(user_id)
+               FROM (${serverChannelViewersSql(named)}) viewers) AS viewer_ids`
+    : `SELECT array_agg(sm.user_id) AS member_ids,
             array_agg(sm.user_id) FILTER (
               WHERE EXISTS (
                 SELECT 1 FROM channels c
-                WHERE c.server_id = $1
-                  AND (
-                    c.id = ANY($2::uuid[])
-                    OR ($3 AND c.parent_id = ANY($2::uuid[]) AND c.type <> 'thread')
-                  )
+                WHERE ${named}
                   AND ${channelVisibleSql("sm.user_id")}
               )
             ) AS viewer_ids
      FROM server_members sm
-     WHERE sm.server_id = $1`,
-    [serverId, [...channelIds], carriesChildren],
-  );
+     WHERE sm.server_id = $1`;
+  const result = await getPool().query<{
+    member_ids: string[] | null;
+    viewer_ids: string[] | null;
+  }>(sql, [serverId, [...channelIds], carriesChildren]);
   const row = result.rows[0];
   return {
     memberIds: row?.member_ids ?? [],

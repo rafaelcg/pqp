@@ -103,7 +103,7 @@ struct Avatar: View {
 
     private var imageUrl: URL? { Avatar.resolve(url) }
 
-    /// What the API sent, turned into something `AsyncImage` may be pointed at.
+    /// What the API sent, turned into something an image view may be pointed at.
     ///
     /// Three shapes arrive and only three, matching `resolveAvatarUrl` in the
     /// web client:
@@ -135,11 +135,13 @@ struct Avatar: View {
         ZStack {
             monogram
             if let imageUrl {
-                AsyncImage(url: imageUrl) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    // The monogram underneath is the placeholder.
-                    Color.clear
+                CachedImage(key: imageUrl.absoluteString, url: imageUrl, maxEdge: size, fill: true) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        // The monogram underneath is the placeholder.
+                        Color.clear
+                    }
                 }
                 .frame(width: size, height: size)
                 .clipShape(Avatar.outline(size: size, isServer: isServer))

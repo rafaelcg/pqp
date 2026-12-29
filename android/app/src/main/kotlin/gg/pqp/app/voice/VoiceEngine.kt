@@ -182,6 +182,8 @@ class VoiceEngine(
      */
     private val screenStreamId = "pqp-screen-${java.util.UUID.randomUUID()}"
 
+    override val sessionPeerId: String? get() = localPeerId
+
     override val isSharingScreen: Boolean get() = screenTrack != null
 
     /**

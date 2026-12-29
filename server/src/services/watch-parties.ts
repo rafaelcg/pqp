@@ -651,6 +651,24 @@ async function presentGuests(
 }
 
 /**
+ * Which of this account's servers have a party right now. Most have none, so
+ * asking this first spares a socket that just connected one query per server.
+ * A hint about where to look, never an access decision: membership of the
+ * server is not VIEW on the party's channel.
+ */
+export async function listServerIdsWithActiveWatchParty(userId: string): Promise<string[]> {
+  const result = await getPool().query<{ server_id: string }>(
+    `SELECT sm.server_id
+       FROM server_members sm
+      WHERE sm.user_id = $1
+        AND EXISTS (SELECT 1 FROM channel_sessions s
+                     WHERE s.server_id = sm.server_id AND s.status IN ${ACTIVE_STATES})`,
+    [userId],
+  );
+  return result.rows.map((row) => row.server_id);
+}
+
+/**
  * Every active party in a server, for the sidebar block. One query for the
  * rows and one for every co-host list, never one per party.
  *

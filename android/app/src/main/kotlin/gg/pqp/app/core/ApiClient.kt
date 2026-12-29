@@ -12,6 +12,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -517,6 +518,8 @@ class ApiClient(
     companion object {
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
+        const val MAX_REQUESTS_PER_HOST = 20
+
         /** `DEFAULT_EXPIRY_HOURS` in `client/src/components/layout/invite-panel.tsx`. */
         const val DEFAULT_INVITE_EXPIRY_HOURS = 168
 
@@ -532,6 +535,11 @@ class ApiClient(
          * Reads are bounded by `pingInterval` instead.
          */
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            // OkHttp runs five calls per host at a time and queues the rest, over
+            // HTTP/2 as well. Opening the app asks some thirty things of one host
+            // (avatars included), so the messages waited several round trips
+            // behind reads nobody was looking at.
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = MAX_REQUESTS_PER_HOST })
             .connectTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)

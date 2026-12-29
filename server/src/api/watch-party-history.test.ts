@@ -595,18 +595,18 @@ describeDb("watch party history", () => {
      * quality one, so `replayAvailable` (and the mint route) has to say no
      * rather than hand the master playlist a ladder missing a rung.
      */
-    it("409s once even ONE ladder rung has fallen out of its retention window", async () => {
+    it("409s once even ONE ladder rung has been swept", async () => {
       process.env.LIVE_HLS_RETENTION_MINUTES = "10";
       await seedBroadcast({
         startedAt: 1_700_000_016_000,
         endedMinutesAgo: 5,
         rungs: ["1080p30"],
       });
-      // A second rung of the SAME broadcast, already past the window.
+      // A second rung of the SAME broadcast, already swept.
       await getPool().query(
         `INSERT INTO hls_sessions
-           (channel_id, object_prefix, started_at, ended_at, keep_replay, rung)
-         VALUES ($1, $2, to_timestamp($3 / 1000.0), NOW() - interval '20 minutes', FALSE, '720p30')`,
+           (channel_id, object_prefix, started_at, ended_at, keep_replay, rung, cleaned_at)
+         VALUES ($1, $2, to_timestamp($3 / 1000.0), NOW() - interval '20 minutes', FALSE, '720p30', NOW())`,
         [channelId, `live/${channelId}/1700000016000-720p30`, 1_700_000_016_000],
       );
       const list = await call<{
@@ -785,7 +785,7 @@ describeDb("watch party history", () => {
      * falls out of its own window, rather than quietly serving a master
      * missing that rendition while claiming the party is fine.
      */
-    it("the master 404s once one sibling rung falls out of its window, even with a valid token", async () => {
+    it("the master 404s once one sibling rung has been swept, even with a valid token", async () => {
       process.env.LIVE_HLS_RETENTION_MINUTES = "10";
       await seedBroadcast({
         startedAt: 1_700_000_018_000,
@@ -801,13 +801,12 @@ describeDb("watch party history", () => {
       const stillGood = await getRaw(minted.body.hlsUrl, null);
       expect(stillGood.status).toBe(200);
 
-      // A second rung of the SAME broadcast falls out of its window on its
-      // own -- an uneven `ended_at`, which LiveKit can genuinely produce
-      // (a stalled rendition stopped early; see docs/WATCH_PARTY.md).
+      // A second rung of the SAME broadcast whose objects are gone. An early
+      // `ended_at` alone no longer drops it (the window is the broadcast's).
       await getPool().query(
         `INSERT INTO hls_sessions
-           (channel_id, object_prefix, started_at, ended_at, keep_replay, rung)
-         VALUES ($1, $2, to_timestamp($3 / 1000.0), NOW() - interval '20 minutes', FALSE, '720p30')`,
+           (channel_id, object_prefix, started_at, ended_at, keep_replay, rung, cleaned_at)
+         VALUES ($1, $2, to_timestamp($3 / 1000.0), NOW() - interval '20 minutes', FALSE, '720p30', NOW())`,
         [channelId, `live/${channelId}/1700000018000-720p30`, 1_700_000_018_000],
       );
       resetHlsReplayCachesForTests();
