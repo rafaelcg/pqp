@@ -126,3 +126,46 @@ describe("windowed transcript shape", () => {
     // 5 s default; the point of the test is the shape, not the speed.
   }, 30_000);
 });
+
+describe("scrolling up while rows are still taking their height", () => {
+  const real = globalThis.ResizeObserver;
+  const callbacks = new Set<() => void>();
+
+  afterEach(() => {
+    globalThis.ResizeObserver = real;
+    callbacks.clear();
+  });
+
+  it.each([true, false])(
+    "leaves the reader where they scrolled when a row grows in the same frame (windowing %s)",
+    (windowing) => {
+      globalThis.ResizeObserver = class {
+        constructor(private readonly callback: ResizeObserverCallback) {
+          callbacks.add(this.run);
+        }
+        private run = () => this.callback([], this as unknown as ResizeObserver);
+        observe() {}
+        unobserve() {}
+        disconnect() {
+          callbacks.delete(this.run);
+        }
+      } as unknown as typeof ResizeObserver;
+      mount(60, windowing);
+      const log = host!.querySelector<HTMLElement>('[role="log"]')!;
+      Object.defineProperty(log, "scrollHeight", { value: 3000 });
+      Object.defineProperty(log, "clientHeight", { value: 800 });
+
+      act(() => {
+        // One frame, in the browser's order: the scroll event, then the
+        // observer, before React has rendered what the scroll changed.
+        log.scrollTop = 140;
+        log.dispatchEvent(new Event("scroll"));
+        for (const run of [...callbacks]) {
+          run();
+        }
+      });
+
+      expect(log.scrollTop).toBe(140);
+    },
+  );
+});
