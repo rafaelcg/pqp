@@ -19,6 +19,7 @@ import { UserAvatar } from "@/components/user/user-avatar";
 import { UserSearch } from "@/components/user/user-search";
 import { readUserQuery } from "@/lib/user-search";
 import { ApiError, createConversation } from "@/lib/api";
+import { openPersonConversation } from "@/lib/person-conversation";
 import { foldForSearch } from "@/lib/conversation-list";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -168,7 +169,9 @@ export function NewConversationDialog({
     setBusy(true);
     setError(null);
     try {
-      const { conversation } = await createConversation(people.map((person) => person.id));
+      const { conversation } = await (people.length === 1
+        ? openPersonConversation(people[0]!.id)
+        : createConversation(people.map((person) => person.id)));
       if (session.current !== mine) {
         onCreatedInBackground?.(conversation);
         return;
