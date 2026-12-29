@@ -159,6 +159,23 @@ class SessionStore(
     val api: ApiClient = ApiClient(delegating, http)
     val realtime: RealtimeClient = RealtimeClient(delegating, scope, http)
 
+    /** Messages the server has not confirmed yet. See [Outbox]. */
+    val outbox: Outbox = Outbox(
+        scope = scope,
+        transmit = {
+            realtime.sendMessage(
+                it.channelId,
+                it.message.body,
+                it.nonce,
+                replyToId = it.message.replyTo?.id,
+                attachmentIds = it.attachmentIds,
+            )
+        },
+        connected = { realtime.state.value == RealtimeState.Ready },
+        confirmed = { realtime.releaseIfUnwatched() },
+        now = android.os.SystemClock::elapsedRealtime,
+    )
+
     /** Member lists for this account. Emptied when the session ends or another account signs in. */
     val members = MemberRosterCache(scope, { api.memberList(it) }, { api.memberStatus(it) })
     private var membersAccount: String? = null
@@ -411,6 +428,7 @@ class SessionStore(
                     if (membersAccount != me.id) members.clear()
                     membersAccount = me.id
                     _phase.value = SessionPhase.Ready(me)
+                    outbox.signedIn(me.id)
                     realtime.connect()
                     followRemoteServerOrder()
                     refreshServers()
@@ -788,6 +806,7 @@ class SessionStore(
         _sessionExpired.value = expired
         // A call outlives nothing: it leaves while its socket can still say so.
         _sessionEnded.tryEmit(Unit)
+        if (expired) outbox.pause() else outbox.clear()
         realtime.disconnect()
         http.dispatcher.cancelAll()
         PermissionsCache.clear()
@@ -868,6 +887,7 @@ class SessionStore(
         realtime.onAuthRefused = { scope.launch { handleSessionExpired() } }
         if (Backend.authMode == AuthMode.Clerk) scope.launch { watchClerk() }
         scope.launch { realtime.frames.collect(::onAccountFrame) }
+        scope.launch { realtime.frames.collect(outbox::onFrame) }
         // A reconnect may have missed a permissions-update: nothing cached before it is trusted after it.
         scope.launch {
             var seenReady = false

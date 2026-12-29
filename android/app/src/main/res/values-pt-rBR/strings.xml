@@ -98,6 +98,12 @@
     <string name="chat_reject_database_unavailable">Serviço temporariamente indisponível. Tenta de novo em instantes.</string>
     <string name="chat_reject_locked">Esse post tá fechado. Só a staff responde aqui.</string>
     <string name="chat_reject_generic">Falha ao enviar</string>
+    <string name="chat_unsent_sending">Enviando…</string>
+    <string name="chat_unsent_offline">Vai enviar quando a conexão voltar</string>
+    <string name="chat_unsent_failed">Não enviada</string>
+    <string name="chat_unsent_retry">Tentar de novo</string>
+    <string name="chat_unsent_delete">Apagar</string>
+    <string name="chat_unsent_copy">Copiar texto</string>
     <string name="chat_slow_mode_wait">Slow mode. Espera %1$ds pra mandar de novo.</string>
     <string name="chat_reply">Responder</string>
     <string name="chat_replying_to">Respondendo a %1$s</string>

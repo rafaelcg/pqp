@@ -410,6 +410,14 @@ class RealtimeClient(
     }
 
     /**
+     * A `message-create` sent after its screen closed subscribes this socket to
+     * the channel on the server. Undo that when nothing here is watching.
+     */
+    fun releaseIfUnwatched() {
+        if (subscribedChannelId == null) send(buildJsonObject { put("type", "leave-channel") })
+    }
+
+    /**
      * [attachmentIds] are rows already minted by
      * `POST /api/channels/:channelId/attachments` and not yet claimed. Ids and
      * nothing else travel: filename, type and size are re-read server-side from
