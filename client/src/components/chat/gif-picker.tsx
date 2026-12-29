@@ -1,5 +1,5 @@
 import type { Gif } from "@pqp/shared";
-import { lazy, Suspense } from "react";
+import { loadedComponent } from "@/components/deferred";
 import { ContainedChunkBoundary } from "@/components/error-boundary";
 import { cn } from "@/lib/utils";
 import { POPOVER_SURFACE } from "@/components/ui/popover";
@@ -7,9 +7,9 @@ import { POPOVER_SURFACE } from "@/components/ui/popover";
 /**
  * Lazy for the same reason the emoji picker is: most sessions never open it,
  * and none of this belongs in the chunk that has to load before the first
- * message can be read.
+ * message can be read. `loadedComponent` and not `lazy`, for the reason there.
  */
-const LazyPanel = lazy(() =>
+const { Loaded: LoadedPanel } = loadedComponent(() =>
   import("./gif-picker-panel").then((module) => ({
     default: module.GifPickerPanel,
   })),
@@ -26,7 +26,7 @@ export function GifPickerPanel(props: GifPickerPanelProps) {
   return (
     // A stale chunk costs this panel and nothing else (`ContainedChunkBoundary`).
     <ContainedChunkBoundary>
-      <Suspense
+      <LoadedPanel
         fallback={
           <div
             className={cn(
@@ -36,9 +36,8 @@ export function GifPickerPanel(props: GifPickerPanelProps) {
             )}
           />
         }
-      >
-        <LazyPanel {...props} />
-      </Suspense>
+        panelProps={props}
+      />
     </ContainedChunkBoundary>
   );
 }
