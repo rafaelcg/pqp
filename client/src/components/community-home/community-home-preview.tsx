@@ -27,6 +27,7 @@ import {
   type LatestPreview,
 } from "@/lib/community-home/latest";
 import { heroHue, heroTintStyle } from "@/lib/hero-tint";
+import { useNow } from "@/hooks/use-now";
 import { useTranslation } from "@/lib/i18n";
 import { cn, formatRelativeShort } from "@/lib/utils";
 
@@ -89,6 +90,8 @@ export function CommunityHomePreview({
   // sidebar does not repeat the invite there.
   const mode = bauPreviewMode(latest, canPost && !selected);
   const hue = heroHue(serverHueSeed);
+  // The lead post's "3 min" counts by itself: nothing else redraws the list.
+  useNow(60_000);
 
   if (mode === "empty-staff") {
     return (

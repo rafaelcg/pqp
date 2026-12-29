@@ -5,7 +5,9 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import okhttp3.Call
@@ -210,7 +212,13 @@ class ApiClient(
         ).message
 
     suspend fun serverMembers(serverId: String): List<ServerMember> =
-        get<MembersResponse>("/api/servers/$serverId/members").members
+        memberList(serverId).members
+
+    suspend fun memberList(serverId: String): MembersResponse =
+        get("/api/servers/$serverId/members")
+
+    suspend fun memberStatus(serverId: String): MembersStatusResponse =
+        get("/api/servers/$serverId/members/status")
 
     suspend fun gifConfig(): GifConfig = get("/api/gifs/config")
 
@@ -498,8 +506,13 @@ class ApiClient(
         return response
     }
 
-    inline fun <reified T> decode(response: Response): T = response.use {
-        json.decodeFromString<T>(it.body.string())
+    /**
+     * Off the main thread: a member list or a page of messages is hundreds of
+     * KB, and every caller is on `Dispatchers.Main`. The caller resumes where
+     * it was.
+     */
+    suspend inline fun <reified T> decode(response: Response): T = withContext(Dispatchers.Default) {
+        response.use { json.decodeFromString<T>(it.body.string()) }
     }
 
     companion object {
