@@ -1,9 +1,11 @@
 import { defineConfig } from "vitest/config";
 import path from "node:path";
+import { phosphorDirect } from "./vitest-phosphor-direct";
 
 // Deliberately does not load vite.config.ts: the React and Tailwind plugins are
 // irrelevant to these unit tests and only slow the run down.
 export default defineConfig({
+  plugins: [phosphorDirect()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
