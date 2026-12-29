@@ -130,8 +130,8 @@ android {
         // Bump this for every upload, forever. A version code is not a version,
         // it is a monotonic upload counter, and the day it stops moving is the
         // day a fix silently cannot ship.
-        versionCode = 51
-        versionName = "0.4.44"
+        versionCode = 52
+        versionName = "0.4.45"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
