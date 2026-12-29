@@ -18,6 +18,7 @@ import { ADVANCED_SAMPLE_RATE } from "@/lib/noise-suppression";
 import { moveOccupantSeat } from "@/lib/voice-occupant-dnd";
 import { retryShareWithoutSound } from "@/lib/share-silent-fallback";
 import { reportFaroEvent } from "@/lib/faro";
+import { applyVoiceFastJoin, resetVoiceFastJoin } from "@/lib/voice-fast-join";
 import { translateMessage } from "@/lib/i18n";
 import { showsDockedShareError } from "@/components/voice/docked-share-error";
 
@@ -2356,6 +2357,47 @@ describe("lobby presence sounds", () => {
     voice.handleSignaling(welcome("mesh"));
     await settle();
     expect(playCueMock).not.toHaveBeenCalled();
+  });
+
+  it("an audience seat opens no microphone, so it does not wait for the cue", async () => {
+    whenCueSettledMock.mockImplementation(() => new Promise<void>(() => {}));
+    const { transport, sent } = createTransport();
+    const voice = createVoiceController(transport);
+    await voice.join(CHANNEL, { audienceOnly: true });
+    expect(playCueMock).toHaveBeenCalledWith("voiceJoin");
+    expect(sent.map((message) => message.type)).toContain("join-voice-room");
+  });
+
+  it("voice_fast_join: a computer opens the mic at the click, a phone still waits, and off waits again", async () => {
+    whenCueSettledMock.mockImplementation(() => new Promise<void>(() => {}));
+    const getUserMedia = vi.fn(async () => fakeStream("mic"));
+    Object.defineProperty(globalThis.navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia, getDisplayMedia: async () => fakeCapture("screen", false) },
+    });
+    const userAgent = vi.spyOn(globalThis.navigator, "userAgent", "get");
+    try {
+      applyVoiceFastJoin({ fastJoin: true });
+      const first = createTransport();
+      await createVoiceController(first.transport).join(CHANNEL);
+      expect(playCueMock).toHaveBeenCalledWith("voiceJoin");
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      expect(first.sent.map((message) => message.type)).toContain("join-voice-room");
+
+      userAgent.mockReturnValue("Mozilla/5.0 (Linux; Android 15) Chrome/140 Mobile");
+      void createVoiceController(createTransport().transport).join(CHANNEL);
+      await settle();
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+
+      userAgent.mockReturnValue("Mozilla/5.0 (Macintosh) Chrome/140");
+      applyVoiceFastJoin({});
+      void createVoiceController(createTransport().transport).join(CHANNEL);
+      await settle();
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+    } finally {
+      userAgent.mockRestore();
+      resetVoiceFastJoin();
+    }
   });
 
   it("does not open the mic until the join cue has settled", async () => {

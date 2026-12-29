@@ -250,6 +250,25 @@ describe("GET /api/voice/config against the client that reads it", () => {
     expect(dashboard).toMatch(/\bmessage_list_windowing:\s*"/);
   });
 
+  it("voice_fast_join is global, off by default, read off the global config, and decides whether a join waits for its sound", () => {
+    const def = FEATURE_FLAGS.voice_fast_join;
+    expect(def.perServer).toBe(false);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toBe("GET /api/voice/config (fastJoin)");
+    expect(served).toContain("fastJoin");
+    const flag = readFileSync(path.join(clientSrc, "lib/voice-fast-join.ts"), "utf8");
+    expect(flag).toContain("answer.fastJoin === true");
+    const loader = readFileSync(path.join(clientSrc, "lib/calm-detector-flag.ts"), "utf8");
+    expect(loader).toContain("applyVoiceFastJoin(answer)");
+    const voice = readFileSync(path.join(clientSrc, "hooks/use-voice.ts"), "utf8");
+    expect(voice).toContain("joinWaitsForCue()");
+    const dashboard = readFileSync(
+      path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"),
+      "utf8",
+    );
+    expect(dashboard).toMatch(/\bvoice_fast_join:\s*"/);
+  });
+
   it("voice_gate is global, on by default, read off the global config and handed to every live gate", () => {
     const def = FEATURE_FLAGS.voice_gate;
     expect(def.perServer).toBe(false);

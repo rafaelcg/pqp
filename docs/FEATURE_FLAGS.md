@@ -285,6 +285,17 @@ to 0, the renderer's main thread 2.3 % to 0.8 %), 120 animation frames a second
 to none. What is left is the RNNoise worklet and the audio service. Only
 `false` / `0` / `off` turn the variable off.
 
+Born as a flag (no old reader): `VOICE_FAST_JOIN` (`voice_fast_join`, default
+**off**, global, client-only), joining a call without waiting for the join sound
+(`client/src/lib/voice-fast-join.ts`). A join plays a sound of about 0.58 s and
+used to start nothing until it ended, so that opening the microphone could not
+cut the sound. On, a computer opens the microphone and takes the seat at the
+click. Phones keep the wait. **Before turning it on, listen with a Bluetooth
+headset**: opening the microphone can switch the headset's mode and cut the
+sound. Served as `fastJoin` on the global `GET /api/voice/config`; unknown is
+off; a flip applies to the next join after the config refresh. A listen-only
+seat (watch party audience) opens no microphone and never waits, flag or not.
+
 Born as a flag (no old reader): `VOICE_GATE` (`voice_gate`, default **on**,
 global, client-only), the adaptive gate after RNNoise in "Voz limpa"
 (`client/src/lib/voice-gate/`, `docs/NOISE_SUPPRESSION.md` §"The voice gate").

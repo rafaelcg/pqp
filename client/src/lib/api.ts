@@ -1251,6 +1251,12 @@ export interface VoiceConfig {
    * it on.
    */
   messageListWindowing?: boolean;
+  /**
+   * `voice_fast_join`: a join on a computer opens the microphone and takes the
+   * seat at the click instead of after the join sound
+   * (`lib/voice-fast-join.ts`). Global, default off; absent is off.
+   */
+  fastJoin?: boolean;
 }
 
 export const fetchVoiceConfig = (serverId: string) =>
