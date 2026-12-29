@@ -2148,7 +2148,12 @@ const fetchMessagesFromNetwork = (
  */
 export const fetchMessages = (
   channelId: string,
-  options: { limit?: number; before?: string; around?: string } = {},
+  options: {
+    limit?: number;
+    before?: string;
+    around?: string;
+    cursor?: boolean;
+  } = {},
 ) =>
   options.limit || options.before || options.around
     ? fetchMessagesFromNetwork(channelId, options)

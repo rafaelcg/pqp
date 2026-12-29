@@ -97,7 +97,7 @@ describe("prefetchBootReads through the api client", () => {
     await flush();
     expect(urls().sort()).toEqual(
       [
-        // It brings where the reader had stopped (`opening-cursor.ts`).
+        // It brings where the reader had stopped (`opening-read.ts`).
         `/api/channels/${CID}/messages?cursor=1`,
         `/api/servers/${SID}/channels`,
       ].sort(),

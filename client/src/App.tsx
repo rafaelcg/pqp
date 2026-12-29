@@ -530,12 +530,8 @@ import {
   type ServerMember,
   type ServerRole,
 } from "@/lib/api";
-import {
-  clearBootPrefetch,
-  hasBootPrefetch,
-  messagesPrefetchKey,
-} from "@/lib/boot-prefetch";
-import { openingCursor } from "@/lib/opening-cursor";
+import { clearBootPrefetch } from "@/lib/boot-prefetch";
+import { createOpeningRead } from "@/lib/opening-read";
 import {
   GAP_READ_LIMIT,
   startGapRead,
@@ -4439,6 +4435,15 @@ function MainAppContent({
       return null;
     }
   }, [readCursorQueue, touchUnread]);
+  const [openingRead] = useState(() =>
+    createOpeningRead({
+      isOpen: (channelId) => selectedChannelIdRef.current === channelId,
+      isHeld: (channelId) => unreadHoldRef.current.has(channelId),
+      move: (channelId) => clearUnreadRef.current(channelId),
+    }),
+  );
+  const clearUnreadRef = useRef(clearUnread);
+  clearUnreadRef.current = clearUnread;
 
   const loadUnread = useCallback(async (serverId: string): Promise<boolean> => {
     const touch = unreadTouchRef.current;
@@ -4472,7 +4477,10 @@ function MainAppContent({
       setUnread((prev) => {
         const next = { ...prev };
         for (const row of rows) {
-          const isOpen = row.channelId === selectedChannelIdRef.current;
+          // Opened, with nothing on screen yet, is still unread.
+          const isOpen =
+            row.channelId === selectedChannelIdRef.current &&
+            !openingRead.owes(row.channelId);
           const held = unreadHoldRef.current.has(row.channelId);
           // A forum's row can carry mentions with no count: somebody named
           // this reader in a reply inside a post, and no new post arrived
@@ -4495,7 +4503,7 @@ function MainAppContent({
       // so a hydration pass can try that server once more.
       return false;
     }
-  }, []);
+  }, [openingRead]);
 
   /**
    * Fill the unread map for the servers that are not on screen (and, with
@@ -5132,6 +5140,7 @@ function MainAppContent({
       }
 
       const unreadHeld = unreadHoldRef.current.has(channelId);
+      openingRead.opened(channelId);
       const returning = chat.getChannelId() !== channelId;
       chat.joinChannel(channelId);
       const remembered = returning ? recentPlaces.messages(channelId) : null;
@@ -5143,15 +5152,21 @@ function MainAppContent({
       }
       setMessagesLoading(!remembered);
       const load = historyLoads.begin(channelId);
-      // A page load has already asked for this page, with the marker in it.
-      const fromBoot = hasBootPrefetch(messagesPrefetchKey(channelId));
-      const pageRead = fetchMessages(channelId);
+      // Behind any write to this channel's marker that is still out (the ack of
+      // the last visit), so the marker it answers is not from before that.
+      const pageRead = readCursorQueue.busy(channelId)
+        ? readCursorQueue.run(channelId, () =>
+            fetchMessages(channelId, { cursor: true }),
+          )
+        : fetchMessages(channelId, { cursor: true });
       const readCursor = unreadHeld
         ? Promise.resolve(unreadCursorByChannelRef.current[channelId] ?? null)
-        : openingCursor(() => clearUnread(channelId), fromBoot ? pageRead : null);
+        : pageRead.then((page) => openingRead.stoppedAt(channelId, page));
+      // Its failure is handled below, and by `forumMarkRead`.
+      readCursor.catch(() => {});
       // --- forums --- the forum pane measures "Novo" against the cursor as
-      // it was BEFORE this visit, and this mark-read is what moves it: keep
-      // its answer for the pane's first ask (`forumMarkRead`). A new channel
+      // it was BEFORE this visit, and this visit is what moves it: keep its
+      // answer for the pane's first ask (`forumMarkRead`). A new channel
       // also closes whatever post or drop the last forum had.
       visitReadCursorRef.current = { channelId, cursor: readCursor, taken: false };
       setForumRoutePost(null);
@@ -5183,10 +5198,12 @@ function MainAppContent({
           // Leaving and coming back, or a retry beside a reconnect: a newer
           // page is already on screen, with whatever arrived since, and this
           // one would take those messages away again.
+          openingRead.shown(channelId);
           return;
         }
         chat.setMessages(page.messages, page.hasMore);
         loadedChannelRef.current = channelId;
+        openingRead.shown(channelId);
         setUnreadSince(
           previousLastReadAt &&
             findFirstUnreadMessageId(
@@ -5216,7 +5233,15 @@ function MainAppContent({
         }
       }
     },
-    [chat, clearHistoryFailed, clearUnread, historyLoads, liveReadAck, refresh],
+    [
+      chat,
+      clearHistoryFailed,
+      historyLoads,
+      liveReadAck,
+      openingRead,
+      readCursorQueue,
+      refresh,
+    ],
   );
 
   /**
@@ -5246,6 +5271,7 @@ function MainAppContent({
       }
       chat.setMessages(page.messages, page.hasMore);
       loadedChannelRef.current = channelId;
+      openingRead.shown(channelId);
       refresh();
     } catch {
       if (
@@ -5259,7 +5285,7 @@ function MainAppContent({
         setMessagesLoading(false);
       }
     }
-  }, [chat, clearHistoryFailed, historyLoads, refresh]);
+  }, [chat, clearHistoryFailed, historyLoads, openingRead, refresh]);
   const handleRetryHistory = useCallback(() => {
     void retryChannelHistory();
   }, [retryChannelHistory]);
@@ -5919,6 +5945,7 @@ function MainAppContent({
             if (current) {
               chat.setMessages(page.messages, page.hasMore);
               loadedChannelRef.current = channelId;
+              openingRead.shown(channelId);
               refresh();
             }
           }
@@ -7349,15 +7376,18 @@ function MainAppContent({
 
   /**
    * `markRead` for the forum pane: the first ask for the channel this visit
-   * opened answers the cursor from before the visit (`openChannel` already
-   * moved it), every other ask moves the cursor, as `markChannelRead` does.
+   * opened answers the cursor from before the visit (`openChannel` moves it),
+   * every other ask moves the cursor, as `markChannelRead` does. So does the
+   * first when the channel's own messages failed: the pane has its posts.
    */
   const forumMarkRead = useCallback(
     (channelId: string): Promise<string | null> => {
       const visit = visitReadCursorRef.current;
       if (visit && visit.channelId === channelId && !visit.taken) {
         visit.taken = true;
-        return visit.cursor;
+        return visit.cursor.catch(() =>
+          selectedChannelIdRef.current === channelId ? clearUnread(channelId) : null,
+        );
       }
       return clearUnread(channelId);
     },
