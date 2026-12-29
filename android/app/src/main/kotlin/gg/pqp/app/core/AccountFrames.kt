@@ -30,6 +30,9 @@ enum class ServerRemovedReason(val wire: String) {
 /** A `server-removed` frame, once it is known to name a server and a reason this build understands. */
 data class ServerRemoved(val serverId: String, val reason: ServerRemovedReason)
 
+/** A `profile-update` frame (`profileUpdateSchema`), the fields a member list draws. */
+data class ProfileChanged(val userId: String, val displayName: String, val username: String?, val avatarUrl: String?)
+
 /** What the app is told when one of its servers went away: enough to leave it and say why. */
 data class ServerGone(
     val serverId: String,
@@ -70,6 +73,14 @@ object AccountFrames {
         val type = text(frame, "type")
         if (type != "permissions-update" && type != "server-removed") return null
         return text(frame, "serverId")?.takeIf { it.isNotBlank() }
+    }
+
+    /** `null` for any other frame. */
+    fun profile(frame: JsonObject): ProfileChanged? {
+        if (text(frame, "type") != "profile-update") return null
+        val userId = text(frame, "userId") ?: return null
+        val displayName = text(frame, "displayName") ?: return null
+        return ProfileChanged(userId, displayName, text(frame, "username"), text(frame, "avatarUrl"))
     }
 
     /** The manual status an `own-status` frame carries, or `null` for any other frame or a value this build does not know. */

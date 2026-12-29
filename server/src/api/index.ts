@@ -310,6 +310,7 @@ import {
   setVoiceAudienceSpeaker,
 } from "../ws/voice.js";
 import { audienceModeEnabledFor } from "../voice/audience.js";
+import { coalesce } from "../lib/read-cache.js";
 import { voiceConfigForServer } from "../lib/voice-config.js";
 import {
   FORUM_CHANNELS_OFF,
@@ -1005,6 +1006,8 @@ import {
   listServerMembers,
   listUnread,
   markChannelRead,
+  MEMBER_STATUS_TTL_MS,
+  memberStatusCacheKey,
   resolveMemberName,
   searchUsersByPrefix,
   setMemberNickname,
@@ -11866,25 +11869,38 @@ function rosterToken(members: ReadonlyArray<{ id: string }>): string {
  * same membership check, the same `resolveStatuses` and the same character rule
  * as `/members` (one function, `resolveMemberStatuses`), so the two cannot
  * disagree about who is online.
+ *
+ * Every member of a server gets the same answer, so it is built once and shared
+ * for 2 s (up to 4 s while a fresh one is built). The membership check stays
+ * outside, per request. NOTHING that depends on who is asking may go into
+ * `buildMemberStatusAnswer`: add it in the route, after the shared read.
  */
 router.get(
   "/api/servers/:serverId/members/status",
   async ({ user }, { serverId }) => {
     await requireServerMember(serverId!, user.id);
-    const { members, ordered } = await listServerMemberPresence(serverId!);
-    const resolved = await resolveMemberStatuses(serverId!, members);
-    let ids = [...resolved.keys()].filter((id) => resolved.get(id) !== "offline");
-    // The keys of `statuses` are written in member list order.
-    if (!ordered && ids.length > 1) {
-      ids = await sortAsMemberList(serverId!, ids);
-    }
-    const statuses: Record<string, UserStatus> = {};
-    for (const id of ids) {
-      statuses[id] = resolved.get(id)!;
-    }
-    return { roster: rosterToken(members), count: members.length, statuses };
+    return coalesce(
+      memberStatusCacheKey(serverId!),
+      MEMBER_STATUS_TTL_MS,
+      () => buildMemberStatusAnswer(serverId!),
+    );
   },
 );
+
+async function buildMemberStatusAnswer(serverId: string) {
+  const { members, ordered } = await listServerMemberPresence(serverId);
+  const resolved = await resolveMemberStatuses(serverId, members);
+  let ids = [...resolved.keys()].filter((id) => resolved.get(id) !== "offline");
+  // The keys of `statuses` are written in member list order.
+  if (!ordered && ids.length > 1) {
+    ids = await sortAsMemberList(serverId, ids);
+  }
+  const statuses: Record<string, UserStatus> = {};
+  for (const id of ids) {
+    statuses[id] = resolved.get(id)!;
+  }
+  return { roster: rosterToken(members), count: members.length, statuses };
+}
 
 router.get(
   "/api/servers/:serverId/permissions",
