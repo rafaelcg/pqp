@@ -22,9 +22,16 @@ describe("recentPlaces", () => {
     applyInstantSwitch(config());
     recentPlaces.keepMessages("a", rows(3), false);
     recentPlaces.keepChannels("s1", [channel("a")]);
-    applyInstantSwitch(config(true));
     expect(recentPlaces.messages("a")).toBeNull();
     expect(recentPlaces.channels("s1")).toBeNull();
+  });
+
+  it("the list the app opened on, drawn before the flag was known, counts once it is on", () => {
+    resetInstantSwitch();
+    recentPlaces.keepChannels("s1", [channel("a")]);
+    expect(recentPlaces.channels("s1")).toBeNull();
+    applyInstantSwitch(config(true));
+    expect(recentPlaces.channels("s1")).toHaveLength(1);
   });
 
   it("turning the flag off empties it", () => {

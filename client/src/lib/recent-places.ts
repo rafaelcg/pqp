@@ -34,6 +34,8 @@ type HeldMessage = Message & {
 };
 
 let enabled = false;
+/** The open server's list, seen before the flag was known: kept if it is on. */
+let early: { serverId: string; list: Channel[] } | null = null;
 const messagesByChannel = new Map<string, RememberedMessages & { at: number }>();
 const channelsByServer = new Map<string, { list: Channel[]; at: number }>();
 
@@ -92,6 +94,7 @@ export const recentPlaces = {
   },
   keepChannels(serverId: string, list: Channel[]): void {
     if (!enabled) {
+      early = { serverId, list };
       return;
     }
     // A channel that left the list was deleted or closed to this reader.
@@ -109,6 +112,9 @@ export const recentPlaces = {
   },
   /** The server's list, and the messages of every channel on it. */
   forgetServer(serverId: string): void {
+    if (early?.serverId === serverId) {
+      early = null;
+    }
     for (const channel of channelsByServer.get(serverId)?.list ?? []) {
       messagesByChannel.delete(channel.id);
     }
@@ -119,12 +125,17 @@ export const recentPlaces = {
 export function applyInstantSwitch(answer: VoiceConfig): void {
   enabled = answer.instantSwitch === true;
   if (!enabled) {
-    resetInstantSwitch();
+    messagesByChannel.clear();
+    channelsByServer.clear();
+  } else if (early) {
+    recentPlaces.keepChannels(early.serverId, early.list);
+    early = null;
   }
 }
 
 export function resetInstantSwitch(): void {
   enabled = false;
+  early = null;
   messagesByChannel.clear();
   channelsByServer.clear();
 }
