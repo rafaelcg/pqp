@@ -117,16 +117,22 @@ test.describe("stage 2 — light and system", () => {
     await page.waitForFunction(
       () => getComputedStyle(document.body).backgroundColor !== "rgba(0, 0, 0, 0)",
     );
-    const background = await computed(page, "body", "background-color");
-    const surface = await page.evaluate(() => {
+    // Both colours are read at the same instant. The account's own theme (dark,
+    // from `resetPreferences`) arrives from the server a moment later and wins,
+    // and read one after the other the body was still light and the token
+    // already dark.
+    const { background, surface } = await page.evaluate(() => {
       const probe = document.createElement("div");
       probe.style.backgroundColor = getComputedStyle(
         document.documentElement,
       ).getPropertyValue("--color-surface-0");
       document.body.appendChild(probe);
-      const out = getComputedStyle(probe).backgroundColor;
+      const colours = {
+        background: getComputedStyle(document.body).backgroundColor,
+        surface: getComputedStyle(probe).backgroundColor,
+      };
       probe.remove();
-      return out;
+      return colours;
     });
     expect(background).toBe(surface);
   });
