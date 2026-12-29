@@ -122,6 +122,7 @@ camera fan-out in rooms of 20 or fewer is priced by the layer a grid tile asks
 for; off is the flat 1.5 Mbit/s each; shares and large rooms never change;
 both in `docs/CAPACITY.md` §"The video budget is per box"),
 `TURN_PREFER_STATIC`, `READ_CACHE`,
+`STABLE_MEDIA_URLS` (`stable_media_urls`, default **on**, own section below),
 `USER_STATS` (`user_stats`, default **on**: the per-person counts the
 Retrospectiva is built from; off stops every new write, nothing is deleted;
 see `server/src/services/user-stats.ts`),
@@ -1736,6 +1737,21 @@ read every load already makes, so it applies from the next load of each client.
 A page already open keeps what it loaded. An API without the flag sends nothing,
 and the client reads early; the reads it uses exist there too. Restarts nothing
 to flip.
+
+## `stable_media_urls` (global, default on, server only)
+
+`STABLE_MEDIA_URLS`; only `false` / `0` / `off` turns it off. On, a chat picture
+keeps one signed address for half of `ATTACHMENT_URL_TTL_SECONDS` (6 h) and a
+member's Baú picture, video, phone cut and cover for 3 h, so a browser reuses
+what it downloaded and a Baú video is not reset when somebody posts. Off, every
+read signs a new address, as before. The address lives no longer on than off
+(`server/src/lib/stable-image-read.ts`, `stablePrivateRead`).
+
+Read at every signature, so a flip applies from the next read, both ways, with
+nothing to restart. Addresses already handed out keep working until they expire.
+Files, chat videos, the public Baú page and `GET /api/attachments/:id/url` are
+signed per request either way. Pinned by
+`server/src/lib/stable-private-read.test.ts`.
 
 ## `ws_shared_deflate` (global, default off, server only)
 

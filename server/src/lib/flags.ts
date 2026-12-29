@@ -271,6 +271,16 @@ export const FEATURE_FLAGS = {
     codeDefault: false,
     perServer: false,
   },
+  stable_media_urls: {
+    description:
+      "Endereço estável de mídia: as fotos do chat e as fotos, vídeos e capas do Baú (para membros) mantêm o mesmo endereço por algumas horas, então o navegador reaproveita o que já baixou e um vídeo do Baú não volta pro começo quando alguém posta. Desligado: um endereço novo a cada leitura, como antes. Nenhum endereço dura mais ligado do que desligado.",
+    env: "STABLE_MEDIA_URLS",
+    parseEnv: onUnlessOff,
+    codeDefault: true,
+    // GLOBAL: a chat attachment is signed from its own row, which does not say
+    // for which server (a DM has none).
+    perServer: false,
+  },
   user_stats: {
     description:
       "Conta por pessoa e por dia o tempo em call, o tempo compartilhando tela, as músicas postas na fila e as watch parties assistidas, pra Retrospectiva (desligado: nada novo é gravado).",
