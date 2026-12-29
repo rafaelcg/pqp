@@ -2,6 +2,7 @@ import { createHash, createHmac } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
+import { MAX_SIGNED_URL_SECONDS } from "./stable-image-read.js";
 
 /**
  * S3-compatible object storage: presigned URLs for the browser, plus the two
@@ -29,7 +30,7 @@ const SERVICE = "s3";
 
 /** SigV4 rejects a presigned URL outside this window; callers are clamped. */
 const MIN_EXPIRES_SECONDS = 1;
-const MAX_EXPIRES_SECONDS = 7 * 24 * 60 * 60;
+const MAX_EXPIRES_SECONDS = MAX_SIGNED_URL_SECONDS;
 
 /** The server's own HEAD/DELETE URLs are spent milliseconds after minting. */
 const INTERNAL_URL_TTL_SECONDS = 60;
@@ -542,7 +543,7 @@ export interface PresignGetOptions {
    * this instant, so every address minted inside the window is identical (and a
    * browser's cache can recognise it). `ttlSeconds` must then cover the window
    * AND however long the address is meant to stay good after its last use.
-   * See `stable-image-read.ts`; only for unauthenticated pictures.
+   * Take it from `stable-image-read.ts`, which says which reads may use one.
    */
   stableWindowSeconds?: number;
   /** A `Cache-Control` the bucket sends with the bytes, signed into the query. */

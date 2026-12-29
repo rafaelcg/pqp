@@ -19,10 +19,10 @@
  * bucket itself says how long the bytes may be kept, instead of leaving it to a
  * heuristic over `Last-Modified`.
  *
- * ONLY for objects whose route is unauthenticated, where a longer-lived address
- * discloses nothing a request to the route would not (anyone can mint a fresh
- * one by asking). Anything handed to a signed-in viewer (attachments, stories,
- * Baú media) keeps a short, per-request `presignGet`.
+ * `STABLE_IMAGE_READ` is ONLY for objects whose route is unauthenticated, where a
+ * longer-lived address discloses nothing a request to the route would not (anyone
+ * can mint a fresh one by asking). Pictures and videos handed to a signed-in viewer
+ * use `stablePrivateRead` below; everything else keeps a per-request `presignGet`.
  *
  * Its own file, with no imports, so the services that use it do not depend on
  * `s3.ts` for a constant (and a test that replaces `s3.ts` wholesale keeps working).
@@ -35,3 +35,35 @@ export const STABLE_IMAGE_READ = {
   stableWindowSeconds: STABLE_IMAGE_WINDOW_SECONDS,
   cacheControl: `public, max-age=${STABLE_IMAGE_WINDOW_SECONDS}`,
 } as const;
+
+/** The longest life SigV4 allows a signed address; `presignGet` clamps to it. */
+export const MAX_SIGNED_URL_SECONDS = 7 * 24 * 60 * 60;
+
+/**
+ * The same idea for media only a signed-in viewer is handed (chat pictures, Baú
+ * media), under one hard rule: the address never lives longer than the one a
+ * per-request signature would have given. So `ttlSeconds` stays what it was, and
+ * dating the signature at the start of the window can only make it end EARLIER:
+ * between `ttlSeconds - windowSeconds` and `ttlSeconds` are left when it is
+ * handed out. The access check still runs before every signature; nothing is
+ * cached on the server.
+ *
+ * The window is never more than half the life the bucket will honour, so an
+ * address always has at least half its life left, whatever the configured TTL.
+ * `private`, because only the viewer's own browser may keep the bytes.
+ */
+export function stablePrivateRead(
+  ttlSeconds: number,
+  windowSeconds: number = Number.POSITIVE_INFINITY,
+): { ttlSeconds: number; stableWindowSeconds?: number; cacheControl?: string } {
+  const life = Math.min(ttlSeconds, MAX_SIGNED_URL_SECONDS);
+  const window = Math.min(windowSeconds, Math.floor(life / 2));
+  if (window < 1) {
+    return { ttlSeconds };
+  }
+  return {
+    ttlSeconds,
+    stableWindowSeconds: window,
+    cacheControl: `private, max-age=${window}`,
+  };
+}

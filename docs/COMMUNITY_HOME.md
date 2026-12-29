@@ -704,6 +704,12 @@ viewing hostname and autoplay off. The API returns the stored URL in
 Over-limit video is refused with "upload it to YouTube". Files are signed as
 downloads, never inline.
 
+A member's picture, video, phone cut and cover keep the same signed address for
+three hours (`MEMBER_MEDIA_READ`), so a feed that refreshes because somebody
+posted does not interrupt a video being watched, and the browser reuses what it
+has. The address still ends no later than a per-request one would (9 to 12 hours
+left when handed out). The public page keeps its ten minutes, per request.
+
 The Android app plays a YouTube post in the card (`BauYoutube.kt`, rules in
 `BauYoutubeEmbed.kt`): the public poster until a tap, then a `WebView` with
 YouTube's IFrame Player from `youtube-nocookie.com`, loaded under the
