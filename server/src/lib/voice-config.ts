@@ -76,6 +76,12 @@ import { isEnabled } from "./flags.js";
  * global, default off, `VOICE_FAST_JOIN` as its environment default. Client
  * only. Global because it belongs to the device, and DM calls have no server.
  *
+ * `instantSwitch`: going back to a channel or a server opened a moment ago shows
+ * what it held at once, while the fresh copy is read behind it
+ * (`client/src/lib/recent-places.ts`). Runtime flag `instant_switch`, global,
+ * default off, `INSTANT_SWITCH` as its environment default. Client only and not
+ * about voice: it is here because the client already asks for this config.
+ *
  * `serverId` absent (a DM call) or not a uuid is read as absent: the answer is
  * then the global value, and a DM call has no audience mode anyway.
  */
@@ -89,6 +95,7 @@ export interface VoiceConfig {
   raisedHandSticky: boolean;
   messageListWindowing: boolean;
   fastJoin: boolean;
+  instantSwitch: boolean;
 }
 
 const serverIdSchema = z.string().guid();
@@ -106,5 +113,6 @@ export function voiceConfigForServer(rawServerId: string | null): VoiceConfig {
     raisedHandSticky: isEnabled("raised_hand_sticky"),
     messageListWindowing: isEnabled("message_list_windowing"),
     fastJoin: isEnabled("voice_fast_join"),
+    instantSwitch: isEnabled("instant_switch"),
   };
 }

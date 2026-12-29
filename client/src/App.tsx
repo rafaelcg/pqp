@@ -648,6 +648,7 @@ import { startConfigRefresh } from "@/lib/config-refresh";
 import { startNotifyConfig } from "@/lib/notify-config";
 import { preloadDeferredPanels } from "@/components/deferred";
 import { startCalmDetectorFlag } from "@/lib/calm-detector-flag";
+import { recentPlaces } from "@/lib/recent-places";
 import { startAudioSelfHealFlag } from "@/lib/audio-self-heal-flag";
 import {
   startCleanVoiceDefaultFlag,
@@ -5085,11 +5086,25 @@ function MainAppContent({
     channelId: string;
     page: ReturnType<typeof fetchMessages>;
   } | null>(null);
+  /** The channel whose history the chat has read since it was opened. */
+  const loadedChannelRef = useRef<string | null>(null);
   const openChannel = useCallback(
     async (channelId: string) => {
       const leaving = selectedChannelIdRef.current;
       if (leaving && leaving !== channelId) {
         liveReadAck.flush(leaving);
+      }
+      // `instant_switch`: what the channel being left holds, for the way back.
+      // Only a window that was read and ends at the newest message.
+      const held = chat.getChannelId();
+      if (
+        held &&
+        held !== channelId &&
+        loadedChannelRef.current === held &&
+        !chat.hasNewerHistory() &&
+        !chat.showsRemembered()
+      ) {
+        recentPlaces.keepMessages(held, chat.getMessages(), chat.hasMoreHistory());
       }
       setSelectedChannelId(channelId);
       selectedChannelIdRef.current = channelId;
@@ -5111,11 +5126,19 @@ function MainAppContent({
         return;
       }
 
-      const held = unreadHoldRef.current.has(channelId);
-      setMessagesLoading(true);
+      const unreadHeld = unreadHoldRef.current.has(channelId);
+      const returning = chat.getChannelId() !== channelId;
       chat.joinChannel(channelId);
+      const remembered = returning ? recentPlaces.messages(channelId) : null;
+      if (remembered) {
+        chat.showRemembered(remembered.messages, remembered.hasMore);
+      }
+      if (returning) {
+        loadedChannelRef.current = null;
+      }
+      setMessagesLoading(!remembered);
       const load = historyLoads.begin(channelId);
-      const readCursor = held
+      const readCursor = unreadHeld
         ? Promise.resolve(unreadCursorByChannelRef.current[channelId] ?? null)
         : clearUnread(channelId);
       // --- forums --- the forum pane measures "Novo" against the cursor as
@@ -5156,6 +5179,7 @@ function MainAppContent({
           return;
         }
         chat.setMessages(page.messages, page.hasMore);
+        loadedChannelRef.current = channelId;
         setUnreadSince(
           previousLastReadAt &&
             findFirstUnreadMessageId(
@@ -5171,11 +5195,12 @@ function MainAppContent({
         // Not the app banner: the raw server string ("database_unavailable")
         // is not copy, and the list below would still say the channel is
         // empty. The list shows the failure in place, with a retry.
-        if (
-          selectedChannelIdRef.current === channelId &&
-          load.failureStands()
-        ) {
-          setHistoryFailedChannelId(channelId);
+        recentPlaces.forgetMessages(channelId);
+        if (selectedChannelIdRef.current === channelId) {
+          chat.forgetRemembered();
+          if (load.failureStands()) {
+            setHistoryFailedChannelId(channelId);
+          }
         }
       } finally {
         shown(pageRead);
@@ -5213,6 +5238,7 @@ function MainAppContent({
         return;
       }
       chat.setMessages(page.messages, page.hasMore);
+      loadedChannelRef.current = channelId;
       refresh();
     } catch {
       if (
@@ -5885,6 +5911,7 @@ function MainAppContent({
             clearHistoryFailed(channelId);
             if (current) {
               chat.setMessages(page.messages, page.hasMore);
+              loadedChannelRef.current = channelId;
               refresh();
             }
           }
@@ -6574,6 +6601,7 @@ function MainAppContent({
           // here.
           if (message.type === "channels-update") {
             if (message.serverId !== selectedServerIdRef.current) {
+              recentPlaces.forgetServer(message.serverId);
               return;
             }
             refreshChannelListRef.current(message.serverId);
@@ -7804,8 +7832,31 @@ function MainAppContent({
         reconcileCommunityHomeSwitchRef.current(serverId);
       }
       const ticket = channelListTickets.take();
+      const landingOn = (list: readonly Channel[]) => {
+        const server = serversRef.current.find((row) => row.id === serverId);
+        return pickServerLandingTarget(
+          list,
+          communityHomeOn() && server?.communityHomeEnabled === true,
+          server?.isCommunity === true,
+        );
+      };
+      // `instant_switch`: open on the list this tab last had, and let the read
+      // below correct it. An arrival that has a say in the landing waits.
+      const remembered =
+        liveParties || preferredChannelId ? null : recentPlaces.channels(serverId);
+      const early = remembered ? landingOn(remembered) : null;
+      if (remembered && early) {
+        setChannels(remembered);
+        setChannelsLoading(false);
+        void selectChannel(early.id, serverId);
+      }
       try {
         const { channels: list } = await fetchChannels(serverId);
+        if (early && selectedServerIdRef.current !== serverId) {
+          // Shown already, and the reader has moved on since.
+          recentPlaces.keepChannels(serverId, list);
+          return;
+        }
         setAppError(null);
         setChannels(list);
         channelListTickets.wrote(ticket);
@@ -7820,20 +7871,21 @@ function MainAppContent({
           refreshChannelListRef.current(serverId);
         }
         void loadUnread(serverId);
-        const server = serversRef.current.find((row) => row.id === serverId);
+        const open = selectedChannelIdRef.current;
+        if (
+          early &&
+          open &&
+          (isCommunityHomeChannelId(open) || list.some((row) => row.id === open))
+        ) {
+          return;
+        }
         const liveParty = liveParties
           ? pickArrivalPartyChannel(liveParties, list, preferredChannelId)
           : null;
         if (liveParty !== null && liveParty === peekLiveChannelIntent(browserStorage())) {
           takeLiveChannelIntent(browserStorage());
         }
-        const land = liveParty
-          ? { id: liveParty }
-          : pickServerLandingTarget(
-              list,
-              communityHomeOn() && server?.communityHomeEnabled === true,
-              server?.isCommunity === true,
-            );
+        const land = liveParty ? { id: liveParty } : landingOn(list);
         if (land) {
           await selectChannel(land.id, serverId);
         } else {
@@ -7843,6 +7895,20 @@ function MainAppContent({
         }
       } catch (error) {
         const gone = error instanceof ApiError && error.status === 404;
+        const refused =
+          gone || (error instanceof ApiError && error.status === 403);
+        if (refused) {
+          recentPlaces.forgetServer(serverId);
+        }
+        if (early && selectedServerIdRef.current !== serverId) {
+          return;
+        }
+        if (early && refused) {
+          setChannels([]);
+          setSelectedChannelId(null);
+          selectedChannelIdRef.current = null;
+          chat.leaveChannel();
+        }
         // This load's ticket silenced a `channels-update` refetch that was in
         // flight or waiting to retry, and now it failed too: start that
         // refetch again, or the change stays missing until a navigation.
@@ -7861,8 +7927,25 @@ function MainAppContent({
         setChannelsLoading(false);
       }
     },
-    [channelListTickets, communityHomeOn, loadUnread, selectChannel, syncRoute],
+    [
+      channelListTickets,
+      chat,
+      communityHomeOn,
+      loadUnread,
+      selectChannel,
+      syncRoute,
+    ],
   );
+  // The open server's list as it stands, live changes included.
+  useEffect(() => {
+    if (
+      selectedServerId &&
+      channels.length > 0 &&
+      channels.every((channel) => channel.serverId === selectedServerId)
+    ) {
+      recentPlaces.keepChannels(selectedServerId, channels);
+    }
+  }, [channels, selectedServerId]);
 
   /**
    * A refusal from the API is thrown back to the dialog, which shows it under
@@ -8274,6 +8357,7 @@ function MainAppContent({
     async (serverId: string) => {
       const nextServers = servers.filter((s) => s.id !== serverId);
       setServers(nextServers);
+      recentPlaces.forgetServer(serverId);
       // Hang up only if the call belongs to the server being dropped. `channels`
       // holds the *selected* server's channels, which is often a different one.
       if (voiceState.voiceChannelId && voiceServerIdRef.current === serverId) {
