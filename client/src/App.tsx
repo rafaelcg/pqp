@@ -530,7 +530,12 @@ import {
   type ServerMember,
   type ServerRole,
 } from "@/lib/api";
-import { clearBootPrefetch } from "@/lib/boot-prefetch";
+import {
+  clearBootPrefetch,
+  hasBootPrefetch,
+  messagesPrefetchKey,
+} from "@/lib/boot-prefetch";
+import { openingCursor } from "@/lib/opening-cursor";
 import {
   GAP_READ_LIMIT,
   startGapRead,
@@ -5138,9 +5143,12 @@ function MainAppContent({
       }
       setMessagesLoading(!remembered);
       const load = historyLoads.begin(channelId);
+      // A page load has already asked for this page, with the marker in it.
+      const fromBoot = hasBootPrefetch(messagesPrefetchKey(channelId));
+      const pageRead = fetchMessages(channelId);
       const readCursor = unreadHeld
         ? Promise.resolve(unreadCursorByChannelRef.current[channelId] ?? null)
-        : clearUnread(channelId);
+        : openingCursor(() => clearUnread(channelId), fromBoot ? pageRead : null);
       // --- forums --- the forum pane measures "Novo" against the cursor as
       // it was BEFORE this visit, and this mark-read is what moves it: keep
       // its answer for the pane's first ask (`forumMarkRead`). A new channel
@@ -5150,7 +5158,6 @@ function MainAppContent({
       setJamRouteSong(null);
       setForumDroppedFiles(null);
 
-      const pageRead = fetchMessages(channelId);
       // For the first `ready`: this page, once it is on screen.
       let shown!: (page: ReturnType<typeof fetchMessages>) => void;
       const onScreen = new Promise<Awaited<ReturnType<typeof fetchMessages>>>(

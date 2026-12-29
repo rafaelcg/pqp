@@ -1760,19 +1760,27 @@ export async function listUnread(serverId: string, userId: string) {
   }));
 }
 
+/** Where this person's reading of the channel had stopped, moving nothing. */
+export async function getChannelReadCursor(
+  channelId: string,
+  userId: string,
+): Promise<Date | null> {
+  const result = await getPool().query<{ last_read_at: Date }>(
+    `SELECT last_read_at
+       FROM channel_reads
+      WHERE channel_id = $1 AND user_id = $2`,
+    [channelId, userId],
+  );
+  return result.rows[0]?.last_read_at ?? null;
+}
+
 export async function markChannelRead(
   channelId: string,
   userId: string,
   lastReadAt?: Date,
   options: { forwardOnly?: boolean } = {},
 ): Promise<{ previousLastReadAt: Date | null; lastReadAt: Date }> {
-  const previous = await getPool().query<{ last_read_at: Date }>(
-    `SELECT last_read_at
-       FROM channel_reads
-      WHERE channel_id = $1 AND user_id = $2`,
-    [channelId, userId],
-  );
-  const previousLastReadAt = previous.rows[0]?.last_read_at ?? null;
+  const previousLastReadAt = await getChannelReadCursor(channelId, userId);
 
   // "Read up to now" must use Postgres's clock: messages.created_at is NOW()
   // too, and a JS Date that is a few dozen milliseconds behind leaves the

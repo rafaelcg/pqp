@@ -60,6 +60,12 @@ export function putBootPrefetch(
   entries.set(key, { promise, at: now });
 }
 
+/** Whether `takeBootPrefetch` would answer now, without taking anything. */
+export function hasBootPrefetch(key: string, now = Date.now()): boolean {
+  const entry = entries.get(key);
+  return entry !== undefined && now - entry.at <= BOOT_PREFETCH_TTL_MS;
+}
+
 /**
  * The in-flight read for `key`, once. Null when there is none, when it is older
  * than the TTL, or when it was already taken. The caller must fall back to the
