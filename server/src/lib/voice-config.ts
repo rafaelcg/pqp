@@ -70,6 +70,12 @@ import { isEnabled } from "./flags.js";
  * same); nothing about it is a voice feature. Off is the kill switch: the
  * transcript goes back to mounting every loaded row.
  *
+ * `onePreflight`: signed-in reads all go to one address, so a browser on another
+ * origin asks permission once and not once per URL (`lib/read-door.ts`, and
+ * `client/src/lib/read-door.ts`). Runtime flag `one_preflight`, global, default
+ * off, `ONE_PREFLIGHT` as its environment default. Client only: the address
+ * answers either way. Not about voice: the client already asks for this config.
+ *
  * `fastJoin`: joining a call on a computer opens the microphone and takes the
  * seat at the click, instead of waiting about 0.58 s for the join sound to end
  * (`client/src/lib/voice-fast-join.ts`). Runtime flag `voice_fast_join`,
@@ -92,6 +98,7 @@ export interface VoiceConfig {
   soundboard: boolean;
   cleanVoiceDefault: boolean;
   voiceGate: boolean;
+  onePreflight: boolean;
   raisedHandSticky: boolean;
   messageListWindowing: boolean;
   fastJoin: boolean;
@@ -110,6 +117,7 @@ export function voiceConfigForServer(rawServerId: string | null): VoiceConfig {
     soundboard: isEnabled("soundboard", { serverId }),
     cleanVoiceDefault: isEnabled("clean_voice_default"),
     voiceGate: isEnabled("voice_gate"),
+    onePreflight: isEnabled("one_preflight"),
     raisedHandSticky: isEnabled("raised_hand_sticky"),
     messageListWindowing: isEnabled("message_list_windowing"),
     fastJoin: isEnabled("voice_fast_join"),

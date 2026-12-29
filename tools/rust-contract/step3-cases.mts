@@ -72,6 +72,7 @@ const voiceAnswer = (changed: Record<string, boolean> = {}) => ({
   soundboard: false,
   cleanVoiceDefault: true,
   voiceGate: true,
+  onePreflight: false,
   raisedHandSticky: true,
   messageListWindowing: true,
   fastJoin: false,

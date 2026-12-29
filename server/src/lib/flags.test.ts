@@ -40,6 +40,8 @@ const offWords = (raw: string | undefined) => {
 };
 
 const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
+  // New with the flag, so there was no old reader: this is its definition.
+  one_preflight: (raw) => raw === "true",
   // `watchPartyWaitlistCampaignEnabled` before, with `isLiveHlsEnabled` false.
   watch_party_waitlist: (raw) => {
     const value = (raw ?? "").trim().toLowerCase();

@@ -227,6 +227,25 @@ describe("GET /api/voice/config against the client that reads it", () => {
     expect(dashboard).toMatch(/\bclean_voice_default:\s*"/);
   });
 
+  it("one_preflight is global, off by default, read off the global config, and decides where a read is sent", () => {
+    const def = FEATURE_FLAGS.one_preflight;
+    expect(def.perServer).toBe(false);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toBe("GET /api/voice/config (onePreflight)");
+    expect(served).toContain("onePreflight");
+    const door = readFileSync(path.join(clientSrc, "lib/read-door.ts"), "utf8");
+    expect(door).toContain("answer.onePreflight === true");
+    const loader = readFileSync(path.join(clientSrc, "lib/calm-detector-flag.ts"), "utf8");
+    expect(loader).toContain("applyOnePreflight(answer)");
+    const api = readFileSync(path.join(clientSrc, "lib/api.ts"), "utf8");
+    expect(api).toContain("throughDoor(path");
+    const dashboard = readFileSync(
+      path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"),
+      "utf8",
+    );
+    expect(dashboard).toMatch(/\bone_preflight:\s*"/);
+  });
+
   it("message_list_windowing is global, on by default, read off the global config, and decides how the transcript renders", () => {
     const def = FEATURE_FLAGS.message_list_windowing;
     expect(def.perServer).toBe(false);

@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { READ_DOOR_HEADER } from "@pqp/shared";
 import { computeEtag, ifNoneMatchSatisfiedBy } from "./etag.js";
 import { logEvent } from "./log.js";
 
@@ -121,7 +122,7 @@ export function corsHeaders(req: IncomingMessage): Record<string, string> {
     // on different origins (every hosted deploy, and any local setup where
     // the client's dev server and the API are not the same port).
     "Access-Control-Allow-Headers":
-      "Content-Type, Authorization, If-None-Match, Idempotency-Key",
+      `Content-Type, Authorization, If-None-Match, Idempotency-Key, ${READ_DOOR_HEADER}`,
     "Access-Control-Expose-Headers": "ETag",
     "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "Access-Control-Max-Age": String(PREFLIGHT_MAX_AGE_SECONDS),

@@ -757,6 +757,15 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/voice/config (cleanVoiceDefault)",
   },
+  one_preflight: {
+    description:
+      "No site e no app de computador, as leituras de quem está logado vão todas pro mesmo endereço, e o navegador pede licença à API uma vez só em vez de uma por canal, servidor e pessoa: some uma ida e volta de quase toda primeira visita (desligado: cada leitura no seu endereço).",
+    env: "ONE_PREFLIGHT",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+    clientVia: "GET /api/voice/config (onePreflight)",
+  },
   message_list_windowing: {
     description:
       "Lista de mensagens que só monta o que está perto da tela (janela de linhas) e só monta a barra de reação e os tooltips de uma mensagem quando o mouse ou o foco chega nela. Sem isso, cada mensagem carregada fica montada: 2.000 mensagens passavam de 1 GB e 100 mil nós no app desktop. Desligado: volta a montar todas as linhas, na hora (abas abertas no próximo refresh da config).",
