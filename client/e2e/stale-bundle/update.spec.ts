@@ -77,47 +77,58 @@ async function openOn(page: Page, build: string) {
 const isUpdateCheck = (request: Request) =>
   /\/version\.json|\/api\/client-update\/config/.test(request.url());
 
+/** The update checks each page has out right now, from the moment it opened. */
+const asking = new WeakMap<Page, Set<Request>>();
+
+test.beforeEach(({ page }) => {
+  const out = new Set<Request>();
+  asking.set(page, out);
+  page.on("request", (request) => {
+    if (isUpdateCheck(request)) {
+      out.add(request);
+    }
+  });
+  page.on("requestfinished", (request) => out.delete(request));
+  page.on("requestfailed", (request) => out.delete(request));
+});
+
+/**
+ * Resolves once the page has no update check out. The second question is only
+ * asked once the first is answered, so quiet means a real tenth of a second
+ * with nothing out and a page that answers, not one empty look.
+ */
+async function updateChecksAnswered(page: Page) {
+  const giveUpAt = Date.now() + 15_000;
+  do {
+    await page.waitForTimeout(100);
+    // A page that is reloading itself cannot answer for a moment.
+    await page.evaluate(() => null).catch(() => {});
+  } while ((asking.get(page)?.size ?? 0) > 0 && Date.now() < giveUpAt);
+}
+
 /**
  * Age the page's clock, in small steps, until `done` says so.
  *
  * The clock never moves while an update check is out. Those requests carry
- * their own timeouts (10 and 12 seconds) on the PAGE's clock, so five faked
- * seconds every tenth of a real one gave each answer about a quarter of a
- * second to arrive. On a busy runner it did not: the request was aborted, "the
- * operator pushed this build" read as "nobody did", and the spec waited for an
- * indicator that was not coming. In life a request has its twelve seconds, so
- * here it does too.
+ * their own timeouts (10 and 12 seconds) on the PAGE's clock, so moving it
+ * aborts them: "the operator pushed this build" then reads as "nobody did".
+ * That includes the very first check, four seconds after the page opens: on a
+ * busy runner it was still out when the first jump came, and the check that
+ * jump should have started was folded into the one it had just killed. In life
+ * a request has its twelve seconds, so here it does too.
+ *
+ * The steps add up to more than the longest wait between two checks (twelve
+ * minutes), so a page that has just checked still gets its next one.
  */
 async function ageUntil(page: Page, done: () => Promise<boolean>) {
-  const asking = new Set<Request>();
-  const started = (request: Request) => {
-    if (isUpdateCheck(request)) {
-      asking.add(request);
+  await updateChecksAnswered(page);
+  await page.clock.fastForward("11:50");
+  for (let i = 0; i < 150; i += 1) {
+    await updateChecksAnswered(page);
+    if (await done()) {
+      return;
     }
-  };
-  const ended = (request: Request) => asking.delete(request);
-  page.on("request", started);
-  page.on("requestfinished", ended);
-  page.on("requestfailed", ended);
-  try {
-    await page.clock.fastForward("11:50");
-    for (let i = 0; i < 100; i += 1) {
-      // The second question is only asked once the first is answered, so quiet
-      // means a real tenth of a second with nothing out, not one empty look.
-      const giveUpAt = Date.now() + 15_000;
-      do {
-        await page.waitForTimeout(100);
-      } while (asking.size > 0 && Date.now() < giveUpAt);
-      if (await done()) {
-        return;
-      }
-      // A page that is reloading itself has no clock to move for a moment.
-      await page.clock.fastForward(5_000).catch(() => {});
-    }
-  } finally {
-    page.off("request", started);
-    page.off("requestfinished", ended);
-    page.off("requestfailed", ended);
+    await page.clock.fastForward(5_000).catch(() => {});
   }
 }
 
