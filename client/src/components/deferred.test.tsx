@@ -99,6 +99,23 @@ describe("deferredDialog", () => {
     expect(document.querySelector('[data-testid="dialog"]')?.textContent).toBe("x:open");
   });
 
+  it("opens in the same pass, with no fallback, once the idle preload has fetched it", async () => {
+    const load = vi.fn(async () => ({ default: Dialog }));
+    const Deferred = deferredDialog(load, undefined, { typeAhead: true });
+    preloadDeferredPanels(0, {
+      setTimeout: (fn, ms) => (ms === 0 ? fn() : undefined),
+      clearTimeout: () => {},
+      idle: (cb) => cb(),
+    });
+    await settle();
+    expect(load).toHaveBeenCalledTimes(1);
+    await render(<Deferred open={false} label="a" />);
+    // No await on a chunk, and no 300 ms hold: the synchronous commit has it.
+    act(() => root!.render(<Deferred open label="a" />));
+    expect(document.querySelector('[data-testid="dialog"]')?.textContent).toBe("a:open");
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
   it("takes its own predicate when there is no open prop", async () => {
     function Report({ target }: { target: string | null }) {
       return <div data-testid="report">{target}</div>;
@@ -116,8 +133,8 @@ describe("deferredDialog", () => {
   it("typeAhead: keys pressed while the chunk is still loading start the dialog's field", async () => {
     let release: (() => void) | null = null;
     function Typing({ open }: { open: boolean }) {
-      // Read at commit, like the quick switcher: a Suspense reveal can wait
-      // after the first render while the capture is still taking keys.
+      // Read at commit, like the quick switcher: the capture is
+      // still taking keys at the first render.
       const [text, setText] = useState("");
       useLayoutEffect(() => {
         const held = takeTypeAhead();
