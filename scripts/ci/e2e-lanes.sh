@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Runs several Playwright shards side by side on ONE runner, each in a lane of
-# its own: its own API port, its own client bundle, its own database.
+# Runs several parts of the Playwright suite side by side on ONE runner, each in
+# a lane of its own: its own API port, its own client bundle, its own database.
 #
-#   scripts/ci/e2e-lanes.sh "<playwright project flags>" <total shards> <shard>...
+#   scripts/ci/e2e-lanes.sh "<playwright project flags>" <total parts> <part>...
 #   scripts/ci/e2e-lanes.sh "--project=chromium --project=mobile-pixel" 6 1 2
+#
+# Which spec files a part holds is worked out by `scripts/ci/e2e-plan.mjs`, by
+# how long each file takes, from the list Playwright gives for the projects.
 #
 # Why lanes rather than more jobs: the suite runs one Playwright worker per
 # database (shared server state, computed-colour assertions), and a hosted
@@ -28,10 +31,17 @@ total="$2"
 shift 2
 shards=("$@")
 
-cd "$(dirname "$0")/../../client"
+cd "$(dirname "$0")/../../client" || exit 1
 
 admin_url="postgres://pqp:pqp@localhost:5432/pqp"
 
+# The files of each part. Checked complete by the planner on every run.
+spec_list="$(mktemp)"
+# shellcheck disable=SC2086 # $projects is a list of flags on purpose.
+pnpm exec playwright test $projects --list --reporter=json > "$spec_list" || exit 1
+for shard in "${shards[@]}"; do
+  node ../scripts/ci/e2e-plan.mjs "$spec_list" "$total" "$shard" > "${spec_list}.${shard}" || exit 1
+done
 
 # 1. One database and one bundle per lane, all built at once.
 pids=()
@@ -69,7 +79,7 @@ for shard in "${shards[@]}"; do
     export E2E_CLIENT_DIST="dist-lane${lane}"
     export E2E_RESULTS_FILE="e2e-results-lane${lane}.json"
     # shellcheck disable=SC2086 # $projects is a list of flags on purpose.
-    pnpm exec playwright test $projects --shard="${shard}/${total}" \
+    pnpm exec playwright test $projects --test-list="${spec_list}.${shard}" \
       --output="test-results/lane${lane}" 2>&1 | sed -u "s/^/[lane ${lane} ${shard}\/${total}] /"
     exit "${PIPESTATUS[0]}"
   ) &
@@ -81,7 +91,7 @@ lane=0
 for pid in "${pids[@]}"; do
   lane=$((lane + 1))
   if ! wait "$pid"; then
-    echo "::error::e2e lane ${lane} (shard ${shards[$((lane - 1))]}/${total}) failed"
+    echo "::error::e2e lane ${lane} (part ${shards[$((lane - 1))]}/${total}) failed"
     status=1
   fi
 done
