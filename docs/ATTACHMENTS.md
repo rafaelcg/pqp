@@ -342,7 +342,8 @@ fetching it again each time a channel opens. The signature starts earlier and li
 address never works for longer than a per-request one would: it has between 6h and 12h left when it
 is handed out. Files, videos and sounds are still signed per request.
 `GET /api/attachments/:attachmentId/url` is always signed per request, because a client calls it
-when an address failed and needs a different one.
+when an address failed and needs a different one. The `stable_media_urls` runtime flag turned off
+signs pictures per request again.
 
 A tab left open past the TTL would show a broken image, so the client handles `<img>` `onError`
 by refetching a fresh URL from `GET /api/attachments/:attachmentId/url` — authenticated and

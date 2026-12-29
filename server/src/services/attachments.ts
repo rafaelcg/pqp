@@ -914,9 +914,13 @@ export async function claimAttachments(
  *
  * Only pictures: a file, a video or a sound loads on a tap, so there is little
  * to reuse, and a file's link has no way to ask for a new address.
+ *
+ * The `stable_media_urls` flag off signs every one per request.
  */
 export function toPublicAttachment(row: DbAttachment): Attachment {
-  return publicAttachment(row, stablePrivateRead(attachmentUrlTtlSeconds()));
+  return isEnabled("stable_media_urls")
+    ? publicAttachment(row, stablePrivateRead(attachmentUrlTtlSeconds()))
+    : toFreshAttachment(row);
 }
 
 /**

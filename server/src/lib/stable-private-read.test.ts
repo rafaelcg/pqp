@@ -24,6 +24,7 @@ beforeEach(() => {
   for (const [name, value] of Object.entries(ENV)) vi.stubEnv(name, value);
   vi.stubEnv("ATTACHMENT_URL_TTL_SECONDS", "");
   vi.stubEnv("BAU_MOBILE_RENDITION", "true");
+  vi.stubEnv("STABLE_MEDIA_URLS", undefined);
   vi.useFakeTimers();
 });
 afterEach(() => {
@@ -141,6 +142,18 @@ describe("with an unusual ATTACHMENT_URL_TTL_SECONDS", () => {
 
   it("falls back to per-request when there is no room for a window", () => {
     expect(stablePrivateRead(1)).toEqual({ ttlSeconds: 1 });
+  });
+});
+
+describe.each(READS)("with stable_media_urls off: $name", ({ ttl, mint }) => {
+  it("is signed per request, a new address each time, as before", () => {
+    vi.stubEnv("STABLE_MEDIA_URLS", "false");
+    vi.setSystemTime(START + HOUR * 1000);
+    const url = mint();
+    expect(endsAt(url)).toBe(START + (HOUR + ttl) * 1000);
+    expect(query(url).get("response-cache-control")).toBeNull();
+    vi.setSystemTime(START + (HOUR + 1) * 1000);
+    expect(mint()).not.toBe(url);
   });
 });
 

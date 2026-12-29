@@ -89,6 +89,7 @@ const READ_URL_TTL_SECONDS = 12 * 60 * 60;
  * address under a video being watched (the web player is keyed by it), and the
  * browser reuses what it has. Three hours and not the chat's six: a Baú card
  * does not ask again when its address expires, and this leaves at least nine.
+ * The `stable_media_urls` flag off signs per request, for the same twelve hours.
  */
 const MEMBER_MEDIA_READ = stablePrivateRead(READ_URL_TTL_SECONDS, 3 * 60 * 60);
 type MediaRead = ReturnType<typeof stablePrivateRead>;
@@ -464,9 +465,9 @@ export function buildMedia(
     };
   }
   const read: MediaRead =
-    publicTtlSeconds === undefined
+    publicTtlSeconds === undefined && isEnabled("stable_media_urls")
       ? MEMBER_MEDIA_READ
-      : { ttlSeconds: publicTtlSeconds };
+      : { ttlSeconds: publicTtlSeconds ?? READ_URL_TTL_SECONDS };
   let url: string | null = null;
   if (row.media_storage_key && isStorageConfigured()) {
     try {

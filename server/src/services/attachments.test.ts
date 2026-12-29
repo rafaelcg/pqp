@@ -476,10 +476,20 @@ describeDb("attachments", () => {
       const messageId = await postMessage();
       await claim(messageId, [row.id]);
 
-      const listed = (await listAttachmentsForMessages([messageId])).get(messageId)![0]!;
-      const refreshed = await getAttachmentForViewer(row.id, uploader.id);
-      expect(listed.url).toContain("&stable");
-      expect(refreshed!.url).not.toContain("&stable");
+      const listed = async () =>
+        (await listAttachmentsForMessages([messageId])).get(messageId)![0]!.url;
+      const refreshed = async () => (await getAttachmentForViewer(row.id, uploader.id))!.url;
+      try {
+        vi.stubEnv("STABLE_MEDIA_URLS", "true");
+        expect(await listed()).toContain("&stable");
+        expect(await refreshed()).not.toContain("&stable");
+        // The off switch: both signed per request, as before.
+        vi.stubEnv("STABLE_MEDIA_URLS", "false");
+        expect(await listed()).not.toContain("&stable");
+        expect(await refreshed()).not.toContain("&stable");
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     it("hands a refreshed URL only to someone who can see the channel", async () => {
