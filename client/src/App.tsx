@@ -880,7 +880,10 @@ import {
   setPttBeepEnabled,
   setSoundOutput,
 } from "@/lib/sounds";
-import { useMemberRosterRefresh } from "@/hooks/use-member-roster-refresh";
+import {
+  useMemberRosterRefresh,
+  type HeldRoster,
+} from "@/hooks/use-member-roster-refresh";
 import { useConfirmedGoneAuthors } from "@/hooks/use-confirmed-gone-authors";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import {
@@ -4593,6 +4596,7 @@ function MainAppContent({
     }
     setServerMembers([]);
     let cancelled = false;
+    const readAt = Date.now();
     void Promise.all([
       fetchMembers(selectedServerId),
       fetchRoles(selectedServerId).catch(() => ({ roles: [] as ServerRole[] })),
@@ -4605,6 +4609,7 @@ function MainAppContent({
             serverId: selectedServerId,
             token: roster ?? null,
             count: members.length,
+            readAt,
           };
           setServerMembers(members);
           setRosterServerId(selectedServerId);
@@ -4633,23 +4638,44 @@ function MainAppContent({
   const applyRosterPayload = useCallback((incoming: ServerMember[]) => {
     setServerMembers((prev) => mergeMemberStatuses(prev, incoming));
   }, []);
-  const rosterHeldRef = useRef<{
-    serverId: string;
-    token: string | null;
-    count: number;
-  } | null>(null);
+  const rosterHeldRef = useRef<HeldRoster | null>(null);
   const applyRosterStatuses = useCallback(
     (statuses: Parameters<typeof applyMemberStatuses>[1]) => {
       setServerMembers((prev) => applyMemberStatuses(prev, statuses));
     },
     [],
   );
+  const moderationBits = useMemo(
+    () => ({
+      kick: perms.can(Permission.KICK_MEMBERS),
+      ban: perms.can(Permission.BAN_MEMBERS),
+      timeout: perms.can(Permission.MODERATE_MEMBERS),
+      mute: perms.canAny(Permission.MUTE_MEMBERS),
+      move: perms.canAny(Permission.MOVE_MEMBERS),
+      nicknames: perms.can(Permission.MANAGE_NICKNAMES),
+      manageRoles: perms.can(Permission.MANAGE_ROLES),
+      canMuteIn: (channelId: string) =>
+        perms.can(Permission.MUTE_MEMBERS, channelId),
+      canMoveIn: (channelId: string) =>
+        perms.can(Permission.MOVE_MEMBERS, channelId),
+    }),
+    [perms],
+  );
+  const canStaff =
+    moderationBits.kick ||
+    moderationBits.ban ||
+    moderationBits.timeout ||
+    moderationBits.mute ||
+    moderationBits.move ||
+    moderationBits.nicknames ||
+    moderationBits.manageRoles;
+
   const refreshMemberRoster = useMemberRosterRefresh(
     conversationParticipants ? null : selectedServerId,
     memberRosterNudge,
     applyRosterPayload,
     serverMembers.length,
-    { held: rosterHeldRef, onStatuses: applyRosterStatuses },
+    { held: rosterHeldRef, onStatuses: applyRosterStatuses, staff: canStaff },
   );
 
   /**
@@ -4803,31 +4829,6 @@ function MainAppContent({
     const server = servers.find((one) => one.id === selectedServerId);
     return server ? { id: server.id, role: server.role } : null;
   }, [servers, selectedServerId]);
-
-  const moderationBits = useMemo(
-    () => ({
-      kick: perms.can(Permission.KICK_MEMBERS),
-      ban: perms.can(Permission.BAN_MEMBERS),
-      timeout: perms.can(Permission.MODERATE_MEMBERS),
-      mute: perms.canAny(Permission.MUTE_MEMBERS),
-      move: perms.canAny(Permission.MOVE_MEMBERS),
-      nicknames: perms.can(Permission.MANAGE_NICKNAMES),
-      manageRoles: perms.can(Permission.MANAGE_ROLES),
-      canMuteIn: (channelId: string) =>
-        perms.can(Permission.MUTE_MEMBERS, channelId),
-      canMoveIn: (channelId: string) =>
-        perms.can(Permission.MOVE_MEMBERS, channelId),
-    }),
-    [perms],
-  );
-  const canStaff =
-    moderationBits.kick ||
-    moderationBits.ban ||
-    moderationBits.timeout ||
-    moderationBits.mute ||
-    moderationBits.move ||
-    moderationBits.nicknames ||
-    moderationBits.manageRoles;
 
   /**
    * Who the host may hand a co-host badge to.
