@@ -122,7 +122,7 @@ export function IncomingCallOverlay({
               type="button"
               title={t("call.incoming.ignore")}
               aria-label={t("call.incoming.ignore")}
-              className="rounded-md p-1.5 text-text-tertiary hover:bg-surface-2 hover:text-text redesign:flex redesign:h-8 redesign:w-8 redesign:items-center redesign:justify-center redesign:rounded-full redesign:p-0 redesign:hover:bg-[color:var(--menu-row-hover)] redesign:focus-visible:outline-none redesign:focus-visible:ring-2 redesign:focus-visible:ring-[color:var(--color-focus-ring)]"
+              className="rounded-md p-1.5 text-text-tertiary hover:bg-surface-2 hover:text-text redesign:relative redesign:pointer-coarse:after:absolute redesign:pointer-coarse:after:-inset-1.5 redesign:pointer-coarse:after:content-[''] redesign:flex redesign:h-8 redesign:w-8 redesign:items-center redesign:justify-center redesign:rounded-full redesign:p-0 redesign:hover:bg-[color:var(--menu-row-hover)] redesign:focus-visible:outline-none redesign:focus-visible:ring-2 redesign:focus-visible:ring-[color:var(--color-focus-ring)]"
               onClick={() => onDismiss(call.conversationId)}
             >
               <IconSwap off={X} on={XBold} kind="symbol" offClassName="h-4 w-4" />

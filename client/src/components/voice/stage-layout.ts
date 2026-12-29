@@ -1,4 +1,4 @@
-import { cameraSoloId } from "@/components/dm/call-stage-state";
+import { cameraSoloId, type PipCorner } from "@/components/dm/call-stage-state";
 
 /**
  * Who owns the call stage, and who collapses into the strip under it.
@@ -602,6 +602,45 @@ export function phoneFace(card: { width: number; height: number }): number {
   return Math.round(
     Math.max(40, Math.min(card.height * 0.56, card.width * 0.72, 160)),
   );
+}
+
+/** The page and the card it floats on each leave 12. */
+const PHONE_CORNER_INSET_PX = 24;
+/** Gutter, inset and a finger's reach of the picture's row of buttons. */
+export const PHONE_PICTURE_ROW_PX = 58;
+/** Gutter, inset and height of a card's name. */
+export const PHONE_CARD_NAME_PX = 38;
+/** Gutter, inset and height of a picture's signal bars. */
+export const PHONE_SIGNAL_PX = 40;
+
+/**
+ * Where our own camera floats on a phone's private call, in px from the page's
+ * sides and from the bar's top. It stays off the other person's buttons, their
+ * name and their signal bars, in whichever corner it is dropped.
+ */
+export function phoneCornerInset(theirPicture: boolean): {
+  side: number;
+  top: { left: number; right: number };
+  bottom: number;
+} {
+  return {
+    side: PHONE_CORNER_INSET_PX,
+    top: { left: PHONE_CORNER_INSET_PX, right: PHONE_SIGNAL_PX + 12 },
+    bottom: (theirPicture ? PHONE_PICTURE_ROW_PX : PHONE_CARD_NAME_PX) + 8,
+  };
+}
+
+/**
+ * The corner our camera takes when a share or the Rádio leads a phone's
+ * private call: one over the people, never over what everybody is watching or
+ * its row of buttons. The people are under it upright and to its right
+ * sideways, so the corner keeps its other half.
+ */
+export function phoneCornerOffStage(corner: PipCorner, sideways: boolean): PipCorner {
+  if (sideways) {
+    return corner.startsWith("t") ? "tr" : "br";
+  }
+  return corner.endsWith("l") ? "bl" : "br";
 }
 
 /** One row of faces under the open queue, and the page it needs to be worth it. */
