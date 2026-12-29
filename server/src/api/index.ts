@@ -1008,6 +1008,7 @@ import {
   listServerMemberPresence,
   listServerMembers,
   listUnread,
+  getChannelReadCursor,
   markChannelRead,
   MEMBER_STATUS_TTL_MS,
   memberStatusCacheKey,
@@ -10762,20 +10763,31 @@ router.get(
       throw new HttpError(400, "Use one cursor at a time");
     }
 
+    // `?cursor=1`: also where the caller's own reading had stopped, so that a
+    // page load can draw its first messages, NEW line included, without waiting
+    // for the mark-read that tells it the same (`openChannel` in the client).
+    const wantsCursor = url.searchParams.get("cursor") === "1";
+
     try {
-      const page = await listMessages(channelId!, {
-        limit,
-        before,
-        after,
-        around,
-        viewerId: user.id,
-      });
+      const [page, readCursor] = await Promise.all([
+        listMessages(channelId!, {
+          limit,
+          before,
+          after,
+          around,
+          viewerId: user.id,
+        }),
+        wantsCursor ? getChannelReadCursor(channelId!, user.id) : null,
+      ]);
       // Conditional: this is the read a client makes every single time a
       // channel is opened, and most of those opens find nothing changed.
       return etagged({
         messages: page.messages.map(mapMessage),
         hasMore: page.hasMore,
         hasNewer: page.hasNewer,
+        ...(wantsCursor
+          ? { lastReadAt: readCursor?.toISOString() ?? null }
+          : {}),
       });
     } catch (error) {
       if (error instanceof UnknownCursorError) {

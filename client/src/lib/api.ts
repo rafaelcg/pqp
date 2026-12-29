@@ -2108,9 +2108,18 @@ export const markChannelRead = (
 
 const fetchMessagesFromNetwork = (
   channelId: string,
-  options: { limit?: number; before?: string; around?: string } = {},
+  options: {
+    limit?: number;
+    before?: string;
+    around?: string;
+    /** Also answer where the caller's reading had stopped (`lastReadAt`). */
+    cursor?: boolean;
+  } = {},
 ) => {
   const params = new URLSearchParams();
+  if (options.cursor) {
+    params.set("cursor", "1");
+  }
   if (options.limit) {
     params.set("limit", String(options.limit));
   }
@@ -2121,7 +2130,13 @@ const fetchMessagesFromNetwork = (
     params.set("around", options.around);
   }
   const query = params.toString();
-  return apiFetch<{ messages: Message[]; hasMore: boolean; hasNewer?: boolean }>(
+  return apiFetch<{
+    messages: Message[];
+    hasMore: boolean;
+    hasNewer?: boolean;
+    /** Absent unless asked for, and from an API that does not know the question. */
+    lastReadAt?: string | null;
+  }>(
     `/api/channels/${channelId}/messages${query ? `?${query}` : ""}`,
   );
 };
@@ -2133,7 +2148,12 @@ const fetchMessagesFromNetwork = (
  */
 export const fetchMessages = (
   channelId: string,
-  options: { limit?: number; before?: string; around?: string } = {},
+  options: {
+    limit?: number;
+    before?: string;
+    around?: string;
+    cursor?: boolean;
+  } = {},
 ) =>
   options.limit || options.before || options.around
     ? fetchMessagesFromNetwork(channelId, options)
@@ -2160,7 +2180,7 @@ export function prefetchBootReads(route: AppRouteTarget | null): void {
   if (route.channelId && !route.messageId && !route.postId) {
     putBootPrefetch(
       messagesPrefetchKey(route.channelId),
-      fetchMessagesFromNetwork(route.channelId),
+      fetchMessagesFromNetwork(route.channelId, { cursor: true }),
     );
   }
 }
