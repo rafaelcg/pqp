@@ -319,6 +319,17 @@ sound. Served as `fastJoin` on the global `GET /api/voice/config`; unknown is
 off; a flip applies to the next join after the config refresh. A listen-only
 seat (watch party audience) opens no microphone and never waits, flag or not.
 
+Born as a flag (no old reader): `VOICE_JOIN_EARLY` (`voice_join_early`, default
+**off**, global, client-only), taking the seat and connecting while the join
+sound plays and the microphone opens (`client/src/lib/voice-join-early.ts`).
+When the microphone opens does not change, so the sound is not cut; that part
+stays with `VOICE_FAST_JOIN`, and the two work together. Only on a computer and
+only when the browser has already been given the microphone. In a peer-to-peer
+room the others' offers wait for the microphone; in a LiveKit room the reader
+hears the call first and is heard when it opens. Served as `joinEarly` on the
+global `GET /api/voice/config`; unknown is off; a flip applies to the next join
+after the config refresh.
+
 Born as a flag (no old reader): `VOICE_GATE` (`voice_gate`, default **on**,
 global, client-only), the adaptive gate after RNNoise in "Voz limpa"
 (`client/src/lib/voice-gate/`, `docs/NOISE_SUPPRESSION.md` §"The voice gate").

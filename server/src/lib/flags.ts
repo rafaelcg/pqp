@@ -740,6 +740,15 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/voice/config (fastJoin)",
   },
+  voice_join_early: {
+    description:
+      "Entrar na call já conectando: no computador, a pessoa senta e conecta no clique, enquanto o som de entrada toca e o microfone abre, e o microfone entra quando abrir (desligado: uma coisa depois da outra). Só pra quem já liberou o microfone no navegador. No celular nada muda.",
+    env: "VOICE_JOIN_EARLY",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+    clientVia: "GET /api/voice/config (joinEarly)",
+  },
   raised_hand_sticky: {
     description:
       "Mão levantada que fica: só quem levantou, quem modera ou sair da call abaixa a mão. Liberar o microfone na plateia não abaixa mais, clicar na própria mão abaixa, e quem modera ganha \"Baixar todas\" (desligado: liberar o microfone na plateia abaixa a mão, sem clique na mão e sem \"Baixar todas\").",

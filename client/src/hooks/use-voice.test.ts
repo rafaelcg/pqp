@@ -19,6 +19,7 @@ import { moveOccupantSeat } from "@/lib/voice-occupant-dnd";
 import { retryShareWithoutSound } from "@/lib/share-silent-fallback";
 import { reportFaroEvent } from "@/lib/faro";
 import { applyVoiceFastJoin, resetVoiceFastJoin } from "@/lib/voice-fast-join";
+import { applyVoiceJoinEarly, resetVoiceJoinEarly } from "@/lib/voice-join-early";
 import { translateMessage } from "@/lib/i18n";
 import { showsDockedShareError } from "@/components/voice/docked-share-error";
 
@@ -2398,6 +2399,226 @@ describe("lobby presence sounds", () => {
       userAgent.mockRestore();
       resetVoiceFastJoin();
     }
+  });
+
+  describe("voice_join_early", () => {
+    const desktop = "Mozilla/5.0 (Macintosh) Chrome/140";
+    let openMic: (stream: unknown) => void;
+    let refuseMic: (err: unknown) => void;
+    let getUserMedia: ReturnType<typeof vi.fn>;
+
+    async function turnOn(permission: PermissionState = "granted") {
+      Object.defineProperty(globalThis.navigator, "permissions", {
+        configurable: true,
+        value: { query: async () => ({ state: permission }) },
+      });
+      applyVoiceJoinEarly({ joinEarly: true });
+      await settle();
+    }
+
+    beforeEach(() => {
+      stoppedTracks.length = 0;
+      vi.mocked(connectLiveKit).mockClear();
+      getUserMedia = vi.fn(
+        () =>
+          new Promise((resolve, reject) => {
+            openMic = resolve;
+            refuseMic = reject;
+          }),
+      );
+      Object.defineProperty(globalThis.navigator, "mediaDevices", {
+        configurable: true,
+        value: { getUserMedia, getDisplayMedia: async () => fakeCapture("screen", false) },
+      });
+      vi.spyOn(globalThis.navigator, "userAgent", "get").mockReturnValue(desktop);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      resetVoiceJoinEarly();
+      delete (globalThis.navigator as unknown as Record<string, unknown>).permissions;
+    });
+
+    const types = (sent: { type: string }[]) => sent.map((message) => message.type);
+
+    it("takes the seat at the click, and the mic still waits for the join sound", async () => {
+      await turnOn();
+      let releaseCue = () => {};
+      whenCueSettledMock.mockImplementation(
+        () => new Promise<void>((resolve) => (releaseCue = resolve)),
+      );
+      const { transport, sent } = createTransport();
+      void createVoiceController(transport).join(CHANNEL);
+      expect(types(sent)).toContain("join-voice-room");
+      await settle();
+      expect(getUserMedia).not.toHaveBeenCalled();
+      releaseCue();
+      await settle();
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the old order while the browser has not granted the mic, and on a phone", async () => {
+      await turnOn("prompt");
+      const asking = createTransport();
+      void createVoiceController(asking.transport).join(CHANNEL);
+      await settle();
+      expect(types(asking.sent)).not.toContain("join-voice-room");
+
+      resetVoiceJoinEarly();
+      await turnOn();
+      vi.mocked(vi.spyOn(globalThis.navigator, "userAgent", "get")).mockReturnValue(
+        "Mozilla/5.0 (Linux; Android 15) Chrome/140 Mobile",
+      );
+      const phone = createTransport();
+      void createVoiceController(phone.transport).join(CHANNEL);
+      await settle();
+      expect(types(phone.sent)).not.toContain("join-voice-room");
+    });
+
+    it("connects to the SFU without the mic and publishes it once when it opens", async () => {
+      await turnOn();
+      const { transport, sent } = createTransport();
+      const voice = createVoiceController(transport);
+      voice.setSessionProvider(async () => sfuSession());
+      const joining = voice.join(CHANNEL);
+      voice.handleSignaling(welcome("livekit"));
+      await settle();
+      await settle();
+      expect(voice.getState().status).toBe("connected");
+      expect(sfuMicPublishes).toHaveLength(0);
+
+      openMic(fakeStream("mic"));
+      await joining;
+      await settle();
+      expect(sfuMicPublishes).toHaveLength(1);
+      expect(types(sent).filter((type) => type === "join-voice-room")).toHaveLength(1);
+      expect(voice.getState().micUnavailableReason).toBeNull();
+    });
+
+    it("holds a mesh room's frames until the mic is open, then answers them in order", async () => {
+      await turnOn();
+      const { transport } = createTransport();
+      const voice = createVoiceController(transport);
+      const joining = voice.join(CHANNEL);
+      voice.handleSignaling(welcome("mesh", [{ peerId: "other" }]));
+      voice.handleSignaling({
+        type: "offer",
+        from: "other",
+        to: PEER,
+        sdp: "v=0",
+      } as unknown as VoiceSignalingMessage);
+      await settle();
+      expect(managers).toHaveLength(0);
+
+      openMic(fakeStream("mic"));
+      await joining;
+      await settle();
+      expect(managers).toHaveLength(1);
+      expect(managers[0].offers).toEqual(["other"]);
+      expect(voice.getState().status).toBe("connected");
+    });
+
+    it("a mic that will not open leaves a listening seat, joined once", async () => {
+      await turnOn();
+      const { transport, sent } = createTransport();
+      const voice = createVoiceController(transport);
+      const joining = voice.join(CHANNEL);
+      voice.handleSignaling(welcome("mesh", [{ peerId: "other" }]));
+      await settle();
+      refuseMic(new DOMException("busy", "NotReadableError"));
+      await joining;
+      await settle();
+      expect(types(sent).filter((type) => type === "join-voice-room")).toHaveLength(1);
+      expect(managers).toHaveLength(1);
+      expect(voice.getState().status).toBe("connected");
+      expect(voice.getState().micUnavailableReason).not.toBeNull();
+    });
+
+    it("leaving while the mic opens gives it back, and the next join is clean", async () => {
+      await turnOn();
+      const { transport, sent } = createTransport();
+      const voice = createVoiceController(transport);
+      const joining = voice.join(CHANNEL);
+      voice.handleSignaling(welcome("mesh"));
+      await settle();
+      const openFirst = openMic;
+      voice.leave();
+      expect(types(sent)).toContain("leave-voice-room");
+      expect(voice.getState().status).toBe("idle");
+
+      const again = voice.join(CHANNEL);
+      await settle();
+      const openSecond = openMic;
+      openFirst(fakeStream("first"));
+      await joining;
+      await settle();
+      expect(stoppedTracks).toContain("first");
+
+      voice.handleSignaling(welcome("mesh"));
+      openSecond(fakeStream("second"));
+      await again;
+      await settle();
+      expect(stoppedTracks).not.toContain("second");
+      expect(managers).toHaveLength(1);
+      expect(voice.getState().status).toBe("connected");
+    });
+
+    it("mute pressed while the mic opens holds, and a second click changes nothing", async () => {
+      await turnOn();
+      const { transport, sent } = createTransport();
+      const voice = createVoiceController(transport);
+      const joining = voice.join(CHANNEL);
+      voice.handleSignaling(welcome("mesh"));
+      await settle();
+      voice.toggleMute();
+      expect(voice.getState().isMuted).toBe(true);
+      await voice.join(CHANNEL);
+      const stream = fakeStream("mic");
+      openMic(stream);
+      await joining;
+      await settle();
+      expect(voice.getState().isMuted).toBe(true);
+      expect(voice.getState().isTransmitting).toBe(false);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      expect(types(sent).filter((type) => type === "join-voice-room")).toHaveLength(1);
+    });
+
+    it("a socket lost while the mic opens asks for the seat again and drops the old room's frames", async () => {
+      await turnOn();
+      const { transport, sent } = createTransport();
+      const voice = createVoiceController(transport);
+      const joining = voice.join(CHANNEL);
+      voice.handleSignaling(welcome("mesh", [{ peerId: "gone" }]));
+      await settle();
+      await voice.notifyReconnected();
+      expect(types(sent).filter((type) => type === "join-voice-room")).toHaveLength(2);
+      voice.handleSignaling(welcome("mesh", [{ peerId: "here" }]));
+      openMic(fakeStream("mic"));
+      await joining;
+      await settle();
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      expect(managers).toHaveLength(1);
+      expect(managers.at(-1)?.peerIds).toEqual(["here"]);
+    });
+
+    it("moving to another room while the mic opens lands in the second one, with the mic", async () => {
+      await turnOn();
+      const SECOND = "00000000-0000-4000-8000-0000000000ab";
+      const { transport } = createTransport();
+      const voice = createVoiceController(transport);
+      const joining = voice.join(CHANNEL);
+      voice.handleSignaling(welcome("mesh", [{ peerId: "gone" }]));
+      await settle();
+      await voice.join(SECOND);
+      voice.handleSignaling(welcome("mesh", [{ peerId: "here" }], SECOND));
+      openMic(fakeStream("mic"));
+      await joining;
+      await settle();
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      expect(stoppedTracks).not.toContain("mic");
+      expect(voice.getState().voiceChannelId).toBe(SECOND);
+      expect(managers.at(-1)?.peerIds).toEqual(["here"]);
+    });
   });
 
   it("does not open the mic until the join cue has settled", async () => {
