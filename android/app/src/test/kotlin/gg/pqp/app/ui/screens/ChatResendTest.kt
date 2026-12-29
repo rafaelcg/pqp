@@ -60,8 +60,10 @@ class ChatResendTest {
     private val received = LinkedBlockingQueue<Received>()
     private var connections = 0
     private val server = MockWebServer()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val main = java.util.concurrent.Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+
+    // One thread for the session too, as in the app (`Main.immediate`).
+    private val scope = CoroutineScope(SupervisorJob() + main)
 
     private val http = OkHttpClient.Builder().addInterceptor { chain ->
         val request = chain.request()
