@@ -707,6 +707,15 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/voice/config (calmDetector)",
   },
+  instant_switch: {
+    description:
+      "Voltar pra um canal ou servidor aberto há pouco mostra na hora o que estava lá, e a cópia nova entra por cima quando a API responde (desligado: tela de espera até responder). Só na memória da aba, por até 10 minutos.",
+    env: "INSTANT_SWITCH",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+    clientVia: "GET /api/voice/config (instantSwitch)",
+  },
   voice_fast_join: {
     description:
       "Entrar na call sem esperar o som de entrada: no computador, o microfone abre e a pessoa senta na hora do clique, uns 0,6 s mais cedo, com o som tocando por cima (desligado: tudo espera o som acabar). No celular continua esperando.",

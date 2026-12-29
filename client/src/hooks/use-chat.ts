@@ -503,6 +503,11 @@ export function createChatController(
     null;
   let listener: (() => void) | null = null;
   let hasMore = false;
+  /**
+   * Rows shown from memory (`showRemembered`) and not confirmed by the server
+   * yet. The first page read takes them all away and puts back what it holds.
+   */
+  let remembered: ReadonlySet<string> | null = null;
   let hasNewer = false;
   let loadingOlder = false;
   let loadingNewer = false;
@@ -1181,8 +1186,17 @@ export function createChatController(
     presenceSeq = 0;
     pollVotesInFlight.clear();
     hasMore = false;
+    remembered = null;
     hasNewer = false;
     newestLoadedId = null;
+  }
+
+  function dropRemembered(): void {
+    if (remembered) {
+      const ids = remembered;
+      remembered = null;
+      messages = messages.filter((message) => !ids.has(message.id));
+    }
   }
 
   /**
@@ -1196,6 +1210,7 @@ export function createChatController(
     moreAvailable: boolean,
     newerAvailable: boolean,
   ) {
+    dropRemembered();
     const stored = new Set(next.map((message) => message.id));
     // Keeping only the *optimistic* rows was one beat short. A page requested
     // when a channel opened and answered a moment later has a window in it, and
@@ -1535,7 +1550,8 @@ export function createChatController(
     async loadOlder(): Promise<number> {
       const target = channelId;
       const oldest = messages.find((message) => !message.pending);
-      if (!target || !oldest || !hasMore || loadingOlder) {
+      // Not from a remembered window: its page is on the way and replaces it.
+      if (!target || !oldest || !hasMore || loadingOlder || remembered) {
         return 0;
       }
       loadingOlder = true;
@@ -1673,6 +1689,29 @@ export function createChatController(
       resetChannelState();
       transport.sendChat(frames.join(nextChannelId));
       emit();
+    },
+
+    /**
+     * Right after `joinChannel`, what this tab last saw there
+     * (`lib/recent-places.ts`), on screen until the first page read replaces it.
+     */
+    showRemembered(rows: readonly Message[], moreAvailable: boolean) {
+      applyPage([...rows], moreAvailable, false);
+      remembered = new Set(rows.map((message) => message.id));
+    },
+
+    /** That read failed or was refused: nothing remembered stays on screen. */
+    forgetRemembered() {
+      if (remembered) {
+        dropRemembered();
+        hasMore = false;
+        emit();
+      }
+    },
+
+    /** Whether rows from memory are still waiting for the server's answer. */
+    showsRemembered() {
+      return remembered !== null;
     },
 
     /** Re-subscribe after a reconnect without clearing what is on screen. */

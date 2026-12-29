@@ -29,6 +29,7 @@ const ONE_PREFLIGHT: Flag = Flag::off("one_preflight");
 const RAISED_HAND_STICKY: Flag = Flag::on("raised_hand_sticky");
 const MESSAGE_LIST_WINDOWING: Flag = Flag::on("message_list_windowing");
 const FAST_JOIN: Flag = Flag::off("voice_fast_join");
+const INSTANT_SWITCH: Flag = Flag::off("instant_switch");
 
 pub const FLAGS: [Flag; 18] = [
     NUDGE,
@@ -49,6 +50,7 @@ pub const FLAGS: [Flag; 18] = [
     RAISED_HAND_STICKY,
     MESSAGE_LIST_WINDOWING,
     FAST_JOIN,
+    INSTANT_SWITCH,
 ];
 
 pub fn fun(flags: &Reading, server: Option<Uuid>) -> FunConfig {
@@ -84,6 +86,7 @@ pub fn voice(flags: &Reading, server: Option<Uuid>) -> VoiceConfig {
         raised_hand_sticky: on(&RAISED_HAND_STICKY),
         message_list_windowing: on(&MESSAGE_LIST_WINDOWING),
         fast_join: on(&FAST_JOIN),
+        instant_switch: on(&INSTANT_SWITCH),
     }
 }
 

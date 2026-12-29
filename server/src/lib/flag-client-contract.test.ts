@@ -269,6 +269,26 @@ describe("GET /api/voice/config against the client that reads it", () => {
     expect(dashboard).toMatch(/\bmessage_list_windowing:\s*"/);
   });
 
+  it("instant_switch is global, off by default, read off the global config, and decides whether a place is remembered", () => {
+    const def = FEATURE_FLAGS.instant_switch;
+    expect(def.perServer).toBe(false);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toBe("GET /api/voice/config (instantSwitch)");
+    expect(served).toContain("instantSwitch");
+    const places = readFileSync(path.join(clientSrc, "lib/recent-places.ts"), "utf8");
+    expect(places).toContain("answer.instantSwitch === true");
+    const loader = readFileSync(path.join(clientSrc, "lib/calm-detector-flag.ts"), "utf8");
+    expect(loader).toContain("applyInstantSwitch(answer)");
+    const app = readFileSync(path.join(clientSrc, "App.tsx"), "utf8");
+    expect(app).toContain("recentPlaces.messages(");
+    expect(app).toContain("recentPlaces.channels(");
+    const dashboard = readFileSync(
+      path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"),
+      "utf8",
+    );
+    expect(dashboard).toMatch(/\binstant_switch:\s*"/);
+  });
+
   it("voice_fast_join is global, off by default, read off the global config, and decides whether a join waits for its sound", () => {
     const def = FEATURE_FLAGS.voice_fast_join;
     expect(def.perServer).toBe(false);

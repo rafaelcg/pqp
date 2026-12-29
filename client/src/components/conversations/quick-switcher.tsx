@@ -87,9 +87,8 @@ export function QuickSwitcher({
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   // Whatever was typed while this chunk was still loading starts the query.
-  // Read at COMMIT, not at the first render: React holds a Suspense reveal back
-  // for up to 300 ms after its fallback painted, and the capture keeps taking
-  // keys until the fallback is actually gone.
+  // Read at COMMIT, not at the first render: the capture keeps taking keys until
+  // the fallback is actually gone.
   useLayoutEffect(() => {
     const held = takeTypeAhead();
     if (held) {
