@@ -100,6 +100,7 @@ import { useTranslation } from "@/lib/i18n";
 import type { MentionCandidate } from "@/lib/mention-autocomplete";
 import { ChannelIcon } from "@/components/layout/channel-icon";
 import { cn } from "@/lib/utils";
+import { historyFailureCanHeal, useHistorySelfHeal } from "@/hooks/use-history-self-heal";
 import type { BreuMood } from "@/components/breu/breu";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
@@ -597,7 +598,9 @@ export function ForumPane({
     (fetchedPost?.id === openPostId ? fetchedPost : null) ??
     (removedOpenPost?.id === openPostId ? removedOpenPost : null);
   // A deep link to a post the loaded pages do not hold.
-  const [openFailed, setOpenFailed] = useState(false);
+  // "gone": the server says there is no such post for this reader. "trouble":
+  // the read did not get an answer, which says nothing about the post.
+  const [openFailed, setOpenFailed] = useState<false | "gone" | "trouble">(false);
   useEffect(() => {
     setOpenFailed(false);
     if (
@@ -620,16 +623,43 @@ export function ForumPane({
         if (post.forumId === forumId) {
           setFetchedPost(post);
         } else {
-          setOpenFailed(true);
+          setOpenFailed("gone");
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (!controller.signal.aborted) {
-          setOpenFailed(true);
+          setOpenFailed(historyFailureCanHeal(error) ? "trouble" : "gone");
         }
       });
     return () => controller.abort();
   }, [openPostId, listedOpenPost, loadState, fetchedPost?.id, forumId, removedOpenPost?.id]);
+  /** Read the post again behind the message, which stays until there is an answer. */
+  const retryOpenPost = async () => {
+    if (!openPostId) {
+      return;
+    }
+    const still = () => openPostIdRef.current === openPostId;
+    try {
+      const { post } = await fetchForumPost(openPostId);
+      if (!still()) {
+        return;
+      }
+      if (post.forumId !== forumId) {
+        setOpenFailed("gone");
+        return;
+      }
+      setFetchedPost(post);
+      // What stopped the post usually stopped the list beside it.
+      if (loadState === "error") {
+        setReloadToken((token) => token + 1);
+      }
+    } catch (error) {
+      if (still() && !historyFailureCanHeal(error)) {
+        setOpenFailed("gone");
+      }
+    }
+  };
+  useHistorySelfHeal(openFailed === "trouble" ? openPostId : null, retryOpenPost);
 
   // ------------------------------------------------------------ layout
   const rootRef = useRef<HTMLDivElement>(null);
@@ -661,7 +691,7 @@ export function ForumPane({
   // the list (which then takes the narrow rows of a split) when there is room
   // for two columns, over it when there is not. Without this the 520px panel
   // squeezed the list's wide toolbar into a sliver.
-  const failedPanelShown = openPostId !== null && !openPost && openFailed;
+  const failedPanelShown = openPostId !== null && !openPost && openFailed !== false;
   const postFull =
     (postOpen && (!canSplit || maximized || fullOnce)) || (failedPanelShown && !canSplit);
   const compactList = (postOpen && !postFull) || (failedPanelShown && canSplit);
@@ -1883,12 +1913,25 @@ export function ForumPane({
             postFull ? "md:flex-1" : "md:w-[520px]",
           )}
         >
-          <Trash2 className="h-7 w-7 text-text-secondary" aria-hidden strokeWidth={1.5} />
+          {openFailed === "trouble" ? (
+            <WifiOff className="h-7 w-7 text-text-secondary" aria-hidden strokeWidth={1.5} />
+          ) : (
+            <Trash2 className="h-7 w-7 text-text-secondary" aria-hidden strokeWidth={1.5} />
+          )}
           <p className="mt-4 forum-display text-xl font-bold text-text">{t("forum.post.loadFailed")}</p>
-          <p className="mt-1.5 max-w-xs text-sm text-text-secondary">{t("forum.post.loadFailed.body")}</p>
-          <Button variant="secondary" className="mt-5 h-10" onClick={closePost}>
-            {t("forum.post.back")}
-          </Button>
+          <p className="mt-1.5 max-w-xs text-sm text-text-secondary">
+            {t(openFailed === "trouble" ? "forum.loadError.body" : "forum.post.loadFailed.body")}
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+            {openFailed === "trouble" && (
+              <Button className="h-10" onClick={() => void retryOpenPost()}>
+                {t("forum.retry")}
+              </Button>
+            )}
+            <Button variant="secondary" className="h-10" onClick={closePost}>
+              {t("forum.post.back")}
+            </Button>
+          </div>
         </aside>
       )}
 
