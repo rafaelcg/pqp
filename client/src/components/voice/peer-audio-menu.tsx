@@ -163,7 +163,7 @@ function VolumeRow({
         <Button
           variant="ghost"
           size="icon"
-          className="h-7 w-7 shrink-0"
+          className="h-7 w-7 shrink-0 redesign:pointer-coarse:h-11 redesign:pointer-coarse:w-11"
           aria-pressed={silenced}
           aria-label={silenced ? unmuteLabel : muteLabel}
           onClick={() => track.onSetVolume(silenced ? restoreRef.current : 0)}
@@ -181,7 +181,7 @@ function VolumeRow({
             percent: Math.round(track.volume * 100),
           })}
           onChange={(event) => track.onSetVolume(Number(event.target.value))}
-          className="h-1 min-w-0 flex-1 cursor-pointer accent-signal"
+          className="h-1 min-w-0 flex-1 cursor-pointer accent-signal redesign:pointer-coarse:h-11"
         />
       </div>
     </div>
@@ -609,6 +609,9 @@ export function PictureVolume({
         aria-label={silenced ? unmuteLabel : muteLabel}
         className={cn(
           "flex h-6 w-6 items-center justify-center rounded-full hover:bg-ink-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-signal",
+          // 44 px of finger round a 24 px glyph, most of it over the name
+          // beside it, which takes no taps, and little over the slider.
+          "redesign:relative redesign:pointer-coarse:after:absolute redesign:pointer-coarse:after:-inset-y-2.5 redesign:pointer-coarse:after:-left-3.5 redesign:pointer-coarse:after:-right-1.5 redesign:pointer-coarse:after:content-['']",
           silenced && "text-danger",
         )}
         onClick={() => track.onSetVolume(silenced ? restoreRef.current : 0)}
@@ -644,7 +647,7 @@ export function PictureVolume({
         // Hidden on a narrow picture (its row under 20rem), where it squeezed
         // the name to three letters. The mute button stays, and the sidebar
         // still has the full panel.
-        className="hidden h-1 w-20 cursor-pointer accent-signal @min-[20rem]/picture:block"
+        className="hidden h-1 w-20 cursor-pointer accent-signal @min-[20rem]/picture:block redesign:pointer-coarse:h-11"
       />
     </div>
   );

@@ -87,6 +87,7 @@ export function MusicFila({
   closeOnOutsidePress = true,
   columns = 1,
   centered = false,
+  underVideo = false,
 }: {
   /**
    * `stage` is the queue as a panel on the call stage (`MusicStagePanel`):
@@ -98,6 +99,12 @@ export function MusicFila({
   columns?: 1 | 2;
   /** The stage's queue alone, with nothing playing: a centred column. */
   centered?: boolean;
+  /**
+   * The stage's queue under a phone's video, whose own row has the title and
+   * the way out of the queue: no header here, and no keyboard until the field
+   * is tapped, because the keyboard would push the video off the screen.
+   */
+  underVideo?: boolean;
   /**
    * The sheet in the composer is a popover and closes on a press anywhere
    * else. The stage panel is a place the room is looking at, not a popover:
@@ -227,6 +234,7 @@ export function MusicFila({
         canManage={canManage}
         columns={columns}
         centered={centered}
+        underVideo={underVideo}
         fieldIdle={fieldIdle}
         onQueryActive={onQueryActive}
       />
@@ -584,6 +592,7 @@ function StageFila({
   canManage,
   columns,
   centered,
+  underVideo,
   fieldIdle,
   onQueryActive,
 }: {
@@ -591,6 +600,7 @@ function StageFila({
   canManage: boolean;
   columns: 1 | 2;
   centered: boolean;
+  underVideo: boolean;
   fieldIdle: boolean;
   onQueryActive: (active: boolean) => void;
 }) {
@@ -602,7 +612,7 @@ function StageFila({
   const length = useQueueLength(queue);
   const nothing = !current && queue.length === 0;
   const icon =
-    "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-secondary hover:bg-[color:var(--button-ghost-hover)] hover:text-text";
+    "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text-secondary hover:bg-[color:var(--button-ghost-hover)] hover:text-text redesign:pointer-coarse:h-11 redesign:pointer-coarse:w-11";
 
   return (
     <section
@@ -617,9 +627,16 @@ function StageFila({
         // The field stays put near the top, so results open downward instead
         // of pushing it up the stage.
         centered && nothing && "pt-16",
+        // Little room under a video: the field and the list scroll as one.
+        underVideo && "overflow-y-auto overscroll-contain",
       )}
     >
-      <div className="flex h-12 shrink-0 items-center gap-2 pl-4 pr-2">
+      <div
+        className={cn(
+          "h-12 shrink-0 items-center gap-2 pl-4 pr-2",
+          underVideo ? "hidden" : "flex",
+        )}
+      >
         <p className="font-display text-sm font-semibold text-text">{t("music.title")}</p>
         <span data-music-queue-count="" className="text-xs tabular-nums text-text-secondary">
           {queue.length === 0
@@ -664,7 +681,7 @@ function StageFila({
           compact={!nothing}
           size={nothing ? "hero" : "stage"}
           canManage={canManage}
-          autoFocus
+          autoFocus={!underVideo}
           recents={nothing && history.length === 0}
           onQueryActive={onQueryActive}
           onEmptyEscape={() => setMusicOpen(false)}
@@ -673,14 +690,20 @@ function StageFila({
 
       <div
         className={cn(
-          "min-h-0 overflow-y-auto px-2 pb-2 pt-3",
-          !(centered && nothing) && "flex-1",
-          queue.length > 0 && "min-h-14",
+          "px-2 pb-2 pt-3",
+          underVideo ? "shrink-0" : "min-h-0 overflow-y-auto",
+          !underVideo && !(centered && nothing) && "flex-1",
+          !underVideo && queue.length > 0 && "min-h-14",
         )}
       >
         {queue.length > 0 ? (
           <>
-            <p className="px-2 pb-1 text-xs font-semibold text-text-secondary">{t("music.queue")}</p>
+            <div className="flex items-center justify-between gap-2 px-2 pb-1">
+              <p className="text-xs font-semibold text-text-secondary">{t("music.queue")}</p>
+              {underVideo && canManage && queue.length > 1 ? (
+                <MusicShuffleButton className="-mt-2 h-11 w-11" />
+              ) : null}
+            </div>
             <MusicQueueList
               queue={queue}
               voiceState={voiceState}
