@@ -33,4 +33,5 @@ pub struct VoiceConfig {
     pub raised_hand_sticky: bool,
     pub message_list_windowing: bool,
     pub fast_join: bool,
+    pub one_preflight: bool,
 }

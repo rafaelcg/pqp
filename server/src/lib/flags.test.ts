@@ -88,6 +88,8 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   // New with the flag, so there was no old reader: this is its definition.
   voice_fast_join: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
+  one_preflight: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
   clean_voice_default: offWords,
   // New with the flag, so there was no old reader: this is its definition.
   voice_gate: offWords,

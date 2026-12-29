@@ -50,6 +50,7 @@ import {
   healthVerdict,
 } from "./lib/drain.js";
 import { logEvent } from "./lib/log.js";
+import { openReadDoor } from "./lib/read-door.js";
 import { startEventLoopMonitor } from "./lib/event-loop.js";
 import { registerInstanceSnapshot } from "./lib/instance-snapshot.js";
 import {
@@ -214,6 +215,7 @@ const handleReady = readyHandler();
 
 const httpServer = createServer((req, res) => {
   void (async () => {
+    openReadDoor(req);
     const url = new URL(
       req.url ?? "/",
       `http://${req.headers.host ?? "localhost"}`,

@@ -76,6 +76,12 @@ import { isEnabled } from "./flags.js";
  * global, default off, `VOICE_FAST_JOIN` as its environment default. Client
  * only. Global because it belongs to the device, and DM calls have no server.
  *
+ * `onePreflight`: signed-in reads all go to one address, so a browser on another
+ * origin asks permission once and not once per URL (`lib/read-door.ts`, and
+ * `client/src/lib/read-door.ts`). Runtime flag `one_preflight`, global, default
+ * off, `ONE_PREFLIGHT` as its environment default. Client only: the address
+ * answers either way. Not about voice: the client already asks for this config.
+ *
  * `serverId` absent (a DM call) or not a uuid is read as absent: the answer is
  * then the global value, and a DM call has no audience mode anyway.
  */
@@ -89,6 +95,7 @@ export interface VoiceConfig {
   raisedHandSticky: boolean;
   messageListWindowing: boolean;
   fastJoin: boolean;
+  onePreflight: boolean;
 }
 
 const serverIdSchema = z.string().guid();
@@ -106,5 +113,6 @@ export function voiceConfigForServer(rawServerId: string | null): VoiceConfig {
     raisedHandSticky: isEnabled("raised_hand_sticky"),
     messageListWindowing: isEnabled("message_list_windowing"),
     fastJoin: isEnabled("voice_fast_join"),
+    onePreflight: isEnabled("one_preflight"),
   };
 }

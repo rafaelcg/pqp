@@ -148,6 +148,7 @@ import {
   type LivePreviewListing,
   type LivePreviewStartResponse,
 } from "@pqp/shared";
+import { throughDoor, viaDoor } from "@/lib/read-door";
 import { getApiBaseUrl } from "./utils";
 import { takePublicPostEmbed } from "./community-home/public-post-embed";
 import {
@@ -260,15 +261,22 @@ async function request(
   }
 
   try {
-    return await fetch(`${getApiBaseUrl()}${path}`, {
-      ...options,
-      signal: controller.signal,
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...options.headers,
-      },
-    });
+    const send = (to: string, extra: RequestInit | null) =>
+      fetch(`${getApiBaseUrl()}${to}`, {
+        ...options,
+        ...extra,
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...options.headers,
+          ...extra?.headers,
+        },
+      });
+    const door = throughDoor(path, options.method, token);
+    return door
+      ? await viaDoor(door, path, send)
+      : await send(path, null);
   } finally {
     window.clearTimeout(timeoutId);
   }
@@ -1257,6 +1265,12 @@ export interface VoiceConfig {
    * (`lib/voice-fast-join.ts`). Global, default off; absent is off.
    */
   fastJoin?: boolean;
+  /**
+   * `one_preflight`: signed-in reads all go to one address, so the browser asks
+   * the API's permission once and not once per URL (`lib/read-door.ts`).
+   * Global, default off; absent is off.
+   */
+  onePreflight?: boolean;
 }
 
 export const fetchVoiceConfig = (serverId: string) =>

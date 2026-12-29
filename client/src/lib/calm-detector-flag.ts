@@ -1,5 +1,6 @@
 import { fetchGlobalVoiceConfig } from "@/lib/api";
 import { onConfigRefresh } from "@/lib/config-refresh";
+import { applyOnePreflight } from "@/lib/read-door";
 import { applyVoiceFastJoin, resetVoiceFastJoin } from "@/lib/voice-fast-join";
 
 /**
@@ -36,6 +37,7 @@ export async function loadCalmDetectorFlag(): Promise<void> {
       applied = mine;
       enabled = answer.calmDetector === true;
       applyVoiceFastJoin(answer);
+      applyOnePreflight(answer);
     }
   } catch {
     // An older API or a network blip: keep what was there.
