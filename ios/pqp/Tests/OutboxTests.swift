@@ -136,6 +136,26 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(wire.map(\.body), ["two"])
     }
 
+    /// Two quick messages on a working connection: the second does not overtake
+    /// a first whose write is slow.
+    func testQuickMessagesLeaveInOrder() async throws {
+        var release: CheckedContinuation<Void, Never>?
+        let outbox = Outbox(
+            currentUserId: { "a" }, appIsActive: { true },
+            write: { [unowned self] message in
+                if message.body == "one" { await withCheckedContinuation { release = $0 } }
+                wire.append(message)
+                return true
+            }
+        )
+        try await send("one", on: outbox)
+        try await send("two", on: outbox)
+        XCTAssertTrue(wire.isEmpty)
+        release?.resume()
+        await breathe()
+        XCTAssertEqual(wire.map(\.body), ["one", "two"])
+    }
+
     func testChannelsDoNotWaitForEachOther() async throws {
         let outbox = makeOutbox()
         try await send("here", on: outbox, channel: "c")
@@ -201,6 +221,10 @@ final class OutboxTests: XCTestCase {
         wire = []
         await refuse("one", "rate-limited", wait: 2000, on: outbox)
         outbox.tickOnce()
+        await breathe()
+        XCTAssertTrue(wire.isEmpty)
+        // A new connection does not shorten the wait.
+        outbox.apply(.ready)
         await breathe()
         XCTAssertTrue(wire.isEmpty)
         clock += 3

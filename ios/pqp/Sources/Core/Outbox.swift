@@ -94,6 +94,7 @@ final class Outbox {
     private(set) var entries: [Entry] = []
     private var screens: [String: Screen] = [:]
     private var ticker: Task<Void, Never>?
+    private var lastWrite: Task<Void, Never>?
 
     private let write: (OutgoingMessage) async -> Bool
     private let currentUserId: () -> String?
@@ -158,7 +159,7 @@ final class Outbox {
     func detach(key: String) { screens[key] = nil }
 
     /// Waits until nothing in the channel is on its way out, or `limit` passes.
-    func settle(channelId: String, limit: Duration = .seconds(5)) async {
+    func settle(channelId: String, limit: Duration = .seconds(2)) async {
         let deadline = ContinuousClock.now + limit
         while ContinuousClock.now < deadline, entries.contains(where: {
             $0.message.channelId == channelId && !$0.isFailed && $0.notBefore == nil
@@ -208,7 +209,8 @@ final class Outbox {
             entries[index].phase = .waiting
             entries[index].isReplay = true
             entries[index].quietTicks = 0
-            entries[index].notBefore = nil
+            // `notBefore` stays: a new connection does not shorten a wait the
+            // server asked for.
         }
         pump()
     }
@@ -265,7 +267,10 @@ final class Outbox {
         entries[index].quietTicks = 0
         entries[index].attempt += 1
         let attempt = entries[index].attempt
-        Task {
+        // One write at a time, so two quick messages leave in order.
+        let previous = lastWrite
+        lastWrite = Task {
+            await previous?.value
             guard entry(nonce: message.nonce)?.attempt == attempt else { return }
             let left = await write(message)
             // It never left, so it waits for the next connection, and what was
