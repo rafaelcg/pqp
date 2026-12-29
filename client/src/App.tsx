@@ -15400,6 +15400,7 @@ function MainAppContent({
         hasNewer={chat.hasNewerHistory()}
         isLoadingOlder={chat.isLoadingOlder()}
         isLoadingNewer={chat.isLoadingNewer()}
+        fromMemory={chat.showsRemembered()}
         typingUsers={chat.getTypingUsers()}
         typingInComposer={redesign && !isWatchPartySplit && canSendHere}
         botNotice={chat.getBotNotice()}
