@@ -30,6 +30,8 @@ data class Landing(
     val serverName: String,
     val kind: Kind,
     val inviteCode: String? = null,
+    /** The call the invite was made in: its screen opens instead (`InviteCall`). */
+    val callChannelId: String? = null,
 ) {
     enum class Kind {
         /** Arrived on an invite (the link, or the room step's invite door). */
@@ -509,7 +511,12 @@ class SessionStore(
             scope.launch {
                 val joined = join.await() ?: return@launch
                 if ((_phase.value as? SessionPhase.Ready)?.me?.id == current.id) {
-                    _landing.value = Landing(joined.serverId, joined.serverName, Landing.Kind.Arrived)
+                    _landing.value = Landing(
+                        joined.serverId,
+                        joined.serverName,
+                        Landing.Kind.Arrived,
+                        callChannelId = joined.channelId,
+                    )
                 }
             }
         }

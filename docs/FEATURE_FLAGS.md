@@ -1875,6 +1875,21 @@ and whether it is per server have to agree, and its variable has to be passed to
 `api-rust` in `tools/api-host/compose.yaml`. The contract run fails when they do
 not.
 
+## `client_start_spread` (global, default off)
+
+`CLIENT_START_SPREAD`. The brake on a crowd of first loads in the web and
+desktop client. Off, an ordinary visit starts loading at once and the client
+spreads the load over 0 to 3 s only after it has itself seen something a crowd
+would reload over (`client/src/lib/reconnect-jitter.ts`). On, every load waits
+that random 0 to 3 s.
+
+The answer travels on `GET /api/me` (`startSpread: true`, absent when off), a
+read every load already makes. The client remembers the last answer and applies
+it to its **next** load. So it does not reach a browser that has never opened
+the app, nor the first load after the flip, and a page that stays open hears it
+only when it reads the account again. An API without the flag sends nothing,
+which clears the memory. Restarts nothing to flip.
+
 ## `push_fanout_pacing` (global, default on, a kill switch)
 
 On, a fan-out to more than 20 devices (never a call) starts its sends in slices

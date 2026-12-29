@@ -148,7 +148,11 @@ import {
 } from "@pqp/shared";
 import { getApiBaseUrl } from "./utils";
 import { takePublicPostEmbed } from "./community-home/public-post-embed";
-import { parseRetryAfterMs } from "./reconnect-jitter";
+import {
+  noteCrowdEvent,
+  parseRetryAfterMs,
+  rememberStartSpread,
+} from "./reconnect-jitter";
 import type { AppRouteTarget } from "./app-route";
 import {
   channelsPrefetchKey,
@@ -391,6 +395,11 @@ async function apiFetchOnce<T>(
     }
 
     const contentType = response.headers.get("content-type") ?? "";
+    // A gateway with no API behind it. (The API's own overload answer is a
+    // JSON 503, noted below.)
+    if (response.status === 502 || response.status === 504 || response.status >= 520) {
+      noteCrowdEvent();
+    }
     if (!contentType.includes("application/json")) {
       throw new ApiError(
         response.status,
@@ -404,6 +413,10 @@ async function apiFetchOnce<T>(
       const body = (await response.json().catch(() => ({}))) as {
         error?: string;
       };
+      // Not every 503 is trouble: a feature that is not configured answers one.
+      if (body.error === "database_unavailable") {
+        noteCrowdEvent();
+      }
       throw new ApiError(
         response.status,
         body.error ?? "Request failed",
@@ -418,9 +431,15 @@ async function apiFetchOnce<T>(
       throw error;
     }
     if (error instanceof DOMException && error.name === "AbortError") {
+      // Our own timeout. A caller cancelling its read says nothing about the
+      // server, and screens do that on every ordinary load.
+      if (!options.signal?.aborted) {
+        noteCrowdEvent();
+      }
       throw new ApiError(0, apiUnreachableMessage("API request timed out."));
     }
     if (error instanceof TypeError) {
+      noteCrowdEvent();
       throw new ApiError(0, apiUnreachableMessage("Network error reaching API."));
     }
     throw error;
@@ -452,7 +471,12 @@ function del<T>(path: string, body?: unknown) {
 
 // ------------------------------------------------------------------ profile
 
-export const fetchMe = () => apiFetch<User>("/api/me");
+/** Also remembers whether the operator wants the next load spread out. */
+export const fetchMe = async () => {
+  const me = await apiFetch<User & { startSpread?: boolean }>("/api/me");
+  rememberStartSpread(me?.startSpread === true);
+  return me;
+};
 
 /** One-shot Clerk ticket for the Electron shell. Browser page only. */
 export const mintDesktopHandoff = () =>

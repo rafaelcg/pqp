@@ -1869,6 +1869,9 @@ router.get("/api/me", async ({ user, ageGate }) => ({
   // Reachable while the gate is still pending or blocked — it is how the client
   // finds out which of the two it is looking at.
   ageGate,
+  // The web client's brake on a crowd of first loads. It remembers the answer
+  // for its next load, so it costs no request of its own; absent means off.
+  ...(isEnabled("client_start_spread") ? { startSpread: true } : {}),
   // Only while the gate is open, and only here: a pending account can reach
   // nothing else, so this is the one place the client can learn the switch.
   ...(ageGate === "pending"
