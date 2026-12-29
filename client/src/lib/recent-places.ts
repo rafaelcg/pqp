@@ -1,5 +1,6 @@
 import type { Channel, Message } from "@pqp/shared";
 import type { VoiceConfig } from "@/lib/api";
+import { pickServerLandingTarget } from "@/lib/community-home/landing";
 
 /**
  * What the last few channels and servers held when the reader left them, so
@@ -18,6 +19,13 @@ import type { VoiceConfig } from "@/lib/api";
 const MAX_AGE_MS = 10 * 60_000;
 const MAX_CHANNELS = 30;
 const MAX_SERVERS = 20;
+/**
+ * serverId -> the channel its list opened on last time, across visits. Ids and
+ * nothing else: it only lets the messages be asked for beside the list instead
+ * of after it, and the server answers both reads by its own rules.
+ */
+const LANDINGS_KEY = "pqp:server-landings";
+const MAX_LANDINGS = 200;
 /** One history page: what a channel open puts on screen. */
 const MAX_MESSAGES = 50;
 
@@ -63,7 +71,38 @@ function read<T extends { at: number }>(map: Map<string, T>, key: string): T | n
   return held;
 }
 
+function readLandings(): Record<string, string> {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(LANDINGS_KEY) ?? "{}");
+    return stored && typeof stored === "object" && !Array.isArray(stored)
+      ? (stored as Record<string, string>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function keepLanding(serverId: string, list: readonly Channel[]): void {
+  const landing = pickServerLandingTarget(list, false, false);
+  const { [serverId]: before, ...others } = readLandings();
+  if (!landing || landing.id === before) {
+    return;
+  }
+  const kept = Object.entries(others).slice(1 - MAX_LANDINGS);
+  try {
+    localStorage.setItem(
+      LANDINGS_KEY,
+      JSON.stringify(Object.fromEntries([...kept, [serverId, landing.id]])),
+    );
+  } catch {
+    // No storage: the next visit waits for the list, as it always did.
+  }
+}
+
 export const recentPlaces = {
+  on(): boolean {
+    return enabled;
+  },
   keepMessages(channelId: string, rows: readonly HeldMessage[], hasMore: boolean): void {
     if (!enabled) {
       return;
@@ -105,10 +144,16 @@ export const recentPlaces = {
       }
     }
     keep(channelsByServer, serverId, { list, at: Date.now() }, MAX_SERVERS);
+    keepLanding(serverId, list);
   },
   channels(serverId: string): Channel[] | null {
     const held = enabled ? read(channelsByServer, serverId) : null;
     return held && held.list.length > 0 ? held.list : null;
+  },
+  /** Where the server's list opened last time, on this visit or an earlier one. */
+  landing(serverId: string): string | null {
+    const id = enabled ? readLandings()[serverId] : null;
+    return typeof id === "string" ? id : null;
   },
   /** The server's list, and the messages of every channel on it. */
   forgetServer(serverId: string): void {

@@ -10,11 +10,17 @@ const config = (instantSwitch?: boolean) =>
 
 describe("recentPlaces", () => {
   beforeEach(() => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+    });
     vi.useFakeTimers();
     applyInstantSwitch(config(true));
   });
   afterEach(() => {
     resetInstantSwitch();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -71,6 +77,20 @@ describe("recentPlaces", () => {
     }
     expect(recentPlaces.messages("c0")).toBeNull();
     expect(recentPlaces.messages("c1")).not.toBeNull();
+  });
+
+  it("knows where a server opened last time, also after a reload, and only while on", () => {
+    const text = (id: string) => ({ id, serverId: "s1", type: "text" }) as unknown as Channel;
+    recentPlaces.keepChannels("s1", [text("a"), text("b")]);
+    resetInstantSwitch();
+    expect(recentPlaces.landing("s1")).toBeNull();
+    applyInstantSwitch(config(true));
+    expect(recentPlaces.channels("s1")).toBeNull();
+    expect(recentPlaces.landing("s1")).toBe("a");
+    recentPlaces.keepChannels("s1", [text("b")]);
+    expect(recentPlaces.landing("s1")).toBe("b");
+    localStorage.setItem("pqp:server-landings", "[broken");
+    expect(recentPlaces.landing("s1")).toBeNull();
   });
 
   it("a channel that left the list, or a server that is gone, takes its messages along", () => {

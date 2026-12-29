@@ -7844,10 +7844,28 @@ function MainAppContent({
       // below correct it. An arrival that has a say in the landing waits.
       const remembered =
         liveParties || preferredChannelId ? null : recentPlaces.channels(serverId);
-      const early = remembered ? landingOn(remembered) : null;
+      // No list from this tab: open where the server opened last time, so that
+      // its messages are asked for beside the list and not after it. The list
+      // below still has the last word on whether that channel is there.
+      // A community always opens on its page, whatever is on the list.
+      const lastLanding =
+        liveParties || preferredChannelId || remembered || !recentPlaces.on()
+          ? null
+          : serversRef.current.find((row) => row.id === serverId)?.isCommunity
+            ? COMMUNITY_HOME_CHANNEL_ID
+            : landingOn([])
+              ? null
+              : recentPlaces.landing(serverId);
+      const early = remembered
+        ? landingOn(remembered)
+        : lastLanding
+          ? { id: lastLanding }
+          : null;
       if (remembered && early) {
         setChannels(remembered);
         setChannelsLoading(false);
+      }
+      if (early) {
         void selectChannel(early.id, serverId);
       }
       try {
