@@ -386,14 +386,21 @@ describeDb("telling the starter about takes", () => {
     expect(await notices(taker)).toEqual([]);
 
     expect((await call(starter, "PATCH", `/api/jam-tracks/${first.body.track.id}`, { inMix: true })).status).toBe(200);
-    await vi.waitFor(async () => expect((await notices(taker)).map((one) => one.kind)).toEqual(["accepted"]));
+    // The frame goes out after the row is written: wait for it too before reading it below.
+    await vi.waitFor(async () => {
+      expect((await notices(taker)).map((one) => one.kind)).toEqual(["accepted"]);
+      expect(jamTakeNoticeCounters().decisionFrames).toBe(1);
+    });
     expect((await notices(taker))[0]).toMatchObject({ songId: song, instruments: ["bass"], count: 1 });
     expect(takeJamTakeDecisionsForTests()).toEqual([
       { userId: taker.id, frame: { type: "jam-take-decision", decision: "accepted", songId: song, title: "Aberta", instrument: "bass" } },
     ]);
 
     expect((await call(starter, "DELETE", `/api/jam-tracks/${second.body.track.id}`)).status).toBe(204);
-    await vi.waitFor(async () => expect((await notices(taker)).map((one) => one.kind).sort()).toEqual(["accepted", "refused"]));
+    await vi.waitFor(async () => {
+      expect((await notices(taker)).map((one) => one.kind).sort()).toEqual(["accepted", "refused"]);
+      expect(jamTakeNoticeCounters().decisionFrames).toBe(2);
+    });
     expect(takeJamTakeDecisionsForTests().map((one) => one.frame.decision)).toEqual(["refused"]);
 
     // The starter's own mix changes and deletes tell nobody.
@@ -416,8 +423,12 @@ describeDb("telling the starter about takes", () => {
     for (const one of [bass, drums]) {
       expect((await call(starter, "PATCH", `/api/jam-tracks/${one.body.track.id}`, { inMix: true })).status).toBe(200);
     }
-    await vi.waitFor(async () => expect((await notices(taker)).map((one) => one.kind)).toEqual(["accepted"]));
-    expect((await notices(taker))[0]).toMatchObject({ songId: song, instruments: ["bass", "drums"], count: 2 });
+    // Each accept records its notice after the response, so wait for BOTH to be in the item.
+    await vi.waitFor(async () =>
+      expect(await notices(taker)).toMatchObject([
+        { kind: "accepted", songId: song, instruments: ["bass", "drums"], count: 2 },
+      ]),
+    );
 
     // One of the two parts goes: the other is still in, so the item stands.
     expect((await call(taker, "DELETE", `/api/jam-tracks/${bass.body.track.id}`)).status).toBe(204);
@@ -579,7 +590,10 @@ describeDb("telling the starter about takes", () => {
     takeJamPublicNoticesForTests();
     takeJamTakeDecisionsForTests();
     expect(await admitAutoAcceptedTakes({ songId: song })).toEqual([take.body.track.id]);
-    await vi.waitFor(async () => expect((await notices(taker)).map((one) => one.kind)).toEqual(["accepted"]));
+    await vi.waitFor(async () => {
+      expect((await notices(taker)).map((one) => one.kind)).toEqual(["accepted"]);
+      expect(jamTakeNoticeCounters().decisionFrames).toBe(1);
+    });
     expect(takeJamTakeDecisionsForTests().map((one) => [one.userId, one.frame.decision])).toEqual([[taker.id, "accepted"]]);
     expect(takeJamPublicNoticesForTests().filter((one) => one.userId === starter.id)).toEqual([]);
   });
