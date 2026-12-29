@@ -14578,6 +14578,7 @@ router.post(
     const invite = await createInvite(serverId!, user.id, {
       maxUses: body.maxUses,
       expiresInHours: body.expiresInHours,
+      channelId: body.channelId,
     });
     await logAudit({
       serverId: serverId!,

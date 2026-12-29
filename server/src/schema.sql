@@ -530,6 +530,11 @@ CREATE TABLE IF NOT EXISTS server_invites (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- The voice channel an invite was made in: the join lands there. NULL is every
+-- ordinary invite. No foreign key on purpose: it is a hint that is checked again
+-- on every join, so an id whose channel is gone simply lands nobody.
+ALTER TABLE server_invites ADD COLUMN IF NOT EXISTS channel_id UUID;
+
 -- Bans outlive membership, so a kicked user cannot walk back in with an invite.
 CREATE TABLE IF NOT EXISTS server_bans (
   server_id UUID NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
