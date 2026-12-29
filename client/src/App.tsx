@@ -651,6 +651,7 @@ import { startConfigRefresh } from "@/lib/config-refresh";
 import { startNotifyConfig } from "@/lib/notify-config";
 import { preloadDeferredPanels } from "@/components/deferred";
 import { startCalmDetectorFlag } from "@/lib/calm-detector-flag";
+import { createAskedPlace } from "@/lib/late-answer";
 import { recentPlaces } from "@/lib/recent-places";
 import { startAudioSelfHealFlag } from "@/lib/audio-self-heal-flag";
 import {
@@ -1748,7 +1749,16 @@ function MainAppContent({
    * point there is no server to start on — bootstrap moves it to the first one
    * unless a deep link has already claimed the navigation.
    */
-  const [selection, setSelection] = useState<Selection>(HOME_SELECTION);
+  const [selection, drawSelection] = useState<Selection>(HOME_SELECTION);
+  /**
+   * The place asked for last, written at the click and not at the next render.
+   * What a late answer is measured against (`lib/late-answer.ts`).
+   */
+  const askedPlaceRef = useRef(createAskedPlace());
+  const setSelection = useCallback((next: Selection) => {
+    askedPlaceRef.current.ask(next.kind === "server" ? next.serverId : null);
+    drawSelection(next);
+  }, []);
   /**
    * Whether the Communities directory is covering the app.
    *
@@ -7606,7 +7616,7 @@ function MainAppContent({
       syncRoute(HOME_SELECTION, channelId);
       await openChannel(channelId);
     },
-    [openChannel, syncRoute],
+    [openChannel, syncRoute, setSelection],
   );
 
   const handleShortcut = useCallback(
@@ -7825,7 +7835,7 @@ function MainAppContent({
     selectedChannelIdRef.current = null;
     syncRoute(HOME_SELECTION, null);
     void loadConversations();
-  }, [loadConversations, syncRoute]);
+  }, [loadConversations, syncRoute, setSelection]);
 
   const loadChannels = useCallback(
     async (
@@ -7869,8 +7879,9 @@ function MainAppContent({
       }
       try {
         const { channels: list } = await fetchChannels(serverId);
-        if (early && selectedServerIdRef.current !== serverId) {
-          // Shown already, and the reader has moved on since.
+        if (!askedPlaceRef.current.is(serverId)) {
+          // The reader has gone somewhere else since. This answer is late, and
+          // a late answer never moves them.
           recentPlaces.keepChannels(serverId, list);
           return;
         }
@@ -7917,7 +7928,7 @@ function MainAppContent({
         if (refused) {
           recentPlaces.forgetServer(serverId);
         }
-        if (early && selectedServerIdRef.current !== serverId) {
+        if (!askedPlaceRef.current.is(serverId)) {
           return;
         }
         if (early && refused) {
@@ -7941,7 +7952,13 @@ function MainAppContent({
         );
       } finally {
         endChannelLoad(serverId);
-        setChannelsLoading(false);
+        // Not while the place they went to is still loading.
+        if (
+          askedPlaceRef.current.is(serverId) ||
+          channelLoadsRef.current.size === 0
+        ) {
+          setChannelsLoading(false);
+        }
       }
     },
     [
@@ -8396,6 +8413,7 @@ function MainAppContent({
       setAppError(null);
     },
     [
+      setSelection,
       loadChannels,
       selectHome,
       selectedServerId,
@@ -10103,7 +10121,7 @@ function MainAppContent({
         call ?? peekLiveChannelIntent(browserStorage()),
       );
     },
-    [keepInviteArrival, loadChannels],
+    [keepInviteArrival, loadChannels, setSelection],
   );
 
   /**
@@ -10132,12 +10150,24 @@ function MainAppContent({
       // Taken before the first wait (the channel list), so a click made while
       // any of this is out wins over the link.
       const navigationBefore = navigationSeqRef.current;
+      const askedBefore = askedPlaceRef.current.mark();
+      let waitingForList = true;
+      const movedOn = () =>
+        askedPlaceRef.current.mark() !== askedBefore ||
+        navigationSeqRef.current !== navigationBefore ||
+        routeApplySeqRef.current !== routeApply;
 
       setChannelsLoading(true);
       beginChannelLoad(targetServerId);
       const ticket = channelListTickets.take();
       try {
         const { channels: list } = await fetchChannels(targetServerId);
+        if (movedOn()) {
+          // As in `loadChannels`: a late answer never moves the reader.
+          recentPlaces.keepChannels(targetServerId, list);
+          return;
+        }
+        waitingForList = false;
         setSelection({ kind: "server", serverId: targetServerId });
         setAppError(null);
         setChannels(list);
@@ -10231,6 +10261,9 @@ function MainAppContent({
         }
       } catch (error) {
         const gone = error instanceof ApiError && error.status === 404;
+        if (waitingForList && movedOn()) {
+          return;
+        }
         // Same as in `loadChannels`: a failed load must not strand a nudge
         // refetch its ticket silenced.
         if (!gone && channelListTickets.owesUpdate(targetServerId, ticket)) {
@@ -10245,10 +10278,16 @@ function MainAppContent({
         );
       } finally {
         endChannelLoad(targetServerId);
-        setChannelsLoading(false);
+        if (
+          askedPlaceRef.current.is(targetServerId) ||
+          channelLoadsRef.current.size === 0
+        ) {
+          setChannelsLoading(false);
+        }
       }
     },
     [
+      setSelection,
       channelListTickets,
       communityHomeOn,
       loadUnread,
@@ -10328,7 +10367,7 @@ function MainAppContent({
         setHighlightMessageId(messageId);
       }
     },
-    [loadConversations, selectConversation, sentSince],
+    [loadConversations, selectConversation, sentSince, setSelection],
   );
 
   /**
@@ -12226,7 +12265,7 @@ function MainAppContent({
         setMobileNavOpen(false);
       }
     },
-    [selection.kind, selectHome, phoneMenu, phoneMenuServerId, loadChannels],
+    [selection.kind, selectHome, phoneMenu, phoneMenuServerId, loadChannels, setSelection],
   );
 
   // The first time the phone shell is on screen, open the landing tab on its
