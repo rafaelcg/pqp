@@ -151,9 +151,12 @@ final class OutboxTests: XCTestCase {
         try await send("one", on: outbox)
         try await send("two", on: outbox)
         XCTAssertTrue(wire.isEmpty)
+        // A slow write holds its own channel only.
+        try await send("elsewhere", on: outbox, channel: "d")
+        XCTAssertEqual(wire.map(\.body), ["elsewhere"])
         release?.resume()
         await breathe()
-        XCTAssertEqual(wire.map(\.body), ["one", "two"])
+        XCTAssertEqual(wire.map(\.body), ["elsewhere", "one", "two"])
     }
 
     func testChannelsDoNotWaitForEachOther() async throws {

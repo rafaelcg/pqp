@@ -94,7 +94,8 @@ final class Outbox {
     private(set) var entries: [Entry] = []
     private var screens: [String: Screen] = [:]
     private var ticker: Task<Void, Never>?
-    private var lastWrite: Task<Void, Never>?
+    /// The last write of each channel.
+    private var lastWrite: [String: Task<Void, Never>] = [:]
 
     private let write: (OutgoingMessage) async -> Bool
     private let currentUserId: () -> String?
@@ -171,6 +172,7 @@ final class Outbox {
     /// Sign-out: the next account must neither see nor send these.
     func clear() {
         entries = []
+        lastWrite = [:]
         ticker?.cancel()
         ticker = nil
     }
@@ -267,9 +269,9 @@ final class Outbox {
         entries[index].quietTicks = 0
         entries[index].attempt += 1
         let attempt = entries[index].attempt
-        // One write at a time, so two quick messages leave in order.
-        let previous = lastWrite
-        lastWrite = Task {
+        // One write at a time per channel, so two quick messages leave in order.
+        let previous = lastWrite[message.channelId]
+        lastWrite[message.channelId] = Task {
             await previous?.value
             guard entry(nonce: message.nonce)?.attempt == attempt else { return }
             let left = await write(message)
