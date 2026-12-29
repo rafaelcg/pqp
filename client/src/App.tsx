@@ -530,6 +530,10 @@ import {
   type ServerRole,
 } from "@/lib/api";
 import { clearBootPrefetch } from "@/lib/boot-prefetch";
+import {
+  GAP_READ_LIMIT,
+  startGapRead,
+} from "@/lib/early-history";
 import { jamHistoryState, type JamRouteMode } from "@/lib/jam-history";
 import {
   channelRoutePath,
@@ -4906,6 +4910,10 @@ function MainAppContent({
    * already, and a conversation is a channel. Resolving which channel exists is
    * the caller's job, and asking for one that does not simply loads nothing.
    */
+  const firstPageRef = useRef<{
+    channelId: string;
+    page: ReturnType<typeof fetchMessages>;
+  } | null>(null);
   const openChannel = useCallback(
     async (channelId: string) => {
       const leaving = selectedChannelIdRef.current;
@@ -4948,9 +4956,20 @@ function MainAppContent({
       setJamRouteSong(null);
       setForumDroppedFiles(null);
 
+      const pageRead = fetchMessages(channelId);
+      // For the first `ready`: this page, once it is on screen.
+      let shown!: (page: ReturnType<typeof fetchMessages>) => void;
+      const onScreen = new Promise<Awaited<ReturnType<typeof fetchMessages>>>(
+        (resolve) => {
+          shown = resolve;
+        },
+      );
+      // Its failure is handled below.
+      onScreen.catch(() => {});
+      firstPageRef.current = { channelId, page: onScreen };
       try {
         const [page, previousLastReadAt] = await Promise.all([
-          fetchMessages(channelId),
+          pageRead,
           readCursor,
         ]);
         if (selectedChannelIdRef.current !== channelId) {
@@ -4988,6 +5007,7 @@ function MainAppContent({
           setHistoryFailedChannelId(channelId);
         }
       } finally {
+        shown(pageRead);
         if (selectedChannelIdRef.current === channelId) {
           setMessagesLoading(false);
         }
@@ -5604,6 +5624,8 @@ function MainAppContent({
       );
     };
 
+    let cancelGapRead: (() => void) | null = null;
+
     function getReconnectMessagesRefetchState(channelId: string) {
       let state = reconnectMessagesRefetchState.get(channelId);
       if (!state) {
@@ -5748,6 +5770,9 @@ function MainAppContent({
         setUser(me);
         chat.setCurrentUser(me);
         setInviteCacheAccount(me.id);
+        // The off switch for the early first read (`client_wait_for_socket`).
+        const waitForSocket =
+          (me as { waitForSocket?: boolean }).waitForSocket === true;
 
         // The gate, before anything else this function would do.
         //
@@ -6777,13 +6802,48 @@ function MainAppContent({
             return;
           }
           const channelId = selectedChannelIdRef.current;
-          if (!reconnected) {
+          if (!reconnected && waitForSocket) {
             if (initialChannelId) {
               void openChannel(initialChannelId);
             }
+            chat.flushOutbox();
+            return;
+          }
+          if (!reconnected) {
+            // The channel on screen was read before this socket existed, and
+            // its join is still in the queue.
+            if (channelId && !isCommunityHomeChannelId(channelId)) {
+              cancelGapRead = startGapRead({
+                chat,
+                firstPage:
+                  firstPageRef.current?.channelId === channelId
+                    ? firstPageRef.current.page
+                    : null,
+                stillOpen: () =>
+                  !cancelled && selectedChannelIdRef.current === channelId,
+                fetchAround: (around) =>
+                  fetchMessages(channelId, { around, limit: GAP_READ_LIMIT }),
+                fetchPage: () =>
+                  fetchMessages(channelId, { limit: GAP_READ_LIMIT }),
+                beginLoad: () => historyLoads.quiet(channelId),
+                onRead: () => clearHistoryFailed(channelId),
+                onArrived: (arrived) => {
+                  // What the gap held is on screen now, so it is read like a
+                  // live arrival.
+                  for (const one of arrived) {
+                    if (one.authorId !== userIdRef.current) {
+                      liveReadAck.note(channelId, one.createdAt);
+                    }
+                  }
+                  refresh();
+                },
+              });
+            }
             // Messages saved before a reload or a quit go out on the first
             // ready socket; the reconnect path does the same via resubscribe.
-            chat.flushOutbox();
+            // After this turn, so the queued join is on the wire first and the
+            // sender hears its own message back.
+            setTimeout(() => chat.flushOutbox(), 0);
             return;
           }
           // Re-subscribe and re-sync: messages sent while we were offline were
@@ -6861,6 +6921,13 @@ function MainAppContent({
           return rejoin;
         });
 
+        // Not waiting for the socket: the join this sends is queued until it is
+        // ready, and `onReady` reads what came in since. A socket that never
+        // connects still leaves the history on screen.
+        if (initialChannelId && !waitForSocket) {
+          void openChannel(initialChannelId);
+        }
+
         transport.connect(() => resolveTokenRef.current());
       } catch (error) {
         if (cancelled) {
@@ -6930,6 +6997,7 @@ function MainAppContent({
       cancelled = true;
       // Whatever the boot read ahead of the answer belongs to this session.
       clearBootPrefetch();
+      cancelGapRead?.();
       if (bootstrapTimer !== null) {
         clearTimeout(bootstrapTimer);
       }
