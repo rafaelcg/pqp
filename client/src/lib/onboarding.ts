@@ -17,8 +17,11 @@ import type { MessageKey } from "@/lib/i18n";
  * Where in the wizard we are, in order: say who you are (name, photo, and the
  * @ people type to find you), then pick where the group lives, then take the
  * invite. None is compulsory; the wizard's footer closes it from any step.
+ *
+ * `crew` stands in for the last two in the first-night test
+ * (`lib/first-night.ts`): the room is already made, so there is one screen left.
  */
-export type OnboardingStep = "you" | "room" | "ready";
+export type OnboardingStep = "you" | "room" | "ready" | "crew";
 
 /**
  * Every screen a first run can show, the age gate included. The gate is its
@@ -102,6 +105,9 @@ export function screenPosition(
   path: OnboardingPath,
   screen: FirstRunScreen,
 ): { index: number; total: number } {
+  if (screen === "crew") {
+    return { index: 2, total: 3 };
+  }
   const screens = screensFor(path);
   const found = screens.indexOf(screen);
   return {
