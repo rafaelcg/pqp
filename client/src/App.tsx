@@ -710,6 +710,14 @@ import { reportSignupConversion } from "@/lib/google-ads";
 import { ArrivalBanner } from "@/components/onboarding/arrival-banner";
 import { BringCrewStrip } from "@/components/onboarding/bring-crew-strip";
 import { PartyNewcomerStrip } from "@/components/onboarding/party-newcomer-strip";
+import { CallInviteStrip } from "@/components/onboarding/call-invite-strip";
+import {
+  peopleInCall,
+  readInviteArrival,
+  takeInviteCall,
+  writeInviteArrival,
+  type InviteArrival,
+} from "@/lib/invite-call";
 import { NewcomerInviteStrip } from "@/components/onboarding/newcomer-invite-strip";
 import { DiscordImportNotice } from "@/components/onboarding/discord-import-notice";
 import { openDiscordImport } from "@/lib/discord-import-launcher";
@@ -1949,6 +1957,30 @@ function MainAppContent({
   const [inviteJoin, setInviteJoin] = useState<
     "pending" | "failed" | { serverId: string } | null
   >(null);
+  /**
+   * What this tab walked in on, for a reload and for the strip that offers the
+   * call an invite was made in (`lib/invite-call.ts`). `undefined` until this
+   * page has an answer of its own: then the tab's record speaks.
+   */
+  const [ownInviteArrival, setOwnInviteArrival] = useState<
+    InviteArrival | undefined
+  >(undefined);
+  const viewerId = user?.id ?? null;
+  const storedInviteArrival = useMemo(
+    () => (viewerId ? readInviteArrival(viewerId) : null),
+    [viewerId],
+  );
+  const inviteArrival = ownInviteArrival ?? storedInviteArrival;
+  const keepInviteArrival = useCallback(
+    (serverId: string, channelId: string | null) => {
+      const userId = userIdRef.current;
+      if (userId) {
+        writeInviteArrival({ userId, serverId, channelId });
+        setOwnInviteArrival({ userId, serverId, channelId });
+      }
+    },
+    [],
+  );
   /**
    * The same two facts for a community's public link (`/c/<slug>`, which
    * reaches the app as `?join=<slug>`). That person came for one room, so the
@@ -7732,8 +7764,8 @@ function MainAppContent({
        */
       liveParties?: readonly WatchParty[],
       /**
-       * The channel a signed-out live preview was showing this person
-       * (`peekLiveChannelIntent`). Wins over the party order when it is in
+       * The call the invite was made in, or the channel a signed-out live
+       * preview was showing this person (`peekLiveChannelIntent`). Wins over the party order when it is in
        * this server's list, and the stash is spent only then.
        */
       preferredChannelId: string | null = null,
@@ -7764,7 +7796,7 @@ function MainAppContent({
         const liveParty = liveParties
           ? pickArrivalPartyChannel(liveParties, list, preferredChannelId)
           : null;
-        if (liveParty !== null && liveParty === preferredChannelId) {
+        if (liveParty !== null && liveParty === peekLiveChannelIntent(browserStorage())) {
           takeLiveChannelIntent(browserStorage());
         }
         const land = liveParty
@@ -9911,11 +9943,16 @@ function MainAppContent({
    */
   const refreshAfterJoin = useCallback(
     async (serverId: string) => {
+      // An invite made in a call lands on that call, whatever else is on.
+      const call = takeInviteCall(serverId);
+      if (call) {
+        keepInviteArrival(serverId, call);
+      }
       const [{ servers: serverList }, liveParties] = await Promise.all([
         fetchServers(),
         // Capped: the party only picks the landing, so a slow answer must
         // never hold up a join that already succeeded.
-        isWatchPartyChannelsEnabled()
+        isWatchPartyChannelsEnabled() && !call
           ? Promise.race([
               apiFetchServerWatchParties(serverId).then(
                 (answer) => answer.parties,
@@ -9934,10 +9971,10 @@ function MainAppContent({
       await loadChannels(
         serverId,
         liveParties,
-        peekLiveChannelIntent(browserStorage()),
+        call ?? peekLiveChannelIntent(browserStorage()),
       );
     },
-    [loadChannels],
+    [keepInviteArrival, loadChannels],
   );
 
   /**
@@ -10597,6 +10634,7 @@ function MainAppContent({
       try {
         const result = await joinInvite(code, ref);
         setInviteJoin({ serverId: result.serverId });
+        keepInviteArrival(result.serverId, result.channelId ?? null);
         // Only welcome them somewhere this device has not welcomed them before.
         // Invite links get re-clicked weeks later, and the join succeeds again.
         if (!hasArrived(storage, result.serverId)) {
@@ -10619,7 +10657,7 @@ function MainAppContent({
         setInviteMode("join");
       }
     },
-    [refreshAfterJoin, t],
+    [keepInviteArrival, refreshAfterJoin, t],
   );
 
   // Deep links (`pqp://…` via Electron) and shareable web URLs both land here.
@@ -11191,11 +11229,35 @@ function MainAppContent({
     },
     [refreshAfterBlock],
   );
+  /** The voice channel on screen, which an invite made from it opens. */
+  const openCallChannel =
+    selection.kind === "server"
+      ? (channels.find(
+          (one) => one.id === selectedChannelId && one.type === "voice",
+        ) ?? null)
+      : null;
+  // In the call they were invited to: the offer is spent, so hanging up later
+  // does not bring it back.
+  const inviteCallEntered =
+    inviteArrival?.channelId != null &&
+    voiceState.voiceChannelId === inviteArrival.channelId &&
+    voiceState.status === "connected"
+      ? inviteArrival.serverId
+      : null;
+  useEffect(() => {
+    if (inviteCallEntered) {
+      keepInviteArrival(inviteCallEntered, null);
+    }
+  }, [inviteCallEntered, keepInviteArrival]);
   // Stable, so the memoized message list keeps its memo: the channel
   // intro's two buttons (`channel-intro.tsx`).
   const introCopyInvite = useStableCallback(() =>
     selectedServerId
-      ? copyInvitePaste({ serverId: selectedServerId, locale }).then(() => undefined)
+      ? copyInvitePaste({
+          serverId: selectedServerId,
+          channelId: openCallChannel?.id ?? null,
+          locale,
+        }).then(() => undefined)
       : Promise.resolve(),
   );
   const introEditChannel = useStableCallback(() => {
@@ -12186,6 +12248,7 @@ function MainAppContent({
     // that FAILED gave them no room, so it gets the ordinary first run.
     invite:
       arrivedOnInviteLink ||
+      inviteArrival !== null ||
       parseAppRoute(location.pathname)?.kind === "invite" ||
       (communityJoin !== "failed" &&
         (arrivedOnCommunityLink ||
@@ -12260,7 +12323,9 @@ function MainAppContent({
    */
   if (needsOnboarding && user) {
     const roomJoin =
-      inviteJoin ?? (communityJoin === "failed" ? null : communityJoin);
+      inviteJoin ??
+      (communityJoin === "failed" ? null : communityJoin) ??
+      inviteArrival;
     const joinedServer =
       roomJoin && typeof roomJoin === "object"
         ? servers.find((server) => server.id === roomJoin.serverId)
@@ -12468,6 +12533,7 @@ function MainAppContent({
   function copyOwnerInvite(serverId: string): Promise<void> {
     return copyInvitePaste({
       serverId,
+      channelId: serverId === selectedServerId ? (openCallChannel?.id ?? null) : null,
       locale,
       inviteRef: "onboarding",
     }).then(() => undefined);
@@ -12567,11 +12633,41 @@ function MainAppContent({
    * the two places it mounts (the channel pane and the community home), so
    * the rule deciding what it says lives in `arrivalVariant` and nowhere else.
    */
+  /** The strip that offers the call this person was invited to. */
+  const callInviteOnScreen =
+    inviteArrival?.channelId != null &&
+    inviteArrival.channelId === selectedChannelId &&
+    openCallChannel !== null &&
+    !(
+      voiceState.voiceChannelId === selectedChannelId &&
+      voiceState.status !== "idle"
+    );
+
   function renderArrivalBanner(
     surface: ArrivalSurface,
     channelName: string | null,
     inCall: boolean,
   ) {
+    if (callInviteOnScreen && selectedChannelId && inviteArrival) {
+      const channelId = selectedChannelId;
+      const { serverId } = inviteArrival;
+      return (
+        <CallInviteStrip
+          people={peopleInCall(voiceState.occupancy[channelId], user?.id ?? null)}
+          joinedServer={
+            arrivalServerId === serverId ? (selectedServer?.name ?? null) : null
+          }
+          celebrate={celebrateArrivalFor === serverId}
+          onJoin={() =>
+            guardVoiceJoin(channelId, () => handleJoinVoice(channelId))
+          }
+          onDismiss={() => {
+            keepInviteArrival(serverId, null);
+            setArrivalServerId(null);
+          }}
+        />
+      );
+    }
     // A live stream is the welcome: its strip says where to go, and "say oi in
     // #general" over it is two instructions for one screen. Same call the
     // party surface makes (see `ArrivalSurface`). The Baú home keeps its own.
@@ -14103,6 +14199,8 @@ function MainAppContent({
               start from your phone is a call that does not happen. */}
           {selectedChannel.kind === "server" &&
             isVoiceRoomChannelType(selectedChannel.type) &&
+            // The strip under this header has the one join, with the faces.
+            !callInviteOnScreen &&
             // NOT IN A WATCH PARTY ROOM. The party's own bar carries the one
             // join, and this header button was one of THREE offers of the
             // same expensive action a viewer counted on one screen with a
@@ -15357,6 +15455,7 @@ function MainAppContent({
     <FriendsContext.Provider value={friends}>
     <BringFriendsServerProvider
       serverId={voiceServerId}
+      channelId={voiceState.voiceChannelId}
       canCreateInvite={canCreateInviteForVoice}
     >
     <FeatureHintProvider
@@ -16826,6 +16925,7 @@ function MainAppContent({
         mode={inviteMode ?? "join"}
         serverId={selectedServerId}
         serverName={selectedServer?.name ?? null}
+        call={openCallChannel}
         canManage={canManageServer}
         canCreateInvite={
           perms.can(Permission.CREATE_INVITE)

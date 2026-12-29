@@ -5,7 +5,13 @@ import { invalidateServerAudience } from "./servers.js";
 import { recordActivationStep } from "./activation.js";
 import { isCommunitiesEnabled } from "./communities.js";
 import { isEnabled } from "../lib/flags.js";
-import type { PublicInvitePreview } from "@pqp/shared";
+import { resolveMemberChannelPermissions } from "./permissions.js";
+import {
+  hasPermission,
+  Permission,
+  type JoinInviteResponse,
+  type PublicInvitePreview,
+} from "@pqp/shared";
 
 export type Queryable = Pick<PoolClient, "query">;
 
@@ -24,11 +30,54 @@ export async function deleteInvite(
   return (result.rowCount ?? 0) > 0;
 }
 
+interface InviteOptions {
+  maxUses?: number | null;
+  expiresInHours?: number | null;
+  /** A voice channel of this server to land on. See `enterableVoiceChannel`. */
+  channelId?: string | null;
+}
+
+/**
+ * The channel, when it is a voice channel of this server that this member may
+ * see and enter right now; null for anything else. Asked twice, with the same
+ * rule: about the inviter when the invite is made, and about the person who
+ * opens it once they are a member. Whether it fails is nobody's business but
+ * the landing's, so an error is a null too.
+ */
+async function enterableVoiceChannel(
+  serverId: string,
+  channelId: string,
+  userId: string,
+): Promise<string | null> {
+  try {
+    const channel = await getPool().query(
+      `SELECT 1 FROM channels WHERE id = $1 AND server_id = $2 AND type = 'voice'`,
+      [channelId, serverId],
+    );
+    if (channel.rows.length === 0) {
+      return null;
+    }
+    const { permissions } = await resolveMemberChannelPermissions(
+      serverId,
+      userId,
+      channelId,
+    );
+    return hasPermission(permissions, Permission.VIEW_CHANNEL) &&
+      hasPermission(permissions, Permission.CONNECT)
+      ? channelId
+      : null;
+  } catch (error) {
+    console.error("[invites] channel check failed:", serverId, error);
+    return null;
+  }
+}
+
+/** `options.channelId` is stored as given: `createInvite` is what checks it. */
 export async function createInviteWith(
   db: Queryable,
   serverId: string,
   createdBy: string,
-  options: { maxUses?: number | null; expiresInHours?: number | null } = {},
+  options: InviteOptions = {},
 ): Promise<DbInvite> {
   const code = generateInviteCode();
   const expiresAt =
@@ -37,10 +86,10 @@ export async function createInviteWith(
       : null;
 
   const result = await db.query<DbInvite>(
-    `INSERT INTO server_invites (server_id, code, created_by, max_uses, expires_at)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO server_invites (server_id, code, created_by, max_uses, expires_at, channel_id)
+     VALUES ($1, $2, $3, $4, $5, $6)
      RETURNING id, server_id, code, created_by, max_uses, uses, expires_at, created_at`,
-    [serverId, code, createdBy, options.maxUses ?? null, expiresAt],
+    [serverId, code, createdBy, options.maxUses ?? null, expiresAt, options.channelId ?? null],
   );
   return result.rows[0]!;
 }
@@ -48,9 +97,12 @@ export async function createInviteWith(
 export async function createInvite(
   serverId: string,
   createdBy: string,
-  options: { maxUses?: number | null; expiresInHours?: number | null } = {},
+  options: InviteOptions = {},
 ): Promise<DbInvite> {
-  return createInviteWith(getPool(), serverId, createdBy, options);
+  const channelId = options.channelId
+    ? await enterableVoiceChannel(serverId, options.channelId, createdBy)
+    : null;
+  return createInviteWith(getPool(), serverId, createdBy, { ...options, channelId });
 }
 
 /** `db` defaults to the pool; pass an open transaction's client to read
@@ -94,15 +146,20 @@ export async function redeemInvite(
   code: string,
   userId: string,
   options: { ref?: string | null } = {},
-): Promise<{ serverId: string; serverName: string }> {
+): Promise<JoinInviteResponse> {
   const client = await getPool().connect();
-  let joined: { serverId: string; serverName: string; joinedNow: boolean };
+  let joined: {
+    serverId: string;
+    serverName: string;
+    joinedNow: boolean;
+    channelId: string | null;
+  };
   try {
     await client.query("BEGIN");
 
     const inviteResult = await client.query<DbInvite & { server_name: string }>(
       `SELECT i.id, i.server_id, i.code, i.created_by, i.max_uses, i.uses,
-              i.expires_at, i.created_at, s.name as server_name
+              i.expires_at, i.created_at, i.channel_id, s.name as server_name
        FROM server_invites i
        JOIN servers s ON s.id = i.server_id
        WHERE i.code = $1
@@ -151,6 +208,7 @@ export async function redeemInvite(
       serverId: invite.server_id,
       serverName: invite.server_name ?? "Server",
       joinedNow,
+      channelId: invite.channel_id ?? null,
     };
   } catch (error) {
     await client.query("ROLLBACK");
@@ -172,7 +230,17 @@ export async function redeemInvite(
     // used is not a join and does not stamp.
     await recordActivationStep(userId, "first_join");
   }
-  return { serverId: joined.serverId, serverName: joined.serverName };
+  // Somebody who was here already gets it too: the link is an invitation to the
+  // call, whoever opens it. Absent, not null, so an ordinary join answers what
+  // it always has.
+  const channelId = joined.channelId
+    ? await enterableVoiceChannel(joined.serverId, joined.channelId, userId)
+    : null;
+  return {
+    serverId: joined.serverId,
+    serverName: joined.serverName,
+    ...(channelId ? { channelId } : {}),
+  };
 }
 
 export function mapInvite(invite: DbInvite) {
