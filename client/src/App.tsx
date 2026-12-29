@@ -3287,6 +3287,7 @@ function MainAppContent({
    */
   const { layout: channelLayout, adopt: adoptChannelLayout } =
     useChannelLayoutConfig(selectedServerId, channels, {
+      listOnItsWay: (serverId) => channelLoadsRef.current.has(serverId),
       onDrift: (serverId) => refreshChannelListRef.current?.(serverId),
     });
 
@@ -17331,7 +17332,7 @@ function MainAppContent({
 
       {selectedServerId && (
         <EmulatorRoom
-          serverId={selectedServerId}
+          enabled={emulatorOnHere}
           open={emulatorRoomOpen}
           onClose={() => setEmulatorRoomOpen(false)}
         />
