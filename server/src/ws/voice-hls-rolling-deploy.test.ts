@@ -1041,6 +1041,7 @@ describeDb("a watch party survives a rolling deploy of both API machines", () =>
       () => box.remuxRebinds.some((call) => call.presenterIdentity === again.peerId),
       "the box to be told who to follow now",
     );
+    await waitFor(() => llRebindWritten(channel, again.peerId), "the rebind to reach the row", HANDOVER_WAIT_MS);
     await new Promise((resolve) => setTimeout(resolve, 500));
     viewer.stop();
 
@@ -1103,6 +1104,22 @@ describeDb("a watch party survives a rolling deploy of both API machines", () =>
          (channel_id, title, status, created_by, low_latency_requested)
        VALUES ($1, 'Ensaio', 'live', $2, TRUE)`,
       [fixture.channelId, host.rows[0]!.owner_id],
+    );
+  }
+
+  /**
+   * The END of a rebind. The box is asked first and the API writes the
+   * presenter's row and logs `voice.hlsLlRebound` only after it answers, so
+   * seeing the box call does not mean either has happened yet.
+   */
+  async function llRebindWritten(channel: string, peerId: string): Promise<boolean> {
+    const rows = await pools[0]!.getPool().query<{ presenter_peer_id: string }>(
+      `SELECT presenter_peer_id FROM hls_sessions WHERE channel_id = $1 AND mode = 'll'`,
+      [channel],
+    );
+    return (
+      rows.rows.some((row) => row.presenter_peer_id === peerId) &&
+      logEvent.mock.calls.some(([event]) => event === "voice.hlsLlRebound")
     );
   }
 
@@ -1289,6 +1306,7 @@ describeDb("a watch party survives a rolling deploy of both API machines", () =>
       () => box.remuxRebinds.some((call) => call.presenterIdentity === back.peerId),
       "the box to follow the reloaded page",
     );
+    await waitFor(() => llRebindWritten(channel, back.peerId), "the rebind to reach the row", HANDOVER_WAIT_MS);
     viewer.stop();
 
     expect(box.remuxStarts).toEqual([sessionId]);

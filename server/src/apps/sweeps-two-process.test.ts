@@ -240,8 +240,25 @@ describeDb("the sweeps across two instances on the Postgres bus", () => {
       host.takeHostAs(world.member, id),
       b.sweeps.runAppSweep({ now: at(3 * MINUTE) }),
     ]);
-    expect(outcomes.map((o) => o.status)).toEqual(["fulfilled", "fulfilled"]);
-    expect((await row(id)).host_user_id).toBe(world.member.id);
+    const [tap, sweep] = outcomes;
+    if (sweep.status !== "fulfilled") {
+      throw sweep.reason;
+    }
+    // Either may get there first. The tap that lost is refused according to
+    // how far the sweep had got when the tap looked: nothing counting down any
+    // more, the role moved between its check and its write, or (having been
+    // made host already) no longer being who is next.
+    if (tap.status === "fulfilled") {
+      expect(sweep.value.handoffs).toBe(0);
+    } else {
+      expect(sweep.value.handoffs).toBe(1);
+      expect([
+        { status: 409, message: "host_present" },
+        { status: 409, message: "host_changed" },
+        { status: 403, message: "not_next_host" },
+      ]).toContainEqual({ status: tap.reason.status, message: tap.reason.message });
+    }
+    expect(await row(id)).toMatchObject({ host_user_id: world.member.id, host_gone_at: null });
   });
 
   it("the job is one process per tick: a lease, whoever asks first", async () => {
