@@ -21,6 +21,7 @@ import { listBlocks } from "./blocks.js";
 import { exportAttachments, type ExportAttachment } from "./export.js";
 import { getPreferences } from "./preferences.js";
 import { toPublicUserSummary } from "./users.js";
+import { exportYearRecap, type PersonalExportYearRecap } from "./year-recap.js";
 import { ATTACHMENT_OBJECT_KEYS, ATTACHMENT_VOICE_JOIN } from "./voice-notes.js";
 
 /** Same ceiling and batch size as the server export, and for the same reason:
@@ -87,6 +88,7 @@ const EXPORT_NOTES = [
   "For the same reason, a report you filed lists what you said and who you reported, but not a copy of the content you reported.",
   "Records that must survive your account being deleted — audit entries, bans, and reports filed about you — are described in the privacy policy and in docs/TRUST_AND_SAFETY.md.",
   "Connected Steam, Battle.net and Twitch accounts are listed under `connections` with the provider id stored for each. Disconnecting one in settings deletes that row; this file is a snapshot of what was linked when you exported.",
+  "`yearRecap` holds what the Retrospectiva (year in review) is made from: for each day, in Sao Paulo time, how long you were in calls, shared your screen or had your microphone open, and how many tracks you queued; the watch parties you watched; the days you were active; and when you last turned this counting off and back on. It never records who was in a call with you. A saved year names the people you wrote with most by account id only.",
   "If you need something this file does not contain, contact the encarregado (DPO) named in the privacy policy.",
 ];
 
@@ -201,6 +203,8 @@ export interface PersonalDataExport {
   blockedUsers: Awaited<ReturnType<typeof listBlocks>>;
   reportsYouFiled: PersonalExportReport[];
   auditEntries: PersonalExportAuditEntry[];
+  /** The daily counts behind the Retrospectiva, the days you were active, and any year already saved. */
+  yearRecap: PersonalExportYearRecap;
   /** True when any section hit its cap — the file is a prefix, not the whole
    * account. Stated rather than silently truncated, same as `ServerExport`. */
   truncated: boolean;
@@ -564,6 +568,7 @@ export async function buildPersonalExport(
     reports,
     audit,
     connections,
+    yearRecap,
   ] = await Promise.all([
     getPreferences(userId),
     exportMemberships(userId),
@@ -573,6 +578,7 @@ export async function buildPersonalExport(
     exportReportsFiled(userId),
     exportAuditEntries(userId),
     exportConnections(userId),
+    exportYearRecap(userId),
   ]);
 
   return {
@@ -604,6 +610,7 @@ export async function buildPersonalExport(
     blockedUsers,
     reportsYouFiled: reports.reports,
     auditEntries: audit.entries,
+    yearRecap,
     truncated: messages.truncated || reports.truncated || audit.truncated,
   };
 }

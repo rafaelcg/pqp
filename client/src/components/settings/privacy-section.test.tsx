@@ -127,7 +127,7 @@ describe("PrivacySection", () => {
   it("keeps blocked people out of the settings registry", () => {
     mount();
     expect(host!.querySelectorAll("[data-settings-row^='blocked-']")).toHaveLength(2);
-    expect(listSettingsRows("privacy")).toEqual([]);
+    expect(listSettingsRows("privacy").map((row) => row.id)).toEqual(["year-recap-count"]);
   });
 
   it("names each unblock button after the person", () => {

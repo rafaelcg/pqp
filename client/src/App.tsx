@@ -608,6 +608,9 @@ import { JamArrivalCard } from "@/components/onboarding/jam-arrival-card";
 import { JamHoldingScreen } from "@/components/onboarding/jam-holding-screen";
 import { JamModeApp } from "@/components/jam/jam-mode-app";
 import { JamPublicHost } from "@/components/jam/jam-public-host";
+import { YearRecapHost } from "@/components/year-recap/year-recap-host";
+import { YearRecapEntry } from "@/components/year-recap/year-recap-entry";
+import { isYearRecapPath, YEAR_RECAP_PATH, type YearRecapLocationState } from "@/lib/year-recap-path";
 import {
   addIntentFromSearch,
   CREATE_INTENT_PARAMS,
@@ -649,6 +652,7 @@ import { startConfigRefresh } from "@/lib/config-refresh";
 import { startNotifyConfig } from "@/lib/notify-config";
 import { preloadDeferredPanels } from "@/components/deferred";
 import { startCalmDetectorFlag } from "@/lib/calm-detector-flag";
+import { createAskedPlace } from "@/lib/late-answer";
 import { recentPlaces } from "@/lib/recent-places";
 import { startAudioSelfHealFlag } from "@/lib/audio-self-heal-flag";
 import {
@@ -1746,7 +1750,16 @@ function MainAppContent({
    * point there is no server to start on — bootstrap moves it to the first one
    * unless a deep link has already claimed the navigation.
    */
-  const [selection, setSelection] = useState<Selection>(HOME_SELECTION);
+  const [selection, drawSelection] = useState<Selection>(HOME_SELECTION);
+  /**
+   * The place asked for last, written at the click and not at the next render.
+   * What a late answer is measured against (`lib/late-answer.ts`).
+   */
+  const askedPlaceRef = useRef(createAskedPlace());
+  const setSelection = useCallback((next: Selection) => {
+    askedPlaceRef.current.ask(next.kind === "server" ? next.serverId : null);
+    drawSelection(next);
+  }, []);
   /**
    * Whether the Communities directory is covering the app.
    *
@@ -3274,6 +3287,7 @@ function MainAppContent({
    */
   const { layout: channelLayout, adopt: adoptChannelLayout } =
     useChannelLayoutConfig(selectedServerId, channels, {
+      listOnItsWay: (serverId) => channelLoadsRef.current.has(serverId),
       onDrift: (serverId) => refreshChannelListRef.current?.(serverId),
     });
 
@@ -7302,6 +7316,10 @@ function MainAppContent({
       if (parsePublicJamPath(window.location.pathname)) {
         return;
       }
+      // The Retrospectiva is the same kind of layer, at `/app/retrospectiva`.
+      if (isYearRecapPath(window.location.pathname)) {
+        return;
+      }
       const path = selectionRoutePath(target, channelId);
       if (routeRef.current === path) {
         return;
@@ -7315,7 +7333,11 @@ function MainAppContent({
   /** `syncRoute` for an address that is not a plain channel (a forum post). */
   const syncPath = useCallback(
     (path: string) => {
-      if (routeRef.current === path || parsePublicJamPath(window.location.pathname)) {
+      if (
+        routeRef.current === path ||
+        parsePublicJamPath(window.location.pathname) ||
+        isYearRecapPath(window.location.pathname)
+      ) {
         return;
       }
       routeRef.current = path;
@@ -7324,8 +7346,14 @@ function MainAppContent({
     [navigate],
   );
 
-  /** A public jam was left with nothing of ours to go back to: the selection's own address comes back. */
-  const closePublicJam = useCallback(() => {
+  const openYearRecap = useCallback(() => {
+    const state: YearRecapLocationState = { yearRecapInside: true };
+    navigate(YEAR_RECAP_PATH, { state });
+  }, [navigate]);
+
+  /** A layer with an address (a public jam, the Retrospectiva) was left with nothing of ours to go back to: the selection's own address comes back. */
+  
+  const closeAddressedLayer = useCallback(() => {
     routeRef.current = "";
     const path = selectionRoutePath(selection, selectedChannelId);
     routeRef.current = path;
@@ -7641,7 +7669,7 @@ function MainAppContent({
       syncRoute(HOME_SELECTION, channelId);
       await openChannel(channelId);
     },
-    [openChannel, syncRoute],
+    [openChannel, syncRoute, setSelection],
   );
 
   const handleShortcut = useCallback(
@@ -7860,7 +7888,7 @@ function MainAppContent({
     selectedChannelIdRef.current = null;
     syncRoute(HOME_SELECTION, null);
     void loadConversations();
-  }, [loadConversations, syncRoute]);
+  }, [loadConversations, syncRoute, setSelection]);
 
   const loadChannels = useCallback(
     async (
@@ -7896,16 +7924,35 @@ function MainAppContent({
       // below correct it. An arrival that has a say in the landing waits.
       const remembered =
         liveParties || preferredChannelId ? null : recentPlaces.channels(serverId);
-      const early = remembered ? landingOn(remembered) : null;
+      // No list from this tab: open where the server opened last time, so that
+      // its messages are asked for beside the list and not after it. The list
+      // below still has the last word on whether that channel is there.
+      // A community always opens on its page, whatever is on the list.
+      const lastLanding =
+        liveParties || preferredChannelId || remembered || !recentPlaces.on()
+          ? null
+          : serversRef.current.find((row) => row.id === serverId)?.isCommunity
+            ? COMMUNITY_HOME_CHANNEL_ID
+            : landingOn([])
+              ? null
+              : recentPlaces.landing(serverId);
+      const early = remembered
+        ? landingOn(remembered)
+        : lastLanding
+          ? { id: lastLanding }
+          : null;
       if (remembered && early) {
         setChannels(remembered);
         setChannelsLoading(false);
+      }
+      if (early) {
         void selectChannel(early.id, serverId);
       }
       try {
         const { channels: list } = await fetchChannels(serverId);
-        if (early && selectedServerIdRef.current !== serverId) {
-          // Shown already, and the reader has moved on since.
+        if (!askedPlaceRef.current.is(serverId)) {
+          // The reader has gone somewhere else since. This answer is late, and
+          // a late answer never moves them.
           recentPlaces.keepChannels(serverId, list);
           return;
         }
@@ -7952,7 +7999,7 @@ function MainAppContent({
         if (refused) {
           recentPlaces.forgetServer(serverId);
         }
-        if (early && selectedServerIdRef.current !== serverId) {
+        if (!askedPlaceRef.current.is(serverId)) {
           return;
         }
         if (early && refused) {
@@ -7976,7 +8023,13 @@ function MainAppContent({
         );
       } finally {
         endChannelLoad(serverId);
-        setChannelsLoading(false);
+        // Not while the place they went to is still loading.
+        if (
+          askedPlaceRef.current.is(serverId) ||
+          channelLoadsRef.current.size === 0
+        ) {
+          setChannelsLoading(false);
+        }
       }
     },
     [
@@ -8431,6 +8484,7 @@ function MainAppContent({
       setAppError(null);
     },
     [
+      setSelection,
       loadChannels,
       selectHome,
       selectedServerId,
@@ -10138,7 +10192,7 @@ function MainAppContent({
         call ?? peekLiveChannelIntent(browserStorage()),
       );
     },
-    [keepInviteArrival, loadChannels],
+    [keepInviteArrival, loadChannels, setSelection],
   );
 
   /**
@@ -10167,12 +10221,24 @@ function MainAppContent({
       // Taken before the first wait (the channel list), so a click made while
       // any of this is out wins over the link.
       const navigationBefore = navigationSeqRef.current;
+      const askedBefore = askedPlaceRef.current.mark();
+      let waitingForList = true;
+      const movedOn = () =>
+        askedPlaceRef.current.mark() !== askedBefore ||
+        navigationSeqRef.current !== navigationBefore ||
+        routeApplySeqRef.current !== routeApply;
 
       setChannelsLoading(true);
       beginChannelLoad(targetServerId);
       const ticket = channelListTickets.take();
       try {
         const { channels: list } = await fetchChannels(targetServerId);
+        if (movedOn()) {
+          // As in `loadChannels`: a late answer never moves the reader.
+          recentPlaces.keepChannels(targetServerId, list);
+          return;
+        }
+        waitingForList = false;
         setSelection({ kind: "server", serverId: targetServerId });
         setAppError(null);
         setChannels(list);
@@ -10266,6 +10332,9 @@ function MainAppContent({
         }
       } catch (error) {
         const gone = error instanceof ApiError && error.status === 404;
+        if (waitingForList && movedOn()) {
+          return;
+        }
         // Same as in `loadChannels`: a failed load must not strand a nudge
         // refetch its ticket silenced.
         if (!gone && channelListTickets.owesUpdate(targetServerId, ticket)) {
@@ -10280,10 +10349,16 @@ function MainAppContent({
         );
       } finally {
         endChannelLoad(targetServerId);
-        setChannelsLoading(false);
+        if (
+          askedPlaceRef.current.is(targetServerId) ||
+          channelLoadsRef.current.size === 0
+        ) {
+          setChannelsLoading(false);
+        }
       }
     },
     [
+      setSelection,
       channelListTickets,
       communityHomeOn,
       loadUnread,
@@ -10363,7 +10438,7 @@ function MainAppContent({
         setHighlightMessageId(messageId);
       }
     },
-    [loadConversations, selectConversation, sentSince],
+    [loadConversations, selectConversation, sentSince, setSelection],
   );
 
   /**
@@ -12261,7 +12336,7 @@ function MainAppContent({
         setMobileNavOpen(false);
       }
     },
-    [selection.kind, selectHome, phoneMenu, phoneMenuServerId, loadChannels],
+    [selection.kind, selectHome, phoneMenu, phoneMenuServerId, loadChannels, setSelection],
   );
 
   // The first time the phone shell is on screen, open the landing tab on its
@@ -12634,7 +12709,7 @@ function MainAppContent({
     );
   }
   if (jamMode === "on") {
-    return <JamModeApp viewerId={user?.id ?? null} handover={jamArrival} onClosed={closePublicJam} />;
+    return <JamModeApp viewerId={user?.id ?? null} handover={jamArrival} onClosed={closeAddressedLayer} />;
   }
 
   const activeConversation =
@@ -13703,7 +13778,12 @@ function MainAppContent({
   const publicJamOpen =
     bootstrapReady && parsePublicJamPath(location.pathname) !== null;
   const effectiveCornerHint =
-    dmToastActive || jamHintContext.studio || jamHintContext.notice || publicJamOpen ? null : cornerHint;
+    dmToastActive ||
+    jamHintContext.studio ||
+    jamHintContext.notice ||
+    publicJamOpen ||
+    isYearRecapPath(location.pathname)
+      ? null : cornerHint;
   const liveAttachedHint =
     !hintsQuiet &&
     !publicJamOpen &&
@@ -16240,6 +16320,11 @@ function MainAppContent({
               />
             ) : null
           }
+          leadCard={
+            user ? (
+              <YearRecapEntry viewerId={user.id} name={user.displayName} onOpen={openYearRecap} />
+            ) : null
+          }
         />
       ) : (
         <ChannelListSlots.Provider
@@ -17006,6 +17091,7 @@ function MainAppContent({
 
       <SettingsModal
         open={settingsOpen}
+        onOpenYearRecap={openYearRecap}
         requestedSection={settingsSection}
         user={user}
         localSettings={localSettings}
@@ -17261,7 +17347,7 @@ function MainAppContent({
 
       {selectedServerId && (
         <EmulatorRoom
-          serverId={selectedServerId}
+          enabled={emulatorOnHere}
           open={emulatorRoomOpen}
           onClose={() => setEmulatorRoomOpen(false)}
         />
@@ -17283,7 +17369,17 @@ function MainAppContent({
       <JamPublicHost
         viewerId={user?.id ?? null}
         ready={bootstrapReady}
-        onClosed={closePublicJam}
+        onClosed={closeAddressedLayer}
+      />
+      <YearRecapHost
+        user={user}
+        ready={bootstrapReady}
+        onClosed={closeAddressedLayer}
+        onInvite={
+          selectedServerId && perms.can(Permission.CREATE_INVITE)
+            ? () => setInviteMode("create")
+            : null
+        }
       />
       <ForwardedToast
         summary={forwardedToast}

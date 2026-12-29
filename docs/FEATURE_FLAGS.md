@@ -126,6 +126,12 @@ both in `docs/CAPACITY.md` §"The video budget is per box"),
 `USER_STATS` (`user_stats`, default **on**: the per-person counts the
 Retrospectiva is built from; off stops every new write, nothing is deleted;
 see `server/src/services/user-stats.ts`),
+`YEAR_RECAP` (`year_recap`, default **off**, only `true` turns the variable
+on: the Retrospectiva itself, `GET /api/me/year-recap`, December 1 to January
+31 São Paulo time; an override turned ON for a server means "the members of
+this server may open theirs", an override turned OFF means nothing; off, the
+opt-out switch still works, because `USER_STATS` counts all year; see
+`server/src/services/year-recap.ts` and `docs/plans/RETROSPECTIVA.md`),
 `DEFAULT_TEXT_FILTER` (`default_text_filter`, **per server**, default **off**,
 only `true` turns the variable on: the built-in text filter, a short list of
 slurs and threats (kill-yourself, rape threats, child sexual content) in
@@ -293,7 +299,11 @@ the last 30 channels and the channel lists of the last 20 servers stay in the
 tab's memory for up to 10 minutes and are shown at once; the same requests go
 out as before and their answer replaces what was shown, so a message deleted or
 edited meanwhile is right one round trip later. A refused or failed read takes
-the remembered copy off the screen. Nothing is written to disk and nothing
+the remembered copy off the screen. A server this tab has not
+opened yet asks for its messages beside the channel list instead of after it,
+in the channel it opened on last time (ids only, `pqp:server-landings` in
+`localStorage`); the list then has the last word on whether that channel is
+there. Nothing is written to disk and nothing
 about access is decided on the client. Served as `instantSwitch` on the global
 `GET /api/voice/config`; unknown is off; turning it off empties the memory at
 the next config refresh.

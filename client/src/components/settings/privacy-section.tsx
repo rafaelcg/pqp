@@ -29,6 +29,7 @@ import {
   useSettingsAnnounce,
   type InlineSaveState,
 } from "@/components/settings/kit";
+import { YearRecapGroup } from "@/components/settings/year-recap-group";
 import { VoiceNotesGroup } from "@/components/settings/voice-notes-group";
 import { MyReportsGroup } from "@/components/settings/my-reports-group";
 import { useRedesign } from "@/lib/redesign";
@@ -183,6 +184,7 @@ export function PrivacySection({
   onUserUpdated,
   onUnblockUser,
   onBlockUser,
+  onOpenYearRecap,
 }: {
   user: User | null;
   blockedUsers: BlockedUser[];
@@ -195,6 +197,8 @@ export function PrivacySection({
    * the friends list) only learns of the block on its next refresh.
    */
   onBlockUser?: (userId: string) => void | Promise<void>;
+  /** Leaves settings and opens the Retrospectiva. */
+  onOpenYearRecap?: () => void;
 }) {
   const { t } = useTranslation();
   const redesign = useRedesign();
@@ -419,6 +423,8 @@ export function PrivacySection({
       </StatusGroup>
 
       <VoiceNotesGroup />
+
+      {user && <YearRecapGroup viewerId={user.id} onOpen={onOpenYearRecap} />}
 
       <SettingsGroup
         title={t("settings.privacy.blocked")}

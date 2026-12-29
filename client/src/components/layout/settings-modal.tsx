@@ -107,6 +107,8 @@ interface SettingsModalProps {
   onUnblockUser: (userId: string) => void | Promise<void>;
   /** Settings' own block form; throws when the block failed. */
   onBlockUser?: (userId: string) => void | Promise<void>;
+  /** Opens the Retrospectiva, once settings has closed. */
+  onOpenYearRecap?: () => void;
   onAudioSettingsLive?: (settings: LocalSettings) => void;
   /**
    * A section to land on when the dialog opens — the user menu's "send
@@ -370,6 +372,7 @@ export function SettingsModal({
   onUserUpdated,
   onUnblockUser,
   onBlockUser,
+  onOpenYearRecap,
   onAudioSettingsLive,
   requestedSection = null,
   onShowShortcutOverlay,
@@ -1488,6 +1491,13 @@ export function SettingsModal({
                             onUserUpdated={onUserUpdated}
                             onUnblockUser={onUnblockUser}
                             onBlockUser={onBlockUser}
+                            onOpenYearRecap={
+                              onOpenYearRecap &&
+                              (() => {
+                                onClose();
+                                onOpenYearRecap();
+                              })
+                            }
                           />
                         )}
 

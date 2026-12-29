@@ -3,6 +3,7 @@ import {
   connectionProviderFromPath,
   type ConnectionProvider,
 } from "@pqp/shared";
+import { isYearRecapPath, YEAR_RECAP_PATH } from "./year-recap-path";
 
 /**
  * Deep-link / shareable-URL routing for the app shell.
@@ -286,6 +287,10 @@ export function messageRoutePath(
  * matched one of the known route forms and nothing else got through.
  */
 export function signedOutRedirectPath(pathname: string): string {
+  // The Retrospectiva is a layer over the app and not a route form of its own.
+  if (isYearRecapPath(pathname)) {
+    return YEAR_RECAP_PATH;
+  }
   const target = parseAppRoute(pathname);
   if (!target) {
     // `/app` itself parses to null, and so does anything unrecognised. Both
