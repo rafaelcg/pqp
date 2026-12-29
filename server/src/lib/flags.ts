@@ -305,6 +305,15 @@ export const FEATURE_FLAGS = {
     codeDefault: false,
     perServer: false,
   },
+  call_ring_state: {
+    description:
+      "Ligação privada: quem ligou fica sabendo se a pessoa está em outra call que ele já consegue ver na pqp, e na hora em que o toque acaba (desligado: nada é dito e o app conta 45 s sozinho).",
+    env: "CALL_RING_STATE",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    // A conversation has no server, so there is nothing to override it for.
+    perServer: false,
+  },
   community_home: {
     description: "Baú (Community Home).",
     env: "COMMUNITY_HOME_ENABLED",

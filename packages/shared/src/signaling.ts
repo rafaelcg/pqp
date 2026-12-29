@@ -543,6 +543,32 @@ export const callDeclinedMessageSchema = z.object({
   userId: z.string().guid(),
 });
 
+/**
+ * Server → the caller's sockets, and nobody else's: where the ring they
+ * placed stands. Sent only while the `call_ring_state` flag is on; a caller
+ * who never gets one counts `CALL_RING_TIMEOUT_MS` on its own, as before.
+ *
+ * - `ringing` arrives once when the ring starts, with `busyUserIds` empty, and
+ *   again whenever that list changes. Each frame is the whole list, so the
+ *   newest one replaces the last.
+ * - `ended` arrives once, always with an empty list, and says why in `reason`:
+ *   `answered` (everybody rung is settled and somebody came), `declined`
+ *   (everybody said no), `timeout`, or `cancelled` (the call emptied).
+ *
+ * `busyUserIds` are people still being rung who sit in ANOTHER call THE CALLER
+ * CAN ALREADY SEE in pqp. Somebody whose call the caller may not see, who is
+ * invisible or on do-not-disturb, or with a block either way, is simply not
+ * listed: the frames are the ones an ordinary ring gets. So an absent id
+ * means nothing, and must never be shown as "free".
+ */
+export const callRingStateMessageSchema = z.object({
+  type: z.literal("call-ring-state"),
+  conversationId: z.string().guid(),
+  state: z.enum(["ringing", "ended"]),
+  busyUserIds: z.array(z.string().guid()),
+  reason: z.enum(["answered", "declined", "timeout", "cancelled"]).optional(),
+});
+
 export type CallerSummary = z.infer<typeof callerSummarySchema>;
 export type CallRingMessage = z.infer<typeof callRingMessageSchema>;
 export type CallDeclineMessage = z.infer<typeof callDeclineMessageSchema>;
@@ -552,6 +578,7 @@ export type CallRingCancelledMessage = z.infer<
   typeof callRingCancelledMessageSchema
 >;
 export type CallDeclinedMessage = z.infer<typeof callDeclinedMessageSchema>;
+export type CallRingStateMessage = z.infer<typeof callRingStateMessageSchema>;
 
 // --- end conversation calls -----------------------------------------------
 
@@ -693,6 +720,7 @@ export const voiceSignalingMessageSchema = z.discriminatedUnion("type", [
   callIncomingMessageSchema,
   callRingCancelledMessageSchema,
   callDeclinedMessageSchema,
+  callRingStateMessageSchema,
   // --- voice moderation ---
   voiceModerationMessageSchema,
   voiceSpeakChangedMessageSchema,

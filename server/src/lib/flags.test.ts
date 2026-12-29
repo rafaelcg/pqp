@@ -97,6 +97,7 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   ws_shared_deflate: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   presence_lean_fanout: (raw) => raw === "true",
+  call_ring_state: (raw) => raw === "true",
   rust_server_settings: (raw) => raw === "true",
   rust_server_settings_shadow: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.

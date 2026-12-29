@@ -3,6 +3,7 @@ import {
   MESH_VOICE_WARNING,
   SCREEN_SHARE_LIMIT,
   meshVideoLimit,
+  type CallRingStateMessage,
   type ClientRelayMessage,
   type ChannelMusicTrack,
   type VoiceParticipant,
@@ -845,6 +846,11 @@ export interface VoiceState {
   callRungAt?: number | null;
   /** Who has been in this mesh call with us, gone or not (cleared on join/leave). */
   callMetUserIds?: string[];
+  /**
+   * What the server last said about our ring (`call-ring-state`). Absent on a
+   * server that never says, and then the 45 seconds are ours to count.
+   */
+  callRing?: Pick<CallRingStateMessage, "state" | "busyUserIds" | "reason"> | null;
 }
 
 /** One channel's `channel-live` answer. `stream: null` is "nothing live". */
@@ -2671,6 +2677,7 @@ export function createVoiceController(transport: RealtimeTransport) {
   function sendCallRing(conversationId: string) {
     transport.sendVoice({ type: "call-ring", conversationId });
     state.callRungAt = Date.now();
+    state.callRing = null;
   }
 
   /** Every conversation call is mesh, and a mesh is a handful of people. */
@@ -6939,6 +6946,22 @@ export function createVoiceController(transport: RealtimeTransport) {
           emit();
         }
         break;
+      case "call-ring-state":
+        // Every device of ours gets it; only the one in the call has a use.
+        if (message.conversationId !== state.voiceChannelId) {
+          return;
+        }
+        state.callRing = {
+          state: message.state,
+          busyUserIds: message.busyUserIds,
+          reason: message.reason,
+        };
+        // A ring of ours this page does not remember placing.
+        if (message.state === "ringing") {
+          state.callRungAt ??= Date.now();
+        }
+        emit();
+        break;
       case "voice-stream":
         if (message.channelId !== state.voiceChannelId) {
           return;
@@ -7281,6 +7304,7 @@ export function createVoiceController(transport: RealtimeTransport) {
       state.callDeclinedUserIds = [];
       state.callRungAt = null;
       state.callMetUserIds = [];
+      state.callRing = null;
       // A ring armed for a previous join must not fire for this one.
       if (ringOnWelcomeChannelId && ringOnWelcomeChannelId !== voiceChannelId) {
         ringOnWelcomeChannelId = null;

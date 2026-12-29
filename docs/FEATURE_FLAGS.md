@@ -1838,6 +1838,35 @@ outside a live watch party. On `GET /api/admin/metrics`, per instance:
 Off again the same way, no restart. Pinned by
 `server/src/ws/presence-lean-fanout.test.ts`.
 
+## `call_ring_state` (global, default off, server only)
+
+`CALL_RING_STATE`. What the person who places a private call is told about the
+ring, as `call-ring-state` frames to the caller's own sockets and nobody else's
+(schema and meaning: `callRingStateMessageSchema` in
+`packages/shared/src/signaling.ts`).
+
+- **On**: `ringing` when the ring starts, `ringing` again with `busyUserIds`
+  when somebody being rung is in another call, and `ended` with a reason. The
+  person is still rung in every case.
+- **Off**: no such frame. The caller's app counts the 45 seconds on its own.
+
+Who may be named is a privacy rule, not a detail: only somebody whose other call
+the caller can already see in pqp (VIEW on that voice channel, or a private call
+the caller is part of). A call they cannot see, an invisible or do-not-disturb
+person and a block either way get exactly the frames of an ordinary ring, at the
+same moments; `server/src/ws/voice-ring-state.test.ts` compares them whole. Not
+counted as another call: a room the caller sits in too, this call on another
+device, and watching a stream without a seat.
+
+No config endpoint serves it: the frame itself is how a client knows. Read when
+a ring starts and at each look at the seats, so a flip reaches the next ring; a
+ring that was announced is always ended. Costs one query per look at the seats: one per ring, and one when a seat of
+somebody in it changes (three more only
+when somebody is in another call) and nothing per message. With `VOICE_REGISTRY`
+off only calls on the ring's own machine are known. During a rolling deploy an
+older sibling drops the frame, so turn it on once every API instance runs a
+build that has it.
+
 ## `rust_server_settings` and `rust_server_settings_shadow` (per server, default off, read by Rust)
 
 The two switches of a group of routes that is moving to the Rust server
