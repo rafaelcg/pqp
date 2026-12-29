@@ -113,6 +113,13 @@ or with the screen closed, or older than ten minutes) keeps its row and text,
 with "Try again" and "Discard". Memory only: a killed app loses it, and signing
 out clears it.
 
+**Coming back to the app.** The socket is pinged at once, and one that says
+nothing for 8 s is replaced (the heartbeat alone needs up to a minute). A slow
+link that answers within that is left alone, and so is any connection during a
+call, because reconnecting rebuilds peer-to-peer media. A connection that was
+closed while the app was away is opened again with no wait; every other
+reconnect keeps the 1, 2, 4... 20 s backoff.
+
 **There is no ack frame, and the error frames are the exception, not the
 rule.** A malformed frame is still silently dropped server-side. Two refusals
 explain themselves, both unicast to the sender: `sanction-notice` (you are

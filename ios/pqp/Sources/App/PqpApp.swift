@@ -310,7 +310,11 @@ struct RootView: View {
             session.reportIdle(phase == .background)
             // The realtime heartbeat pauses while suspended — pinging a socket
             // the OS killed during sleep crashed inside CFNetwork on wake.
-            Task { await session.realtime.appStateChanged(active: phase == .active) }
+            Task { [call, voice] in
+                await session.realtime.appStateChanged(active: phase == .active) {
+                    call.phase.isLive || voice.holdsSeat
+                }
+            }
             // Preferences have no socket frame, so a look chosen on the web is
             // picked up when the phone comes back to the front.
             if phase == .active, session.phase == .ready {
