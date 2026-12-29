@@ -25,6 +25,8 @@ export default defineConfig({
       : {}),
     setupFiles: [
       ...(parallel ? ["./test/setup/worker-database-env.ts"] : []),
+      // `TRUNCATE users CASCADE` clears the tables that hold rows, not all of them.
+      "./test/setup/fast-truncate.ts",
       // Fails any test whose code asked the pool for a second connection.
       "./test/setup/no-nested-checkout.ts",
       // Nothing a test started is still in the database when the next begins.
