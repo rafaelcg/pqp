@@ -19,6 +19,16 @@ With no row, steps 3 and 4 are the whole answer, which is byte for byte what the
 switch did before this existed. "Seguir a variável" on the dashboard writes NULL,
 which returns to that.
 
+## Query rollbacks: `channel_access_previous_sql`, `unread_previous_sql`
+
+Both are off by default, global, and only exist to put an older statement back
+without a deploy. `channel_access_previous_sql` restores the `EXISTS` wrapper
+around `channel_viewable` (every user of `channelVisibleSql`).
+`unread_previous_sql` restores the joined count in `listUnread`. Old and new
+return the same rows; `channel-visibility-random.test.ts` compares them. Turn
+one on only if the new plan misbehaves, and delete both, with the old text,
+once the new statements have run in production for a while.
+
 ## Adding a flag
 
 One entry in `FEATURE_FLAGS` in `server/src/lib/flags.ts`:
@@ -796,6 +806,20 @@ nobody's setting changes without that click. Card rules: `docs/ONBOARDING.md`.
 
 Turn it off from controles → interruptores or `PUT /api/admin/flags
 { key: "community_listing_nudge", enabled: false }`.
+
+## `first_night_test` (global, default off)
+
+An A/B test, not a feature switch: on, new accounts that arrive alone are split
+in half at the end of the profile step, both halves are written to
+`first_night_test`, and the test half gets a ready-made room with a link that
+never expires and, when there is one, a call with people in it. Read by the
+server on `GET` and `POST /api/onboarding/first-night`, which answer `active`;
+the client is told nothing else, so the control half, an account that is not in
+the test and the flag being off look the same to it. Off again puts everybody on
+the ordinary first run at once and keeps the rows. It is deliberately not on
+`GET /api/onboarding/config`: that answer is the same for everybody and the Rust
+server mirrors it. Turn it on once and leave it; how to read it and how long it
+takes: `docs/FIRST_NIGHT_TEST.md`.
 
 ## `newcomer_invite_moment` (global, client presentation only)
 

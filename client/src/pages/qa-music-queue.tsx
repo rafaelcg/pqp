@@ -53,9 +53,7 @@ const VOICE = {
   voiceChannelId: CHANNEL,
   self: { peerId: "peer-me", userId: ME, displayName: "Lia", avatarUrl: null },
   occupancy: { [CHANNEL]: [] },
-  speakingPeerIds: [],
   isDeafened: false,
-  isTransmitting: false,
   channelMusic: {},
 } as unknown as VoiceState;
 

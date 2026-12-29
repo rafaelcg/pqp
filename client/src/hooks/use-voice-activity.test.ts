@@ -1,6 +1,8 @@
 import type { VoiceSignalingMessage } from "@pqp/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RealtimeTransport } from "@/lib/realtime";
+import type { VoiceState } from "./use-voice";
+import { readVoiceActivity } from "@/lib/voice-activity-store";
 import { setCalmDetectorForTests } from "@/lib/calm-detector-flag";
 import { SPEAKING_HANGOVER_MS, SPEAKING_THRESHOLD } from "@/lib/voice-audio";
 
@@ -463,5 +465,90 @@ describe("voice-activity gate with the calm detector on", () => {
     await wait(150);
     expect(voice.getState().isTransmitting).toBe(false);
     expect(rafQueue).toHaveLength(0);
+  });
+});
+
+/**
+ * WHO IS TALKING DOES NOT REDRAW THE APP. The listener is `App`'s own state;
+ * speech goes to `lib/voice-activity-store.ts`, whose readers are single rings.
+ */
+describe("what the app hears while people talk", () => {
+  async function listened(options?: { inputMode?: "push-to-talk" }) {
+    const { voice } = await connected();
+    if (options?.inputMode) {
+      voice.setInputMode(options.inputMode);
+    }
+    const heard: VoiceState[] = [];
+    voice.onStateChange((next) => heard.push(next));
+    return { voice, heard };
+  }
+  const speak = () => {
+    analyserLevel = 0.3;
+    flushVoiceFrame();
+  };
+  const hush = () => {
+    analyserLevel = 0;
+    nowMs += SPEAKING_HANGOVER_MS + 20;
+    flushVoiceFrame();
+  };
+
+  it("nothing: the ring and the open mic go to the store alone", async () => {
+    const { voice, heard } = await listened();
+    voice.toggleDeafen();
+    voice.toggleDeafen();
+    heard.length = 0;
+    speak();
+    expect(readVoiceActivity()).toEqual({ speakingPeerIds: [PEER], isTransmitting: true });
+    hush();
+    expect(readVoiceActivity()).toEqual({ speakingPeerIds: [], isTransmitting: false });
+    speak();
+    expect(heard).toHaveLength(0);
+  });
+
+  it("holding the push-to-talk key is not an app redraw either", async () => {
+    const { voice, heard } = await listened({ inputMode: "push-to-talk" });
+    voice.toggleMute();
+    voice.toggleMute();
+    heard.length = 0;
+    voice.setPushToTalkActive(true);
+    expect(readVoiceActivity().isTransmitting).toBe(true);
+    voice.setPushToTalkActive(false);
+    expect(readVoiceActivity().isTransmitting).toBe(false);
+    expect(heard).toHaveLength(0);
+  });
+
+  it("muting while talking puts the ring out", async () => {
+    const { voice } = await listened();
+    speak();
+    voice.toggleMute();
+    flushVoiceFrame();
+    expect(readVoiceActivity()).toEqual({ speakingPeerIds: [], isTransmitting: false });
+  });
+
+  it("leaving while talking puts the ring out", async () => {
+    const { voice } = await listened();
+    speak();
+    voice.leave();
+    expect(readVoiceActivity()).toEqual({ speakingPeerIds: [], isTransmitting: false });
+  });
+
+  it("the state itself does not carry them, so nobody can read a stale one", async () => {
+    const { voice, heard } = await listened();
+    voice.toggleMute();
+    expect(heard.at(-1)).not.toHaveProperty("speakingPeerIds");
+    expect(heard.at(-1)).not.toHaveProperty("isTransmitting");
+  });
+
+  it("keeps the identity of a list nothing touched", async () => {
+    const { voice, heard } = await listened();
+    voice.toggleMute();
+    voice.setPeerVolume("someone", 0.5);
+    voice.setPeerVolume("someone", 0.7);
+    const [first, second, third] = heard.slice(-3) as [VoiceState, VoiceState, VoiceState];
+    expect(second.occupancy).toBe(first.occupancy);
+    expect(second.remotePeers).toBe(first.remotePeers);
+    expect(second.channelLive).toBe(first.channelLive);
+    expect(third.peerVolumes).not.toBe(second.peerVolumes);
+    expect(third.peerVolumes.someone).toBe(0.7);
   });
 });

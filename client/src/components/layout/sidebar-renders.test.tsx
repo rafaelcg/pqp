@@ -133,7 +133,6 @@ const initial: AppState = {
 
 const EMPTY_LIVE = {};
 const NO_MEMBERS: [] = [];
-const EMPTY_SPEAKING: string[] = [];
 const calls = {
   select: vi.fn(),
   move: vi.fn(),
@@ -197,7 +196,6 @@ function FakeApp() {
           canManage={app.canManage}
           voiceOccupancy={app.occupancy}
           channelLive={EMPTY_LIVE}
-          speakingPeerIds={EMPTY_SPEAKING}
           currentUserId={ME}
           members={NO_MEMBERS}
           unread={app.unread}

@@ -35,6 +35,7 @@ import { NewcomerInviteStrip } from "@/components/onboarding/newcomer-invite-str
 import { UpcomingSessionCard } from "@/components/voice/upcoming-session-card";
 import { WatchNowBanner } from "@/components/watch-now/watch-now-banner";
 import { VoiceStatusBar } from "@/components/voice/voice-status-bar";
+import { publishVoiceActivity } from "@/lib/voice-activity-store";
 import { VoiceOccupantRow } from "@/components/layout/voice-occupant-row";
 import { ChannelMusicCard } from "@/components/voice/channel-music-card";
 import {
@@ -276,6 +277,17 @@ const SEATS: { person: VoiceParticipant; speaking?: boolean; hand?: number }[] =
 
 /** Voice rows: the room you are in with five people and the music it plays, and an empty room. */
 function VoiceRowsBlock() {
+  // The rings listen to the call's own store, so the sheet speaks through it.
+  useEffect(() => {
+    publishVoiceActivity({
+      speakingPeerIds: SEATS.filter((one) => one.speaking).map(
+        (one) => one.person.peerId,
+      ),
+      isTransmitting: false,
+    });
+    return () =>
+      publishVoiceActivity({ speakingPeerIds: [], isTransmitting: false });
+  }, []);
   const lobby = textChannel("lobby", "Lobby", { type: "voice" });
   return (
     <div data-testid="qa-shell-voice-rows" className="flex flex-wrap items-start gap-6">
@@ -288,12 +300,11 @@ function VoiceRowsBlock() {
             inCall
           />
           <ul className="ml-2 space-y-0.5 border-l border-ink-4/70 py-0.5 pl-2 redesign:ml-5 redesign:border-[color:var(--card-border)] redesign:pl-1.5">
-            {SEATS.map(({ person, speaking, hand }) => (
+            {SEATS.map(({ person, hand }) => (
               <VoiceOccupantRow
                 key={person.peerId}
                 person={person}
                 channelId={lobby.id}
-                isSpeaking={Boolean(speaking)}
                 handPosition={hand ?? null}
                 canDrag={false}
                 items={[]}

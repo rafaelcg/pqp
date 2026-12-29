@@ -72,6 +72,9 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   turn_prefer_static: (raw) => raw === "true",
   member_status_previous_read: (raw) => raw === "true",
   read_cache: offWords,
+  // New with the flags, so there was no old reader: this is their definition.
+  channel_access_previous_sql: (raw) => raw === "true",
+  unread_previous_sql: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   user_stats: offWords,
   // New with the flag, so there was no old reader: this is its definition.
@@ -169,6 +172,8 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   mention_ids_from_db: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   newcomer_invite_moment: (raw) => raw === "true",
+  // New with the flag, so there was no old reader: this is its definition.
+  first_night_test: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   conversations_home: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.

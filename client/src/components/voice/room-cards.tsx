@@ -30,6 +30,7 @@ import {
 } from "@/components/voice/peer-audio-menu";
 import { SoundboardFloat } from "@/components/voice/soundboard-float";
 import {
+  ROOM_CARD_LIMIT,
   ROOM_CARD_RATIO,
   fitPhoneCards,
   fitRoomCards,
@@ -43,6 +44,11 @@ import {
 import { copyInvitePaste } from "@/lib/invite-paste-copy";
 import { useInviteSpot } from "@/lib/invite-spot";
 import { setMusicOpen } from "@/lib/music-store";
+import {
+  useLiveSpeakers,
+  useLiveSpeaking,
+  type SpeakingRef,
+} from "@/lib/voice-activity-store";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -63,12 +69,11 @@ import { cn } from "@/lib/utils";
  * and how many columns is `planRoomCards`; this file only draws the answer.
  */
 
-export interface RoomCardEntry {
+export interface RoomCardEntry extends SpeakingRef {
   key: string;
   userId?: string;
   name: string;
   avatarUrl: string | null;
-  speaking: boolean;
   muted: boolean;
   deafened: boolean;
   serverMuted: boolean;
@@ -284,14 +289,17 @@ export function RoomCards({
   const phoneBox = strip ? cardsBox : box;
   // One cell per person, plus the "+N" card only when they cannot all fit.
   const stripFit = roomStripFit(box, gap, people.length);
-  const plan = planRoomCards(people, {
+  const limit = phoneGrid
+    ? Math.max(1, phoneCardCapacity(phoneBox, gap) - 1)
+    : strip
+      ? Math.max(1, stripFit.perRow - 1)
+      : ROOM_CARD_LIMIT;
+  // Who is talking only decides a place once somebody has to go behind "+N".
+  const ranked = useLiveSpeakers(people, people.length > limit + 1);
+  const plan = planRoomCards(ranked, {
     aloneCard: !strip && !phone?.joining,
     selfLast: Boolean(phone) && strip,
-    limit: phoneGrid
-      ? Math.max(1, phoneCardCapacity(phoneBox, gap) - 1)
-      : strip
-        ? Math.max(1, stripFit.perRow - 1)
-        : undefined,
+    limit,
   });
   // On a phone, once everybody fits there is no "all" to be showing.
   const showAll = wantsAll && (!phone || plan.overflow > 0);
@@ -559,7 +567,7 @@ function usePictureAspect(element: HTMLElement | null): number | null {
 const PHONE_NOTE_UNDER_FACE_PX = 260;
 
 function RoomCard({
-  person,
+  person: entry,
   youLabel,
   style,
   compact = false,
@@ -585,6 +593,7 @@ function RoomCard({
   menuFor?: RoomCardMenuFor;
 }) {
   const { t } = useTranslation();
+  const person = useLiveSpeaking(entry);
   const menu = usePeerAudioMenu<HTMLLIElement>();
   const actionable = Boolean(person.audio || (person.failed && person.onRetry));
   // The sidebar row's menu, on the card. "Their sound" leads it, as it does
