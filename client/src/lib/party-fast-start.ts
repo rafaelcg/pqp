@@ -6,9 +6,8 @@ import { isSlowConnection, type ConnectionLike } from "@/lib/hls-slow-start";
  * who opens a watch party. Runtime flag (`server/src/lib/flags.ts`), off by
  * default, answered per server on `GET /api/live-hls/config` as `fastStart`.
  *
- * (Not here, on purpose: a lower first rung. hls.js already opens a multi-rung
- * ladder on its lowest level to test the bandwidth, measured in
- * `tools/party-first-frame-bench`, and an LL master carries one rung.)
+ * (Not here, on purpose: a lower first rung. The first segment comes from the
+ * rung the bandwidth estimate allows, `hls-slow-start.ts`, as it always did.)
  *
  * Nothing here touches what the server packages. Every piece is about what
  * the BROWSER does while it waits, and each one is a no-op with the flag off:
@@ -21,6 +20,13 @@ import { isSlowConnection, type ConnectionLike } from "@/lib/hls-slow-start";
  *  3. The holding screen says what it is waiting for (and for how long)
  *     instead of "the stream stalled, reconnecting" on a stream that has
  *     not started yet, and drops the two lines with a censored swear.
+ *  4. The first segment downloaded is the first segment shown. With several
+ *     rungs and `startLevel: -1`, hls.js defaults to fetching the first
+ *     segment of the lowest rung only to time it, throws it away and fetches
+ *     the same segment again from the rung it picked, so nothing is on screen
+ *     until two downloads finish (`testBandwidth`, read by the player at
+ *     attach). The player already seeds a bandwidth estimate, so the rung is
+ *     picked from that instead. One rung was never tested: no change there.
  *
  * The flag reaches the player through this module rather than a prop: the
  * player is mounted from five places and none of them knows the server's
