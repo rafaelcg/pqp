@@ -1937,6 +1937,10 @@ spreads the load over 0 to 3 s only after it has itself seen something a crowd
 would reload over (`client/src/lib/reconnect-jitter.ts`). On, every load waits
 that random 0 to 3 s.
 
+On, it also brings back the 0 to 2 s wait before a browser reads the messages and
+unread counts it missed while its own network was down (`catchUpDelayMs`). After
+a deploy or a crash that wait is always there, flag or not.
+
 The answer travels on `GET /api/me` (`startSpread: true`, absent when off), a
 read every load already makes. The client remembers the last answer and applies
 it to its **next** load. So it does not reach a browser that has never opened
