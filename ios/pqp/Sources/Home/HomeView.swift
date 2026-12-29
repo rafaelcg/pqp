@@ -327,7 +327,7 @@ struct HomeView: View {
     /// Navigates to a link's destination.
     ///
     /// Invites never arrive here — `SessionStore.requestNavigation` redeems one
-    /// first and then asks for the `.server` it turned into, so by this point
+    /// first and then asks for the place it turned into, so by this point
     /// every case is a place that either exists or does not.
     private func follow(_ request: DeepLinkTarget) async {
         // A request that was superseded while this one waited is not
@@ -407,6 +407,21 @@ struct HomeView: View {
             restoredChannel = RestoredChannel(
                 server: server, channel: nil, forum: ForumFocus(forumId: forumId, postId: postId)
             )
+
+        case .invitedCall(let serverId, let channelId):
+            // The call's screen, not the call. Whatever stops it (the list did
+            // not load, the channel is not in it) is the ordinary landing.
+            guard let server = await resolveServer(serverId) else { return }
+            let call = InviteCall.channel(
+                in: try? await session.api.channels(serverId: serverId), id: channelId
+            )
+            guard session.navigationRequest == request else {
+                superseded = true
+                return
+            }
+            tab = .servidores
+            session.invitedCallId = call?.id
+            restoredChannel = RestoredChannel(server: server, channel: call)
 
         case .server(let serverId):
             guard let server = await resolveServer(serverId) else { return }
