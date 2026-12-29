@@ -31,7 +31,7 @@ const MESSAGE_LIST_WINDOWING: Flag = Flag::on("message_list_windowing");
 const FAST_JOIN: Flag = Flag::off("voice_fast_join");
 const INSTANT_SWITCH: Flag = Flag::off("instant_switch");
 
-pub const FLAGS: [Flag; 18] = [
+pub const FLAGS: [Flag; 19] = [
     NUDGE,
     RETRO_LOOK,
     PQP_LOOK,
