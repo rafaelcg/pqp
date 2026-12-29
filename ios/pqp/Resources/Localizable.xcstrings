@@ -31,6 +31,16 @@
         }
       }
     },
+    "%@ are in the call" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tão na call"
+          }
+        }
+      }
+    },
     "%@ can speak again." : {
       "localizations" : {
         "pt-BR" : {
@@ -67,6 +77,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ não está mais neste servidor, então não deu pra enviar a denúncia por aqui. Manda pra gente por e-mail."
+          }
+        }
+      }
+    },
+    "%@ is in the call" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tá na call"
           }
         }
       }
@@ -227,6 +247,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ · respondeu"
+          }
+        }
+      }
+    },
+    "%lld more" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mais %lld"
           }
         }
       }
@@ -827,6 +857,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Só sai depois de salvar."
+          }
+        }
+      }
+    },
+    "Join and wait for the others. Your mic only opens once you join." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entra e espera a galera. Teu mic só abre quando tu entrar."
           }
         }
       }
@@ -13564,12 +13604,32 @@
         }
       }
     },
+    "You were invited to this call" : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te chamaram pra esta call"
+          }
+        }
+      }
+    },
     "You'll need a new invite to get back in." : {
       "localizations" : {
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tu vai precisar de um novo convite para voltar."
+          }
+        }
+      }
+    },
+    "Your mic only opens once you join." : {
+      "localizations" : {
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teu mic só abre quando tu entrar."
           }
         }
       }

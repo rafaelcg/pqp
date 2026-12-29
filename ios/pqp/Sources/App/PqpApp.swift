@@ -341,11 +341,16 @@ struct RootView: View {
         // they just walked into. The organizer had theirs on the ready step.
         .overlay(alignment: .top) {
             if session.phase == .ready, let celebration = session.arrivalCelebration {
-                ArrivalToast(celebration: celebration) {
-                    withAnimation(Motion.standard) { session.arrivalCelebration = nil }
+                if session.invitedCallId != nil {
+                    // The call's own strip says where they are and what to do.
+                    ArrivalConfetti().zIndex(2)
+                } else {
+                    ArrivalToast(celebration: celebration) {
+                        withAnimation(Motion.standard) { session.arrivalCelebration = nil }
+                    }
+                    .transition(.opacity)
+                    .zIndex(2)
                 }
-                .transition(.opacity)
-                .zIndex(2)
             }
         }
     }

@@ -548,16 +548,14 @@ export async function catchUpWatchParties(
     ? (target as readonly import("ws").WebSocket[])
     : [target as import("ws").WebSocket];
   const anyOpen = () => sockets.some((socket) => socket.readyState === 1);
-  const { listServersForUser } = await import("../services/servers.js");
-  const { listActiveWatchPartiesForServer } = await import(
-    "../services/watch-parties.js"
-  );
-  // One server named: its parties are read directly, without loading every
-  // server this account is in. Membership is still enforced, per party, by
+  const { listActiveWatchPartiesForServer, listServerIdsWithActiveWatchParty } =
+    await import("../services/watch-parties.js");
+  // One server named: its parties are read directly. Otherwise one query says
+  // which of the account's servers have one. Access is still enforced, per party, by
   // the access check below (no VIEW without a membership row).
   const serverIds = options.serverId
     ? [options.serverId]
-    : (await listServersForUser(userId)).map((server) => server.id);
+    : await listServerIdsWithActiveWatchParty(userId);
   for (const serverId of serverIds) {
     if (!anyOpen()) {
       return;

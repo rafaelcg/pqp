@@ -30,6 +30,7 @@ import io.livekit.android.room.track.TrackPublication
 import io.livekit.android.room.track.VideoCaptureParameter
 import io.livekit.android.room.track.VideoEncoding
 import java.nio.ByteBuffer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -168,6 +169,10 @@ class LiveKitEngine(
     private var eventsJob: Job? = null
     private var micTrack: LocalAudioTrack? = null
 
+    /** The mute the SFU was last told about; see [restoreMicrophone]. */
+    private var micAdvertisedMuted = false
+    private var micRestore: Job? = null
+
     private val peers = LiveKitPeerIndex()
     private val peerLock = Any()
 
@@ -256,6 +261,8 @@ class LiveKitEngine(
     @Volatile private var localPeerId: String? = null
 
     private var screenTrack: LocalScreencastVideoTrack? = null
+
+    override val sessionPeerId: String? get() = localPeerId
 
     override val isSharingScreen: Boolean get() = screenTrack != null
 
@@ -729,6 +736,11 @@ class LiveKitEngine(
         // before they joined. Publishing live and then muting a moment later is
         // a moment of them being heard when they asked not to be.
         track.enabled = micTrackEnabled()
+        publishMicTrack(room, track)
+        applyMuteToPublication()
+    }
+
+    private suspend fun publishMicTrack(room: Room, track: LocalAudioTrack) {
         room.localParticipant.publishAudioTrack(
             track,
             AudioTrackPublishOptions(
@@ -741,7 +753,48 @@ class LiveKitEngine(
                 red = true,
             ),
         )
-        applyMuteToPublication()
+    }
+
+    /**
+     * Put the microphone back after the SDK rebuilt its connection.
+     *
+     * When the network was away long enough the SDK reconnects from nothing
+     * and republishes what we had, **except tracks that were muted**. Without
+     * this, somebody muted when the network went stays silent for the rest of
+     * the call: the app shows them unmuted and no track exists to carry them.
+     *
+     * The SDK does its half just after it says `Reconnected`, and starts by
+     * unpublishing, so this looks after a pause and looks again after acting.
+     */
+    private fun restoreMicrophone(source: Room) {
+        if (micRestore?.isActive == true) return
+        micRestore = scope.launch {
+            repeat(MIC_RESTORE_CHECKS) {
+                delay(MIC_RESTORE_INTERVAL_MS)
+                if (room !== source || localPeerId == null) return@launch
+                val track = micTrack ?: return@launch
+                val published =
+                    source.localParticipant.getTrackPublication(Track.Source.MICROPHONE) != null
+                when (micAfterReconnect(published, micAdvertisedMuted, canPublishAudio)) {
+                    MicAfterReconnect.Restate -> {
+                        // Mute may have changed while there was no publication
+                        // to say so on.
+                        applyMuteToPublication()
+                        return@launch
+                    }
+                    MicAfterReconnect.Wait -> Unit
+                    MicAfterReconnect.Republish -> {
+                        Log.i(TAG, "the microphone was muted when the SFU went; publishing it again")
+                        track.enabled = micTrackEnabled()
+                        runCatching { publishMicTrack(source, track) }
+                            .onFailure {
+                                if (it is CancellationException) throw it
+                                Log.w(TAG, "could not publish the microphone again", it)
+                            }
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -803,6 +856,7 @@ class LiveKitEngine(
                     Log.i(TAG, "SFU reconnected; re-asking for the media we had")
                     seedParticipants(source)
                     reapplyVideoDelivery()
+                    restoreMicrophone(source)
                 }
 
                 is RoomEvent.ParticipantDisconnected -> {
@@ -1290,6 +1344,7 @@ class LiveKitEngine(
             ?.getTrackPublication(Track.Source.MICROPHONE)
             ?: return
         runCatching { publication.muted = !sendingAudio() }
+        micAdvertisedMuted = publication.muted
     }
 
     /**
@@ -1619,6 +1674,8 @@ class LiveKitEngine(
         joinJob = null
         eventsJob?.cancel()
         eventsJob = null
+        micRestore?.cancel()
+        micRestore = null
         val mic = micTrack
         // Everything in flight is stale before anything is torn down, so a
         // publish that is mid-await cannot land in a room being disconnected.

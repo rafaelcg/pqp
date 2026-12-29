@@ -369,6 +369,8 @@
     <string name="voice_promoted_cameras">Essa call virou uma sala grande pra caber mais câmeras</string>
     <string name="voice_promoted_screens">Essa call virou uma sala grande pra caber mais telas</string>
     <string name="voice_promoted_room">Essa call virou uma sala grande pra caber mais gente</string>
+    <string name="voice_seat_lost">Tu perdeu o lugar na call e entrou de novo.</string>
+    <string name="voice_seat_lost_share">Tu perdeu o lugar na call e entrou de novo. O compartilhamento de tela parou.</string>
 
     <!-- Notificações -->
     <string name="push_channel_messages">Menções e mensagens</string>
@@ -759,6 +761,17 @@
     <string name="arrival_owner_copy">Copiar convite</string>
     <string name="arrival_owner_copied">Copiado</string>
     <string name="arrival_dismiss">Entendi</string>
+    <plurals name="call_invite_title">
+        <item quantity="one">%1$s tá na call</item>
+        <item quantity="other">%1$s tão na call</item>
+    </plurals>
+    <plurals name="call_invite_more">
+        <item quantity="one">mais %1$d</item>
+        <item quantity="other">mais %1$d</item>
+    </plurals>
+    <string name="call_invite_body">Teu mic só abre quando tu entrar.</string>
+    <string name="call_invite_title_empty">Te chamaram pra esta call</string>
+    <string name="call_invite_body_empty">Entra e espera a galera. Teu mic só abre quando tu entrar.</string>
     <plurals name="onboarding_you_members">
         <item quantity="one">%1$d pessoa lá dentro</item>
         <item quantity="many">%1$d pessoas lá dentro</item>
