@@ -1220,6 +1220,9 @@ class ChatViewModel(
 
     fun retryUnsent(id: String) {
         session.outbox.retry(id)
+        // An upload can expire while the row sits there: the retry is then
+        // turned down, and the row has to stop offering it.
+        syncUnsent()
         session.realtime.retryNow()
     }
 
