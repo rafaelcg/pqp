@@ -856,7 +856,13 @@ function MusicLinkPreview({
         </div>
       </div>
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="redesign:pointer-coarse:h-11"
+          onClick={onCancel}
+        >
           {t("music.preview.cancel")}
         </Button>
         {/* Lime only when nothing is on: with a track playing, the player's
@@ -864,6 +870,7 @@ function MusicLinkPreview({
         <Button
           type="button"
           size="sm"
+          className="redesign:pointer-coarse:h-11"
           variant={nothingOn ? "default" : "secondary"}
           onClick={onConfirm}
         >

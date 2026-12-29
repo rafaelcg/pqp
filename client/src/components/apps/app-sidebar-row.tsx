@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { Channel } from "@pqp/shared";
 import { appGlyphFor } from "@/components/apps/app-icon";
 import "@/components/apps/apps-strip.css";
@@ -67,7 +68,7 @@ function useRowWords(row: SidebarAppRow | null, channelName: string) {
   };
 }
 
-export function AppSidebarRow({
+export const AppSidebarRow = memo(function AppSidebarRow({
   channel,
   viewerId,
   person,
@@ -78,7 +79,7 @@ export function AppSidebarRow({
   viewerId: string | null;
   person: AppRowPerson;
   /** Selects the channel, and closes the drawer on a phone. */
-  onOpenChannel: () => void;
+  onOpenChannel: (channel: Channel) => void;
   /**
    * Its channel is hidden under a folded header: the row stands on its own
    * there, so it also says which channel. A muted channel keeps quiet.
@@ -99,7 +100,7 @@ export function AppSidebarRow({
           data-app-seated={row.seated ? "true" : undefined}
           onClick={() => {
             requestAppOpen(channel.id, row.sessionId);
-            onOpenChannel();
+            onOpenChannel(channel);
           }}
           className={cn(
             "flex min-h-[34px] w-full min-w-0 touch-manipulation items-center gap-2 rounded-[var(--radius-control)] py-[5px] pl-[5px] pr-2.5 text-left pointer-coarse:min-h-10",
@@ -171,17 +172,17 @@ export function AppSidebarRow({
       </Tooltip>
     </div>
   );
-}
+});
 
 /** The same row in the icons-only strip: a small tile under the channel's own. */
-export function AppRailItem({
+export const AppRailItem = memo(function AppRailItem({
   channel,
   viewerId,
   onOpenChannel,
 }: {
   channel: Channel;
   viewerId: string | null;
-  onOpenChannel: () => void;
+  onOpenChannel: (channel: Channel) => void;
 }) {
   const row = useSidebarApp(channel, viewerId);
   const words = useRowWords(row, channel.name);
@@ -201,7 +202,7 @@ export function AppRailItem({
         data-app-seated={row.seated ? "true" : undefined}
         onClick={() => {
           requestAppOpen(channel.id, row.sessionId);
-          onOpenChannel();
+          onOpenChannel(channel);
         }}
         className={cn(
           "app-row-in -mt-0.5 flex h-6 min-w-10 items-center justify-center gap-1 rounded-full px-1.5 text-[11px] font-semibold tabular-nums",
@@ -217,4 +218,4 @@ export function AppRailItem({
       </button>
     </Tooltip>
   );
-}
+});

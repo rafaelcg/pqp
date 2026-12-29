@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -68,8 +69,11 @@ import gg.pqp.app.core.hasPermission
 import gg.pqp.app.core.serverPermissions
 import gg.pqp.app.push.DeepLinkTarget
 import gg.pqp.app.core.Landing
+import gg.pqp.app.invites.InviteCall
+import gg.pqp.app.invites.ui.CallInviteStrip
 import gg.pqp.app.onboarding.shouldRunOnboarding
 import gg.pqp.app.onboarding.ui.ArrivalBanner
+import gg.pqp.app.onboarding.ui.ConfettiBurst
 import gg.pqp.app.onboarding.ui.OnboardingFlow
 import gg.pqp.app.push.PushController
 import gg.pqp.app.push.ChannelPushRoute
@@ -101,6 +105,7 @@ import gg.pqp.app.ui.theme.Sizes
 import gg.pqp.app.ui.theme.lookTokens
 import gg.pqp.app.voice.CallController
 import gg.pqp.app.voice.VoiceController
+import gg.pqp.app.voice.VoiceStage
 import gg.pqp.app.voice.voiceRefusalStringRes
 import gg.pqp.app.watch.WatchLiveStore
 import gg.pqp.app.watch.WatchPartyHostController
@@ -122,6 +127,9 @@ import kotlinx.serialization.Serializable
 
 /** How long a forward card's jump waits for the channel record before opening anyway. */
 private const val CHANNEL_LOOKUP_MS = 1_200L
+
+/** Longer than a title is worth: without the row there is no call to open. */
+private const val INVITE_CALL_LOOKUP_MS = 5_000L
 
 @Serializable data class ChannelsRoute(val serverId: String, val serverName: String)
 
@@ -522,6 +530,20 @@ private fun SignedInNav(
     val jamNoticeShowing = jamNoticeState.drawn(jamNoticeHolds).let { it.toast || it.card != null }
     val noticeScope = androidx.compose.runtime.rememberCoroutineScope()
 
+    // The call an invite opened, offered on that channel's own screen until
+    // they are in it or put the strip away (`CallInviteStrip`). Saved, so a
+    // rotation does not lose who invited them where.
+    var inviteCallId by rememberSaveable { mutableStateOf<String?>(null) }
+    // The server's name when first run is what brought them in, else null.
+    var inviteCallJoined by rememberSaveable { mutableStateOf<String?>(null) }
+    var inviteCallConfetti by remember { mutableStateOf(false) }
+    // In the call: the offer is spent, so hanging up later does not bring it back.
+    LaunchedEffect(voiceState.channelId, voiceState.stage, inviteCallId) {
+        if (voiceState.stage == VoiceStage.Connected && voiceState.channelId == inviteCallId) {
+            inviteCallId = null
+        }
+    }
+
     // A tapped notification, routed only once the app is signed in and has a
     // NavController. Anything tapped earlier waited on the controller.
     //
@@ -536,7 +558,18 @@ private fun SignedInNav(
     LaunchedEffect(Unit) {
         push.pendingTarget.filterNotNull().collect { target ->
             push.consumeTarget()
-            navigateToPush(nav, session, target, context, notify = { forwardNotice = it }, openWeb = openWeb)
+            navigateToPush(
+                nav,
+                session,
+                target,
+                context,
+                notify = { forwardNotice = it },
+                openWeb = openWeb,
+                onInviteCall = { channelId ->
+                    inviteCallJoined = null
+                    inviteCallId = channelId
+                },
+            )
         }
     }
 
@@ -596,7 +629,13 @@ private fun SignedInNav(
         session.landing.filterNotNull().collect { landing ->
             session.consumeLanding()
             nav.navigate(ChannelsRoute(landing.serverId, landing.serverName))
-            arrival = landing
+            val inCall = openInviteCall(nav, session, landing.serverId, landing.serverName, landing.callChannelId) {
+                inviteCallJoined = landing.serverName
+                inviteCallId = it
+                inviteCallConfetti = true
+            }
+            // The strip on the call's own screen is the greeting there.
+            if (!inCall) arrival = landing
         }
     }
 
@@ -904,6 +943,8 @@ private fun SignedInNav(
                         canStartWatchParty = canStartWatchParty,
                         party = seats[route.channelId],
                     )
+                    val offersInvitedCall = inviteCallId == route.channelId &&
+                        route.isVoiceChannel && !route.isWatchParty && !inThisRoom
                     val onJoinVoice: () -> Unit = {
                         withMicrophone { voice.join(route.channelId, route.channelName) }
                     }
@@ -1031,6 +1072,18 @@ private fun SignedInNav(
                                 state = activityChannel,
                                 onOpen = openActivity,
                             )
+                            if (offersInvitedCall) {
+                                val rooms by voice.rooms.rooms.collectAsStateWithLifecycle()
+                                CallInviteStrip(
+                                    people = InviteCall.people(
+                                        rooms[route.channelId],
+                                        (session.phase.value as? SessionPhase.Ready)?.me?.id,
+                                    ),
+                                    joinedServer = inviteCallJoined,
+                                    onJoin = onJoinVoice,
+                                    onDismiss = { inviteCallId = null },
+                                )
+                            }
                             if (route.isVoiceChannel) {
                                 WatchChannelPane(
                                     session = session,
@@ -1129,8 +1182,9 @@ private fun SignedInNav(
                             // A watch party's join lives on the stage now (see
                             // above); the app bar icon stays only for an
                             // ordinary voice room, which has no stage to put
-                            // it on.
-                            if (route.isVoiceChannel && !route.isWatchParty && !inThisRoom && maySit) {
+                            // it on. Not while the invited call's strip is up:
+                            // that has the one join, with the faces.
+                            if (route.isVoiceChannel && !route.isWatchParty && !inThisRoom && maySit && !offersInvitedCall) {
                                 IconButton(
                                     onClick = onJoinVoice,
                                     modifier = Modifier.testTag("chat.joinVoice"),
@@ -1165,6 +1219,10 @@ private fun SignedInNav(
                 }
             }
             }
+            }
+
+            if (inviteCallConfetti) {
+                ConfettiBurst(originY = 0.32f, seed = 11)
             }
 
             arrival?.let { landing ->
@@ -1240,6 +1298,8 @@ private suspend fun navigateToPush(
     notify: (String) -> Unit = {},
     /** Open an address in the browser (a public song the phone has no screen for). */
     openWeb: (String) -> Unit = {},
+    /** An invite made in a call opened that call's screen: the channel's id. */
+    onInviteCall: (String) -> Unit = {},
 ) {
     fun serverName(id: String): String =
         session.servers.value.firstOrNull { it.id == id }?.name.orEmpty()
@@ -1368,8 +1428,38 @@ private suspend fun navigateToPush(
         is DeepLinkTarget.Invite -> {
             val joined = session.redeemInvite(target.code) ?: return
             nav.navigate(ChannelsRoute(joined.serverId, joined.serverName))
+            openInviteCall(nav, session, joined.serverId, joined.serverName, joined.channelId, onInviteCall)
         }
     }
+}
+
+/**
+ * The screen of the call an invite was made in, on top of the server's channel
+ * list that is already open, and never the call itself. True when it opened.
+ *
+ * Anything short of that is the ordinary landing and says nothing: no channel
+ * in the answer (an ordinary invite, or a server that predates the field), a
+ * list that would not load in time, a channel that is not in it, or a person
+ * who has already gone somewhere else while it loaded.
+ */
+private suspend fun openInviteCall(
+    nav: androidx.navigation.NavHostController,
+    session: SessionStore,
+    serverId: String,
+    serverName: String,
+    channelId: String?,
+    onOpened: (String) -> Unit,
+): Boolean {
+    if (channelId == null) return false
+    val channels = kotlinx.coroutines.withTimeoutOrNull(INVITE_CALL_LOOKUP_MS) {
+        gg.pqp.app.core.runSuspendCatching { session.api.channels(serverId) }.getOrNull()
+    }
+    val channel = InviteCall.channel(channels, channelId) ?: return false
+    val top = nav.currentBackStackEntry ?: return false
+    if (!top.destination.hasRoute<ChannelsRoute>() || top.toRoute<ChannelsRoute>().serverId != serverId) return false
+    onOpened(channel.id)
+    nav.openChannel(channel, serverId, serverName)
+    return true
 }
 
 /**

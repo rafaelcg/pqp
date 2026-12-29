@@ -35,6 +35,7 @@ import {
   Webcam,
   type LucideIcon,
 } from "lucide-react";
+import { noteCrowdWhile } from "@/lib/reconnect-jitter";
 import { useTranslation } from "@/lib/i18n";
 import {
   chooseHlsEngine,
@@ -510,6 +511,8 @@ export function HlsWatchPlayer({
 }) {
   const { t } = useTranslation();
   const isVod = mode === "vod";
+  // A live picture on screen is a crowd: a stall is what sends it to F5.
+  useEffect(() => (isVod ? undefined : noteCrowdWhile()), [isVod]);
   // `HlsMode` (hls-live-edge.ts) only distinguishes conventional-vs-LL live
   // tuning; VOD is an orthogonal axis (`isVod`, guarded independently
   // throughout this file) that never reaches the live-sync engine below, so

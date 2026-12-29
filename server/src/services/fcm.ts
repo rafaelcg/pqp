@@ -1,4 +1,5 @@
 import { createPrivateKey, sign as cryptoSign } from "node:crypto";
+import { isEnabled } from "../lib/flags.js";
 
 /**
  * FCM — the transport half of native Android pushes.
@@ -179,6 +180,8 @@ interface CachedToken {
 }
 
 let cachedToken: CachedToken | null = null;
+let pendingToken: { promise: Promise<string>; fingerprint: string } | null =
+  null;
 
 function fingerprintOf(config: FcmConfig): string {
   // The key itself is not in the fingerprint; the account it belongs to is,
@@ -201,13 +204,48 @@ export async function fcmAccessToken(
   ) {
     return cachedToken.token;
   }
-  const token = await tokenFetcher(config, nowMs);
-  cachedToken = { token, fingerprint, mintedAtMs: nowMs };
-  return token;
+  if (!isEnabled("push_fanout_pacing")) {
+    const token = await tokenFetcher(config, nowMs);
+    cachedToken = { token, fingerprint, mintedAtMs: nowMs };
+    return token;
+  }
+  // One exchange for everybody who finds the cache cold. A fan-out asks once
+  // per device before the first answer is back, and each exchange costs an RSA
+  // signature on this thread.
+  if (pendingToken?.fingerprint === fingerprint) {
+    // Somebody else's failure is not this caller's answer: ask again, which
+    // all the waiters then share.
+    return pendingToken.promise.catch(() => exchange(config, fingerprint, nowMs));
+  }
+  return exchange(config, fingerprint, nowMs);
+}
+
+/** Start an exchange, or join the one already in flight. Failures are not kept. */
+function exchange(
+  config: FcmConfig,
+  fingerprint: string,
+  nowMs: number,
+): Promise<string> {
+  if (pendingToken?.fingerprint === fingerprint) {
+    return pendingToken.promise;
+  }
+  const promise = tokenFetcher(config, nowMs)
+    .then((token) => {
+      cachedToken = { token, fingerprint, mintedAtMs: nowMs };
+      return token;
+    })
+    .finally(() => {
+      if (pendingToken?.promise === promise) {
+        pendingToken = null;
+      }
+    });
+  pendingToken = { promise, fingerprint };
+  return promise;
 }
 
 export function resetFcmTokenCacheForTests(): void {
   cachedToken = null;
+  pendingToken = null;
 }
 
 // ------------------------------------------------------------------ payload

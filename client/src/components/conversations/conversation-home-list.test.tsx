@@ -68,6 +68,8 @@ function friends(): FriendsState {
     nudge: null,
     clearNudge: () => {},
     retainLive: () => () => {},
+    applyReconnect: () => {},
+    retainWhileHidden: () => () => {},
   } as FriendsState;
 }
 

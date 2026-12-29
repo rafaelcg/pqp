@@ -75,7 +75,7 @@ import {
   type SyntheticEvent,
 } from "react";
 import { flushSync } from "react-dom";
-import { MESH_VOICE_WARNING } from "@pqp/shared";
+import { MESH_VOICE_WARNING, type VoiceParticipant } from "@pqp/shared";
 import type { VoiceInputMode, VoiceState } from "@/hooks/use-voice";
 import {
   hlsModeOf,
@@ -218,6 +218,7 @@ import {
   HiddenPreviewCard,
   HiddenPreviewStrip,
   OwnShareNoSoundStrip,
+  PeerShareNoSoundGlyph,
   PeerShareNoSoundStrip,
   ReconnectCard,
   ReconnectStrip,
@@ -252,6 +253,7 @@ import {
 } from "@/components/voice/stage-layout";
 import { ListenerStrip } from "@/components/voice/listener-strip";
 import {
+  RoomCardBadge,
   RoomCards,
   type RoomCardEntry,
   type RoomCardMenuFor,
@@ -269,7 +271,14 @@ import {
 import { VideoQualityMenu } from "@/components/voice/video-quality-menu";
 import { bindRemoteVideo } from "@/lib/remote-video-binding";
 import { reportStageExpanded } from "@/lib/viewer-fullscreen";
-import { VoiceAvatar } from "@/components/voice/voice-avatar";
+import { LiveVoiceAvatar, VoiceAvatar } from "@/components/voice/voice-avatar";
+import {
+  useLiveSpeakers,
+  useLiveSpeaking,
+  useSpeakingPeers,
+  useVoiceTransmitting,
+  type SpeakingRef,
+} from "@/lib/voice-activity-store";
 import {
   CallControlDivider,
   CallControlGroup,
@@ -279,6 +288,8 @@ import {
   useCallDockHintHost,
   useCallDockPublisher,
 } from "@/components/voice/call-dock";
+import { useFocusKept } from "@/hooks/use-focus-kept";
+import { onePerPerson, seatRank, usePhoneSideways } from "@/lib/phone-room";
 import { useAppColumn } from "@/components/apps/app-column";
 import { useCallApps } from "@/components/apps/call-apps";
 import { useCallBarFold } from "@/components/voice/use-call-bar-fold";
@@ -334,6 +345,7 @@ import { useShareUplinkStrain } from "@/hooks/use-share-uplink-strain";
 import { useStreamQualityTelemetry } from "@/hooks/use-stream-quality-telemetry";
 import { cameraBitrateFor } from "@/lib/video-quality";
 import type { VoiceLinkQuality } from "@/lib/voice-link-quality";
+import { usePrivateCall, type PrivateCallPhase } from "@/lib/private-call";
 import { startSoundLoop, stopSoundLoop } from "@/lib/sounds";
 import {
   requestConnectionCheck,
@@ -398,14 +410,13 @@ import {
  */
 
 /** How one person appears on the stage, whatever transport carried them. */
-export interface StagePerson {
+export interface StagePerson extends SpeakingRef {
   key: string;
   userId?: string;
   name: string;
   avatarUrl: string | null;
   /** Camera video when they send it; null renders the avatar instead. */
   stream: MediaStream | null;
-  speaking: boolean;
   muted: boolean;
   /**
    * A moderator muted them for everyone. Drawn with its own glyph, because a
@@ -1015,6 +1026,11 @@ export interface CallStageProps {
    */
   isWatchPartyChannel?: boolean;
   /**
+   * A server voice call on a phone under the redesign (`lib/phone-room.ts`):
+   * the room's cards have the screen and the chat is a screen of its own.
+   */
+  phoneRoom?: boolean;
+  /**
    * THE PRESENTER'S OWN STAGE (2026-09-13). With `watchPartyChrome`, when the
    * lone share on this stage is our own, the pane draws this instead of a
    * full-size mirror of the host's tab: a small monitor, the audience's
@@ -1029,6 +1045,7 @@ export function CallStage({
   title,
   watchPartyChrome = false,
   isWatchPartyChannel = false,
+  phoneRoom = false,
   presenterStage,
   serverName = null,
   serverIconUrl = null,
@@ -1136,6 +1153,7 @@ export function CallStage({
       presenterStage={presenterStage}
       watchPartyChrome={watchPartyChrome}
       isWatchPartyChannel={isWatchPartyChannel}
+      phoneRoom={phoneRoom}
       serverName={serverName}
       serverIconUrl={serverIconUrl}
       currentUser={currentUser}
@@ -1199,6 +1217,7 @@ function ActiveCall({
   title,
   watchPartyChrome = false,
   isWatchPartyChannel = false,
+  phoneRoom = false,
   presenterStage,
   serverName = null,
   serverIconUrl = null,
@@ -1255,6 +1274,7 @@ function ActiveCall({
   title: string;
   watchPartyChrome?: boolean;
   isWatchPartyChannel?: boolean;
+  phoneRoom?: boolean;
   presenterStage?: (stream: MediaStream | null) => ReactNode;
   serverName?: string | null;
   serverIconUrl?: string | null;
@@ -1356,13 +1376,18 @@ function ActiveCall({
   // value for every camera on the stage, this one included.
   const selfFit = useVideoFit("camera");
   const joining = voiceState.status === "joining";
-  // "Calling…" is a DM we started that nobody has picked up. Alone in a
-  // server Lobby is occupancy, not an outgoing ring.
+  // A DM with nobody else in it. Alone in a server Lobby is occupancy, not an
+  // outgoing ring. Why we are alone is `call.phase`, and only "calling" rings.
   const callingOut =
     ringWhenAlone &&
     voiceState.status === "connected" &&
     voiceState.remotePeers.length === 0;
   const ringing = callingOut || (joining && ringWhenAlone);
+  const call = usePrivateCall(
+    voiceState,
+    ringFaces.map((person) => person.id),
+  );
+  const soundsRing = callingOut && call.phase === "calling";
   const musicPlacement = useMusicPlacement();
   const musicPresence = useMusicStagePresence();
   const musicOnStage = musicPlacement === "stage" && musicPresence.active;
@@ -1371,12 +1396,15 @@ function ActiveCall({
     redesign,
     serverCall: serverId !== null,
     watchParty: watchPartyChrome || isWatchPartyChannel,
-    wide,
+    wide: wide || phoneRoom,
   });
+  const phoneSideways = usePhoneSideways();
   // Cameras and shares take the overlay bar. Music on the stage is a clip.
   const chromeExpanded = shouldShowExpandedStage(
     hasVideo,
-    userCollapsed,
+    // A phone's room is not folded into the composer: the chat is its own
+    // screen there, and a fold remembered from a wider window does not count.
+    userCollapsed && !phoneRoom,
     ringing,
     roomView,
   );
@@ -1392,13 +1420,13 @@ function ActiveCall({
     });
   const collapsed = !chromeExpanded && !musicPictureOnly;
   useEffect(() => {
-    if (playOutgoingRingtone && callingOut) {
+    if (playOutgoingRingtone && soundsRing) {
       startSoundLoop("outgoingCall");
     } else {
       stopSoundLoop("outgoingCall");
     }
     return () => stopSoundLoop("outgoingCall");
-  }, [callingOut, playOutgoingRingtone]);
+  }, [soundsRing, playOutgoingRingtone]);
   const roster = voiceState.occupancy[channelId] ?? [];
   const rosterByPeerId = new Map(roster.map((p) => [p.peerId, p]));
   const handPositions = raisedHandPositions(roster);
@@ -1428,7 +1456,6 @@ function ActiveCall({
   // The soundboard mute is offered only where a board exists: a server call
   // with the flag on (the call bar's button reads the same answer).
   const soundboardOn = useVoiceConfig(serverId).soundboard === true;
-  const speaking = new Set(voiceState.speakingPeerIds);
   const serverMuted = new Set(voiceState.serverMutedPeerIds);
   const selfServerMuted = voiceState.self?.serverMuted === true;
   const self: StagePerson | null = currentUser
@@ -1438,10 +1465,7 @@ function ActiveCall({
         name: currentUser.displayName,
         avatarUrl: currentUser.avatarUrl,
         stream: voiceState.localCameraStream,
-        speaking:
-          voiceState.peerId !== null &&
-          speaking.has(voiceState.peerId) &&
-          !voiceState.isMuted,
+        speakingPeerId: voiceState.isMuted ? null : voiceState.peerId,
         muted: voiceState.isMuted,
         serverMuted: selfServerMuted,
         deafened: voiceState.isDeafened,
@@ -1461,9 +1485,9 @@ function ActiveCall({
       name: peer.displayName ?? t("voice.share.someone"),
       avatarUrl: peer.avatarUrl ?? null,
       stream: peer.cameraStream,
-      // The hook already keeps a server-muted peer out of `speakingPeerIds`;
-      // the second check is so the ring cannot outlive that by one frame.
-      speaking: speaking.has(peer.peerId) && !serverMuted.has(peer.peerId),
+      // The hook already never says a server-muted peer is talking; the
+      // second check is so the ring cannot outlive that by one frame.
+      speakingPeerId: serverMuted.has(peer.peerId) ? null : peer.peerId,
       muted: rosterByPeerId.get(peer.peerId)?.muted ?? false,
       serverMuted: serverMuted.has(peer.peerId),
       deafened: rosterByPeerId.get(peer.peerId)?.deafened ?? false,
@@ -1728,7 +1752,7 @@ function ActiveCall({
     key: person.key,
     name: person.name,
     avatarUrl: person.avatarUrl,
-    speaking: person.speaking,
+    speakingPeerId: person.speakingPeerId,
     isHost:
       presenterPeerId != null &&
       (person.isSelf
@@ -1755,6 +1779,14 @@ function ActiveCall({
    * our own camera floats. See `stage-layout.ts` for the rules and for the
    * watch party that produced them.
    */
+  const tileLimit = wide ? STAGE_TILE_LIMIT_WIDE : STAGE_TILE_LIMIT_NARROW;
+  // Only a room with more pictures than places needs to know who is talking
+  // to lay itself out; every other ring listens for itself.
+  const speaking = useSpeakingPeers(
+    drawnScreenTiles.length +
+      allPeople.filter((person) => person.stream !== null).length >
+      tileLimit,
+  );
   const stage = planStage({
     screens: drawnScreenTiles.map((tile) => ({
       peerId: tile.peerId,
@@ -1766,7 +1798,7 @@ function ActiveCall({
     // laptop draws twelve pictures and a phone six. Everything past it becomes
     // a chip in the strip, and its stream stops arriving a second later
     // because nothing is bound to it (`remote-video-delivery.ts`).
-    tileLimit: wide ? STAGE_TILE_LIMIT_WIDE : STAGE_TILE_LIMIT_NARROW,
+    tileLimit,
     speakingKeys: speaking,
   });
   const staged = insertMusicStageTile(stage.tiles, stage.featured, musicOnStage);
@@ -1894,7 +1926,9 @@ function ActiveCall({
     // Not with the video pane put away: there is no picture on screen to
     // take the window for.
     shareFocused:
-      (screenStream !== null || anyVideo) && chromeExpanded && !stageHidden,
+      (phoneRoom ? phoneSideways : screenStream !== null || anyVideo) &&
+      chromeExpanded &&
+      !stageHidden,
     fullscreen: fullscreen.isFullscreen,
   });
   // A phone held sideways hides the channel list with the other columns, so
@@ -2041,7 +2075,8 @@ function ActiveCall({
   // A phone held sideways keeps the controls on the picture whenever there
   // is one, takeover or not: with the chat brought back ("Mostrar o chat")
   // the composer has no room to carry them without crushing the picture.
-  const smallLandscape = useSmallLandscape();
+  const shortWindow = useSmallLandscape();
+  const smallLandscape = phoneRoom ? phoneSideways : shortWindow;
   const composerOutOfSight =
     fullscreen.isFullscreen ||
     watchFullscreen.active ||
@@ -2059,7 +2094,62 @@ function ActiveCall({
   const dockControls =
     !composerOutOfSight &&
     !(chromeExpanded && watchPartyChrome) &&
-    !(roomView && chromeExpanded && !stageHidden);
+    // On a phone with the chat open under a shared screen the composer is back
+    // on screen, and the picture is too short to carry the controls.
+    !(
+      roomView &&
+      chromeExpanded &&
+      !stageHidden &&
+      (!phoneRoom || composerHidden)
+    );
+  /** The room has a phone's screen: people, the bar, and nothing over them. */
+  const phonePage = phoneRoom && !fullscreen.isFullscreen;
+  /** A shared screen over the open chat: the picture and not the people. */
+  const phoneChatUnder =
+    phonePage && !composerHidden && !stageHidden;
+  /**
+   * On a phone the room before joining and the call are one page, so joining
+   * moves nobody: the roster's order, somebody whose sound is still coming up
+   * on their card already, and our own card last.
+   */
+  const phonePeople = (): RoomCardEntry[] => {
+    const seated = new Map(
+      allPeople.map((person) => [
+        person.key,
+        roomCardEntry(person, roomCameraKeys.has(person.key)),
+      ]),
+    );
+    const listed: RoomCardEntry[] = [];
+    for (const person of roster) {
+      const entry = seated.get(person.peerId);
+      if (entry?.isSelf || person.userId === currentUser?.id) {
+        continue;
+      }
+      seated.delete(person.peerId);
+      listed.push(entry ?? rosterCardEntry(person, true));
+    }
+    const rest = [...seated.values()];
+    return [
+      // The large picture is one of them: not a second time under it.
+      ...onePerPerson(
+        [
+          ...listed,
+          // Nor the seat our own last tab left behind.
+          ...rest.filter(
+            (entry) => !entry.isSelf && entry.userId !== currentUser?.id,
+          ),
+        ],
+        seatRank,
+      ).filter(
+        (entry) =>
+          entry.key !== focusedCamera?.key &&
+          (!focusedCamera?.userId || entry.userId !== focusedCamera.userId),
+      ),
+      ...rest.filter(
+        (entry) => entry.isSelf && entry.key !== focusedCamera?.key,
+      ),
+    ];
+  };
   const dockComposer = dockControls && dockPublish !== null;
   // The control bar is drawn over the stage. Outside fullscreen the stage
   // keeps a band for it (a page with no composer); in fullscreen the bar
@@ -2131,6 +2221,13 @@ function ActiveCall({
     musicId: MUSIC_STAGE_TILE_ID,
   });
   const musicPanel = roomStage && roomFocus.kind === "music";
+  const phoneVideoLeads =
+    phonePage &&
+    roomStage &&
+    musicOnStage &&
+    stageMusic.listening &&
+    roomShares.length === 0 &&
+    pinnedTileId !== MUSIC_SHRUNK_PIN;
   // The music in the row, as a card, while something else is the main one.
   const musicCard = musicShown && !musicPanel;
   const focusedCamera =
@@ -2263,12 +2360,18 @@ function ActiveCall({
     Boolean(musicPanel) ||
     Boolean(focusedCamera) ||
     stageShares.length > 0;
+  /**
+   * On a phone "no sound" is a glyph on the picture and its words are a tap
+   * away: the row took a line from the people, or from the open chat.
+   */
+  const [soundWordsOpen, setSoundWordsOpen] = useState(false);
+  const soundGlyph = phonePage && peerSilentStrip;
   const stageRows =
     stageRowsFit &&
     (!roomStage || roomPicture) &&
     (callStillUp ||
       ownSilentStrip ||
-      peerSilentStrip ||
+      (peerSilentStrip && (!soundGlyph || soundWordsOpen)) ||
       voiceState.isSharingScreen ||
       ownShareHidden);
   // A short, wide window with the chat beside the call (a phone held sideways,
@@ -2279,6 +2382,7 @@ function ActiveCall({
     barOverlay &&
     (!barFloats ||
       barBand ||
+      phonePage ||
       stripDrawn ||
       ownShareStripDrawn ||
       (stageRows && !roomStage));
@@ -2355,10 +2459,8 @@ function ActiveCall({
     }
   }, [dockComposer]);
   const [sharePickerOpen, setSharePickerOpen] = useState(false);
-  const pushToTalkHeld =
-    inputMode === "push-to-talk" &&
-    voiceState.isTransmitting &&
-    !voiceState.isMuted;
+  const isTransmitting = useVoiceTransmitting(inputMode === "push-to-talk");
+  const pushToTalkHeld = isTransmitting && !voiceState.isMuted;
   // A stream owns the stage: one picture alone (focused, or the only one), or
   // a screen share anywhere on it. A grid of cameras with no share is people,
   // and people keep their controls.
@@ -2384,7 +2486,7 @@ function ActiveCall({
   const hiddenStageNotices = useContext(HiddenStageNoticesContext);
   // With the stage off screen no pointer can wake faded chrome, and the
   // notices fade with it.
-  const chromeMayHide = !appColumn.active && !stageHidden && stageChromeMayHide({
+  const chromeMayHide = !appColumn.active && !stageHidden && !phonePage && stageChromeMayHide({
     autoHideSetting,
     expanded: chromeExpanded && anyVideo,
     streamOnStage,
@@ -2577,11 +2679,21 @@ function ActiveCall({
       }
     : undefined;
 
+  // Still ringing, and in another call: one line, whoever it is about.
+  const busyLine = soundsRing ? busyWords(t, call.busy, ringFaces) : null;
+  const aloneLine = callingOut ? aloneWords(t, call.phase, ringFaces) : null;
+  // One line has room for one thing. Between two people the news is where
+  // they are; in a group it is about some of them, and the ring is the state.
   const statusLine = joining
     ? t("call.panel.connecting")
-    : callingOut
-      ? t("call.panel.calling")
-      : null;
+    : busyLine && ringFaces.length === 1
+      ? busyLine
+      : aloneLine;
+  // Between two people the line itself says who declined.
+  const declinedChips =
+    callingOut && call.phase === "declined" && ringFaces.length === 1
+      ? []
+      : declinedNames;
 
   const pushToTalk = inputMode === "push-to-talk";
   const pushToTalkBlocked = voiceState.isMuted || voiceState.isDeafened;
@@ -2601,6 +2713,18 @@ function ActiveCall({
   const togglePin = (tileId: string) => {
     setPin(pinnedTileId === tileId ? null : tileId);
   };
+  // On a phone a tap makes a picture the large one, and the tapped card is gone.
+  useFocusKept(
+    phonePage ? (pinnedTileId ?? "people") : null,
+    (view, previous) =>
+      view === "people"
+        ? [
+            `[data-pin-id="${CSS.escape(previous)}"] button`,
+            '[data-testid="stage-room-cards"] [data-testid="tile-click-target"]',
+            '[data-testid="stage-room-cards"] ul',
+          ]
+        : ['[data-testid="room-cards-stage"]'],
+  );
   const toggleCameraFullscreen = (key: string) => {
     fullscreen.toggleScreen(cameraSoloId(key));
   };
@@ -2626,9 +2750,9 @@ function ActiveCall({
                     : undefined,
                 displayName: person.displayName,
                 avatarUrl: person.avatarUrl,
-                speaking: isSelf
-                  ? Boolean(self?.speaking)
-                  : speaking.has(person.peerId),
+                speakingPeerId: isSelf
+                  ? (self?.speakingPeerId ?? null)
+                  : person.peerId,
                 volume: remote?.volume,
                 onSetVolume: remote?.onSetVolume,
                 shareVolume: remote?.shareVolume,
@@ -2646,7 +2770,7 @@ function ActiveCall({
                 : person.soundboardUserId,
               displayName: person.name,
               avatarUrl: person.avatarUrl,
-              speaking: person.speaking,
+              speakingPeerId: person.speakingPeerId,
               volume: person.volume,
               onSetVolume: person.onSetVolume,
               shareVolume: person.shareVolume,
@@ -2660,7 +2784,9 @@ function ActiveCall({
         // While the ring view fills the stage it says Calling in large type;
         // the strip under it names the people instead of saying it again.
         statusLine:
-          dockComposer && ringing && stage.tiles.length === 0 ? null : statusLine,
+          dockComposer && !collapsed && ringing && stage.tiles.length === 0
+            ? null
+            : statusLine,
         peopleLabel: collapsedPeopleLabel(
           people.map((person) => person.displayName),
           (count) => t("call.panel.inCall", { count }),
@@ -2674,13 +2800,17 @@ function ActiveCall({
               narrower than the clock however long the call has run, and a
               hand queue beside it on a narrow strip takes its room from the
               names, not from under the clock. */}
+          {/* A phone's page header carries the count and the clock. */}
+          {phoneRoom && statusLine === null && declinedNames.length === 0 ? (
+            <span className="flex-1" />
+          ) : (
           <p
             className="grid min-w-min flex-1 grid-cols-[minmax(0,max-content)_max-content] items-center text-sm leading-none text-text"
             role="status"
           >
             <span className="min-w-0 truncate">
               {peopleLine}
-              {declinedNames.map((name) => (
+              {declinedChips.map((name) => (
                 <span key={name} className="ml-2 text-warning">
                   {t("call.panel.declined", { name })}
                 </span>
@@ -2692,6 +2822,7 @@ function ActiveCall({
               className="ml-2 shrink-0 tabular-nums text-text-tertiary"
             />
           </p>
+          )}
           {/* With a picture on the stage the strip carries the full queue
               above its row (lower and allow included), so not this one too. */}
           {!(dockComposer && chromeExpanded) && (
@@ -2918,10 +3049,15 @@ function ActiveCall({
     >
       {reconnectRow}
       {ownSilentRow}
-      {peerSilentStrip && presenterName && (
+      {peerSilentStrip && presenterName && (!soundGlyph || soundWordsOpen) && (
         <PeerShareNoSoundStrip
           name={presenterName}
-          onDismiss={() => setSoundStripClosedFor(screenStream)}
+          whole={soundGlyph}
+          onDismiss={() =>
+            soundGlyph
+              ? setSoundWordsOpen(false)
+              : setSoundStripClosedFor(screenStream)
+          }
         />
       )}
       {ownShareHidden && !hiddenPreviewOnStage && (
@@ -2941,8 +3077,11 @@ function ActiveCall({
     </div>
   ) : null;
 
+  /** The chat has a phone's page: mute and leave sit in its header. */
+  const talkOnly = phonePage && dockComposer && !pushToTalk;
   const controls = (
     <CallControls
+      talkOnly={talkOnly}
       voiceState={voiceState}
       serverId={serverId}
       rowRef={controlRowRef}
@@ -2951,7 +3090,7 @@ function ActiveCall({
       leading={collapsedLeading}
       // The room view is a stage with or without a picture, so the way back
       // from "Recolher" stays on the menu after the last camera goes off.
-      canExpand={hasVideo || roomView}
+      canExpand={(hasVideo || roomView) && !phoneRoom}
       userCollapsed={userCollapsed}
       fullscreenAvailable={fullscreen.available && chromeExpanded}
       isFullscreen={fullscreen.isFullscreen}
@@ -2982,7 +3121,7 @@ function ActiveCall({
       onLeave={onLeave}
       pushToTalk={pushToTalk}
       pushToTalkBlocked={pushToTalkBlocked}
-      isTransmitting={voiceState.isTransmitting}
+      isTransmitting={isTransmitting}
       pushToTalkKeyLabel={pushToTalkKeyLabel}
       windowFocused={windowFocused}
       onPushToTalk={onPushToTalk}
@@ -3088,7 +3227,7 @@ function ActiveCall({
       {/* The bar is drawn from a store, in the composer, outside this tree,
           so the hand actions (sticky hands) have to travel with it. */}
       <HandBadgeActionsContext.Provider value={handActionsHere}>
-        {dockedBar}
+        {talkOnly ? controls : dockedBar}
       </HandBadgeActionsContext.Provider>
     </CallDockPortal>
   ) : (
@@ -3111,7 +3250,8 @@ function ActiveCall({
   // carry that line. The composer's strip under the stage already says who is
   // in the call, Calling or Connecting, and who declined.
   const overlayStatus =
-    (ringing && stage.tiles.length === 0) || dockComposer
+    // On a phone's room the page header says it, over nobody's face.
+    (ringing && stage.tiles.length === 0) || dockComposer || phonePage
       ? null
       : (statusLine ??
         (roomInSidebar
@@ -3293,10 +3433,17 @@ function ActiveCall({
       data-bar-floats={barFloats ? "" : undefined}
       data-music-picture={musicPictureOnly ? "" : undefined}
       // Read by the split: a share gets the height to be read on a phone.
-      data-share-leads={statusOn && !wide && stageShares.length > 0 ? "" : undefined}
+      data-video-stays={phoneVideoLeads ? "" : undefined}
+      // So does the music's video on a phone's page: it stays in sight with the
+      // chat open. Asked without `stageHidden`, which this mark decides.
+      data-share-leads={
+        statusOn && ((!wide && stageShares.length > 0) || phoneVideoLeads) ? "" : undefined
+      }
       data-chrome-hidden={chrome.hidden ? "true" : "false"}
       className={cn(
         "relative shrink-0 overflow-hidden border-b border-ink-4/60 bg-ink redesign:border-[color:var(--card-border)] redesign:bg-[color:var(--call-stage-bg)]",
+        // The chat is a page away, so there is nothing below to be ruled off.
+        phonePage && !phoneChatUnder && "border-b-0",
         // The pointer goes with the controls, as in every player. `!` and the
         // descendant selector because the tiles set their own cursors, and the
         // pointer has to be gone over the picture whoever owns that element.
@@ -3499,8 +3646,39 @@ function ActiveCall({
             <RoomCards
               youLabel={t("voice.tile.you")}
               menuFor={roomCardMenuFor}
+              phone={
+                phonePage
+                  ? {
+                      joining,
+                      stageOnly: phoneChatUnder && roomPicture,
+                      pictureLabel: focusedCamera
+                        ? cameraLabel(t, focusedCamera)
+                        : undefined,
+                      picture:
+                        hiddenPreviewOnStage
+                          ? "panel"
+                          : musicPanel
+                          ? queueOpen && (stageMusic.listening || !stageMusic.on)
+                            ? "queue"
+                            : "fit"
+                          : roomPicture
+                            ? "video"
+                            : undefined,
+                    }
+                  : undefined
+              }
               below={stageRowsNode}
-              stageOverlay={reconnectOnPicture ? reconnectCard : undefined}
+              stageOverlay={
+                reconnectOnPicture ? (
+                  reconnectCard
+                ) : soundGlyph && stageRowsFit && presenterName ? (
+                  <PeerShareNoSoundGlyph
+                    name={presenterName}
+                    open={soundWordsOpen}
+                    onToggle={() => setSoundWordsOpen((open) => !open)}
+                  />
+                ) : undefined
+              }
               stage={
                 hiddenPreviewOnStage ? (
                   <HiddenPreviewCard onShow={() => setHideScreenPreview(false)} />
@@ -3510,6 +3688,10 @@ function ActiveCall({
                     voiceState={voiceState}
                     onToggleFullscreen={() => fullscreen.toggleScreen(MUSIC_STAGE_TILE_ID)}
                     onShrink={() => setPin(MUSIC_SHRUNK_PIN)}
+                    videoOnly={phoneChatUnder}
+                    phone={
+                      phonePage ? (phoneSideways ? "sideways" : "upright") : undefined
+                    }
                   />
                 ) : focusedCamera ? (
                   <ul className="h-full w-full">
@@ -3532,9 +3714,11 @@ function ActiveCall({
               people={[
                 ...(musicCard ? [roomTileEntry(MUSIC_STAGE_TILE_ID)] : []),
                 ...rowShares.map((tile) => roomTileEntry(roomShareKey(tile.id))),
-                ...allPeople.map((person) =>
-                  roomCardEntry(person, roomCameraKeys.has(person.key)),
-                ),
+                ...(phonePage
+                  ? phonePeople()
+                  : allPeople.map((person) =>
+                      roomCardEntry(person, roomCameraKeys.has(person.key)),
+                    )),
               ]}
               renderCamera={(entry, style, className) => {
                 if (entry.key === MUSIC_STAGE_TILE_ID) {
@@ -3607,6 +3791,7 @@ function ActiveCall({
                     rounded
                     onToggleFullscreen={() => toggleCameraFullscreen(person.key)}
                     onPin={() => togglePin(cameraSoloId(person.key))}
+                    tapToPin={phonePage}
                     hidden={cameraHideControl(person)}
                     style={style}
                     className={className}
@@ -3634,7 +3819,13 @@ function ActiveCall({
             <RingView
               faces={ringFaces}
               joining={joining}
-              label={statusLine ?? t("call.panel.calling")}
+              pulsing={joining || soundsRing}
+              label={
+                joining
+                  ? t("call.panel.connecting")
+                  : (aloneLine ?? t("call.panel.calling"))
+              }
+              note={busyLine}
             />
           ) : (
             /* Nobody is publishing. Not an empty box: the people who ARE here,
@@ -3712,7 +3903,7 @@ function ActiveCall({
               soundboardUserId: personAudioTracks(person)?.soundboardUserId,
               name: person.name,
               avatarUrl: person.avatarUrl,
-              speaking: person.speaking,
+              speakingPeerId: person.speakingPeerId,
               muted: person.muted,
               serverMuted: person.serverMuted,
               isSelf: person.isSelf,
@@ -3793,10 +3984,10 @@ function ActiveCall({
               />
             ) : (
               <div className="flex h-full w-full items-center justify-center">
-                <VoiceAvatar
+                <LiveVoiceAvatar
+                  peerId={self.speakingPeerId ?? null}
                   name={self.name}
                   avatarUrl={self.avatarUrl}
-                  isSpeaking={self.speaking}
                   muted={self.muted}
                   size="md"
                 />
@@ -3883,7 +4074,7 @@ function ActiveCall({
             piece of text carries its own small dark pill instead, so it reads
             over any picture and the rest of the picture is left alone. */}
         <div className="flex min-w-0 flex-col items-start gap-1">
-          {titleOnStage && (
+          {titleOnStage && !phonePage && (
             <p
               className={cn(
                 STAGE_OVERLAY_PILL,
@@ -3900,14 +4091,14 @@ function ActiveCall({
             {overlayStatus && (
               <span className={STAGE_OVERLAY_PILL}>{overlayStatus}</span>
             )}
-            {!voiceState.canSpeak && (
+            {!voiceState.canSpeak && !phonePage && (
               <span className={cn(STAGE_OVERLAY_PILL, "text-warning")}>
                 {voiceState.speakReason === "audience"
                   ? t("voice.audience.badge")
                   : t("voice.bar.listenOnly")}
               </span>
             )}
-            {!dockComposer && declinedNames.map((name) => (
+            {!dockComposer && declinedChips.map((name) => (
               <span key={name} className={cn(STAGE_OVERLAY_PILL, "text-warning")}>
                 {t("call.panel.declined", { name })}
               </span>
@@ -4011,7 +4202,7 @@ function ActiveCall({
               the call's controls. */}
           {/* Not with the chat hidden either: the pane's "show chat" pill
               sits in this corner, and the clock moves to the bar. */}
-          {!roomInSidebar && !dockComposer && !composerHidden && (
+          {!roomInSidebar && !dockComposer && !composerHidden && !phonePage && (
             <CallDuration
               running={timerRunning}
               startedAt={startedAt}
@@ -4020,7 +4211,7 @@ function ActiveCall({
           )}
           {/* The way back from the landscape takeover, and the way into it
               again. Only on a phone held sideways with a share on. */}
-          {(immersive.canDismiss || immersive.dismissed) && (
+          {(immersive.canDismiss || immersive.dismissed) && !phoneRoom && (
             <button
               type="button"
               data-testid="stage-immersive-toggle"
@@ -4109,7 +4300,7 @@ function ActiveCall({
         {/* With the room's name in the list, the clock is the one thing left
             of the overlay's corner, and it reads as the call's state: at the
             bar's left end, level with the pill. */}
-        {(roomInSidebar || composerHidden) && !watchPartyChrome && timerRunning && (
+        {(roomInSidebar || composerHidden) && !phonePage && !watchPartyChrome && timerRunning && (
           <p
             data-testid="call-bar-duration"
             // The time alone from 32rem of bar, where it still clears the
@@ -4218,7 +4409,7 @@ function receivingVideo(voiceState: VoiceState): boolean {
  * The call clock. It ticks in this component so a speaking or roster update
  * does not have to republish the whole dock just to advance "0:07".
  */
-function CallDuration({
+export function CallDuration({
   running,
   startedAt,
   className,
@@ -4326,6 +4517,7 @@ export function CallControls({
   leading = null,
   rowRef,
   videoOnStage = false,
+  talkOnly = false,
 }: {
   voiceState: VoiceState;
   serverId?: string | null;
@@ -4383,6 +4575,11 @@ export function CallControls({
    * the quality control has something to govern, so it stays.
    */
   videoOnStage?: boolean;
+  /**
+   * A phone's chat is open: the mic and the way out, in the chat's header, and
+   * the rest of the bar is one tap back, with the people.
+   */
+  talkOnly?: boolean;
   /** Audience mode, for somebody who runs the stage. See `audience-mode.tsx`. */
   audienceHost?: AudienceModeHostControls | null;
 }) {
@@ -4472,8 +4669,10 @@ export function CallControls({
   const smallLandscape = useSmallLandscape();
   const phoneBar = redesignOn && (phoneWidth || smallLandscape) && !appColumn.active;
   const tileName = (key: MessageKey) =>
-    phoneBar ? <PhoneTileName>{t(key)}</PhoneTileName> : null;
-  const size = phoneBar
+    phoneBar && !talkOnly ? <PhoneTileName>{t(key)}</PhoneTileName> : null;
+  const size = talkOnly
+    ? "h-9 w-11 redesign:relative redesign:pointer-coarse:after:absolute redesign:pointer-coarse:after:-inset-y-1 redesign:pointer-coarse:after:inset-x-0 redesign:pointer-coarse:after:content-['']"
+    : phoneBar
     ? PHONE_TILE
     : appColumn.active
     ? "h-9 w-9 pointer-coarse:h-11 pointer-coarse:w-11"
@@ -4481,7 +4680,7 @@ export function CallControls({
       ? "h-9 w-9 @max-[24rem]:h-8 @max-[24rem]:w-8"
       : "h-10 w-10 redesign:h-11 redesign:w-11";
   // The redesign's filled glyphs read small at 16 px in a 44 px well.
-  const iconSize = phoneBar ? PHONE_TILE_ICON : collapsed ? "h-4 w-4 redesign:h-[1.125rem] redesign:w-[1.125rem]" : "h-4 w-4 redesign:h-5 redesign:w-5";
+  const iconSize = talkOnly ? "h-5 w-5" : phoneBar ? PHONE_TILE_ICON : collapsed ? "h-4 w-4 redesign:h-[1.125rem] redesign:w-[1.125rem]" : "h-4 w-4 redesign:h-5 redesign:w-5";
   // Docked in the composer the controls sit in a row of the composer's own
   // icons, so at rest they are ghosts; on the open stage they are wells.
   const idle = collapsed ? CALL_CONTROL_REDESIGN.dock : CALL_CONTROL_REDESIGN.idle;
@@ -4778,6 +4977,115 @@ export function CallControls({
       />
     ) : null;
 
+  const micControl = showMute && (
+        <Tooltip
+          label={
+            audienceLocked
+              ? t("voice.audience.locked")
+              : listenOnly
+                ? t("voice.control.listenOnlyLocked")
+                : voiceState.self?.serverMuted
+                  ? t("voice.control.serverMuted")
+                  : micShownOff
+                    ? t("voice.control.unmute")
+                    : t("voice.control.mute")
+          }
+          detail={
+            audienceLocked
+              ? t("voice.audience.lockedDetail")
+              : !listenOnly && voiceState.self?.serverMuted
+                ? t("voice.serverMuted.self")
+                : voiceState.isDeafened && !listenOnly
+                  ? t("voice.control.unmuteAlsoHears")
+                  : undefined
+          }
+        >
+          {/* Neither a listen-only lock nor a moderator's mute is this
+              person's to lift, so the button says so and does nothing,
+              rather than flicking to "unmuted" for a frame and snapping back
+              on the next roster. The wrapper span is what the tooltip
+              hovers, since a disabled button drops pointer events. */}
+          <span className={cn("inline-flex", phoneBar && !talkOnly && "min-w-0 flex-1 basis-0")}>
+            <button
+              type="button"
+              aria-pressed={micShownOff}
+              disabled={listenOnly || voiceState.self?.serverMuted === true}
+              data-mic-toggle=""
+              data-speak-locked={
+                listenOnly ? (voiceState.speakReason ?? "permission") : undefined
+              }
+              aria-label={
+                audienceLocked
+                  ? t("voice.audience.locked")
+                  : listenOnly
+                    ? t("voice.control.listenOnlyLocked")
+                    : voiceState.self?.serverMuted
+                    ? t("voice.control.serverMuted")
+                    : micShownOff
+                      ? t("voice.control.unmute")
+                      : t("voice.control.mute")
+              }
+              className={cn(
+                "flex items-center justify-center rounded-full disabled:cursor-not-allowed",
+                size,
+                !listenOnly && voiceState.self?.serverMuted
+                  ? "bg-warning/20 text-warning"
+                  : micShownOff
+                    ? "bg-danger/20 text-danger"
+                    : "bg-ink-3 text-paper hover:bg-ink-4",
+                listenOnly && "opacity-60",
+                CALL_CONTROL_REDESIGN.base,
+                !listenOnly && voiceState.self?.serverMuted
+                  ? CALL_CONTROL_REDESIGN.warn
+                  : micShownOff
+                    ? CALL_CONTROL_REDESIGN.off
+                    : idle,
+              )}
+              onClick={onToggleMute}
+            >
+              {!listenOnly && voiceState.self?.serverMuted ? (
+                <IconSwap off={ShieldBan} on={ShieldSlash} offClassName={iconSize} className={iconSize} />
+              ) : micShownOff ? (
+                <IconSwap off={MicOff} on={MicrophoneSlash} offClassName={iconSize} className={iconSize} />
+              ) : (
+                <IconSwap off={Mic} on={Microphone} offClassName={iconSize} className={iconSize} />
+              )}
+              {tileName("call.barTile.mic")}
+            </button>
+          </span>
+        </Tooltip>
+      );
+  const leaveControl = (
+      <Tooltip label={appColumn.active ? t("call.panel.leaveCall") : t("call.panel.leave")}>
+        <button
+          type="button"
+          aria-label={appColumn.active ? t("call.panel.leaveCall") : t("call.panel.leave")}
+          className={cn(
+            "flex shrink-0 items-center justify-center rounded-full bg-danger/90 text-paper hover:bg-danger",
+            appColumn.active
+              ? "h-9 w-12 pointer-coarse:h-11 pointer-coarse:w-11"
+              : collapsed || phoneBar
+                ? size
+                : "h-10 w-14 redesign:h-11 redesign:w-16",
+            CALL_CONTROL_REDESIGN.base,
+            CALL_CONTROL_REDESIGN.leave,
+          )}
+          onClick={onLeave}
+        >
+          <IconSwap off={PhoneOff} on={PhoneDisconnect} offClassName={iconSize} className={iconSize} />
+          {tileName("call.panel.leave")}
+        </button>
+      </Tooltip>
+  );
+  if (talkOnly) {
+    return (
+      <div data-call-talk-only="" className="flex shrink-0 items-center gap-1">
+        {micControl}
+        {leaveControl}
+      </div>
+    );
+  }
+
   return (
     <div
       className={cn(
@@ -5003,84 +5311,7 @@ export function CallControls({
           and it opens on focus. */}
       {/* Mute stays on the expanded stage, and on the slim bar when the
           input mode is voice activity. Push-to-talk owns the mic there. */}
-      {showMute && (
-        <Tooltip
-          label={
-            audienceLocked
-              ? t("voice.audience.locked")
-              : listenOnly
-                ? t("voice.control.listenOnlyLocked")
-                : voiceState.self?.serverMuted
-                  ? t("voice.control.serverMuted")
-                  : micShownOff
-                    ? t("voice.control.unmute")
-                    : t("voice.control.mute")
-          }
-          detail={
-            audienceLocked
-              ? t("voice.audience.lockedDetail")
-              : !listenOnly && voiceState.self?.serverMuted
-                ? t("voice.serverMuted.self")
-                : voiceState.isDeafened && !listenOnly
-                  ? t("voice.control.unmuteAlsoHears")
-                  : undefined
-          }
-        >
-          {/* Neither a listen-only lock nor a moderator's mute is this
-              person's to lift, so the button says so and does nothing,
-              rather than flicking to "unmuted" for a frame and snapping back
-              on the next roster. The wrapper span is what the tooltip
-              hovers, since a disabled button drops pointer events. */}
-          <span className={cn("inline-flex", phoneBar && "min-w-0 flex-1 basis-0")}>
-            <button
-              type="button"
-              aria-pressed={micShownOff}
-              disabled={listenOnly || voiceState.self?.serverMuted === true}
-              data-mic-toggle=""
-              data-speak-locked={
-                listenOnly ? (voiceState.speakReason ?? "permission") : undefined
-              }
-              aria-label={
-                audienceLocked
-                  ? t("voice.audience.locked")
-                  : listenOnly
-                    ? t("voice.control.listenOnlyLocked")
-                    : voiceState.self?.serverMuted
-                    ? t("voice.control.serverMuted")
-                    : micShownOff
-                      ? t("voice.control.unmute")
-                      : t("voice.control.mute")
-              }
-              className={cn(
-                "flex items-center justify-center rounded-full disabled:cursor-not-allowed",
-                size,
-                !listenOnly && voiceState.self?.serverMuted
-                  ? "bg-warning/20 text-warning"
-                  : micShownOff
-                    ? "bg-danger/20 text-danger"
-                    : "bg-ink-3 text-paper hover:bg-ink-4",
-                listenOnly && "opacity-60",
-                CALL_CONTROL_REDESIGN.base,
-                !listenOnly && voiceState.self?.serverMuted
-                  ? CALL_CONTROL_REDESIGN.warn
-                  : micShownOff
-                    ? CALL_CONTROL_REDESIGN.off
-                    : idle,
-              )}
-              onClick={onToggleMute}
-            >
-              {!listenOnly && voiceState.self?.serverMuted ? (
-                <IconSwap off={ShieldBan} on={ShieldSlash} offClassName={iconSize} className={iconSize} />
-              ) : micShownOff ? (
-                <IconSwap off={MicOff} on={MicrophoneSlash} offClassName={iconSize} className={iconSize} />
-              ) : (
-                <IconSwap off={Mic} on={Microphone} offClassName={iconSize} className={iconSize} />
-              )}
-              {tileName("call.barTile.mic")}
-            </button>
-          </span>
-        </Tooltip>
-      )}
+      {micControl}
       {listenOnly && !collapsed && !audienceLocked && (
         <span
           data-listen-only
@@ -5177,7 +5408,8 @@ export function CallControls({
           implements the constraint at all, so what a `hide` actually buys is
           the line under the share saying this surface carries the pointer and
           a tab does not. `lib/screen-capture-cursor.ts` has the measurements. */}
-      {!canShare && !noVideo && onStartScreenShare && (
+      {/* A phone's bar has room for what works there: no dead tile. */}
+      {!canShare && !phoneBar && !noVideo && onStartScreenShare && (
         <Tooltip
           label={t("voice.control.shareUnavailable")}
           detail={screenShareUnavailableMessage("no-api")}
@@ -5434,26 +5666,7 @@ export function CallControls({
       )}
       {/* Beside an app "Sair" could mean the app: there the call's hang-up says
           whose it is ("Sair da call"), next to the strip's "Sair do app". */}
-      <Tooltip label={appColumn.active ? t("call.panel.leaveCall") : t("call.panel.leave")}>
-        <button
-          type="button"
-          aria-label={appColumn.active ? t("call.panel.leaveCall") : t("call.panel.leave")}
-          className={cn(
-            "flex shrink-0 items-center justify-center rounded-full bg-danger/90 text-paper hover:bg-danger",
-            appColumn.active
-              ? "h-9 w-12 pointer-coarse:h-11 pointer-coarse:w-11"
-              : collapsed || phoneBar
-                ? size
-                : "h-10 w-14 redesign:h-11 redesign:w-16",
-            CALL_CONTROL_REDESIGN.base,
-            CALL_CONTROL_REDESIGN.leave,
-          )}
-          onClick={onLeave}
-        >
-          <IconSwap off={PhoneOff} on={PhoneDisconnect} offClassName={iconSize} className={iconSize} />
-          {tileName("call.panel.leave")}
-        </button>
-      </Tooltip>
+      {leaveControl}
       </div>
       </div>
     {/* Mounted whether or not it is open: it is what says there are apps here. */}
@@ -5758,7 +5971,7 @@ function TileRetry({
 
 /** The 1:1 stage: one remote person, as large as the stage itself. */
 function PrimaryTile({
-  person,
+  person: staged,
   videoRef,
   isFullscreen = false,
   onToggleFullscreen,
@@ -5773,6 +5986,7 @@ function PrimaryTile({
   pinned?: boolean;
 }) {
   const { t } = useTranslation();
+  const person = useLiveSpeaking(staged);
   const fit = useVideoFit("camera");
   const boxRef = useRef<HTMLDivElement>(null);
   const insets = useVideoInsets(boxRef, [person.stream, fit.fit]);
@@ -5855,7 +6069,7 @@ function PrimaryTile({
  * (`lib/video-fit.ts`).
  */
 export function CameraTile({
-  person,
+  person: staged,
   videoRef,
   youLabel,
   wideRow = false,
@@ -5864,6 +6078,7 @@ export function CameraTile({
   onToggleFullscreen,
   onPin,
   pinned = false,
+  tapToPin = false,
   hidden,
   style,
   className,
@@ -5888,8 +6103,15 @@ export function CameraTile({
   onToggleFullscreen?: () => void;
   onPin?: () => void;
   pinned?: boolean;
+  /**
+   * A card on a phone: too small for the picture's buttons, which stood where
+   * the name goes. It says who it is, and a tap makes it the large picture,
+   * where every button is.
+   */
+  tapToPin?: boolean;
 }) {
   const { t } = useTranslation();
+  const person = useLiveSpeaking(staged);
   const fit = useVideoFit("camera");
   const boxRef = useRef<HTMLLIElement>(null);
   const insets = useVideoInsets(boxRef, [person.stream, fit.fit, hidden?.active]);
@@ -5897,6 +6119,7 @@ export function CameraTile({
     <li
       ref={boxRef}
       data-call-tile={person.name}
+      data-pin-id={tapToPin ? cameraSoloId(person.key) : undefined}
       style={style}
       className={cn(
         className,
@@ -5947,6 +6170,20 @@ export function CameraTile({
         label={t("call.stage.fullscreenTile", { name: person.name })}
         onClick={onToggleFullscreen}
       />
+      <TileClickTarget
+        enabled={tapToPin && !hidden?.active}
+        label={t("call.stage.pin", { name: person.name })}
+        onClick={onPin}
+      />
+      {tapToPin && !hidden?.active ? (
+        <span className={cn("pointer-events-none absolute inset-0", STAGE_LAYER.labels)}>
+          <RoomCardBadge
+            person={roomCardEntry(person, true)}
+            youLabel={youLabel}
+            compact
+          />
+        </span>
+      ) : (
       <TileOverlay
         isFullscreen={false}
         onToggleFullscreen={hidden?.active ? undefined : onToggleFullscreen}
@@ -5974,6 +6211,7 @@ export function CameraTile({
           />
         }
       />
+      )}
       <SoundboardFloat userId={person.userId} />
       {!person.isSelf && (
         <VoiceQualityMeter
@@ -6053,7 +6291,6 @@ function roomTileEntry(key: string): RoomCardEntry {
     key,
     name: "",
     avatarUrl: null,
-    speaking: false,
     muted: false,
     deafened: false,
     serverMuted: false,
@@ -6070,7 +6307,7 @@ function roomCardEntry(person: StagePerson, camera: boolean): RoomCardEntry {
     userId: person.userId,
     name: person.name,
     avatarUrl: person.avatarUrl,
-    speaking: person.speaking,
+    speakingPeerId: person.speakingPeerId,
     muted: person.muted,
     deafened: person.deafened === true,
     serverMuted: person.serverMuted,
@@ -6079,8 +6316,29 @@ function roomCardEntry(person: StagePerson, camera: boolean): RoomCardEntry {
     isSelf: person.isSelf,
     failed: person.failed,
     onRetry: person.onRetry,
+    badLink: person.quality?.bars === 1,
     camera,
     audio: personAudioTracks(person),
+  };
+}
+
+/** Somebody in the room as the roster has them: no sound of ours to turn. */
+export function rosterCardEntry(
+  person: VoiceParticipant,
+  connecting = false,
+): RoomCardEntry {
+  return {
+    key: person.peerId,
+    userId: person.userId,
+    name: person.displayName,
+    avatarUrl: person.avatarUrl,
+    speaking: false,
+    muted: person.muted === true,
+    deafened: person.deafened === true,
+    serverMuted: false,
+    handPosition: null,
+    connecting,
+    isSelf: false,
   };
 }
 
@@ -6104,6 +6362,10 @@ export function RoomView({
   menuFor?: RoomCardMenuFor;
 }) {
   const { t } = useTranslation();
+  const ranked = useLiveSpeakers(
+    people,
+    !cards && people.length > ROOM_VIEW_LIMIT + 1,
+  );
   if (cards) {
     return (
       <RoomCards
@@ -6113,7 +6375,7 @@ export function RoomView({
       />
     );
   }
-  const slots = listenerStripSlots(people, ROOM_VIEW_LIMIT);
+  const slots = listenerStripSlots(ranked, ROOM_VIEW_LIMIT);
   return (
     <div
       data-testid="stage-room"
@@ -6146,13 +6408,14 @@ export function RoomView({
  * other surface opens.
  */
 function RoomFace({
-  person,
+  person: staged,
   youLabel,
 }: {
   person: StagePerson;
   youLabel: string;
 }) {
   const { t } = useTranslation();
+  const person = useLiveSpeaking(staged);
   const menu = usePeerAudioMenu<HTMLLIElement>();
   const audio = personAudioTracks(person);
   const actionable = Boolean(audio || (person.failed && person.onRetry));
@@ -6216,6 +6479,47 @@ function RoomFace({
 /** How many faces the empty-stage room view draws before it counts the rest. */
 const ROOM_VIEW_LIMIT = 12;
 
+/** Why nobody else is in a private call. */
+function aloneWords(
+  t: (key: MessageKey, vars?: MessageVars) => string,
+  phase: PrivateCallPhase,
+  called: readonly CallStagePerson[],
+): string {
+  if (phase === "calling") {
+    return t("call.panel.calling");
+  }
+  const name = called.length === 1 ? called[0]!.displayName : null;
+  switch (phase) {
+    case "declined":
+      return name
+        ? t("call.panel.declined", { name })
+        : t("call.panel.nobodyAnswered");
+    case "unanswered":
+      return name
+        ? t("call.panel.noAnswer", { name })
+        : t("call.panel.nobodyAnswered");
+    case "left":
+      return name ? t("call.panel.left", { name }) : t("call.panel.onlyYou");
+    default:
+      return t("call.panel.onlyYou");
+  }
+}
+
+/** Who, of the people being rung, is in another call. */
+function busyWords(
+  t: (key: MessageKey, vars?: MessageVars) => string,
+  busy: readonly string[],
+  called: readonly CallStagePerson[],
+): string | null {
+  const names = called.filter((person) => busy.includes(person.id));
+  if (names.length === 0) {
+    return null;
+  }
+  return names.length === 1
+    ? t("call.panel.busy", { name: names[0]!.displayName })
+    : t("call.panel.busyMany", { count: names.length });
+}
+
 /**
  * "Calling…": the people being rung, large, with a pulse that respects
  * `prefers-reduced-motion` (the ring simply holds still).
@@ -6223,11 +6527,17 @@ const ROOM_VIEW_LIMIT = 12;
 function RingView({
   faces,
   joining,
+  pulsing,
   label,
+  note,
 }: {
   faces: CallStagePerson[];
   joining: boolean;
+  /** Their phone is ringing, or about to. */
+  pulsing: boolean;
   label: string;
+  /** Under the label, and hung from it so its arrival moves nothing. */
+  note: string | null;
 }) {
   const shown = faces.slice(0, 3);
   return (
@@ -6235,10 +6545,12 @@ function RingView({
       <div className="flex -space-x-4">
         {shown.map((person) => (
           <span key={person.id} className="relative inline-flex">
-            <span
-              aria-hidden="true"
-              className="absolute inset-0 animate-ping rounded-full bg-success/30 motion-reduce:animate-none"
-            />
+            {pulsing && (
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 animate-ping rounded-full bg-success/30 motion-reduce:animate-none"
+              />
+            )}
             <UserAvatar
               name={person.displayName}
               avatarUrl={person.avatarUrl}
@@ -6249,9 +6561,15 @@ function RingView({
           </span>
         ))}
       </div>
-      <div className="flex items-center gap-2 text-sm text-paper-muted">
+      <div className="relative flex items-center gap-2 text-sm text-paper-muted">
         {joining && <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
         <span>{label}</span>
+        <p
+          role="status"
+          className="absolute left-1/2 top-full mt-1 w-max max-w-[min(20rem,80vw)] -translate-x-1/2 truncate text-center text-paper"
+        >
+          {note}
+        </p>
       </div>
     </div>
   );
@@ -6362,7 +6680,7 @@ function TileBadge({
   );
 }
 
-export interface OccupantFace {
+export interface OccupantFace extends SpeakingRef {
   key: string;
   /** This is us. Our own menu has no switch, so we are not listed under "+N". */
   isSelf?: boolean;
@@ -6375,7 +6693,6 @@ export interface OccupantFace {
   soundboardUserId?: string;
   displayName: string;
   avatarUrl: string | null;
-  speaking?: boolean;
   volume?: number;
   onSetVolume?: (volume: number) => void;
   shareVolume?: number;
@@ -6540,13 +6857,14 @@ function BannerOverflow({ faces }: { faces: OccupantFace[] }) {
  * same mark the sidebar row does, and its name says so.
  */
 function OverflowPersonRow({
-  face,
+  face: listed,
   onPick,
 }: {
   face: OccupantFace;
   onPick: () => void;
 }) {
   const { t } = useTranslation();
+  const face = useLiveSpeaking(listed);
   const mark = useSoundboardMark(face.userId);
   const title = t("voice.audio.title", { name: face.displayName });
   const label = mark
@@ -6608,8 +6926,9 @@ function faceMenuProps(person: OccupantFace) {
  * phone it opened downward, under the message box. It opens upward and flips
  * when there is no room.
  */
-function BannerFace({ person }: { person: OccupantFace }) {
+function BannerFace({ person: listed }: { person: OccupantFace }) {
   const { t } = useTranslation();
+  const person = useLiveSpeaking(listed);
   const menu = usePeerAudioMenu<HTMLSpanElement>();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuProps = faceMenuProps(person);
@@ -7066,7 +7385,7 @@ export function ScreenTileFrame({
             data-share-controls=""
             // The fit control is in "⋯"; the state it reports stays here.
             data-tile-fit={fit.fit}
-            className={cn("pointer-events-auto flex shrink-0 items-center gap-1.5", revealed)}
+            className={cn("pointer-events-auto flex shrink-0 items-center gap-1.5 redesign:pointer-coarse:gap-3", revealed)}
           >
             {pinButton}
             {moreButton}

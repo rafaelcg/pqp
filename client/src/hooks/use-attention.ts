@@ -24,7 +24,8 @@ export interface UseAttentionReportOptions {
  * turns background throttling off (`electron/main.js`, for voice resume), and
  * with it off Electron keeps `visibilityState` at "visible" while minimised or
  * hidden to the tray. Both of those take focus away, so the window still
- * reports background after the grace.
+ * reports background after the grace. (The video delivery rule learns about
+ * those two from the shell instead: `lib/shell-window-hidden.ts`.)
  */
 export function useAttentionReport({
   sendAttention,

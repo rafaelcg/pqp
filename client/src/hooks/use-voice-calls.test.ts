@@ -19,6 +19,8 @@ interface ManagerStub {
   screenQualities: string[];
   disposed: boolean;
   failNextCamera: boolean;
+  /** What the controller listens to for who is in the mesh. */
+  peersChanged?: (peers: unknown[]) => void;
 }
 
 const managers: ManagerStub[] = [];
@@ -66,7 +68,9 @@ vi.mock("@/lib/peer-connection-manager", () => ({
       },
       setPeerScreenAudioStreamId: () => {},
       setPeerSharingScreen: () => {},
-      onPeerStateChange: () => {},
+      onPeerStateChange: (listener: ManagerStub["peersChanged"]) => {
+        stub.peersChanged = listener;
+      },
       connectToPeer: (peerId: string) => stub.peerIds.push(peerId),
       removePeer: () => {},
       handleOffer: async () => {},
@@ -272,6 +276,16 @@ beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
+/** The other person, as the mesh reports them. */
+const MET = {
+  peerId: REMOTE_PEER,
+  userId: REMOTE_USER,
+  connectionState: "connected",
+  audioStream: null,
+  cameraStream: null,
+  screenStream: null,
+};
+
 describe("ringing out", () => {
   it("joinConversationCall rings only after the welcome, never before", async () => {
     const { transport, sent } = createTransport();
@@ -293,6 +307,76 @@ describe("ringing out", () => {
     await voice.join(CONVERSATION);
     voice.handleSignaling(welcome());
     expect(sent.filter((m) => m.type === "call-ring")).toEqual([]);
+  });
+
+  it("remembers its ring and who came, also long after the ring", async () => {
+    const { transport } = createTransport();
+    const voice = createVoiceController(transport);
+
+    await voice.joinConversationCall(CONVERSATION);
+    expect(voice.getState().callRungAt ?? null).toBeNull();
+    voice.handleSignaling(welcome());
+    expect(voice.getState().callRungAt).toEqual(expect.any(Number));
+    expect(voice.getState().callMetUserIds ?? []).toEqual([]);
+
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+    voice.handleSignaling({
+      type: "peer-joined",
+      peer: participant(REMOTE_PEER, REMOTE_USER),
+    });
+    managers.at(-1)!.peersChanged!([MET]);
+    now.mockRestore();
+    expect(voice.getState().remotePeers).toHaveLength(1);
+    expect(voice.getState().callMetUserIds).toEqual([REMOTE_USER]);
+
+    managers.at(-1)!.peersChanged!([]);
+    expect(voice.getState().remotePeers).toHaveLength(0);
+    expect(voice.getState().callMetUserIds).toEqual([REMOTE_USER]);
+
+    voice.leave();
+    expect(voice.getState().callRungAt ?? null).toBeNull();
+    expect(voice.getState().callMetUserIds ?? []).toEqual([]);
+  });
+
+  it("keeps what the server says about our ring, for this call only", async () => {
+    const { transport } = createTransport();
+    const voice = createVoiceController(transport);
+    await voice.joinConversationCall(CONVERSATION);
+    voice.handleSignaling(welcome());
+    expect(voice.getState().callRing ?? null).toBeNull();
+
+    voice.handleSignaling({
+      type: "call-ring-state",
+      conversationId: "99999999-9999-4999-8999-999999999999",
+      state: "ended",
+      busyUserIds: [],
+      reason: "timeout",
+    });
+    expect(voice.getState().callRing ?? null).toBeNull();
+
+    voice.handleSignaling({
+      type: "call-ring-state",
+      conversationId: CONVERSATION,
+      state: "ringing",
+      busyUserIds: [REMOTE_USER],
+    });
+    expect(voice.getState().callRing).toEqual({
+      state: "ringing",
+      busyUserIds: [REMOTE_USER],
+    });
+
+    voice.leave();
+    expect(voice.getState().callRing ?? null).toBeNull();
+  });
+
+  it("a call we answered has no ring of ours", async () => {
+    const { transport } = createTransport();
+    const voice = createVoiceController(transport);
+    await voice.acceptIncomingCall(CONVERSATION);
+    voice.handleSignaling(welcome([participant(REMOTE_PEER, REMOTE_USER)]));
+    expect(voice.getState().callRungAt ?? null).toBeNull();
+    managers.at(-1)!.peersChanged!([MET]);
+    expect(voice.getState().callMetUserIds).toEqual([REMOTE_USER]);
   });
 
   it("a ring armed for one channel does not fire for a later join elsewhere", async () => {

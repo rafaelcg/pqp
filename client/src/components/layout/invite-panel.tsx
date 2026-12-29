@@ -41,6 +41,8 @@ interface InvitePanelProps {
   mode: "create" | "join";
   serverId: string | null;
   serverName: string | null;
+  /** The voice channel on screen: a link made here lands people on it. */
+  call?: { id: string; name: string } | null;
   canManage: boolean;
   /** Create an invite. Distinct from listing/revoking every invite. */
   canCreateInvite?: boolean;
@@ -134,6 +136,7 @@ export function InvitePanel({
   mode,
   serverId,
   serverName,
+  call = null,
   canManage,
   canCreateInvite,
   initialCode = null,
@@ -283,6 +286,7 @@ export function InvitePanel({
       const { invite } = await createInvite(serverId, {
         expiresInHours: expiryHours,
         maxUses,
+        ...(call ? { channelId: call.id } : {}),
       });
       setInvites((prev) => [invite, ...prev]);
       setFreshInviteId(invite.id);
@@ -446,6 +450,11 @@ export function InvitePanel({
               data-invite-summary=""
             >
               {createSummary}
+              {call && (
+                <span className="block" data-invite-call="">
+                  {t("callInvite.dialog", { channel: call.name })}
+                </span>
+              )}
             </p>
             <SectionLabel className="text-[11px] font-semibold uppercase tracking-[0.14em] text-paper-muted redesign:pt-3">
               {t("invite.create.activeTitle")}

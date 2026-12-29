@@ -12,6 +12,8 @@ import { copyInvitePaste } from "@/lib/invite-paste-copy";
 
 type BringFriendsServerValue = {
   serverId: string | null;
+  /** The voice channel of the call they are in: the invite opens it. */
+  channelId?: string | null;
   canCreateInvite: boolean;
 };
 
@@ -22,15 +24,17 @@ const BringFriendsServerContext = createContext<BringFriendsServerValue>({
 
 export function BringFriendsServerProvider({
   serverId,
+  channelId = null,
   canCreateInvite,
   children,
 }: {
   serverId: string | null;
+  channelId?: string | null;
   canCreateInvite: boolean;
   children: ReactNode;
 }) {
   return (
-    <BringFriendsServerContext.Provider value={{ serverId, canCreateInvite }}>
+    <BringFriendsServerContext.Provider value={{ serverId, channelId, canCreateInvite }}>
       {children}
     </BringFriendsServerContext.Provider>
   );
@@ -80,7 +84,11 @@ export function BringFriendsHint({
     }
     setBusy(true);
     try {
-      await copyInvitePaste({ serverId, locale });
+      await copyInvitePaste({
+        serverId,
+        channelId: serverId === ctx.serverId ? ctx.channelId : null,
+        locale,
+      });
       setFailed(false);
       setCopied(true);
       if (copyTimer.current !== null) {

@@ -16,8 +16,12 @@ enum DeepLinkTarget: Equatable, Sendable {
     /// A DM or group conversation: a channel with no server.
     case conversation(channelId: String)
     case channel(serverId: String, channelId: String)
+    /// The call an invite was made in: its screen, before joining, with the
+    /// strip that says who is inside. Only a redeemed invite produces it
+    /// (`JoinedInvite.landing`); no path parses to it.
+    case invitedCall(serverId: String, channelId: String)
     /// A whole server, with no channel picked out. Where a redeemed invite
-    /// lands, since joining tells us the server and nothing else.
+    /// lands when it was not made in a call.
     case server(id: String)
     /// A server's Baú, from the push for a new post
     /// (`/app/server/<sid>/home`, built by `buildCommunityHomePostPayload` in

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   hasPermission,
   parsePermissions,
@@ -85,6 +85,12 @@ export function usePermissions(serverId: string | null) {
     [channelBits, serverBits],
   );
 
+  /** Whether this channel's bits have arrived: `can` answers no until then. */
+  const knows = useCallback(
+    (channelId: string) => channelBits[channelId] !== undefined,
+    [channelBits],
+  );
+
   const canAny = useCallback(
     (bit: PermissionBit | bigint) => {
       if (hasPermission(serverBits, bit)) {
@@ -97,5 +103,9 @@ export function usePermissions(serverId: string | null) {
     [channelBits, serverBits],
   );
 
-  return { can, canAny, version, serverBits, refresh };
+  // One object per change: callers put `perms` in a dependency list.
+  return useMemo(
+    () => ({ can, canAny, knows, version, serverBits, refresh }),
+    [can, canAny, knows, version, serverBits, refresh],
+  );
 }

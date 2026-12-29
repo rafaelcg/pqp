@@ -694,3 +694,16 @@ struct ArrivalToast: View {
         }
     }
 }
+
+/// The same burst with no toast, for an arrival that says where they are in
+/// the room itself (`InvitedCallStrip`).
+struct ArrivalConfetti: View {
+    @State private var burst = 0
+
+    var body: some View {
+        ConfettiBurst(trigger: burst)
+            .ignoresSafeArea()
+            .sensoryFeedback(.success, trigger: burst)
+            .onAppear { burst += 1 }
+    }
+}
