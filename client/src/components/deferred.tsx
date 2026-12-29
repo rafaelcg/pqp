@@ -7,7 +7,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
-import { ContainedChunkBoundary } from "@/components/error-boundary";
+import { ContainedChunkBoundary, ErrorBoundary } from "@/components/error-boundary";
 import { captureTypeAheadKey, clearTypeAhead } from "@/lib/type-ahead";
 
 /**
@@ -110,14 +110,17 @@ export function loadedComponent<C extends AnyComponent>(
 function DeferredFrame({
   children,
   fallback,
+  failed,
 }: {
   children: ReactNode;
   fallback: ReactNode;
+  failed?: ReactNode;
 }) {
-  return (
-    <ContainedChunkBoundary>
-      <Suspense fallback={fallback}>{children}</Suspense>
-    </ContainedChunkBoundary>
+  const content = <Suspense fallback={fallback}>{children}</Suspense>;
+  return failed === undefined ? (
+    <ContainedChunkBoundary>{content}</ContainedChunkBoundary>
+  ) : (
+    <ErrorBoundary fallback={() => failed}>{content}</ErrorBoundary>
   );
 }
 
@@ -155,16 +158,21 @@ function TypeAheadCapture({ active }: { active: boolean }) {
   return null;
 }
 
-/** A panel drawn only while it is wanted. */
+/**
+ * A panel drawn only while it is wanted. `failed` replaces the small "could not
+ * open this" card, for a panel that has an address of its own: the card has no
+ * way out of it.
+ */
 export function deferredPanel<C extends AnyComponent>(
   load: Loader<C>,
   fallback: ReactNode = null,
+  failed?: (props: ComponentProps<C>) => ReactNode,
 ): ComponentType<ComponentProps<C>> {
   const { fetch, Loaded } = loadedComponent(load);
   registry.push(fetch);
   return function DeferredPanel(props: ComponentProps<C>) {
     return (
-      <DeferredFrame fallback={fallback}>
+      <DeferredFrame fallback={fallback} failed={failed?.(props)}>
         <Loaded fallback={fallback} panelProps={props} />
       </DeferredFrame>
     );

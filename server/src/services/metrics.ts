@@ -140,6 +140,7 @@ import { attachmentPinMetrics } from "./attachments.js";
 import { readCacheMetrics } from "../lib/read-cache.js";
 import { runWithRoute } from "../lib/route-context.js";
 import { userStats, type UserStatsMetrics } from "./user-stats.js";
+import { yearRecapMetrics, type YearRecapMetrics } from "./year-recap.js";
 import { callRatingAudioHealthCounts, callRatingSummary } from "./call-ratings.js";
 import { isCommunitiesEnabled } from "./communities.js";
 import { connectionAdoption, type ConnectionAdoption } from "./connections.js";
@@ -549,6 +550,8 @@ export interface AdminMetrics {
    * on the process running the jobs means it cannot see any seat.
    */
   userStats: UserStatsMetrics;
+  /** The Retrospectiva itself (`services/year-recap.ts`), as served by THIS process. */
+  yearRecap: YearRecapMetrics;
   /**
    * `read-cache.ts`'s counters, cumulative since boot: `coalesce` calls that
    * found a fresh entry (`hits`), that had to run the loader (`misses`),
@@ -1889,6 +1892,7 @@ async function computeAdminMetrics(): Promise<CachedMetrics> {
     readCache: readCacheMetrics(),
     attachmentPin: attachmentPinMetrics(),
     userStats: userStats.metrics(),
+    yearRecap: yearRecapMetrics(),
     presence: getPresenceFanoutStats(),
     voice: {
       activeRooms: voice.activeRooms,

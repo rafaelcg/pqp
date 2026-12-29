@@ -122,7 +122,9 @@ export function corsHeaders(req: IncomingMessage): Record<string, string> {
     // the client's dev server and the API are not the same port).
     "Access-Control-Allow-Headers":
       "Content-Type, Authorization, If-None-Match, Idempotency-Key",
-    "Access-Control-Expose-Headers": "ETag",
+    // `Retry-After` too: without it the client cannot see how long a 429 or a
+    // 503 asked it to wait, and falls back to its own guess.
+    "Access-Control-Expose-Headers": "ETag, Retry-After",
     "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "Access-Control-Max-Age": String(PREFLIGHT_MAX_AGE_SECONDS),
   };

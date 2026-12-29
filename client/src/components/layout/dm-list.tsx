@@ -65,6 +65,8 @@ interface DmListProps {
    * the friends audience is off or nobody has a story up.
    */
   storiesSlot?: ReactNode;
+  /** A card on top of the conversations (the Retrospectiva's). */
+  leadCard?: ReactNode;
   selectedChannelId: string | null;
   unread: Record<string, UnreadState>;
   isLoading?: boolean;
@@ -164,6 +166,7 @@ function ClassicDmList({
   mobileOpen = false,
   onMobileClose,
   storiesSlot = null,
+  leadCard = null,
 }: Omit<DmListProps, "home" | "pinnedIds" | "phoneShell" | "phoneLead">) {
   const { t } = useTranslation();
   const {
@@ -284,6 +287,7 @@ function ClassicDmList({
             <div aria-hidden="true" className="hidden h-4 redesign:block" />
           </>
         )}
+        {leadCard}
         {isLoading ? (
           <ChannelListSkeleton />
         ) : conversations.length === 0 ? (

@@ -607,6 +607,9 @@ import { JamArrivalCard } from "@/components/onboarding/jam-arrival-card";
 import { JamHoldingScreen } from "@/components/onboarding/jam-holding-screen";
 import { JamModeApp } from "@/components/jam/jam-mode-app";
 import { JamPublicHost } from "@/components/jam/jam-public-host";
+import { YearRecapHost } from "@/components/year-recap/year-recap-host";
+import { YearRecapEntry } from "@/components/year-recap/year-recap-entry";
+import { isYearRecapPath, YEAR_RECAP_PATH, type YearRecapLocationState } from "@/lib/year-recap-path";
 import {
   addIntentFromSearch,
   CREATE_INTENT_PARAMS,
@@ -7253,6 +7256,10 @@ function MainAppContent({
       if (parsePublicJamPath(window.location.pathname)) {
         return;
       }
+      // The Retrospectiva is the same kind of layer, at `/app/retrospectiva`.
+      if (isYearRecapPath(window.location.pathname)) {
+        return;
+      }
       const path = selectionRoutePath(target, channelId);
       if (routeRef.current === path) {
         return;
@@ -7266,7 +7273,11 @@ function MainAppContent({
   /** `syncRoute` for an address that is not a plain channel (a forum post). */
   const syncPath = useCallback(
     (path: string) => {
-      if (routeRef.current === path || parsePublicJamPath(window.location.pathname)) {
+      if (
+        routeRef.current === path ||
+        parsePublicJamPath(window.location.pathname) ||
+        isYearRecapPath(window.location.pathname)
+      ) {
         return;
       }
       routeRef.current = path;
@@ -7275,8 +7286,14 @@ function MainAppContent({
     [navigate],
   );
 
-  /** A public jam was left with nothing of ours to go back to: the selection's own address comes back. */
-  const closePublicJam = useCallback(() => {
+  const openYearRecap = useCallback(() => {
+    const state: YearRecapLocationState = { yearRecapInside: true };
+    navigate(YEAR_RECAP_PATH, { state });
+  }, [navigate]);
+
+  /** A layer with an address (a public jam, the Retrospectiva) was left with nothing of ours to go back to: the selection's own address comes back. */
+  
+  const closeAddressedLayer = useCallback(() => {
     routeRef.current = "";
     const path = selectionRoutePath(selection, selectedChannelId);
     routeRef.current = path;
@@ -12582,7 +12599,7 @@ function MainAppContent({
     );
   }
   if (jamMode === "on") {
-    return <JamModeApp viewerId={user?.id ?? null} handover={jamArrival} onClosed={closePublicJam} />;
+    return <JamModeApp viewerId={user?.id ?? null} handover={jamArrival} onClosed={closeAddressedLayer} />;
   }
 
   const activeConversation =
@@ -13651,7 +13668,12 @@ function MainAppContent({
   const publicJamOpen =
     bootstrapReady && parsePublicJamPath(location.pathname) !== null;
   const effectiveCornerHint =
-    dmToastActive || jamHintContext.studio || jamHintContext.notice || publicJamOpen ? null : cornerHint;
+    dmToastActive ||
+    jamHintContext.studio ||
+    jamHintContext.notice ||
+    publicJamOpen ||
+    isYearRecapPath(location.pathname)
+      ? null : cornerHint;
   const liveAttachedHint =
     !hintsQuiet &&
     !publicJamOpen &&
@@ -16188,6 +16210,11 @@ function MainAppContent({
               />
             ) : null
           }
+          leadCard={
+            user ? (
+              <YearRecapEntry viewerId={user.id} name={user.displayName} onOpen={openYearRecap} />
+            ) : null
+          }
         />
       ) : (
         <ChannelListSlots.Provider
@@ -16954,6 +16981,7 @@ function MainAppContent({
 
       <SettingsModal
         open={settingsOpen}
+        onOpenYearRecap={openYearRecap}
         requestedSection={settingsSection}
         user={user}
         localSettings={localSettings}
@@ -17231,7 +17259,17 @@ function MainAppContent({
       <JamPublicHost
         viewerId={user?.id ?? null}
         ready={bootstrapReady}
-        onClosed={closePublicJam}
+        onClosed={closeAddressedLayer}
+      />
+      <YearRecapHost
+        user={user}
+        ready={bootstrapReady}
+        onClosed={closeAddressedLayer}
+        onInvite={
+          selectedServerId && perms.can(Permission.CREATE_INVITE)
+            ? () => setInviteMode("create")
+            : null
+        }
       />
       <ForwardedToast
         summary={forwardedToast}
