@@ -1,6 +1,6 @@
 import type { Channel, Message } from "@pqp/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyInstantSwitch, recentPlaces, resetInstantSwitch } from "./recent-places";
+import { applyInstantSwitch, recentPlaces, rememberedTarget, resetInstantSwitch } from "./recent-places";
 
 const rows = (count: number, extra: object = {}) =>
   Array.from({ length: count }, (_, i) => ({ id: `m${i}`, ...extra }) as unknown as Message);
@@ -83,5 +83,20 @@ describe("recentPlaces", () => {
     recentPlaces.forgetServer("s1");
     expect(recentPlaces.messages("b")).toBeNull();
     expect(recentPlaces.channels("s1")).toBeNull();
+  });
+});
+
+describe("rememberedTarget", () => {
+  const list = [channel("a"), channel("b")];
+  const landing = (rows: readonly Channel[]) => rows[0] ?? null;
+
+  it("opens the channel a link names, or the landing when it names none", () => {
+    expect(rememberedTarget(list, "b", landing)?.id).toBe("b");
+    expect(rememberedTarget(list, null, landing)?.id).toBe("a");
+  });
+
+  it("waits for the list when nothing is remembered or the channel is not in it", () => {
+    expect(rememberedTarget(null, "b", landing)).toBeNull();
+    expect(rememberedTarget(list, "thread", landing)).toBeNull();
   });
 });
