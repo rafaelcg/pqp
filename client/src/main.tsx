@@ -61,6 +61,7 @@ import {
   prefetchHomeWhenIdle,
   withCeiling,
 } from "./pages/home/load";
+import { loadedComponent } from "./components/deferred";
 import { BuildWatcher } from "./components/layout/build-watcher";
 import { ForcedUpdateScreen } from "./components/layout/forced-update-screen";
 import { UpdatePrompt } from "./components/layout/update-prompt";
@@ -80,7 +81,17 @@ import "./index.css";
 // The chat client, the emoji picker's data, and the legal pages are all dead
 // weight for a visitor who only ever sees the landing page. Desktop always lands
 // on /app, so eagerly warm the chunk there instead.
-const App = lazy(() => import("./App").then((m) => ({ default: m.App })));
+//
+// Not `lazy`: that holds the app back until 300 ms after the loading shell
+// painted, however early its chunk is here, and the first API call with it
+// (`loadedComponent`).
+const { fetch: fetchApp, Loaded: LoadedApp } = loadedComponent(() =>
+  import("./App").then((m) => ({ default: m.App })),
+);
+if (/^\/app(\/|$)/.test(window.location.pathname)) {
+  // A failure is thrown where the app is drawn, for the boundary there.
+  void fetchApp().catch(() => {});
+}
 const PrivacyPage = lazy(() =>
   import("./pages/privacy-page").then((m) => ({ default: m.PrivacyPage })),
 );
@@ -458,7 +469,12 @@ function AppRouteTable({ devBypass }: { devBypass: boolean }) {
             A full navigation, not `<Navigate>`: the locale is read once at
             boot, so only a reload with `?lang=es` switches it. */}
         <Route path="/ven" element={<SpanishCampaignRedirect />} />
-        <Route path="/app/*" element={<App devBypass={devBypass} />} />
+        <Route
+          path="/app/*"
+          element={
+            <LoadedApp fallback={<BootShellHold />} panelProps={{ devBypass }} />
+          }
+        />
         {/* The design system's token sheet. A sibling of `/app/*` rather than a
             path inside it: `/app` has no react-router children (it parses its
             own path in `lib/app-route.ts`), and the sheet must render without

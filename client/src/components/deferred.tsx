@@ -1,5 +1,4 @@
 import {
-  lazy,
   Suspense,
   useEffect,
   useLayoutEffect,
@@ -48,6 +47,59 @@ type Loader<C extends AnyComponent> = () => Promise<{ default: C }>;
 
 /** Every loader registered here, for `preloadDeferredPanels`. */
 const registry: Array<() => Promise<unknown>> = [];
+
+/**
+ * The component behind `load`, drawn in the same pass when its chunk is already
+ * here and as soon as it arrives when it is not.
+ *
+ * NOT `React.lazy`, on purpose. A lazy component always suspends the first time
+ * it is drawn, even when the preload fetched its chunk minutes ago, and React
+ * holds the reveal of a suspended boundary until 300 ms after its fallback
+ * painted. So the first open of every panel cost 300 ms with nothing left to
+ * load. A failed import is thrown from render, for the boundary around it, the
+ * way lazy does; the next time the panel is drawn it is tried again.
+ */
+export function loadedComponent<C extends AnyComponent>(
+  load: Loader<C>,
+): {
+  fetch: () => Promise<unknown>;
+  Loaded: ComponentType<{ fallback: ReactNode; panelProps: object }>;
+} {
+  let ready: C | null = null;
+  const fetch = () =>
+    load().then((module) => {
+      ready = module.default;
+      return module.default;
+    });
+  function Loaded({ fallback, panelProps }: { fallback: ReactNode; panelProps: object }) {
+    const [found, setFound] = useState<{ Panel: C } | { error: unknown } | null>(
+      () => (ready ? { Panel: ready } : null),
+    );
+    const missing = found === null;
+    useEffect(() => {
+      if (!missing) {
+        return undefined;
+      }
+      let live = true;
+      fetch().then(
+        (Panel) => live && setFound({ Panel }),
+        (error: unknown) => live && setFound({ error }),
+      );
+      return () => {
+        live = false;
+      };
+    }, [missing]);
+    if (!found) {
+      return fallback;
+    }
+    if ("error" in found) {
+      throw found.error;
+    }
+    const Panel = found.Panel as AnyComponent;
+    return <Panel {...panelProps} />;
+  }
+  return { fetch, Loaded };
+}
 
 function DeferredFrame({
   children,
@@ -102,12 +154,12 @@ export function deferredPanel<C extends AnyComponent>(
   load: Loader<C>,
   fallback: ReactNode = null,
 ): ComponentType<ComponentProps<C>> {
-  registry.push(load);
-  const Lazy = lazy(load) as unknown as ComponentType<Record<string, unknown>>;
+  const { fetch, Loaded } = loadedComponent(load);
+  registry.push(fetch);
   return function DeferredPanel(props: ComponentProps<C>) {
     return (
       <DeferredFrame fallback={fallback}>
-        <Lazy {...(props as Record<string, unknown>)} />
+        <Loaded fallback={fallback} panelProps={props} />
       </DeferredFrame>
     );
   };
@@ -127,8 +179,8 @@ export function deferredDialog<C extends AnyComponent>(
     Boolean((props as { open?: boolean }).open),
   options: { typeAhead?: boolean } = {},
 ): ComponentType<ComponentProps<C>> {
-  registry.push(load);
-  const Lazy = lazy(load) as unknown as ComponentType<Record<string, unknown>>;
+  const { fetch, Loaded } = loadedComponent(load);
+  registry.push(fetch);
   return function DeferredDialog(props: ComponentProps<C>) {
     const [wasWanted, setWasWanted] = useState(false);
     const now = wanted(props);
@@ -140,11 +192,10 @@ export function deferredDialog<C extends AnyComponent>(
     if (!wasWanted && !now) {
       return null;
     }
+    const fallback = options.typeAhead ? <TypeAheadCapture active={now} /> : null;
     return (
-      <DeferredFrame
-        fallback={options.typeAhead ? <TypeAheadCapture active={now} /> : null}
-      >
-        <Lazy {...(props as Record<string, unknown>)} />
+      <DeferredFrame fallback={fallback}>
+        <Loaded fallback={fallback} panelProps={props} />
       </DeferredFrame>
     );
   };
