@@ -135,6 +135,7 @@ test("clicking an emoji in the strip reacts, and the tail opens the picker", asy
 
   const again = await openMenuOn(page, row);
   await again.locator("[data-quick-reaction-more]").click();
-  // The full picker is emoji-mart's own search field.
-  await expect(page.getByPlaceholder("Search")).toBeVisible();
+  // The full picker is emoji-mart's own search field. Exact, because the member
+  // list beside the chat has a "Search members" field of its own.
+  await expect(page.getByPlaceholder("Search", { exact: true })).toBeVisible();
 });

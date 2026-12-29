@@ -294,12 +294,14 @@ tab's memory for up to 10 minutes and are shown at once; the same requests go
 out as before and their answer replaces what was shown, so a message deleted or
 edited meanwhile is right one round trip later. A refused or failed read takes
 the remembered copy off the screen. Nothing is written to disk and nothing
-about access is decided on the client. In-app links (a forward card, a search
-result, a notification) and the back button do the same when this tab remembers
-the channel they name; a link to a post, a thread, a song or a channel it does
-not know waits for the list. Served as `instantSwitch` on the global
+about access is decided on the client. Served as `instantSwitch` on the global
 `GET /api/voice/config`; unknown is off; turning it off empties the memory at
 the next config refresh.
+
+`INSTANT_SWITCH` also covers in-app links (a forward card, a search result, a
+notification) and the back button, when this tab remembers the channel they
+name. A link to a post, a thread, a song or a channel it does not know waits for
+the list.
 
 Born as a flag (no old reader): `VOICE_FAST_JOIN` (`voice_fast_join`, default
 **off**, global, client-only), joining a call without waiting for the join sound

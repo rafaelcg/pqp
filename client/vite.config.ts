@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execSync } from "node:child_process";
 import faroUploader from "@grafana/faro-rollup-plugin";
+import { apiPreconnect } from "./src/lib/api-preconnect";
 import { deferEntryScript } from "./src/lib/defer-entry";
 import { deferredScriptTag } from "./src/lib/deferred-tag";
 import { googleAds } from "./src/lib/google-ads-tag";
@@ -225,6 +226,21 @@ function umami(): Plugin {
   };
 }
 
+/** Opens the connection to the API early. See `src/lib/api-preconnect.ts`. */
+function preconnectApi(): Plugin {
+  let apiUrl: string | undefined;
+  return {
+    name: "pqp-api-preconnect",
+    apply: "build",
+    configResolved(config) {
+      apiUrl = (config.env as Record<string, string>).VITE_API_URL;
+    },
+    transformIndexHtml(_html, ctx) {
+      return ctx.path === "/index.html" ? apiPreconnect(apiUrl) : [];
+    },
+  };
+}
+
 /**
  * Writes the landing page's first screen into `index.html`.
  *
@@ -434,6 +450,7 @@ export default defineConfig(({ command }) => ({
     deferEntry(),
     versionManifest(),
     umami(),
+    preconnectApi(),
     // Same gate as Umami above, same reason. See `src/lib/google-ads-tag.ts`;
     // it lives under `src/` so `vitest` can prove the gate holds.
     googleAds(process.env),
