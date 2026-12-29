@@ -356,12 +356,15 @@ jobs:
 
   # Aggregator, named for the job it replaced. Required status checks match on
   # the job name, so this keeps a rule on `checks` meaningful without anyone
-  # editing repo settings. `always()` so a failed or cancelled needed job turns
-  # this red instead of skipping it (a skipped required check counts as passing).
+  # editing repo settings. `!cancelled()` so a failed or timed out needed job
+  # turns this red instead of skipping it (a skipped required check counts as
+  # passing). Not `always()`: that also ran it after the WHOLE run was cancelled
+  # by a newer push, and the dead run then stood in the queue for a runner while
+  # the new run, in the same concurrency group, waited for it to end.
   checks:
     name: checks
     needs: [static, test-server, test-client]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -652,7 +655,7 @@ jobs:
   e2e:
     name: e2e
     needs: [e2e-shard]
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
