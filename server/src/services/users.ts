@@ -947,28 +947,44 @@ function channelMemberSql(viewer: string): string {
 export function channelVisibleSql(viewer: string): string {
   // --- threads ---
   //
-  // A thread's privacy FOLLOWS ITS PARENT. The privacy disjunction below is
-  // evaluated against `eff` — the row itself for an ordinary channel, the
-  // parent row for a thread — because a thread row is never private and never
+  // A thread's privacy FOLLOWS ITS PARENT. The privacy question below is
+  // asked about the effective channel — the row itself for an ordinary
+  // channel, the parent for a thread — because a thread row is never private and never
   // has members of its own, so asking the thread row directly would answer
   // "public" for every thread under a private channel: the exact leak this
   // predicate exists to make impossible. Threads cannot nest (enforced at
   // creation in services/threads.ts), so one level of parent is the whole
-  // story, and a thread whose parent is gone (`parent_id` nulled) matches no
-  // `eff` row and FAILS CLOSED.
+  // story, and a thread whose parent is gone (`parent_id` nulled) asks about
+  // NULL, which `channel_viewable` answers FALSE: it FAILS CLOSED.
+  //
+  // Call the function on that id directly. Do not wrap it in
+  // `EXISTS (SELECT 1 FROM channels ...)`: with a bound viewer the planner may
+  // hash that subquery and run `channel_viewable` on every channel in the
+  // database, once per statement.
   //
   // Server membership (`sm.user_id IS NOT NULL`) is unchanged. The inner
   // privacy question is `channel_viewable`: owner, Administrator, then the
   // Discord overwrite algorithm. Conversations still have no role escape
   // hatch at all.
+  //
+  // The flag `channel_access_previous_sql` puts the wrapped form back, for a
+  // plan regression nobody predicted. Read per call: never keep the result of
+  // this function in a module constant.
+  const effective = `CASE WHEN c.type = 'thread' THEN c.parent_id ELSE c.id END`;
+  const viewable = isEnabled("channel_access_previous_sql")
+    ? `EXISTS (
+             SELECT 1 FROM channels eff
+             WHERE eff.id = ${effective}
+               AND channel_viewable(eff.id, ${viewer})
+           )`
+    : `channel_viewable(
+             ${effective},
+             ${viewer}
+           )`;
   return `(
          CASE WHEN c.kind = 'server' THEN
            sm.user_id IS NOT NULL
-           AND EXISTS (
-             SELECT 1 FROM channels eff
-             WHERE eff.id = CASE WHEN c.type = 'thread' THEN c.parent_id ELSE c.id END
-               AND channel_viewable(eff.id, ${viewer})
-           )
+           AND ${viewable}
          ELSE ${channelMemberSql(viewer)}
          END
        )`;
@@ -1614,6 +1630,43 @@ export async function liftBan(
  * unread from these keys.
  */
 export async function listUnread(serverId: string, userId: string) {
+  // The first half of the statement, per channel. `unread_previous_sql` puts
+  // the joined count back: same rows, one scan instead of one per channel.
+  const previous = isEnabled("unread_previous_sql");
+  const unreadMessages = `m.author_id <> $2
+          AND m.created_at > COALESCE(cr.last_read_at, TIMESTAMPTZ '-infinity')
+          AND ${notBlockedSql("$2", "m.author_id")}`;
+  const countColumns = `COUNT(m.id)::text AS count,
+              COUNT(DISTINCT CASE
+                WHEN mm.user_id IS NOT NULL OR m.mention_everyone THEN m.id
+              END)::text AS mentions`;
+  const mentionJoin = `LEFT JOIN message_mentions mm
+           ON mm.message_id = m.id AND mm.user_id = $2`;
+  const channelRows = `FROM channels c
+     JOIN server_members sm ON sm.server_id = c.server_id AND sm.user_id = $2
+     LEFT JOIN channel_reads cr
+       ON cr.channel_id = c.id AND cr.user_id = $2`;
+  const counted = previous
+    ? `SELECT c.id AS channel_id,
+            ${countColumns}
+     ${channelRows}
+     LEFT JOIN messages m
+       ON m.channel_id = c.id
+      AND ${unreadMessages}
+     ${mentionJoin}`
+    : `SELECT c.id AS channel_id, unread.count, unread.mentions
+     ${channelRows}
+     -- Counted one channel at a time, from that channel's own cursor, so the
+     -- index on (channel_id, created_at) does the skipping. Written as a plain
+     -- join, the planner read every message in the database for a large
+     -- account. The aggregate always returns one row, zeros included.
+     CROSS JOIN LATERAL (
+       SELECT ${countColumns}
+         FROM messages m
+         ${mentionJoin}
+        WHERE m.channel_id = c.id
+          AND ${unreadMessages}
+     ) unread`;
   const result = await getPool().query<{
     channel_id: string;
     count: string;
@@ -1644,22 +1697,7 @@ export async function listUnread(serverId: string, userId: string) {
          ) hit
         WHERE mm.user_id = $2
      )
-     SELECT c.id AS channel_id,
-            COUNT(m.id)::text AS count,
-            COUNT(DISTINCT CASE
-              WHEN mm.user_id IS NOT NULL OR m.mention_everyone THEN m.id
-            END)::text AS mentions
-     FROM channels c
-     JOIN server_members sm ON sm.server_id = c.server_id AND sm.user_id = $2
-     LEFT JOIN channel_reads cr
-       ON cr.channel_id = c.id AND cr.user_id = $2
-     LEFT JOIN messages m
-       ON m.channel_id = c.id
-      AND m.author_id <> $2
-      AND m.created_at > COALESCE(cr.last_read_at, TIMESTAMPTZ '-infinity')
-      AND ${notBlockedSql("$2", "m.author_id")}
-     LEFT JOIN message_mentions mm
-       ON mm.message_id = m.id AND mm.user_id = $2
+     ${counted}
      WHERE c.server_id = $1
        AND c.type <> 'forum'
        -- Not a forum post. Written against the parent rather than as a probe
@@ -1676,7 +1714,7 @@ export async function listUnread(serverId: string, userId: string) {
          )
        )
        AND ${channelVisibleSql("$2")}
-     GROUP BY c.id
+     ${previous ? "GROUP BY c.id" : ""}
 
      UNION ALL
 

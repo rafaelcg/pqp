@@ -255,6 +255,22 @@ export const FEATURE_FLAGS = {
     codeDefault: true,
     perServer: false,
   },
+  channel_access_previous_sql: {
+    description:
+      "Reversão: a checagem de acesso a canais volta à consulta anterior (mesmas respostas, bem mais lenta em conta grande).",
+    env: "CHANNEL_ACCESS_PREVIOUS_SQL",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
+  unread_previous_sql: {
+    description:
+      "Reversão: a contagem de não lidas do servidor volta à consulta anterior (mesmos números).",
+    env: "UNREAD_PREVIOUS_SQL",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
   stable_media_urls: {
     description:
       "Endereço estável de mídia: as fotos do chat e as fotos, vídeos e capas do Baú (para membros) mantêm o mesmo endereço por algumas horas, então o navegador reaproveita o que já baixou e um vídeo do Baú não volta pro começo quando alguém posta. Desligado: um endereço novo a cada leitura, como antes. Nenhum endereço dura mais ligado do que desligado.",
