@@ -138,6 +138,9 @@ function createTracker(
             added = true;
           }
         }
+        // Whoever was noticed while it ran and is in it needs no read of their own.
+        const read = members;
+        forget([...waiting].filter((id) => read.has(id)));
         if (added) {
           publish();
         }

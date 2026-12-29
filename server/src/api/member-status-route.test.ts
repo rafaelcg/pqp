@@ -25,7 +25,9 @@ import type { WebSocket } from "ws";
  *  - the `roster` token is the same on both routes, moves when somebody joins or
  *    leaves, and does NOT move for a rename, which is what lets a client skip the
  *    big read;
- *  - the same membership check as `/members` (an outsider is refused).
+ *  - the same membership check as `/members` (an outsider is refused);
+ *  - the answer is shared between members for a moment, dropped on join, leave,
+ *    kick and ban, and never handed to somebody who is not a member.
  */
 
 const DATABASE_URL = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
@@ -51,10 +53,11 @@ vi.mock("../auth/clerk.js", () => ({
 
 const { handleApi, resetApiRateLimits } = await import("./index.js");
 const { getPool, initDb, closePool } = await import("../db.js");
-const { upsertUser, invalidateServerMemberList } = await import(
-  "../services/users.js"
+const { upsertUser, invalidateServerMemberList, memberStatusCacheKey } =
+  await import("../services/users.js");
+const { resetReadCacheForTests, invalidateExact } = await import(
+  "../lib/read-cache.js"
 );
-const { resetReadCacheForTests } = await import("../lib/read-cache.js");
 const {
   applyManualStatus,
   registerStatusSocket,
@@ -288,6 +291,8 @@ describeDb("GET /api/servers/:id/members/status", () => {
 
     const cold = await call<StatusRoster>(owner, "GET", path);
     const full = await call<FullRoster>(owner, "GET", `/api/servers/${serverId}/members`);
+    // Build the answer again, this time from the full list in the cache.
+    invalidateExact(memberStatusCacheKey(serverId));
     const warm = await call<StatusRoster>(owner, "GET", path);
 
     expect(JSON.stringify(warm.body)).toBe(JSON.stringify(cold.body));
@@ -357,6 +362,7 @@ describeDb("GET /api/servers/:id/members/status", () => {
     const cold = await read(statusPath);
     elsewhere();
     const full = (await call<FullRoster>(owner, "GET", membersPath)).body;
+    invalidateExact(memberStatusCacheKey(serverId));
     const warm = await read(statusPath);
     elsewhere();
     process.env.MEMBER_STATUS_PREVIOUS_READ = "true";
@@ -396,6 +402,99 @@ describeDb("GET /api/servers/:id/members/status", () => {
       delete process.env.MEMBER_STATUS_PREVIOUS_READ;
       queries.mockRestore();
     }
+  });
+
+  describe("the shared answer", () => {
+    const statusPath = () => `/api/servers/${serverId}/members/status`;
+    const read = async (as: Person) =>
+      (await call<StatusRoster>(as, "GET", statusPath())).body;
+    /** Reads of the membership that building one answer makes. */
+    const presenceReads = (calls: unknown[][]) =>
+      calls.filter((c) => String(c[0]).includes('AS "isCharacter"')).length;
+
+    it("is built once for polls from different members", async () => {
+      resetReadCacheForTests();
+      const first = await read(owner);
+      // Would show in a fresh answer, so its absence proves the sharing.
+      applyManualStatus(online.id, "dnd");
+      const queries = vi.spyOn(getPool(), "query");
+      try {
+        expect(await read(online)).toEqual(first);
+        expect(await read(away)).toEqual(first);
+        expect(presenceReads(queries.mock.calls)).toBe(0);
+      } finally {
+        queries.mockRestore();
+      }
+    });
+
+    it("is built once for polls that arrive together", async () => {
+      resetReadCacheForTests();
+      const queries = vi.spyOn(getPool(), "query");
+      try {
+        const answers = await Promise.all(
+          Array.from({ length: 10 }, () => read(owner)),
+        );
+        expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
+        // Unordered then ordered: the two statements of one presence read.
+        expect(presenceReads(queries.mock.calls)).toBe(2);
+      } finally {
+        queries.mockRestore();
+      }
+    });
+
+    it("shows a join and a leave on the next poll", async () => {
+      const before = await read(owner);
+      const invite = await call<{ invite: { code: string } }>(
+        owner,
+        "POST",
+        `/api/servers/${serverId}/invites`,
+        {},
+      );
+      const joined = await call(
+        outsider,
+        "POST",
+        `/api/invites/${invite.body.invite.code}/join`,
+        {},
+      );
+      expect(joined.status).toBeLessThan(300);
+      const after = await read(owner);
+      expect(after.count).toBe(before.count + 1);
+      expect(after.roster).not.toBe(before.roster);
+
+      const left = await call(outsider, "POST", `/api/servers/${serverId}/leave`);
+      expect(left.status).toBeLessThan(300);
+      const gone = await read(owner);
+      expect(gone.count).toBe(before.count);
+      expect(gone.roster).toBe(before.roster);
+    });
+
+    it.each(["kick", "ban"])(
+      "refuses somebody at once after a %s, and shows it on the next poll",
+      async (how) => {
+        const before = await read(owner);
+        // Their own poll first, so both the answer and their role are cached.
+        expect(await read(online)).toEqual(before);
+
+        const removed =
+          how === "kick"
+            ? await call(
+                owner,
+                "DELETE",
+                `/api/servers/${serverId}/members/${online.id}`,
+              )
+            : await call(owner, "POST", `/api/servers/${serverId}/bans`, {
+                userId: online.id,
+              });
+        expect(removed.status).toBeLessThan(300);
+
+        // Somebody else rebuilds the shared answer; they still do not get it.
+        const after = await read(owner);
+        expect(after.count).toBe(before.count - 1);
+        expect(after.roster).not.toBe(before.roster);
+        expect(after.statuses[online.id]).toBeUndefined();
+        expect((await call(online, "GET", statusPath())).status).toBe(404);
+      },
+    );
   });
 
   it("does not answer an outsider from the read another member's poll shared", async () => {

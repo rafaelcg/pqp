@@ -1713,6 +1713,20 @@ the mode it loaded with; the next `/api/me` (a reload) picks the change up.
 Pinned by `server/src/api/age-gate.test.ts` (the field, pending only, and the
 switch) and `client/src/components/user/age-gate-dialog.test.tsx`.
 
+## `client_wait_for_socket` (global, default off)
+
+`CLIENT_WAIT_FOR_SOCKET`. The off switch for the early first read in the web and
+desktop client. Off, the client asks for the open channel's messages as soon as
+it knows the channel, and reads the same rows again once the socket is ready, to pick up what changed
+in between (`client/src/lib/early-history.ts`). On, it asks for them only when
+the socket is ready, one request per load, as before.
+
+The answer travels on `GET /api/me` (`waitForSocket: true`, absent when off), a
+read every load already makes, so it applies from the next load of each client.
+A page already open keeps what it loaded. An API without the flag sends nothing,
+and the client reads early; the reads it uses exist there too. Restarts nothing
+to flip.
+
 ## `ws_shared_deflate` (global, default off, server only)
 
 Compress-once fan-out. A frame that goes to many sockets (a voice roster, a

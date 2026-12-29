@@ -56,7 +56,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -308,10 +310,18 @@ class ChatViewModel(
      */
     private val pending = linkedMapOf<String, PendingSend>()
 
+    /** True while the socket has been up since before the first fetch left: the join beat it. */
+    private var joinedBeforeFetch = session.realtime.state.value == RealtimeState.Ready
+
+    /** A join went out while the first fetch was in the air. */
+    private var catchUpOwed = false
+
     init {
-        viewModelScope.launch { loadInitial() }
+        // Listening and joining come before the fetch, in this order: whatever
+        // is posted from here on arrives as a frame or is in the page.
         viewModelScope.launch { listen() }
         viewModelScope.launch { followConnection() }
+        viewModelScope.launch { loadInitial() }
         viewModelScope.launch { loadAttachmentConfig() }
         viewModelScope.launch { loadGifConfig() }
         viewModelScope.launch { loadMembers() }
@@ -431,21 +441,37 @@ class ChatViewModel(
      */
     private suspend fun loadMembers() {
         val id = serverId ?: return
-        runCatching { session.api.serverMembers(id) }
-            .onSuccess { members ->
-                _state.value = _state.value.copy(
-                    members = members.map {
-                        MentionCandidate(
-                            id = it.id,
-                            displayName = it.displayName,
-                            username = it.username,
-                            nickname = it.nickname,
-                            avatarUrl = it.avatarUrl,
-                        )
-                    },
-                    membersLoaded = true,
-                )
-            }
+        session.members.refreshAsync(id)
+        // The list the session holds, drawn at once, and again when it is read anew.
+        session.members.rosters.map { it[id] }.distinctUntilChanged().collect { members ->
+            if (members == null) return@collect
+            _state.value = _state.value.copy(
+                members = members.map {
+                    MentionCandidate(
+                        id = it.id,
+                        displayName = it.displayName,
+                        username = it.username,
+                        nickname = it.nickname,
+                        avatarUrl = it.avatarUrl,
+                    )
+                },
+                membersLoaded = true,
+            )
+        }
+    }
+
+    /**
+     * A writer the member list does not know, or knows by another name, sends it
+     * back to the server. [live] is a frame; a fetched page only counts for a
+     * server bot, since a page holds plenty of people who have since left.
+     */
+    private fun noticeAuthor(message: Message, live: Boolean) {
+        val id = serverId ?: return
+        if (message.isWebhook) return
+        if (!live && !gg.pqp.app.bots.ServerBots.isServerBot(message)) return
+        if (session.members.noticeAuthor(id, message.authorId, message.authorName.takeIf { live })) {
+            session.members.refreshAsync(id)
+        }
     }
 
     // --- gifs ---
@@ -949,10 +975,11 @@ class ChatViewModel(
     }
 
     private suspend fun loadInitial() {
-        fetchInitial()
+        val initial = fetchInitial()
+        initial
             .onSuccess { page ->
                 _state.value = _state.value.copy(
-                    messages = page.messages,
+                    messages = TranscriptMerge.merge(page.messages, _state.value.messages, pending.keys, page.hasNewer),
                     hasMore = page.hasMore,
                     hasNewer = page.hasNewer,
                     loading = false,
@@ -972,6 +999,13 @@ class ChatViewModel(
                 )
             }
         subscribe()
+        initial.getOrNull()?.messages?.forEach { noticeAuthor(it, live = false) }
+        // The join went out after the fetch, so something may sit between them.
+        // Or the fetch failed on a connection that is up: ask once more.
+        if (catchUpOwed || (initial.isFailure && session.realtime.state.value == RealtimeState.Ready)) {
+            catchUpOwed = false
+            catchUp(fromLoad = true, anchor = initial.getOrNull()?.messages?.lastOrNull()?.id)
+        }
     }
 
     /** Take this chat's slot on the socket: the primary one, or the thread slot under [primaryChannelId]. */
@@ -1132,14 +1166,26 @@ class ChatViewModel(
      */
     private suspend fun followConnection() {
         session.realtime.state.collect { state ->
-            if (state == RealtimeState.Ready) {
-                subscribe()
-                catchUp()
+            if (state != RealtimeState.Ready) {
+                joinedBeforeFetch = false
+                return@collect
+            }
+            subscribe()
+            when {
+                !_state.value.loading -> catchUp()
+                // The page on its way already covers this join.
+                !joinedBeforeFetch -> catchUpOwed = true
             }
         }
     }
 
-    private suspend fun catchUp() {
+    /**
+     * Fetch what was posted past the newest message held. Right after the first
+     * load ([fromLoad]) it is past the page's own newest, [anchor], because a
+     * frame that arrived meanwhile is newer than what the gap swallowed. With
+     * nothing to start from it fetches the latest page.
+     */
+    private suspend fun catchUp(fromLoad: Boolean = false, anchor: String? = null) {
         // In the middle of history the newest loaded message is not the newest
         // there is: `loadNewer` pages forward from it instead.
         if (_state.value.hasNewer) return
@@ -1149,16 +1195,23 @@ class ChatViewModel(
             // Re-read each try: the anchor is whatever is newest NOW, after live frames.
             // With nothing persisted to anchor on (only optimistic rows), ask for the
             // latest page instead of for "after" a row the server has never heard of.
-            val newest = _state.value.messages.lastOrNull { it.id !in pending }?.id
+            val newest = when {
+                fromLoad -> anchor
+                // The first load failed: whatever frames are held, the history is still owed.
+                _state.value.error != null -> null
+                else -> _state.value.messages.lastOrNull { it.id !in pending }?.id
+            }
             val page = runSuspendCatching {
                 if (newest != null) session.api.messages(channelId, after = newest) else session.api.messages(channelId)
             }.getOrNull()
             if (page != null) {
+                // With no anchor this is the latest page, so it also answers for a failed first load.
+                if (newest == null) _state.value = _state.value.copy(hasMore = page.hasMore, error = null)
                 if (page.messages.isEmpty()) return
-                val known = _state.value.messages.map { it.id }.toSet()
                 _state.value = _state.value.copy(
-                    messages = _state.value.messages + page.messages.filterNot { it.id in known },
+                    messages = TranscriptMerge.merge(page.messages, _state.value.messages, pending.keys, hasNewer = false),
                 )
+                page.messages.forEach { noticeAuthor(it, live = false) }
                 return
             }
             if (attempt < CATCH_UP_ATTEMPTS - 1) kotlinx.coroutines.delay(CATCH_UP_RETRY_MS)
@@ -1248,7 +1301,12 @@ class ChatViewModel(
         } else {
             current
         }
-        if (withoutOptimistic.any { it.id == message.id }) return
+        if (withoutOptimistic.any { it.id == message.id }) {
+            // The page had it already: the optimistic row still has to go.
+            if (withoutOptimistic.size != current.size) _state.value = _state.value.copy(messages = withoutOptimistic)
+            return
+        }
+        noticeAuthor(message, live = true)
         botSpoke(message.authorId)
         _state.value = _state.value.copy(messages = withoutOptimistic + message)
         if (gg.pqp.app.nudge.Nudge.isFresh(message, currentUserId, System.currentTimeMillis())) {
