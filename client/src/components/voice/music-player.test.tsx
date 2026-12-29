@@ -121,7 +121,6 @@ const voiceState = (overrides: Partial<VoiceState> = {}): VoiceState =>
     canManageMusic: true,
     isAudienceSeat: false,
     inputMode: "voice-activity",
-    isTransmitting: false,
     error: null,
     errorKind: null,
     notice: null,
@@ -134,7 +133,6 @@ const voiceState = (overrides: Partial<VoiceState> = {}): VoiceState =>
       displayName: "Eu",
       avatarUrl: null,
     },
-    speakingPeerIds: [],
     serverMutedPeerIds: [],
     handRaisedAt: null,
     occupancy: {

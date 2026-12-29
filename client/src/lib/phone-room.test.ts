@@ -35,6 +35,21 @@ describe("phoneRoomOf", () => {
   });
 });
 
+describe("a private conversation", () => {
+  const dm = { ...room, voiceRoom: false, conversation: true };
+
+  it("has the call's page while we are in the call, and is the chat otherwise", () => {
+    expect(phoneRoomOf({ ...dm, seated: true })).toBe("call");
+    expect(phoneRoomOf(dm)).toBeNull();
+    expect(phoneRoomOf({ ...dm, watchable: true })).toBeNull();
+  });
+
+  it("is nothing in the old look or on a wide window", () => {
+    expect(phoneRoomOf({ ...dm, seated: true, redesign: false })).toBeNull();
+    expect(phoneRoomOf({ ...dm, seated: true, phone: false })).toBeNull();
+  });
+});
+
 describe("phoneRoomCollapsed", () => {
   const closed = {
     chatOpen: false,

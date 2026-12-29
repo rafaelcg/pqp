@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { privateCallPhase } from "./private-call";
+import { absentNote, privateCallPhase } from "./private-call";
 
 const ringing = {
   joining: false,
@@ -42,5 +42,22 @@ describe("privateCallPhase", () => {
     expect(privateCallPhase({ ...trio, declined: ["bia", "lu"], met: ["dudu"] })).toBe("left");
     expect(privateCallPhase({ ...trio, declined: trio.invited })).toBe("declined");
     expect(privateCallPhase({ ...trio, ringOpen: false, declined: ["bia"] })).toBe("unanswered");
+  });
+});
+
+describe("absentNote", () => {
+  const nobody = { declined: false, met: false };
+
+  it("says of each person what is true of them", () => {
+    expect(absentNote({ ...nobody, phase: "calling" })).toBe("call.panel.calling");
+    expect(absentNote({ ...nobody, phase: "talking" })).toBe("call.panel.calling");
+    expect(absentNote({ ...nobody, phase: "calling", declined: true })).toBe("call.phone.declined");
+    expect(absentNote({ ...nobody, phase: "calling", met: true })).toBe("call.phone.left");
+    expect(absentNote({ ...nobody, phase: "unanswered" })).toBe("call.phone.unanswered");
+  });
+
+  it("does not say somebody left who never came", () => {
+    expect(absentNote({ ...nobody, phase: "left" })).toBe("call.phone.away");
+    expect(absentNote({ ...nobody, phase: "alone" })).toBe("call.phone.away");
   });
 });

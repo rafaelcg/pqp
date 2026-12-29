@@ -20,6 +20,8 @@ export function phoneRoomOf(input: {
   phone: boolean;
   /** A server channel that is a voice room and not a watch party's. */
   voiceRoom: boolean;
+  /** A private conversation: it has a call's page only while we are in one. */
+  conversation?: boolean;
   /** An app has the page; the call is a column beside it with its own rules. */
   appOnScreen: boolean;
   /** Joining or connected to this very channel. */
@@ -27,11 +29,19 @@ export function phoneRoomOf(input: {
   /** A picture somebody without a seat can watch: that surface keeps the page. */
   watchable: boolean;
 }): PhoneRoom {
-  if (!input.redesign || !input.phone || !input.voiceRoom || input.appOnScreen) {
+  if (
+    !input.redesign ||
+    !input.phone ||
+    !(input.voiceRoom || input.conversation) ||
+    input.appOnScreen
+  ) {
     return null;
   }
   if (input.seated) {
     return "call";
+  }
+  if (input.conversation) {
+    return null;
   }
   return input.watchable ? null : "lobby";
 }

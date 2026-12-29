@@ -2283,8 +2283,16 @@ no "Tela" where the browser cannot share, and the rating card waits for a page
 that is not a call's.
 
 Weak: sideways with a shared screen, notices and the hand queue are not drawn;
-ten people leave one card alone on the last row; DM calls on a phone still have
-the old layout.
+ten people leave one card alone on the last row.
+
+### Private calls on a phone (2026-12-26)
+
+A DM call said "Começa a conversa" over two people already talking. It now uses
+the room's two screens (`docs/DESIGN.md`, "A private call on a phone"). The
+caller's page used to say "Chamando" for ever, after a ring nobody answered and
+after the other person hung up; it says what happened and can ring again.
+
+Weak: the server has no "busy", so a person in another call only rings out.
 
 ## Open questions for André
 

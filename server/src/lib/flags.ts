@@ -255,6 +255,22 @@ export const FEATURE_FLAGS = {
     codeDefault: true,
     perServer: false,
   },
+  channel_access_previous_sql: {
+    description:
+      "Reversão: a checagem de acesso a canais volta à consulta anterior (mesmas respostas, bem mais lenta em conta grande).",
+    env: "CHANNEL_ACCESS_PREVIOUS_SQL",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
+  unread_previous_sql: {
+    description:
+      "Reversão: a contagem de não lidas do servidor volta à consulta anterior (mesmos números).",
+    env: "UNREAD_PREVIOUS_SQL",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
   stable_media_urls: {
     description:
       "Endereço estável de mídia: as fotos do chat e as fotos, vídeos e capas do Baú (para membros) mantêm o mesmo endereço por algumas horas, então o navegador reaproveita o que já baixou e um vídeo do Baú não volta pro começo quando alguém posta. Desligado: um endereço novo a cada leitura, como antes. Nenhum endereço dura mais ligado do que desligado.",
@@ -303,6 +319,15 @@ export const FEATURE_FLAGS = {
     env: "PRESENCE_LEAN_FANOUT",
     parseEnv: exactTrue,
     codeDefault: false,
+    perServer: false,
+  },
+  call_ring_state: {
+    description:
+      "Ligação privada: quem ligou fica sabendo se a pessoa está em outra call que ele já consegue ver na pqp, e na hora em que o toque acaba (desligado: nada é dito e o app conta 45 s sozinho).",
+    env: "CALL_RING_STATE",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    // A conversation has no server, so there is nothing to override it for.
     perServer: false,
   },
   community_home: {
@@ -921,6 +946,18 @@ export const FEATURE_FLAGS = {
     // hand. A per-server override would never be read.
     perServer: false,
     clientVia: "GET /api/onboarding/config (inviteMoment)",
+  },
+  first_night_test: {
+    description:
+      "Teste da primeira noite: de quem chega sozinho (sem convite nem intenção de entrar em algum lugar), metade ganha uma sala já criada com um link que não vence e, se tiver gente numa call do QG, um botão pra entrar nela. A outra metade segue como hoje. Desligado, ninguém entra no teste e todo mundo vê o de hoje.",
+    env: "FIRST_NIGHT_TEST",
+    parseEnv: exactTrue,
+    // Off: it is started by hand, once, and left alone until it has its
+    // numbers (docs/FIRST_NIGHT_TEST.md).
+    codeDefault: false,
+    // About an account with no server of its own yet.
+    perServer: false,
+    clientVia: "GET /api/onboarding/first-night (active)",
   },
   conversations_home: {
     description:

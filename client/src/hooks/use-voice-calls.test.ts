@@ -338,6 +338,56 @@ describe("ringing out", () => {
     expect(voice.getState().callMetUserIds ?? []).toEqual([]);
   });
 
+  it("rings again from the seat it has, as a new ring", async () => {
+    const { transport, sent } = createTransport();
+    const voice = createVoiceController(transport);
+
+    await voice.joinConversationCall(CONVERSATION);
+    voice.handleSignaling(welcome());
+    managers.at(-1)!.peersChanged!([MET]);
+    managers.at(-1)!.peersChanged!([]);
+    voice.ringAgain(CONVERSATION);
+    expect(sent.map((m) => m.type)).toEqual([
+      "join-voice-room",
+      "call-ring",
+      "call-ring",
+    ]);
+    expect(voice.getState().callMetUserIds).toEqual([]);
+    voice.ringAgain(OTHER_CONVERSATION);
+    expect(sent).toHaveLength(3);
+  });
+
+  it("keeps what the server says about our ring, for this call only", async () => {
+    const { transport } = createTransport();
+    const voice = createVoiceController(transport);
+    await voice.joinConversationCall(CONVERSATION);
+    voice.handleSignaling(welcome());
+    expect(voice.getState().callRing ?? null).toBeNull();
+
+    voice.handleSignaling({
+      type: "call-ring-state",
+      conversationId: "99999999-9999-4999-8999-999999999999",
+      state: "ended",
+      busyUserIds: [],
+      reason: "timeout",
+    });
+    expect(voice.getState().callRing ?? null).toBeNull();
+
+    voice.handleSignaling({
+      type: "call-ring-state",
+      conversationId: CONVERSATION,
+      state: "ringing",
+      busyUserIds: [REMOTE_USER],
+    });
+    expect(voice.getState().callRing).toEqual({
+      state: "ringing",
+      busyUserIds: [REMOTE_USER],
+    });
+
+    voice.leave();
+    expect(voice.getState().callRing ?? null).toBeNull();
+  });
+
   it("a call we answered has no ring of ours", async () => {
     const { transport } = createTransport();
     const voice = createVoiceController(transport);

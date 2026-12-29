@@ -929,6 +929,13 @@ redesign:
   A share with no sound is a glyph on the picture. The line over "Entra na call"
   says what joining does to the mic (`joinMic`) and is absent when the page
   cannot be sure. Focus follows a page that replaces its button (`useFocusKept`).
+- **A private call on a phone** is that same room (`privateCall` on `CallStage`).
+  Two people: the other one's face or camera is the page (`solo`), the header has
+  their name and the clock, and we are a corner card only while our camera is on.
+  Whoever was called is on the page before they answer, with the state under the
+  face and out of the flow, so answering moves nothing. Being alone has a reason
+  (`privateCallPhase`: calling, declined, unanswered, left), only "calling"
+  rings, and the others offer "Chamar de novo". A group uses the room's cards.
 - The rating prompt after a call is a popover card with round scores. While
   a score sends, the chosen one stays solid and only the others dim.
 

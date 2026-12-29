@@ -1,3 +1,5 @@
+import type { SpeakingRef } from "@/lib/voice-activity-store";
+
 /**
  * The cinema layout's pure decisions: whether it applies at all, and which
  * orientation it draws in. Kept free of React so the phone/desktop switch and
@@ -89,11 +91,10 @@ export function cinemaOrientation(isLgUp: boolean): CinemaOrientation {
   return isLgUp ? "desktop" : "phone";
 }
 
-export interface CinemaStagePerson {
+export interface CinemaStagePerson extends SpeakingRef {
   key: string;
   name: string;
   avatarUrl: string | null;
-  speaking: boolean;
   isHost: boolean;
 }
 

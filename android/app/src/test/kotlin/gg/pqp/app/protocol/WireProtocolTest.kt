@@ -290,6 +290,10 @@ class WireProtocolTest {
         // the badge, the notice and the host controls, none of which the phone
         // draws yet. Listed in the plan doc as Android follow-up work.
         "voice-audience" to "the mic lock rides voice-speak-changed; no audience badge or host controls on the phone yet",
+        // Where the ring we placed stands: who is in another call, and its end.
+        // The phone still counts the ring itself. Follow-up work, from the
+        // contract on `callRingStateMessageSchema`; delete this entry then.
+        "call-ring-state" to "the phone counts its own ring; no 'in another call' line on it yet",
         // Who is online in the channel. Android draws no member list yet.
         "presence-update" to "no roster surface on the phone to render it in",
         // The incremental form of the same list, and opt-in: the server sends

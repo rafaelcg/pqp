@@ -30,6 +30,7 @@ import {
 } from "@/components/voice/peer-audio-menu";
 import { SoundboardFloat } from "@/components/voice/soundboard-float";
 import {
+  ROOM_CARD_LIMIT,
   ROOM_CARD_RATIO,
   fitPhoneCards,
   fitRoomCards,
@@ -43,6 +44,11 @@ import {
 import { copyInvitePaste } from "@/lib/invite-paste-copy";
 import { useInviteSpot } from "@/lib/invite-spot";
 import { setMusicOpen } from "@/lib/music-store";
+import {
+  useLiveSpeakers,
+  useLiveSpeaking,
+  type SpeakingRef,
+} from "@/lib/voice-activity-store";
 import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -63,12 +69,11 @@ import { cn } from "@/lib/utils";
  * and how many columns is `planRoomCards`; this file only draws the answer.
  */
 
-export interface RoomCardEntry {
+export interface RoomCardEntry extends SpeakingRef {
   key: string;
   userId?: string;
   name: string;
   avatarUrl: string | null;
-  speaking: boolean;
   muted: boolean;
   deafened: boolean;
   serverMuted: boolean;
@@ -81,6 +86,12 @@ export interface RoomCardEntry {
   badLink?: boolean;
   /** Their camera goes in this card (`renderCamera` draws it). */
   camera?: boolean;
+  /** They are not here: why, under their face. */
+  note?: string;
+  /** What else is known about it: a second line, or the only one on a small card. */
+  noteMore?: string;
+  /** Their phone is ringing: a ring breathes around the face. */
+  calling?: boolean;
   audio?: {
     voice?: PeerAudioTrack;
     share?: PeerAudioTrack;
@@ -109,6 +120,10 @@ const PHONE_SHOW_ALL_WIDTH = 104;
 export interface RoomCardsPhone {
   /** The connection is coming up: nobody is "alone" yet. */
   joining?: boolean;
+  /** One face has the page, whatever its shape (a private call). */
+  solo?: boolean;
+  /** The page's header says the name; the card keeps what the face cannot say. */
+  nameless?: boolean;
   /** The chat is open under the picture, which is all there is room for. */
   stageOnly?: boolean;
   /**
@@ -274,14 +289,17 @@ export function RoomCards({
   const phoneBox = strip ? cardsBox : box;
   // One cell per person, plus the "+N" card only when they cannot all fit.
   const stripFit = roomStripFit(box, gap, people.length);
-  const plan = planRoomCards(people, {
+  const limit = phoneGrid
+    ? Math.max(1, phoneCardCapacity(phoneBox, gap) - 1)
+    : strip
+      ? Math.max(1, stripFit.perRow - 1)
+      : ROOM_CARD_LIMIT;
+  // Who is talking only decides a place once somebody has to go behind "+N".
+  const ranked = useLiveSpeakers(people, people.length > limit + 1);
+  const plan = planRoomCards(ranked, {
     aloneCard: !strip && !phone?.joining,
     selfLast: Boolean(phone) && strip,
-    limit: phoneGrid
-      ? Math.max(1, phoneCardCapacity(phoneBox, gap) - 1)
-      : strip
-        ? Math.max(1, stripFit.perRow - 1)
-        : undefined,
+    limit,
   });
   // On a phone, once everybody fits there is no "all" to be showing.
   const showAll = wantsAll && (!phone || plan.overflow > 0);
@@ -297,6 +315,9 @@ export function RoomCards({
     );
     cardWidth = Math.floor((phoneBox.width - gap * (columns - 1)) / columns);
     cardHeight = cardWidth;
+  } else if (phoneGrid && phone?.solo && cells === 1) {
+    cardWidth = Math.floor(phoneBox.width);
+    cardHeight = Math.floor(phoneBox.height);
   } else if (phoneGrid) {
     const fit = fitPhoneCards(cells, phoneBox, gap);
     cardWidth = fit.width;
@@ -371,6 +392,7 @@ export function RoomCards({
             compact={strip || (Boolean(phone) && small)}
             onPhone={Boolean(phone)}
             faceUp={phoneGrid && small}
+            nameless={phone?.nameless}
             menuFor={menuFor}
           />
         ),
@@ -541,13 +563,17 @@ function usePictureAspect(element: HTMLElement | null): number | null {
   return aspect;
 }
 
+/** A card this wide has room for the name's corner and a centred line. */
+const PHONE_NOTE_UNDER_FACE_PX = 260;
+
 function RoomCard({
-  person,
+  person: entry,
   youLabel,
   style,
   compact = false,
   onPhone = false,
   faceUp = false,
+  nameless = false,
   menuFor,
 }: {
   person: RoomCardEntry;
@@ -563,9 +589,11 @@ function RoomCard({
   onPhone?: boolean;
   /** A small card on a phone: the face sits above the name, not behind it. */
   faceUp?: boolean;
+  nameless?: boolean;
   menuFor?: RoomCardMenuFor;
 }) {
   const { t } = useTranslation();
+  const person = useLiveSpeaking(entry);
   const menu = usePeerAudioMenu<HTMLLIElement>();
   const actionable = Boolean(person.audio || (person.failed && person.onRetry));
   // The sidebar row's menu, on the card. "Their sound" leads it, as it does
@@ -595,11 +623,17 @@ function RoomCard({
     width: Number(style?.width) || 0,
     height: Number(style?.height) || 0,
   });
+  const smallNote = person.noteMore ?? person.note;
+  // Beside the name when the card is too narrow for a line of its own under
+  // the face: there it was drawn over the name in the corner.
+  const noteInBadge =
+    faceUp ||
+    (onPhone && !nameless && (Number(style?.width) || 0) < PHONE_NOTE_UNDER_FACE_PX);
   const inside = (
     <>
       <span
         className={cn(
-          "aspect-square min-h-10 rounded-full transition-shadow duration-[var(--duration-fast)] motion-reduce:transition-none",
+          "relative aspect-square min-h-10 rounded-full transition-shadow duration-[var(--duration-fast)] motion-reduce:transition-none",
           !onPhone && "h-[42%] max-h-28",
           person.speaking && !onPhone && "shadow-[var(--shadow-speaking)]",
         )}
@@ -618,8 +652,35 @@ function RoomCard({
           tint={person.userId ?? person.key}
           dimmed={silent && !onPhone}
         />
+        {person.calling && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -inset-1 rounded-full opacity-70 ring-2 ring-[color:var(--call-speaking)] motion-safe:animate-[call-ring_1.6s_ease-in-out_infinite]"
+          />
+        )}
+        {/* Out of the flow: coming and going, it leaves the face where it is. */}
+        {person.note && !noteInBadge && (
+          <span
+            role="status"
+            className={cn(
+              "absolute left-1/2 top-full -translate-x-1/2 whitespace-nowrap text-center text-text-secondary",
+              compact ? "mt-1 text-xs" : "mt-4 text-base",
+            )}
+          >
+            {compact ? smallNote : person.note}
+            {!compact && person.noteMore && (
+              <span className="block text-sm text-text">{person.noteMore}</span>
+            )}
+          </span>
+        )}
       </span>
-      <RoomCardBadge person={person} youLabel={youLabel} compact={compact} />
+      <RoomCardBadge
+        person={person}
+        youLabel={youLabel}
+        compact={compact}
+        nameless={nameless}
+        note={noteInBadge ? smallNote : undefined}
+      />
     </>
   );
   const cardClass = cn(
@@ -696,12 +757,28 @@ export function RoomCardBadge({
   person,
   youLabel,
   compact = false,
+  nameless = false,
+  note,
 }: {
   person: RoomCardEntry;
   youLabel: string;
   compact?: boolean;
+  nameless?: boolean;
+  /** A small card has no room under the face for it. */
+  note?: string;
 }) {
   const { t } = useTranslation();
+  if (
+    nameless &&
+    !note &&
+    !person.serverMuted &&
+    !person.deafened &&
+    !person.muted &&
+    !person.connecting &&
+    person.handPosition === null
+  ) {
+    return null;
+  }
   return (
     <span
       className={cn(
@@ -745,9 +822,11 @@ export function RoomCardBadge({
           <span className="tabular-nums">{person.handPosition}</span>
         </span>
       )}
-      <span className="truncate">
+      <span className={nameless ? "sr-only" : "truncate"}>
         {person.isSelf ? `${person.name} ${youLabel}` : person.name}
+        {note && !nameless && ` · ${note}`}
       </span>
+      {note && nameless && <span role="status">{note}</span>}
       {person.connecting && !person.isSelf && (
         <Icon
           icon={SpinnerGap}

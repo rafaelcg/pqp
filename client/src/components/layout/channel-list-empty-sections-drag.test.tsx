@@ -99,7 +99,6 @@ function mount(): HTMLElement {
     selectedChannelId: null,
     canManage: false,
     voiceOccupancy: {},
-    speakingPeerIds: [],
     activeVoiceChannelId: null,
     unread: {},
     onSelectChannel: () => {},

@@ -1,13 +1,14 @@
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Channel, Server, VoiceParticipant } from "@pqp/shared";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   resetSoundboardMarksForTests,
   showSoundboardMark,
 } from "@/lib/soundboard";
+import { publishVoiceActivity } from "@/lib/voice-activity-store";
 import { ChannelList } from "./channel-list";
 
 const server: Server = {
@@ -102,7 +103,6 @@ const baseProps = {
   selectedChannelId: lobby.id,
   canManage: false,
   voiceOccupancy: { [lobby.id]: [andre, rafa] },
-  speakingPeerIds: [andre.peerId],
   activeVoiceChannelId: lobby.id as string | null,
   unread: {},
   onSelectChannel: () => {},
@@ -125,6 +125,16 @@ function renderList(node: ReactElement) {
 }
 
 describe("ChannelList voice occupants", () => {
+  beforeEach(() =>
+    publishVoiceActivity({
+      speakingPeerIds: [andre.peerId],
+      isTransmitting: false,
+    }),
+  );
+  afterEach(() =>
+    publishVoiceActivity({ speakingPeerIds: [], isTransmitting: false }),
+  );
+
   it("nests seated people under the voice channel and keeps the speaking ring", () => {
     const html = renderList(
       <ChannelList {...baseProps} currentUserId={andre.userId} />,
@@ -178,7 +188,6 @@ describe("ChannelList voice occupants", () => {
         voiceOccupancy={{
           [lobby.id]: [{ ...andre, muted: true }, rafa],
         }}
-        speakingPeerIds={[andre.peerId]}
       />,
     );
     // The occupants only, and the speaking ring itself: the header's and
