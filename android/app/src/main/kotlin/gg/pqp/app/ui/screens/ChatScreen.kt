@@ -1335,9 +1335,11 @@ private fun UnsentRow(
         val line = Modifier.padding(start = Spacing.gutter + TEXT_COLUMN_INSET, end = Spacing.gutter)
         if (status.failed) {
             val context = LocalContext.current
-            Row(
+            // Wraps: at large text sizes the three do not fit on one line, and a
+            // plain row squeezes the last one letter by letter, then off screen.
+            FlowRow(
                 modifier = line.testTag("message.unsent.failed"),
-                verticalAlignment = Alignment.CenterVertically,
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = stringResource(R.string.chat_unsent_failed),
