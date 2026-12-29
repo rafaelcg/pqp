@@ -110,7 +110,9 @@ comes back or is refused, and sends what is unanswered again on the next
 nonce once per author and channel, so a repeat is answered with the message it
 already has. A refusal is never sent again. What cannot go (refused on a resend
 or with the screen closed, or older than ten minutes) keeps its row and text,
-with "Try again" and "Discard". Memory only: a killed app loses it, and signing
+with "Try again" and "Discard". A photo's row shows the phone's own copy of it
+(`UnsentMedia`), deleted with the message. The long-press menu on such a row
+offers only what works without a stored message. Memory only: a killed app loses it, and signing
 out clears it.
 
 **Coming back to the app.** The socket is pinged at once, and one that says

@@ -386,10 +386,10 @@ final class ChatModel {
         guard let session, let channelId, let user = session.currentUser else { return }
         isSending = true
         do {
-            let attachmentId = try await session.api.attachGif(channelId: channelId, gif: gif)
+            let attachment = try await session.api.attachGif(channelId: channelId, gif: gif)
             post(
-                OutgoingMessage(channelId: channelId, body: "", attachmentIds: [attachmentId]),
-                as: user
+                OutgoingMessage(channelId: channelId, body: "", attachmentIds: [attachment.id]),
+                as: user, showing: [attachment]
             )
         } catch {
             if let shown = error.userFacingMessage { self.error = shown }
@@ -564,14 +564,16 @@ final class ChatModel {
         // Uploaded before the message is sent, because the ids have to ride on
         // `message-create` — there is no way to attach to a message after the
         // fact.
-        var attachmentIds: [String] = []
+        var attachments: [Attachment] = []
         for item in staged {
             do {
                 if let uploader {
-                    attachmentIds.append(try await uploader.upload(item, channelId: channelId))
+                    let id = try await uploader.upload(item, channelId: channelId)
+                    attachments.append(await UnsentMedia.keep(item, as: id))
                 }
             } catch {
                 if let shown = error.userFacingMessage { self.error = shown }
+                UnsentMedia.drop(attachments)
                 // Put the text back so the message is not silently lost.
                 draft = body
                 isSending = false
@@ -584,9 +586,10 @@ final class ChatModel {
         // `message-rejected` is what removes it and hands the text back.
         post(
             OutgoingMessage(
-                channelId: channelId, body: body, replyToId: replyId, attachmentIds: attachmentIds
+                channelId: channelId, body: body, replyToId: replyId,
+                attachmentIds: attachments.map(\.id)
             ),
-            as: user
+            as: user, showing: attachments
         )
         isSending = false
         // Start the wait now rather than on the refusal: the server charges
@@ -601,9 +604,10 @@ final class ChatModel {
 
     /// Draws the row, then hands the message to the outbox, which keeps it
     /// until the server answers.
-    private func post(_ message: OutgoingMessage, as user: CurrentUser) {
+    private func post(_ message: OutgoingMessage, as user: CurrentUser, showing attachments: [Attachment]) {
         var pending = Message(pendingBody: message.body, channelId: message.channelId, author: user)
         pending.pendingNonce = message.nonce
+        pending.attachments = attachments
         messages.append(pending)
         isNearBottom = true
         session?.outbox.send(message, row: pending)

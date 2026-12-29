@@ -368,7 +368,8 @@ struct ChatView: View {
             }
 
             if let target = actionTarget {
-                messageActions(for: target)
+                // The row as it is now: it may have been refused meanwhile.
+                messageActions(for: model.messages.first { $0.id == target.id } ?? target)
                     .zIndex(10)
             }
 
@@ -883,8 +884,7 @@ struct ChatView: View {
                             .highPriorityGesture(
                                 LongPressGesture(minimumDuration: 0.35)
                                     .onEnded { _ in
-                                        Haptics.menuOpened()
-                                        withAnimation(Motion.standard) { actionTarget = message }
+                                        openActions(for: message)
                                     }
                             )
                         } else {
@@ -929,8 +929,7 @@ struct ChatView: View {
                         .highPriorityGesture(
                             LongPressGesture(minimumDuration: 0.35)
                                 .onEnded { _ in
-                                    Haptics.menuOpened()
-                                    withAnimation(Motion.standard) { actionTarget = message }
+                                    openActions(for: message)
                                 }
                         )
 
@@ -1167,6 +1166,13 @@ struct ChatView: View {
         }
     }
 
+    private func openActions(for message: Message) {
+        // A photo on its way out has nothing to offer yet.
+        guard !message.isPending || !UnsentAction.offered(for: message).isEmpty else { return }
+        Haptics.menuOpened()
+        withAnimation(Motion.standard) { actionTarget = message }
+    }
+
     /// The long-press menu. Editing is yours alone; deleting is yours OR
     /// anybody's when you manage this server; pinning is free in a DM and
     /// manager-only in a server channel; reporting is other people's only. Every
@@ -1205,6 +1211,8 @@ struct ChatView: View {
                 }
             },
             onCopy: { UIPasteboard.general.string = message.body },
+            onRetrySend: { model.retrySend(message) },
+            onDiscardUnsent: { model.discardUnsent(message) },
             onTogglePin: { Task { await model.togglePin(message) } },
             onReport: {
                 reportTarget = .message(id: message.id, authorName: message.authorName)
@@ -2260,6 +2268,7 @@ struct UnsentNotice: View {
             Label {
                 Text(reason)
                     .foregroundStyle(Palette.paper)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("message.unsent")
             } icon: {
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -2267,21 +2276,10 @@ struct UnsentNotice: View {
                     .foregroundStyle(Palette.danger)
             }
             .labelStyle(.titleAndIcon)
-            HStack(spacing: 20) {
-                Button(action: onRetry) {
-                    Text("Try again")
-                        .foregroundStyle(Palette.signal)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("message.unsent.retry")
-                Button(action: onDiscard) {
-                    Text("Discard")
-                        .foregroundStyle(Palette.paperMuted)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("message.unsent.discard")
+            // Side by side, or one under the other when the text is too large.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 20) { buttons }
+                VStack(alignment: .leading, spacing: 0) { buttons }
             }
             .buttonStyle(.plain)
             .fontWeight(.semibold)
@@ -2289,6 +2287,24 @@ struct UnsentNotice: View {
         .font(Typography.caption)
         .padding(.top, 2)
         .transition(.opacity)
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        Button(action: onRetry) {
+            Text("Try again")
+                .foregroundStyle(Palette.signal)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("message.unsent.retry")
+        Button(action: onDiscard) {
+            Text("Discard")
+                .foregroundStyle(Palette.paperMuted)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("message.unsent.discard")
     }
 }
 

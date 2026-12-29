@@ -119,7 +119,10 @@ final class Outbox {
 
     func send(_ message: OutgoingMessage, row: Message) {
         // An upload can outlive the account that started it.
-        guard row.authorId == currentUserId() else { return }
+        guard row.authorId == currentUserId() else {
+            UnsentMedia.drop(row.attachments)
+            return
+        }
         entries.append(Entry(message: message, row: row, since: now()))
         startTicking()
         pump()
@@ -142,8 +145,12 @@ final class Outbox {
 
     func discard(nonce: String) {
         guard let index = index(of: nonce) else { return }
-        entries.remove(at: index)
+        forget(at: index)
         pump()
+    }
+
+    private func forget(at index: Int) {
+        UnsentMedia.drop(entries.remove(at: index).row.attachments)
     }
 
     func entry(nonce: String) -> Entry? { index(of: nonce).map { entries[$0] } }
@@ -171,6 +178,7 @@ final class Outbox {
 
     /// Sign-out: the next account must neither see nor send these.
     func clear() {
+        for entry in entries { UnsentMedia.drop(entry.row.attachments) }
         entries = []
         lastWrite = [:]
         ticker?.cancel()
@@ -240,7 +248,7 @@ final class Outbox {
         if entry.isReplay || !onScreen {
             fail(nonce, .refused(rejection.automodMessage ?? ChatModel.rejectionCopy(for: rejection.reason)))
         } else {
-            entries.remove(at: index)
+            forget(at: index)
         }
         pump()
     }

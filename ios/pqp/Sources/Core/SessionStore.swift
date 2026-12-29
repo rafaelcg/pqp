@@ -305,6 +305,7 @@ final class SessionStore {
         realtime = RealtimeClient(tokenProvider: provider)
         storyPosts = StoryPostQueue(backend: LiveStoryPostBackend(api: client))
         jamPublic.attach(api: client)
+        UnsentMedia.dropAll()
         outbox = Outbox(
             currentUserId: { [weak self] in
                 guard let self, self.phase.hasAccount else { return nil }

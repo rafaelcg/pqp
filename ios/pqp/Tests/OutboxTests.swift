@@ -286,6 +286,46 @@ final class OutboxTests: XCTestCase {
         XCTAssertTrue(wire.isEmpty)
     }
 
+    /// The row's own copy of a photo lives exactly as long as the message waits.
+    func testAPhotoKeepsItsPictureUntilTheMessageIsGone() async throws {
+        let outbox = makeOutbox()
+        for (index, end) in ["answered", "discarded", "signed out"].enumerated() {
+            let item = PendingAttachment(
+                filename: "photo.jpg", contentType: "image/jpeg", data: Data([1, 2, 3]), width: 4, height: 3
+            )
+            let shown = await UnsentMedia.keep(item, as: "photo-\(index)")
+            let message = OutgoingMessage(channelId: "c", body: "", attachmentIds: [shown.id], nonce: "n-\(end)")
+            var row = Message(pendingBody: "", channelId: "c", author: try author())
+            row.pendingNonce = message.nonce
+            row.attachments = [shown]
+            outbox.send(message, row: row)
+            outbox.apply(.ready)
+            await breathe()
+
+            XCTAssertEqual(outbox.unsent(in: "c").first?.row.attachments, [shown])
+            let file = try XCTUnwrap(URL(string: shown.url))
+            XCTAssertEqual(try Data(contentsOf: file), item.data)
+            switch index {
+            case 0: try await answer(end, on: outbox)
+            case 1: outbox.discard(nonce: message.nonce)
+            default: outbox.clear()
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), end)
+        }
+    }
+
+    /// Reply, edit, react and thread need the server's message.
+    func testTheMenuOffersOnlyWhatWorksOnAnUnsentMessage() throws {
+        var text = Message(pendingBody: "hi", channelId: "c", author: try author())
+        var photo = Message(pendingBody: "", channelId: "c", author: try author())
+        XCTAssertEqual(UnsentAction.offered(for: text), [.copy])
+        XCTAssertEqual(UnsentAction.offered(for: photo), [])
+        text.sendFailure = .unanswered
+        photo.sendFailure = .unanswered
+        XCTAssertEqual(UnsentAction.offered(for: text), [.retry, .copy, .discard])
+        XCTAssertEqual(UnsentAction.offered(for: photo), [.retry, .discard])
+    }
+
     // MARK: - Accounts
 
     func testSigningOutForgetsEverything() async throws {
