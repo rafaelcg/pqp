@@ -1253,6 +1253,12 @@ export interface VoiceConfig {
    */
   raisedHandSticky?: boolean;
   /**
+   * `one_preflight`: signed-in reads all go to one address, so the browser asks
+   * the API's permission once and not once per URL (`lib/read-door.ts`).
+   * Global, default off; absent is off.
+   */
+  onePreflight?: boolean;
+  /**
    * `message_list_windowing`: the transcript mounts only the rows near the
    * viewport (`lib/message-list-windowing.ts`). Global, on by default; only an
    * explicit `false` turns it off, so an older API that sends no field leaves
@@ -1265,12 +1271,6 @@ export interface VoiceConfig {
    * (`lib/voice-fast-join.ts`). Global, default off; absent is off.
    */
   fastJoin?: boolean;
-  /**
-   * `one_preflight`: signed-in reads all go to one address, so the browser asks
-   * the API's permission once and not once per URL (`lib/read-door.ts`).
-   * Global, default off; absent is off.
-   */
-  onePreflight?: boolean;
 }
 
 export const fetchVoiceConfig = (serverId: string) =>

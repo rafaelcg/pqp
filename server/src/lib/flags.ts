@@ -707,15 +707,6 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/voice/config (calmDetector)",
   },
-  one_preflight: {
-    description:
-      "No site e no app de computador, as leituras de quem está logado vão todas pro mesmo endereço, e o navegador pede licença à API uma vez só em vez de uma por canal, servidor e pessoa: some uma ida e volta de quase toda primeira visita (desligado: cada leitura no seu endereço).",
-    env: "ONE_PREFLIGHT",
-    parseEnv: exactTrue,
-    codeDefault: false,
-    perServer: false,
-    clientVia: "GET /api/voice/config (onePreflight)",
-  },
   voice_fast_join: {
     description:
       "Entrar na call sem esperar o som de entrada: no computador, o microfone abre e a pessoa senta na hora do clique, uns 0,6 s mais cedo, com o som tocando por cima (desligado: tudo espera o som acabar). No celular continua esperando.",
@@ -756,6 +747,15 @@ export const FEATURE_FLAGS = {
     codeDefault: true,
     perServer: false,
     clientVia: "GET /api/voice/config (cleanVoiceDefault)",
+  },
+  one_preflight: {
+    description:
+      "No site e no app de computador, as leituras de quem está logado vão todas pro mesmo endereço, e o navegador pede licença à API uma vez só em vez de uma por canal, servidor e pessoa: some uma ida e volta de quase toda primeira visita (desligado: cada leitura no seu endereço).",
+    env: "ONE_PREFLIGHT",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+    clientVia: "GET /api/voice/config (onePreflight)",
   },
   message_list_windowing: {
     description:

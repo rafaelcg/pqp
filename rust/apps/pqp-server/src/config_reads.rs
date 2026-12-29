@@ -25,10 +25,10 @@ const CALM_DETECTOR: Flag = Flag::on("voice_calm_detector");
 const SOUNDBOARD: Flag = Flag::off("soundboard").per_server();
 const CLEAN_VOICE_DEFAULT: Flag = Flag::on("clean_voice_default");
 const VOICE_GATE: Flag = Flag::on("voice_gate");
+const ONE_PREFLIGHT: Flag = Flag::off("one_preflight");
 const RAISED_HAND_STICKY: Flag = Flag::on("raised_hand_sticky");
 const MESSAGE_LIST_WINDOWING: Flag = Flag::on("message_list_windowing");
 const FAST_JOIN: Flag = Flag::off("voice_fast_join");
-const ONE_PREFLIGHT: Flag = Flag::off("one_preflight");
 
 pub const FLAGS: [Flag; 18] = [
     NUDGE,
@@ -45,10 +45,10 @@ pub const FLAGS: [Flag; 18] = [
     SOUNDBOARD,
     CLEAN_VOICE_DEFAULT,
     VOICE_GATE,
+    ONE_PREFLIGHT,
     RAISED_HAND_STICKY,
     MESSAGE_LIST_WINDOWING,
     FAST_JOIN,
-    ONE_PREFLIGHT,
 ];
 
 pub fn fun(flags: &Reading, server: Option<Uuid>) -> FunConfig {
@@ -80,10 +80,10 @@ pub fn voice(flags: &Reading, server: Option<Uuid>) -> VoiceConfig {
         soundboard: on(&SOUNDBOARD),
         clean_voice_default: on(&CLEAN_VOICE_DEFAULT),
         voice_gate: on(&VOICE_GATE),
+        one_preflight: on(&ONE_PREFLIGHT),
         raised_hand_sticky: on(&RAISED_HAND_STICKY),
         message_list_windowing: on(&MESSAGE_LIST_WINDOWING),
         fast_join: on(&FAST_JOIN),
-        one_preflight: on(&ONE_PREFLIGHT),
     }
 }
 

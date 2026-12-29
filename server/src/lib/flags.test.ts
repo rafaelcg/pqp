@@ -40,6 +40,8 @@ const offWords = (raw: string | undefined) => {
 };
 
 const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
+  // New with the flag, so there was no old reader: this is its definition.
+  one_preflight: (raw) => raw === "true",
   // `watchPartyWaitlistCampaignEnabled` before, with `isLiveHlsEnabled` false.
   watch_party_waitlist: (raw) => {
     const value = (raw ?? "").trim().toLowerCase();
@@ -87,8 +89,6 @@ const OLD_READERS: Record<string, (raw: string | undefined) => boolean> = {
   desktop_hidden_video_pause: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   voice_fast_join: (raw) => raw === "true",
-  // New with the flag, so there was no old reader: this is its definition.
-  one_preflight: (raw) => raw === "true",
   // New with the flag, so there was no old reader: this is its definition.
   clean_voice_default: offWords,
   // New with the flag, so there was no old reader: this is its definition.

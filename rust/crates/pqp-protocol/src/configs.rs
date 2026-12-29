@@ -30,8 +30,8 @@ pub struct VoiceConfig {
     pub soundboard: bool,
     pub clean_voice_default: bool,
     pub voice_gate: bool,
+    pub one_preflight: bool,
     pub raised_hand_sticky: bool,
     pub message_list_windowing: bool,
     pub fast_join: bool,
-    pub one_preflight: bool,
 }

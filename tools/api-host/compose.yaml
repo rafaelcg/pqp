@@ -292,10 +292,10 @@ services:
       - SOUNDBOARD
       - CLEAN_VOICE_DEFAULT
       - VOICE_GATE
+      - ONE_PREFLIGHT
       - RAISED_HAND_STICKY
       - MESSAGE_LIST_WINDOWING
       - VOICE_FAST_JOIN
-      - ONE_PREFLIGHT
     # The box has four cores and carries every voice signal and message. A
     # mistake in here must not be able to take them.
     mem_limit: 256m

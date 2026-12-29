@@ -70,17 +70,17 @@ import { isEnabled } from "./flags.js";
  * same); nothing about it is a voice feature. Off is the kill switch: the
  * transcript goes back to mounting every loaded row.
  *
- * `fastJoin`: joining a call on a computer opens the microphone and takes the
- * seat at the click, instead of waiting about 0.58 s for the join sound to end
- * (`client/src/lib/voice-fast-join.ts`). Runtime flag `voice_fast_join`,
- * global, default off, `VOICE_FAST_JOIN` as its environment default. Client
- * only. Global because it belongs to the device, and DM calls have no server.
- *
  * `onePreflight`: signed-in reads all go to one address, so a browser on another
  * origin asks permission once and not once per URL (`lib/read-door.ts`, and
  * `client/src/lib/read-door.ts`). Runtime flag `one_preflight`, global, default
  * off, `ONE_PREFLIGHT` as its environment default. Client only: the address
  * answers either way. Not about voice: the client already asks for this config.
+ *
+ * `fastJoin`: joining a call on a computer opens the microphone and takes the
+ * seat at the click, instead of waiting about 0.58 s for the join sound to end
+ * (`client/src/lib/voice-fast-join.ts`). Runtime flag `voice_fast_join`,
+ * global, default off, `VOICE_FAST_JOIN` as its environment default. Client
+ * only. Global because it belongs to the device, and DM calls have no server.
  *
  * `serverId` absent (a DM call) or not a uuid is read as absent: the answer is
  * then the global value, and a DM call has no audience mode anyway.
@@ -92,10 +92,10 @@ export interface VoiceConfig {
   soundboard: boolean;
   cleanVoiceDefault: boolean;
   voiceGate: boolean;
+  onePreflight: boolean;
   raisedHandSticky: boolean;
   messageListWindowing: boolean;
   fastJoin: boolean;
-  onePreflight: boolean;
 }
 
 const serverIdSchema = z.string().guid();
@@ -110,9 +110,9 @@ export function voiceConfigForServer(rawServerId: string | null): VoiceConfig {
     soundboard: isEnabled("soundboard", { serverId }),
     cleanVoiceDefault: isEnabled("clean_voice_default"),
     voiceGate: isEnabled("voice_gate"),
+    onePreflight: isEnabled("one_preflight"),
     raisedHandSticky: isEnabled("raised_hand_sticky"),
     messageListWindowing: isEnabled("message_list_windowing"),
     fastJoin: isEnabled("voice_fast_join"),
-    onePreflight: isEnabled("one_preflight"),
   };
 }

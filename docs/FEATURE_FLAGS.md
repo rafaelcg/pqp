@@ -259,6 +259,25 @@ the API takes `mediaQuality.audioHealth` on a call rating, which feeds
 `callRatings.audioHealthSinceBoot` on `GET /api/admin/metrics` and the Faro
 event `voice.audioHealth`.
 
+Born as a flag (no old reader): `ONE_PREFLIGHT` (`one_preflight`, default
+**off**, global, client-only), one address for every signed-in read
+(`packages/shared/src/read-door.ts`). The web app and the API are on different
+origins, so the browser sends an OPTIONS request before each authenticated call
+and remembers the answer per URL, for two hours at most. Every channel, server
+and person has its own URL, so nearly every first look at something took two
+round trips. On, those reads go out as `POST /api/read` with the real path in
+`X-Pqp-Read`, and the API turns that back into the plain GET before anything
+looks at it (`server/src/lib/read-door.ts`): same token check, same access rules,
+same limits, same answer. The read cursor (`POST /api/channels/:id/read`) goes
+the same way, because a channel is not drawn before it answers. The API accepts the address whether the flag is on or
+not. Served as `onePreflight` on the global `GET /api/voice/config` and
+remembered on the device, so that the next start uses it from its first request.
+An API that does not know the address costs one retry and turns it off. Reads the
+hosted proxy routes by path keep their own address (`ROUTED_BY_PATH` in
+`client/src/lib/read-door.ts`; add to it when the proxy learns a new one). With it
+on, the browser's network panel shows these reads as `read`, with the path in the
+request headers.
+
 Born as a flag (no old reader): `VOICE_CALM_DETECTOR`
 (`voice_calm_detector`, default **on**, global, client-only, since 2026-11-05), the
 web call's speaking detector on a timer instead of every animation frame
@@ -284,25 +303,6 @@ browser's processes with the frame loop, 11.5 % with the timer (GPU process 1.7 
 to 0, the renderer's main thread 2.3 % to 0.8 %), 120 animation frames a second
 to none. What is left is the RNNoise worklet and the audio service. Only
 `false` / `0` / `off` turn the variable off.
-
-Born as a flag (no old reader): `ONE_PREFLIGHT` (`one_preflight`, default
-**off**, global, client-only), one address for every signed-in read
-(`packages/shared/src/read-door.ts`). The web app and the API are on different
-origins, so the browser sends an OPTIONS request before each authenticated call
-and remembers the answer per URL, for two hours at most. Every channel, server
-and person has its own URL, so nearly every first look at something took two
-round trips. On, those reads go out as `POST /api/read` with the real path in
-`X-Pqp-Read`, and the API turns that back into the plain GET before anything
-looks at it (`server/src/lib/read-door.ts`): same token check, same access rules,
-same limits, same answer. The read cursor (`POST /api/channels/:id/read`) goes
-the same way, because a channel is not drawn before it answers. The API accepts the address whether the flag is on or
-not. Served as `onePreflight` on the global `GET /api/voice/config` and
-remembered on the device, so that the next start uses it from its first request.
-An API that does not know the address costs one retry and turns it off. Reads the
-hosted proxy routes by path keep their own address (`ROUTED_BY_PATH` in
-`client/src/lib/read-door.ts`; add to it when the proxy learns a new one). With it
-on, the browser's network panel shows these reads as `read`, with the path in the
-request headers.
 
 Born as a flag (no old reader): `VOICE_FAST_JOIN` (`voice_fast_join`, default
 **off**, global, client-only), joining a call without waiting for the join sound
