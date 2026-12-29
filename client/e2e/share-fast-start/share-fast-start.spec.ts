@@ -5,9 +5,9 @@
  * Two scenarios, flag on, each asserting what the flag promises:
  *
  *   1. JOIN: three viewers join a film-night-sized room (22 idle participants,
- *      so the presenter's plan is the large-room one: 360p + 720p) with the
+ *      so the presenter's plan is the large-room one) with the
  *      share already running. Every viewer's first decoded picture is the
- *      720p layer, and its steady rate is the same 720p layer's.
+ *      top layer, and its steady rate is the large-room 1.5 Mbit/s.
  *   2. CROSSING: six viewers join a room of seventeen, taking it past twenty.
  *      Nobody's picture goes away: no viewer sees the share unpublished.
  *
@@ -62,7 +62,7 @@ test.describe("share_fast_start_quality", () => {
       const { firstFrame, heights, steadyKbps } = viewer.summary;
       expect(firstFrame, "first frame decoded").not.toBeNull();
       expect(firstFrame!).toBeLessThan(2_500);
-      expect(heights[0]?.h, "first picture is the 720p layer, not the 360p copy").toBe(720);
+      expect(heights[0]?.h, "first picture is the top layer, not the 360p copy").toBeGreaterThanOrEqual(720);
       expect(heightsSeen(viewer).every((h) => h >= 720)).toBe(true);
       // The same layer as before the flag: about 1.5 Mbit/s, never the top of
       // a bigger ladder.

@@ -11,6 +11,8 @@
  * width, or with the width scaled to the same ratio (1280 for 720), gives
  * 1280x720 frames. So every large-room cap and every republish under a lower
  * height has been publishing the full capture under a ceiling meant for 720p.
+ * (The large-room cap is deliberately left that way, see
+ * `constrainScreenCapture`; this is for a height somebody chose.)
  *
  * The fix keeps a width ceiling (an ultrawide must not come back wider than
  * it was allowed) but scales it to the height: the capture's aspect ratio,

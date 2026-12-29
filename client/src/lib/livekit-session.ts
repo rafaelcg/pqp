@@ -2230,8 +2230,6 @@ export async function connectLiveKit({
     }
     const previousHeight = screenCaptureConstraints.height;
     const guard = screenGuardCeiling;
-    const heightMax =
-      guard?.maxHeight != null ? Math.min(height, guard.maxHeight) : height;
     // `share_fast_start_quality`, ordinary shares only: the width ceiling the
     // share was opened with silently cancels this height (measured, see
     // `screen-capture-ceiling.ts`), so it is scaled to the height instead. A
@@ -2241,6 +2239,18 @@ export async function connectLiveKit({
       shareFastStartQualityActive() &&
       (hlsSource === null || hlsSource.ladderTopHeight === null) &&
       screenHlsPublishHeight === null;
+    // The large-room cap is a bitrate ceiling, not a smaller capture. With
+    // the flag a room change never republishes, so a capture brought down for
+    // a big room would stay down after it empties (measured: 720 lines for the
+    // rest of the share), and it would cost a fullscreen viewer the 1080 lines
+    // they get today, because Chrome has always ignored the cap's height.
+    // Only a height somebody chose reaches the capture.
+    const planned =
+      scaleWidth && currentScreenPlan().capped
+        ? screenSimulcastPlan(screenQuality, 1).topHeight
+        : height;
+    const heightMax =
+      guard?.maxHeight != null ? Math.min(planned, guard.maxHeight) : planned;
     try {
       await track.applyConstraints({
         ...(scaleWidth

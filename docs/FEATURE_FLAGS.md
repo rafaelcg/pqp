@@ -480,11 +480,13 @@ share's picture starts in an SFU call, client only (`client/src/lib/share-fast-s
 - **Presenter:** crossing twenty people (`LARGE_ROOM_PARTICIPANTS`) no longer
   unpublishes and republishes the share, which blanked every viewer and
   restarted every subscription; the top layer's ceiling moves in place.
-- **Presenter:** the capture really comes down to the planned height. Chrome
+- **Presenter:** a height chosen by name really reaches the capture. Chrome
   ignores `height: { max: 720 }` while the share's opening `width: { max: 1920 }`
-  is still in the constraints, so the large-room cap never reached the
-  capture; the width ceiling is now scaled to the height. Never applied to a
-  watch party's source.
+  is still in the constraints; the width ceiling is now scaled to the height.
+  Never applied to a watch party's source. The large-room cap itself stays a
+  bitrate ceiling (1.5 Mbit/s) and does not shrink the capture: nothing would
+  raise it again once the room empties, because a room change no longer
+  republishes, and a fullscreen viewer would lose the 1080 lines they get today.
 
 No new copy, no bandwidth change per viewer (the same layers and ceilings, see
 `client/e2e/share-fast-start/README.md` for the measurements). Off, the
