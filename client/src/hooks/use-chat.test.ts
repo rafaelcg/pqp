@@ -1824,6 +1824,63 @@ describe("channel switching", () => {
   });
 });
 
+describe("a window shown from memory", () => {
+  const row = (n: number, body = `m${n}`) =>
+    serverMessage({
+      id: `00000000-0000-4000-8000-0000000001${String(n).padStart(2, "0")}`,
+      body,
+      createdAt: new Date(n * 1000).toISOString(),
+    });
+  const bodies = (chat: ReturnType<typeof createChatController>) =>
+    chat.getMessages().map((message) => message.body);
+
+  it("becomes exactly the page that is read: deleted, edited and new rows are right", () => {
+    const { chat } = setup();
+    chat.showRemembered([row(1), row(2), row(3)], true);
+    expect(bodies(chat)).toEqual(["m1", "m2", "m3"]);
+    chat.setMessages([row(3, "m3 edited"), row(4)], true);
+    expect(bodies(chat)).toEqual(["m3 edited", "m4"]);
+    expect(chat.showsRemembered()).toBe(false);
+  });
+
+  it("keeps a message sent, and one that arrived live, before the page lands", () => {
+    const { chat } = setup();
+    chat.showRemembered([row(1), row(2)], false);
+    chat.handleServerMessage({
+      type: "message-broadcast",
+      message: row(5, "live"),
+    } as Parameters<typeof chat.handleServerMessage>[0]);
+    chat.sendMessage("mine");
+    chat.setMessages([row(1), row(2), row(4)], false);
+    expect(bodies(chat)).toEqual(["m1", "m2", "m4", "live", "mine"]);
+  });
+
+  it("does not read older history until the page has landed", async () => {
+    const { chat } = setup();
+    chat.showRemembered([row(1)], true);
+    expect(chat.hasMoreHistory()).toBe(true);
+    expect(await chat.loadOlder()).toBe(0);
+    expect(api.apiFetch).not.toHaveBeenCalled();
+  });
+
+  it("a refused read takes it off the screen and leaves only what is being sent", () => {
+    const { chat } = setup();
+    chat.showRemembered([row(1), row(2)], true);
+    chat.sendMessage("mine");
+    chat.forgetRemembered();
+    expect(bodies(chat)).toEqual(["mine"]);
+    expect(chat.hasMoreHistory()).toBe(false);
+  });
+
+  it("is not carried into the next channel", () => {
+    const { chat } = setup();
+    chat.showRemembered([row(1)], true);
+    chat.joinChannel("c0000000-0000-4000-8000-000000000002");
+    expect(chat.getMessages()).toEqual([]);
+    expect(chat.showsRemembered()).toBe(false);
+  });
+});
+
 describe("applyProfileUpdate", () => {
   const OTHER = "00000000-0000-4000-8000-000000000002";
 

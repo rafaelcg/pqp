@@ -75,6 +75,7 @@ const voiceAnswer = (changed: Record<string, boolean> = {}) => ({
   raisedHandSticky: true,
   messageListWindowing: true,
   fastJoin: false,
+  instantSwitch: false,
   ...changed,
 });
 const whole = (body: unknown) => body;

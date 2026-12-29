@@ -285,6 +285,19 @@ to 0, the renderer's main thread 2.3 % to 0.8 %), 120 animation frames a second
 to none. What is left is the RNNoise worklet and the audio service. Only
 `false` / `0` / `off` turn the variable off.
 
+Born as a flag (no old reader): `INSTANT_SWITCH` (`instant_switch`, default
+**off**, global, client-only), going back to a channel or server without waiting
+(`client/src/lib/recent-places.ts`). Every switch used to clear the screen and
+wait for the API, even to a place left a second ago. On, the newest messages of
+the last 30 channels and the channel lists of the last 20 servers stay in the
+tab's memory for up to 10 minutes and are shown at once; the same requests go
+out as before and their answer replaces what was shown, so a message deleted or
+edited meanwhile is right one round trip later. A refused or failed read takes
+the remembered copy off the screen. Nothing is written to disk and nothing
+about access is decided on the client. Served as `instantSwitch` on the global
+`GET /api/voice/config`; unknown is off; turning it off empties the memory at
+the next config refresh.
+
 Born as a flag (no old reader): `VOICE_FAST_JOIN` (`voice_fast_join`, default
 **off**, global, client-only), joining a call without waiting for the join sound
 (`client/src/lib/voice-fast-join.ts`). A join plays a sound of about 0.58 s and
