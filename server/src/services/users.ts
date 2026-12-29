@@ -1160,6 +1160,13 @@ function memberPresenceCacheKey(serverId: string): string {
   return `member-presence:server:${serverId}`;
 }
 
+/** How long one `GET /members/status` answer is shared. See the route. */
+export const MEMBER_STATUS_TTL_MS = 2_000;
+
+export function memberStatusCacheKey(serverId: string): string {
+  return `member-status:server:${serverId}`;
+}
+
 /**
  * Drop a server's cached member list. Call after any write that changes who
  * is in it or how they are labelled there: join, leave, kick, ban, a role
@@ -1170,12 +1177,15 @@ function memberPresenceCacheKey(serverId: string): string {
  * of write paths to keep in sync.
  */
 export function invalidateServerMemberList(serverId: string): void {
-  // The only place either entry is dropped, and it always drops both
-  // (`member-cache-keys.test.ts` fails on a second one). Full keys, not a
+  // The only place any of these entries is dropped, and it always drops all
+  // three (`member-cache-keys.test.ts` fails on a second one). Full keys, not a
   // prefix: `invalidateExact` drops one in O(1) rather than scanning the
   // whole cache for a string match.
   invalidateReadCacheExact(memberListCacheKey(serverId));
   invalidateReadCacheExact(memberPresenceCacheKey(serverId));
+  // The shared status answer carries the roster token. Left behind, a window
+  // that had just read the new list would get the old token and read it again.
+  invalidateReadCacheExact(memberStatusCacheKey(serverId));
 }
 
 /**
