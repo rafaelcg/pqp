@@ -1,4 +1,10 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type BrowserContext,
+  type Page,
+  type Request,
+} from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { buildFixture } from "./builds";
@@ -67,23 +73,80 @@ async function openOn(page: Page, build: string) {
 }
 
 
+/** The two questions a page asks about its own age (`lib/version-watch.ts`). */
+const isUpdateCheck = (request: Request) =>
+  /\/version\.json|\/api\/client-update\/config/.test(request.url());
+
+/** The update checks each page has out right now, from the moment it opened. */
+const asking = new WeakMap<Page, Set<Request>>();
+
+test.beforeEach(({ page }) => {
+  const out = new Set<Request>();
+  asking.set(page, out);
+  page.on("request", (request) => {
+    if (isUpdateCheck(request)) {
+      out.add(request);
+    }
+  });
+  page.on("requestfinished", (request) => out.delete(request));
+  page.on("requestfailed", (request) => out.delete(request));
+});
+
 /**
- * Age the page's clock until `target` shows, in small steps.
- *
- * One big `fastForward` would also fire the API client's own 12-second request
- * timeout (a page timer) in the same jump, aborting the force-config request the
- * check has just made and reading as "no force": the page then reloads itself
- * instead of blocking. Real time does not do that, so neither may the test.
+ * Resolves once the page has no update check out. The second question is only
+ * asked once the first is answered, so quiet means a real tenth of a second
+ * with nothing out and a page that answers, not one empty look.
  */
-async function ageUntilVisible(page: Page, target: ReturnType<Page["locator"]>) {
+async function updateChecksAnswered(page: Page) {
+  const giveUpAt = Date.now() + 15_000;
+  do {
+    await page.waitForTimeout(100);
+    // A page that is reloading itself cannot answer for a moment.
+    await page.evaluate(() => null).catch(() => {});
+  } while ((asking.get(page)?.size ?? 0) > 0 && Date.now() < giveUpAt);
+}
+
+/**
+ * Age the page's clock, in small steps, until `done` says so.
+ *
+ * The clock never moves while an update check is out. Those requests carry
+ * their own timeouts (10 and 12 seconds) on the PAGE's clock, so moving it
+ * aborts them: "the operator pushed this build" then reads as "nobody did".
+ * That includes the very first check, four seconds after the page opens: on a
+ * busy runner it was still out when the first jump came, and the check that
+ * jump should have started was folded into the one it had just killed. In life
+ * a request has its twelve seconds, so here it does too.
+ *
+ * The steps add up to more than the longest wait between two checks (twelve
+ * minutes), so a page that has just checked still gets its next one.
+ */
+async function ageUntil(page: Page, done: () => Promise<boolean>) {
+  await updateChecksAnswered(page);
   await page.clock.fastForward("11:50");
-  for (let i = 0; i < 100; i += 1) {
-    if (await target.isVisible()) {
+  for (let i = 0; i < 150; i += 1) {
+    await updateChecksAnswered(page);
+    if (await done()) {
       return;
     }
-    await page.clock.fastForward(5_000);
-    await page.waitForTimeout(100);
+    await page.clock.fastForward(5_000).catch(() => {});
   }
+}
+
+const ageUntilVisible = (page: Page, target: ReturnType<Page["locator"]>) =>
+  ageUntil(page, () => target.isVisible());
+
+/**
+ * Cmd+R. The page may be reloading ITSELF at that moment (a hidden page that
+ * learns it is out of date does), and then the browser drops ours for its own:
+ * the person gets one reload either way, so wait for the one that won.
+ */
+async function reloadLikeAPerson(page: Page) {
+  await page.reload().catch(async (error: Error) => {
+    if (!/NS_BINDING_ABORTED|ERR_ABORTED|interrupted by another/.test(error.message)) {
+      throw error;
+    }
+    await page.waitForLoadState("load");
+  });
 }
 
 /** What a composer with a half-written message looks like to the update code. */
@@ -197,7 +260,7 @@ test("a plain reload reaches the new build once its worker has taken over", asyn
   await expect
     .poll(
       async () => {
-        await page.reload();
+        await reloadLikeAPerson(page);
         // The landing page starts the app once its first screen has settled,
         // so the build id is stamped a moment after load, not at load.
         await page.waitForFunction(() => !!document.documentElement.dataset.pqpBuild);
@@ -254,14 +317,7 @@ test("a CRITICAL update reloads by itself, once, even with somebody typing", asy
   await startTyping(page);
 
   server.serve(newDir);
-  await page.clock.fastForward("11:50");
-  for (let i = 0; i < 100; i += 1) {
-    if ((await buildOf(page).catch(() => OLD)) === NEW) {
-      break;
-    }
-    await page.clock.fastForward(5_000).catch(() => {});
-    await page.waitForTimeout(100);
-  }
+  await ageUntil(page, async () => (await buildOf(page).catch(() => OLD)) === NEW);
   await expect(page.locator("html")).toHaveAttribute("data-pqp-build", NEW);
 });
 
@@ -534,7 +590,7 @@ test("a person on a worker from before the fix: a plain reload reaches the new b
     .poll(
       async () => {
         // Cmd+R, then read the build the page booted (set once the bundle runs).
-        await page.reload();
+        await reloadLikeAPerson(page);
         await page.waitForFunction(() => !!document.documentElement.dataset.pqpBuild);
         return buildOf(page);
       },
