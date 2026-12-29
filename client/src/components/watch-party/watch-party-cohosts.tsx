@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { UserAvatar } from "@/components/user/user-avatar";
 import { useTranslation } from "@/lib/i18n";
+import { compareNames } from "@/lib/intl-kept";
 
 /**
  * The host's co-host list, and the only way to get one.
@@ -63,9 +64,7 @@ export function compareCandidates(a: CohostCandidate, b: CohostCandidate): numbe
   if (pa !== pb) {
     return pa < pb ? -1 : 1;
   }
-  return a.displayName.localeCompare(b.displayName, undefined, {
-    sensitivity: "base",
-  });
+  return compareNames(a.displayName, b.displayName);
 }
 
 /** Above this many candidates, reading the list stops being realistic. */

@@ -41,6 +41,7 @@ import {
   type RecipeKind,
   type RecipeOverwrite,
 } from "@/lib/speak-recipe";
+import { compareNames } from "@/lib/intl-kept";
 import { cn } from "@/lib/utils";
 import { joinRoleNames } from "@/components/layout/channel-overview-section";
 
@@ -328,9 +329,7 @@ export function ChannelPermissionsSection({
           administrator: false,
         };
       })
-      .sort((a, b) =>
-        a.label.localeCompare(b.label, undefined, { sensitivity: "base" }),
-      );
+      .sort((a, b) => compareNames(a.label, b.label));
     return [...ordered, ...memberRows];
   }, [everyone, overwrites, redesign, roleLabel, roles, serverMembers]);
 

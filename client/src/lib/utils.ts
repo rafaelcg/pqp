@@ -1,6 +1,7 @@
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { translateMessage } from "@/lib/i18n/instance";
+import { formatDate } from "@/lib/intl-kept";
 import { detectLocale } from "@/lib/locale";
 
 export function cn(...inputs: ClassValue[]) {
@@ -24,7 +25,7 @@ function localeTag(locale?: string): string {
 }
 
 export function formatTime(iso: string, locale?: string): string {
-  return new Date(iso).toLocaleTimeString(localeTag(locale), {
+  return formatDate(new Date(iso), localeTag(locale), "time", {
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -46,11 +47,13 @@ export function formatDayLabel(iso: string, locale?: string): string {
   if (diffDays === 1) {
     return translateMessage("time.yesterday");
   }
-  return date.toLocaleDateString(tag, {
-    weekday: diffDays < 7 ? "long" : undefined,
+  const recent = diffDays < 7;
+  const thisYear = date.getFullYear() === today.getFullYear();
+  return formatDate(date, tag, `day-label ${recent} ${thisYear}`, {
+    weekday: recent ? "long" : undefined,
     month: "short",
     day: "numeric",
-    year: date.getFullYear() === today.getFullYear() ? undefined : "numeric",
+    year: thisYear ? undefined : "numeric",
   });
 }
 
@@ -75,12 +78,13 @@ export function formatRecency(iso: string, locale?: string): string {
     return translateMessage("time.yesterday");
   }
   if (diffDays < 7) {
-    return date.toLocaleDateString(tag, { weekday: "short" });
+    return formatDate(date, tag, "weekday", { weekday: "short" });
   }
-  return date.toLocaleDateString(tag, {
+  const thisYear = date.getFullYear() === today.getFullYear();
+  return formatDate(date, tag, `short-date ${thisYear}`, {
     day: "numeric",
     month: "short",
-    year: date.getFullYear() === today.getFullYear() ? undefined : "2-digit",
+    year: thisYear ? undefined : "2-digit",
   });
 }
 
@@ -131,7 +135,7 @@ export function isSameDay(a: string, b: string): boolean {
 
 /** Full timestamp for a title attribute / tooltip. */
 export function formatFullTimestamp(iso: string, locale?: string): string {
-  return new Date(iso).toLocaleString(localeTag(locale), {
+  return formatDate(new Date(iso), localeTag(locale), "full", {
     dateStyle: "medium",
     timeStyle: "short",
   });
