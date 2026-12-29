@@ -2,6 +2,7 @@ package gg.pqp.app.ui.screens
 
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import gg.pqp.app.core.RealtimeState
 import gg.pqp.app.core.SessionPhase
 import gg.pqp.app.core.SessionStore
@@ -10,10 +11,13 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -118,17 +122,24 @@ class ChatResendTest {
 
     @After
     fun stop() {
+        // Everything that can resume on Main has to have finished before it is
+        // taken away, or the leftover is reported against whichever test runs
+        // next.
+        runBlocking(main) { store.clear() }
         session.realtime.disconnect()
         scope.cancel()
+        runBlocking { withTimeout(5_000) { (models + scope.coroutineContext.job).joinAll() } }
         server.close()
         Dispatchers.resetMain()
         main.close()
     }
 
     private val store = ViewModelStore()
+    private val models = mutableListOf<Job>()
 
     private fun open(): ChatViewModel {
         val model = ViewModelProvider(store, ChatViewModel.factory(session, "c"))[ChatViewModel::class.java]
+        models += model.viewModelScope.coroutineContext.job
         runBlocking { withTimeout(5_000) { model.state.first { !it.loading } } }
         return model
     }
