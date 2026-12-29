@@ -653,7 +653,7 @@ import { startNotifyConfig } from "@/lib/notify-config";
 import { preloadDeferredPanels } from "@/components/deferred";
 import { startCalmDetectorFlag } from "@/lib/calm-detector-flag";
 import { createAskedPlace } from "@/lib/late-answer";
-import { recentPlaces } from "@/lib/recent-places";
+import { recentPlaces, rememberedTarget } from "@/lib/recent-places";
 import { startAudioSelfHealFlag } from "@/lib/audio-self-heal-flag";
 import {
   startCleanVoiceDefaultFlag,
@@ -7528,7 +7528,17 @@ function MainAppContent({
   });
 
   const selectChannel = useCallback(
-    async (channelId: string, serverIdOverride?: string) => {
+    async (
+      channelId: string,
+      serverIdOverride?: string,
+      /**
+       * The address to end on when something opens on top of the channel (a
+       * post, a song). Writing the channel's own first and this one after it
+       * made the deep-link effect follow both as links, and the first could
+       * win: the channel opened without the post.
+       */
+      onTopPath?: string,
+    ) => {
       // The override matters when a server was only just chosen: `selection` is
       // still the previous one this render, and the URL has to name the server
       // whose channel is being opened rather than the one being left.
@@ -7536,15 +7546,19 @@ function MainAppContent({
         ? { kind: "server" as const, serverId: serverIdOverride }
         : selection;
       // Home is not a real channel id in the address bar — keep `/app/server/<id>`.
-      syncRoute(
-        nextSelection,
-        isCommunityHomeChannelId(channelId) ? null : channelId,
-      );
+      if (onTopPath) {
+        syncPath(onTopPath);
+      } else {
+        syncRoute(
+          nextSelection,
+          isCommunityHomeChannelId(channelId) ? null : channelId,
+        );
+      }
       // Voice deliberately survives navigating away: leaving a call because you
       // clicked another channel is not how a chat app should behave.
       await openChannel(channelId);
     },
-    [openChannel, selection, syncRoute],
+    [openChannel, selection, syncPath, syncRoute],
   );
   selectChannelRef.current = selectChannel;
 
@@ -10238,6 +10252,32 @@ function MainAppContent({
       const targetPostId = usedFallback ? null : postId;
       const targetSongId = usedFallback ? null : songId;
       const routeApply = ++routeApplySeqRef.current;
+      const landingOn = (list: readonly Channel[]) => {
+        const server = serversRef.current.find((row) => row.id === targetServerId);
+        return pickServerLandingTarget(
+          list,
+          communityHomeOn() && server?.communityHomeEnabled === true,
+          server?.isCommunity === true,
+        );
+      };
+      // `instant_switch`, as in `loadChannels`: the back button and a link to a
+      // place this tab had open a moment ago do not wait for the list. An id the
+      // remembered list lacks (a post, a thread, something new) does, and so do
+      // links to a post or a song, which open something on top.
+      const remembered =
+        targetPostId || targetSongId ? null : recentPlaces.channels(targetServerId);
+      const early = rememberedTarget(remembered, targetChannelId, landingOn);
+      const openRequested = async (requestedId: string, onTopPath?: string) => {
+        await selectChannel(requestedId, targetServerId, onTopPath);
+        if (targetMessageId && !sentSince(requestedId, linkedAt)) {
+          setHighlightMessageId(targetMessageId);
+        }
+      };
+      if (remembered && early) {
+        setSelection({ kind: "server", serverId: targetServerId });
+        setChannels(remembered);
+        void openRequested(early.id);
+      }
       // Taken before the first wait (the channel list), so a click made while
       // any of this is out wins over the link.
       const navigationBefore = navigationSeqRef.current;
@@ -10247,19 +10287,27 @@ function MainAppContent({
         askedPlaceRef.current.mark() !== askedBefore ||
         navigationSeqRef.current !== navigationBefore ||
         routeApplySeqRef.current !== routeApply;
+      // Shown already: another channel of that server is still that server, and
+      // its list is wanted. Otherwise any move since makes this one late.
+      const leftIt = () =>
+        early ? !askedPlaceRef.current.is(targetServerId) : movedOn();
 
-      setChannelsLoading(true);
+      setChannelsLoading(!early);
       beginChannelLoad(targetServerId);
       const ticket = channelListTickets.take();
       try {
         const { channels: list } = await fetchChannels(targetServerId);
-        if (movedOn()) {
+        if (leftIt()) {
           // As in `loadChannels`: a late answer never moves the reader.
           recentPlaces.keepChannels(targetServerId, list);
           return;
         }
         waitingForList = false;
-        setSelection({ kind: "server", serverId: targetServerId });
+        // Shown already, it is not asked for again: that would make a newer link
+        // still waiting for this server's list look late.
+        if (!early) {
+          setSelection({ kind: "server", serverId: targetServerId });
+        }
         setAppError(null);
         setChannels(list);
         channelListTickets.wrote(ticket);
@@ -10268,6 +10316,13 @@ function MainAppContent({
           refreshChannelListRef.current(targetServerId);
         }
         void loadUnread(targetServerId);
+        if (
+          early &&
+          (isCommunityHomeChannelId(early.id) ||
+            list.some((row) => row.id === early.id))
+        ) {
+          return;
+        }
         const requested = targetChannelId
           ? list.find((c) => c.id === targetChannelId)
           : undefined;
@@ -10306,7 +10361,15 @@ function MainAppContent({
           selectedChannelIdRef.current === channelId &&
           routeApplySeqRef.current === routeApply;
         if (routedThread?.kind === "forum-post") {
-          await selectChannel(routedThread.forumId, targetServerId);
+          await selectChannel(
+            routedThread.forumId,
+            targetServerId,
+            forumPostRoutePath(
+              targetServerId,
+              routedThread.forumId,
+              routedThread.post.id,
+            ),
+          );
           if (stillOn(routedThread.forumId)) {
             setForumPostRoute(routedThread.forumId, routedThread.post.id);
           }
@@ -10317,10 +10380,14 @@ function MainAppContent({
             await openThreadFromSidebar(routedThread.thread);
           }
         } else if (requested) {
-          await selectChannel(requested.id, targetServerId);
-          if (targetMessageId && !sentSince(requested.id, linkedAt)) {
-            setHighlightMessageId(targetMessageId);
-          }
+          await openRequested(
+            requested.id,
+            targetPostId && requested.type === "forum"
+              ? forumPostRoutePath(targetServerId, requested.id, targetPostId)
+              : targetSongId && requested.type === "jam"
+                ? jamSongRoutePath(targetServerId, requested.id, targetSongId)
+                : undefined,
+          );
           // `/channel/<forumId>/post/<postId>`: the forum, with the post on
           // top. The pane reads the post itself and says so when it is gone.
           if (targetPostId && requested.type === "forum" && stillOn(requested.id)) {
@@ -10335,14 +10402,7 @@ function MainAppContent({
             setJamRouteSong(null);
           }
         } else {
-          const targetServer = serversRef.current.find(
-            (row) => row.id === targetServerId,
-          );
-          const land = pickServerLandingTarget(
-            list,
-            communityHomeOn() && targetServer?.communityHomeEnabled === true,
-            targetServer?.isCommunity === true,
-          );
+          const land = landingOn(list);
           if (land) {
             await selectChannel(land.id, targetServerId);
           } else {
@@ -10352,8 +10412,19 @@ function MainAppContent({
         }
       } catch (error) {
         const gone = error instanceof ApiError && error.status === 404;
-        if (waitingForList && movedOn()) {
+        const refused =
+          gone || (error instanceof ApiError && error.status === 403);
+        if (refused) {
+          recentPlaces.forgetServer(targetServerId);
+        }
+        if (waitingForList && leftIt()) {
           return;
+        }
+        if (early && refused) {
+          setChannels([]);
+          setSelectedChannelId(null);
+          selectedChannelIdRef.current = null;
+          chat.leaveChannel();
         }
         // Same as in `loadChannels`: a failed load must not strand a nudge
         // refetch its ticket silenced.
@@ -10380,6 +10451,7 @@ function MainAppContent({
     [
       setSelection,
       channelListTickets,
+      chat,
       communityHomeOn,
       loadUnread,
       openThreadFromSidebar,

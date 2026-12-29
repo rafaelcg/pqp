@@ -308,6 +308,11 @@ about access is decided on the client. Served as `instantSwitch` on the global
 `GET /api/voice/config`; unknown is off; turning it off empties the memory at
 the next config refresh.
 
+`INSTANT_SWITCH` also covers in-app links (a forward card, a search result, a
+notification) and the back button, when this tab remembers the channel they
+name. A link to a post, a thread, a song or a channel it does not know waits for
+the list.
+
 Born as a flag (no old reader): `VOICE_FAST_JOIN` (`voice_fast_join`, default
 **off**, global, client-only), joining a call without waiting for the join sound
 (`client/src/lib/voice-fast-join.ts`). A join plays a sound of about 0.58 s and

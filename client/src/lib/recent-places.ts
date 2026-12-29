@@ -167,6 +167,25 @@ export const recentPlaces = {
   },
 };
 
+/**
+ * What a link or the back button may show from a remembered list: the channel
+ * it names, or the server's landing when it names none. Null waits for the
+ * list, so a channel this list lacks (a thread, something new, something this
+ * account cannot see) is never guessed at.
+ */
+export function rememberedTarget(
+  remembered: readonly Channel[] | null,
+  channelId: string | null,
+  landingOn: (list: readonly Channel[]) => { id: string } | null,
+): { id: string } | null {
+  if (!remembered) {
+    return null;
+  }
+  return channelId
+    ? (remembered.find((row) => row.id === channelId) ?? null)
+    : landingOn(remembered);
+}
+
 export function applyInstantSwitch(answer: VoiceConfig): void {
   enabled = answer.instantSwitch === true;
   if (!enabled) {

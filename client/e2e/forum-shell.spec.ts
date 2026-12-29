@@ -587,6 +587,72 @@ test.describe("forum shell", () => {
     await context.close();
   });
 
+  // `instant_switch`: the forum's server is remembered, so a link to the forum
+  // alone opens at once. A link to a post used to write the forum's own address
+  // on its way, which was then followed as a link and won: no post.
+  test("a post link into a server this tab remembers opens the post", async ({ browser }) => {
+    const seeded = await seed({ forumsOn: true });
+    const other = await seed({ forumsOn: false });
+    const { channel: forumChannel } = await api<{ channel: { id: string } }>(
+      OWNER,
+      `/api/servers/${seeded.serverId}/channels`,
+      { method: "POST", body: JSON.stringify({ name: "showcase", type: "forum" }) },
+    );
+    const { post } = await api<{ post: { id: string } }>(
+      OWNER,
+      `/api/channels/${forumChannel.id}/posts`,
+      {
+        method: "POST",
+        body: JSON.stringify({ title: "Trava no mapa", body: "pergunta", nonce: `n${run}` }),
+      },
+    );
+    const forumPath = `/app/server/${seeded.serverId}/channel/${forumChannel.id}`;
+    const otherPath = `/app/server/${other.serverId}/channel/${other.generalId}`;
+    const postPath = `${forumPath}/post/${post.id}`;
+
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    await page.route(/\/api\/voice\/config(\?|$)/, async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ json: { ...(await answer.json()), instantSwitch: true } });
+    });
+    await page.addInitScript((value) => {
+      localStorage.setItem("pqp:dev-user-suffix", value);
+      const seen: string[] = [];
+      Object.assign(window, { __addresses: seen });
+      const replace = history.replaceState.bind(history);
+      history.replaceState = (state, title, url) => {
+        seen.push(String(url));
+        replace(state, title, url);
+      };
+    }, MEMBER);
+    // What an in-app link does: a new entry, no page load.
+    const follow = (path: string) =>
+      page.evaluate((to) => {
+        const idx = ((history.state as { idx?: number } | null)?.idx ?? 0) + 1;
+        history.pushState({ idx, key: String(idx), usr: null }, "", to);
+        dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+      }, path);
+
+    await page.goto(`${forumPath}?lang=${LANG}`);
+    await expect(page.locator("[data-forum-pane]")).toBeVisible({ timeout: 20_000 });
+    for (let visit = 0; visit < 3; visit += 1) {
+      await follow(otherPath);
+      await expect(page.getByRole("combobox", { name: /^(Message|Mensagem) / })).toBeVisible();
+      await page.evaluate(() => {
+        (window as unknown as { __addresses: string[] }).__addresses.length = 0;
+      });
+      await follow(postPath);
+      await expect(page.locator("[data-forum-post-menu]")).toBeVisible({ timeout: 10_000 });
+      await expect(page).toHaveURL(new RegExp(`/post/${post.id}$`));
+      const addresses = await page.evaluate(
+        () => (window as unknown as { __addresses: string[] }).__addresses,
+      );
+      expect(addresses).not.toContain(forumPath);
+    }
+    await context.close();
+  });
+
   test("on a phone, a finger on the handle reorders the tags", async ({ browser }) => {
     const seeded = await seed({ forumsOn: true });
     const { channel } = await api<{ channel: { id: string } }>(
