@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requestConfigRefresh } from "@/lib/config-refresh";
+import { useEmulatorEnabledFor } from "@/lib/emulator/use-emulator-enabled";
 import { EmulatorRoom } from "./emulator-room";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -27,6 +28,12 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 const SERVER = "11111111-1111-4111-8111-111111111111";
+
+/** The app's half: it asks the flag once and hands the answer to the room. */
+function RoomInApp({ open }: { open: boolean }) {
+  const enabled = useEmulatorEnabledFor(SERVER);
+  return <EmulatorRoom enabled={enabled} open={open} onClose={() => {}} />;
+}
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
@@ -65,7 +72,7 @@ async function mount(open: boolean) {
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () => {
-    root!.render(<EmulatorRoom serverId={SERVER} open={open} onClose={() => {}} />);
+    root!.render(<RoomInApp open={open} />);
   });
 }
 
