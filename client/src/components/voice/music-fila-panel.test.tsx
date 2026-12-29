@@ -90,9 +90,7 @@ const voiceState = (overrides: Record<string, unknown> = {}): VoiceState =>
       avatarUrl: null,
     },
     occupancy: { [CHANNEL]: [] },
-    speakingPeerIds: [],
     isDeafened: false,
-    isTransmitting: false,
     channelMusic: {},
     ...overrides,
   }) as unknown as VoiceState;

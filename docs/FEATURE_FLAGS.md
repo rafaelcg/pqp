@@ -19,6 +19,16 @@ With no row, steps 3 and 4 are the whole answer, which is byte for byte what the
 switch did before this existed. "Seguir a variável" on the dashboard writes NULL,
 which returns to that.
 
+## Query rollbacks: `channel_access_previous_sql`, `unread_previous_sql`
+
+Both are off by default, global, and only exist to put an older statement back
+without a deploy. `channel_access_previous_sql` restores the `EXISTS` wrapper
+around `channel_viewable` (every user of `channelVisibleSql`).
+`unread_previous_sql` restores the joined count in `listUnread`. Old and new
+return the same rows; `channel-visibility-random.test.ts` compares them. Turn
+one on only if the new plan misbehaves, and delete both, with the old text,
+once the new statements have run in production for a while.
+
 ## Adding a flag
 
 One entry in `FEATURE_FLAGS` in `server/src/lib/flags.ts`:
@@ -112,6 +122,7 @@ camera fan-out in rooms of 20 or fewer is priced by the layer a grid tile asks
 for; off is the flat 1.5 Mbit/s each; shares and large rooms never change;
 both in `docs/CAPACITY.md` §"The video budget is per box"),
 `TURN_PREFER_STATIC`, `READ_CACHE`,
+`STABLE_MEDIA_URLS` (`stable_media_urls`, default **on**, own section below),
 `USER_STATS` (`user_stats`, default **on**: the per-person counts the
 Retrospectiva is built from; off stops every new write, nothing is deleted;
 see `server/src/services/user-stats.ts`),
@@ -273,6 +284,17 @@ browser's processes with the frame loop, 11.5 % with the timer (GPU process 1.7 
 to 0, the renderer's main thread 2.3 % to 0.8 %), 120 animation frames a second
 to none. What is left is the RNNoise worklet and the audio service. Only
 `false` / `0` / `off` turn the variable off.
+
+Born as a flag (no old reader): `VOICE_FAST_JOIN` (`voice_fast_join`, default
+**off**, global, client-only), joining a call without waiting for the join sound
+(`client/src/lib/voice-fast-join.ts`). A join plays a sound of about 0.58 s and
+used to start nothing until it ended, so that opening the microphone could not
+cut the sound. On, a computer opens the microphone and takes the seat at the
+click. Phones keep the wait. **Before turning it on, listen with a Bluetooth
+headset**: opening the microphone can switch the headset's mode and cut the
+sound. Served as `fastJoin` on the global `GET /api/voice/config`; unknown is
+off; a flip applies to the next join after the config refresh. A listen-only
+seat (watch party audience) opens no microphone and never waits, flag or not.
 
 Born as a flag (no old reader): `VOICE_GATE` (`voice_gate`, default **on**,
 global, client-only), the adaptive gate after RNNoise in "Voz limpa"
@@ -795,6 +817,20 @@ nobody's setting changes without that click. Card rules: `docs/ONBOARDING.md`.
 
 Turn it off from controles → interruptores or `PUT /api/admin/flags
 { key: "community_listing_nudge", enabled: false }`.
+
+## `first_night_test` (global, default off)
+
+An A/B test, not a feature switch: on, new accounts that arrive alone are split
+in half at the end of the profile step, both halves are written to
+`first_night_test`, and the test half gets a ready-made room with a link that
+never expires and, when there is one, a call with people in it. Read by the
+server on `GET` and `POST /api/onboarding/first-night`, which answer `active`;
+the client is told nothing else, so the control half, an account that is not in
+the test and the flag being off look the same to it. Off again puts everybody on
+the ordinary first run at once and keeps the rows. It is deliberately not on
+`GET /api/onboarding/config`: that answer is the same for everybody and the Rust
+server mirrors it. Turn it on once and leave it; how to read it and how long it
+takes: `docs/FIRST_NIGHT_TEST.md`.
 
 ## `newcomer_invite_moment` (global, client presentation only)
 
@@ -1713,6 +1749,35 @@ the mode it loaded with; the next `/api/me` (a reload) picks the change up.
 Pinned by `server/src/api/age-gate.test.ts` (the field, pending only, and the
 switch) and `client/src/components/user/age-gate-dialog.test.tsx`.
 
+## `client_wait_for_socket` (global, default off)
+
+`CLIENT_WAIT_FOR_SOCKET`. The off switch for the early first read in the web and
+desktop client. Off, the client asks for the open channel's messages as soon as
+it knows the channel, and reads the same rows again once the socket is ready, to pick up what changed
+in between (`client/src/lib/early-history.ts`). On, it asks for them only when
+the socket is ready, one request per load, as before.
+
+The answer travels on `GET /api/me` (`waitForSocket: true`, absent when off), a
+read every load already makes, so it applies from the next load of each client.
+A page already open keeps what it loaded. An API without the flag sends nothing,
+and the client reads early; the reads it uses exist there too. Restarts nothing
+to flip.
+
+## `stable_media_urls` (global, default on, server only)
+
+`STABLE_MEDIA_URLS`; only `false` / `0` / `off` turns it off. On, a chat picture
+keeps one signed address for half of `ATTACHMENT_URL_TTL_SECONDS` (6 h) and a
+member's Baú picture, video, phone cut and cover for 3 h, so a browser reuses
+what it downloaded and a Baú video is not reset when somebody posts. Off, every
+read signs a new address, as before. The address lives no longer on than off
+(`server/src/lib/stable-image-read.ts`, `stablePrivateRead`).
+
+Read at every signature, so a flip applies from the next read, both ways, with
+nothing to restart. Addresses already handed out keep working until they expire.
+Files, chat videos, the public Baú page and `GET /api/attachments/:id/url` are
+signed per request either way. Pinned by
+`server/src/lib/stable-private-read.test.ts`.
+
 ## `ws_shared_deflate` (global, default off, server only)
 
 Compress-once fan-out. A frame that goes to many sockets (a voice roster, a
@@ -1808,6 +1873,35 @@ outside a live watch party. On `GET /api/admin/metrics`, per instance:
 Off again the same way, no restart. Pinned by
 `server/src/ws/presence-lean-fanout.test.ts`.
 
+## `call_ring_state` (global, default off, server only)
+
+`CALL_RING_STATE`. What the person who places a private call is told about the
+ring, as `call-ring-state` frames to the caller's own sockets and nobody else's
+(schema and meaning: `callRingStateMessageSchema` in
+`packages/shared/src/signaling.ts`).
+
+- **On**: `ringing` when the ring starts, `ringing` again with `busyUserIds`
+  when somebody being rung is in another call, and `ended` with a reason. The
+  person is still rung in every case.
+- **Off**: no such frame. The caller's app counts the 45 seconds on its own.
+
+Who may be named is a privacy rule, not a detail: only somebody whose other call
+the caller can already see in pqp (VIEW on that voice channel, or a private call
+the caller is part of). A call they cannot see, an invisible or do-not-disturb
+person and a block either way get exactly the frames of an ordinary ring, at the
+same moments; `server/src/ws/voice-ring-state.test.ts` compares them whole. Not
+counted as another call: a room the caller sits in too, this call on another
+device, and watching a stream without a seat.
+
+No config endpoint serves it: the frame itself is how a client knows. Read when
+a ring starts and at each look at the seats, so a flip reaches the next ring; a
+ring that was announced is always ended. Costs one query per look at the seats: one per ring, and one when a seat of
+somebody in it changes (three more only
+when somebody is in another call) and nothing per message. With `VOICE_REGISTRY`
+off only calls on the ring's own machine are known. During a rolling deploy an
+older sibling drops the frame, so turn it on once every API instance runs a
+build that has it.
+
 ## `rust_server_settings` and `rust_server_settings_shadow` (per server, default off, read by Rust)
 
 The two switches of a group of routes that is moving to the Rust server
@@ -1845,6 +1939,25 @@ serves is defined twice**: in `server/src/lib/flags.ts` and in
 and whether it is per server have to agree, and its variable has to be passed to
 `api-rust` in `tools/api-host/compose.yaml`. The contract run fails when they do
 not.
+
+## `client_start_spread` (global, default off)
+
+`CLIENT_START_SPREAD`. The brake on a crowd of first loads in the web and
+desktop client. Off, an ordinary visit starts loading at once and the client
+spreads the load over 0 to 3 s only after it has itself seen something a crowd
+would reload over (`client/src/lib/reconnect-jitter.ts`). On, every load waits
+that random 0 to 3 s.
+
+On, it also brings back the 0 to 2 s wait before a browser reads the messages and
+unread counts it missed while its own network was down (`catchUpDelayMs`). After
+a deploy or a crash that wait is always there, flag or not.
+
+The answer travels on `GET /api/me` (`startSpread: true`, absent when off), a
+read every load already makes. The client remembers the last answer and applies
+it to its **next** load. So it does not reach a browser that has never opened
+the app, nor the first load after the flip, and a page that stays open hears it
+only when it reads the account again. An API without the flag sends nothing,
+which clears the memory. Restarts nothing to flip.
 
 ## `push_fanout_pacing` (global, default on, a kill switch)
 

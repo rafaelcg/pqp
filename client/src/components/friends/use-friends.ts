@@ -19,6 +19,7 @@ import {
 } from "@/components/depoimentos/depoimentos-api";
 import { waitingOnYou } from "@/components/depoimentos/depoimentos-model";
 import { translateMessage } from "@/lib/i18n";
+import { uniformJitterMs } from "@/lib/reconnect-jitter";
 import {
   acceptFriendRequest,
   fetchFriends,
@@ -58,8 +59,18 @@ import {
  * somebody steps away from their desk. Nobody looking at a friend still means
  * zero polling — the property pull was chosen for — while the badge stays
  * correct anyway, because the nudge tells it when to care.
+ *
+ * THE TIMER READS FRIENDS ONLY. Pending depoimentos are an event too, so they
+ * are read at boot, on the frame, after an action and after a reconnect.
+ *
+ * AND IT RESTS WHILE THE PAGE IS HIDDEN, unless somebody asked for it to keep
+ * going (`pollWhileHidden`: Modo 2005's "acabou de entrar" card and its sound
+ * are made from this poll). Coming back reads at once.
  */
 const REFRESH_MS = 15_000;
+
+/** Every open tab reconnects together; their re-reads should not. */
+const RECONNECT_JITTER_MAX_MS = 2_000;
 
 const EMPTY: FriendsResponse = { friends: [], incoming: [], outgoing: [] };
 
@@ -108,6 +119,11 @@ export interface FriendsState {
    * `profile-update`.
    */
   applyNudge: (kind: FriendActivity["kind"]) => void;
+  /**
+   * The socket came back. Frames sent while it was down are not replayed, so
+   * both lists are read again, after a short jitter.
+   */
+  applyReconnect: () => void;
   /** Set by `applyNudge`, cleared by whoever showed it. */
   nudge: FriendNudge | null;
   clearNudge: () => void;
@@ -116,6 +132,11 @@ export interface FriendsState {
    * mounted. Returns the unsubscribe. Used by `useFriends`; not by the badge.
    */
   retainLive: () => () => void;
+  /**
+   * Keep the timer reading while the page is hidden, for as long as the caller
+   * holds this. Returns the release.
+   */
+  retainWhileHidden: () => () => void;
 }
 
 /**
@@ -143,45 +164,65 @@ export function useFriendsStore(enabled: boolean): FriendsState {
   const [liveConsumers, setLiveConsumers] = useState(0);
 
   // The poll must not resurrect state after unmount, and a slow response must
-  // not overwrite the result of an action taken while it was in flight — the
-  // generation counter drops any read that is no longer the newest.
+  // not overwrite the result of an action taken while it was in flight — each
+  // list has a generation counter that drops any read that is no longer the
+  // newest. Two, because the timer reads friends alone: with one counter a tick
+  // would also throw away a depoimento read already on its way.
   const aliveRef = useRef(true);
-  const generationRef = useRef(0);
+  const friendsGenerationRef = useRef(0);
+  const queueGenerationRef = useRef(0);
+  // The last full read failed, so the next tick asks for both lists again.
+  const queueStaleRef = useRef(false);
+  const lastReadAtRef = useRef(0);
+  const hiddenPollersRef = useRef(0);
+  const reconnectTimerRef = useRef<number | null>(null);
 
-  const refresh = useCallback(async () => {
-    const generation = ++generationRef.current;
+  const read = useCallback(async (withQueue: boolean) => {
+    const generation = ++friendsGenerationRef.current;
+    const queueGeneration = withQueue ? ++queueGenerationRef.current : null;
+    const friendsCurrent = () =>
+      aliveRef.current && generation === friendsGenerationRef.current;
+    const queueCurrent = () =>
+      aliveRef.current && queueGeneration === queueGenerationRef.current;
+    lastReadAtRef.current = Date.now();
     try {
       /**
-       * The two lists go out together. They are refreshed by the same events —
-       * the poll, and every `friend-activity` frame — so serialising them would
-       * double the latency of the nudge for nothing, and letting either fail
-       * independently would produce a badge that counts one and not the other.
-       * `Promise.all` rejects on the first failure, which is the behaviour
-       * wanted: the stale pair stays on screen, exactly as the note below says.
+       * On a full read the two lists go out together. They are refreshed by the
+       * same events, so serialising them would double the latency of the nudge
+       * for nothing, and letting either fail independently would produce a
+       * badge that counts one and not the other. `Promise.all` rejects on the
+       * first failure, which is the behaviour wanted: the stale pair stays on
+       * screen, exactly as the note below says.
        */
       const [response, queue] = await Promise.all([
         fetchFriends(),
-        fetchPendingDepoimentos(),
+        withQueue ? fetchPendingDepoimentos() : null,
       ]);
-      if (!aliveRef.current || generation !== generationRef.current) {
-        return;
+      if (queue && queueCurrent()) {
+        setPendingDepoimentos(queue.depoimentos);
+        queueStaleRef.current = false;
       }
-      setData(response);
-      setPendingDepoimentos(queue.depoimentos);
-      setError(null);
+      if (friendsCurrent()) {
+        setData(response);
+        setError(null);
+      }
     } catch {
-      if (!aliveRef.current || generation !== generationRef.current) {
-        return;
+      if (queueCurrent()) {
+        queueStaleRef.current = true;
       }
-      // The stale list stays on screen — a friends list that blanks itself on
-      // one failed poll reads as everyone leaving.
-      setError(translateMessage("friends.loadFailed"));
+      if (friendsCurrent()) {
+        // The stale list stays on screen — a friends list that blanks itself
+        // on one failed poll reads as everyone leaving.
+        setError(translateMessage("friends.loadFailed"));
+      }
     } finally {
-      if (aliveRef.current && generation === generationRef.current) {
+      if (friendsCurrent()) {
         setLoading(false);
       }
     }
   }, []);
+
+  const refresh = useCallback(() => read(true), [read]);
 
   // One read as soon as the shell says the API is reachable, whether or not
   // anybody is looking at a friend: the badge on the front door has to be right
@@ -193,6 +234,10 @@ export function useFriendsStore(enabled: boolean): FriendsState {
     }
     return () => {
       aliveRef.current = false;
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
     };
   }, [enabled, refresh]);
 
@@ -201,14 +246,54 @@ export function useFriendsStore(enabled: boolean): FriendsState {
     if (!enabled || liveConsumers === 0) {
       return;
     }
-    const timer = window.setInterval(() => void refresh(), REFRESH_MS);
-    return () => window.clearInterval(timer);
-  }, [enabled, liveConsumers, refresh]);
+    const tick = () => {
+      if (
+        document.visibilityState === "hidden" &&
+        hiddenPollersRef.current === 0
+      ) {
+        return;
+      }
+      void read(queueStaleRef.current);
+    };
+    // Only when a whole period has gone by without a read: flicking between
+    // tabs must not cost more than staying on this one.
+    const onVisibility = () => {
+      if (
+        document.visibilityState === "visible" &&
+        Date.now() - lastReadAtRef.current >= REFRESH_MS
+      ) {
+        void refresh();
+      }
+    };
+    const timer = window.setInterval(tick, REFRESH_MS);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [enabled, liveConsumers, read, refresh]);
 
   const retainLive = useCallback(() => {
     setLiveConsumers((count) => count + 1);
     return () => setLiveConsumers((count) => Math.max(0, count - 1));
   }, []);
+
+  const retainWhileHidden = useCallback(() => {
+    hiddenPollersRef.current += 1;
+    return () => {
+      hiddenPollersRef.current -= 1;
+    };
+  }, []);
+
+  const applyReconnect = useCallback(() => {
+    if (reconnectTimerRef.current !== null) {
+      window.clearTimeout(reconnectTimerRef.current);
+    }
+    reconnectTimerRef.current = window.setTimeout(() => {
+      reconnectTimerRef.current = null;
+      void refresh();
+    }, uniformJitterMs(0, RECONNECT_JITTER_MAX_MS));
+  }, [refresh]);
 
   const applyNudge = useCallback(
     (kind: FriendActivity["kind"]) => {
@@ -276,9 +361,11 @@ export function useFriendsStore(enabled: boolean): FriendsState {
     approveDepoimento,
     removeDepoimento,
     applyNudge,
+    applyReconnect,
     nudge,
     clearNudge,
     retainLive,
+    retainWhileHidden,
   };
 }
 
@@ -290,14 +377,23 @@ export const FriendsContext = createContext<FriendsState | null>(null);
  * The snapshot, plus a declaration that this caller draws presence and wants
  * the timer running while it is mounted.
  *
+ * `pollWhileHidden` is for a caller that acts on presence nobody is looking at.
+ *
  * Outside a provider it returns an inert store rather than throwing, matching
  * `useProfilePopover`: a component tree under test renders without the shell,
  * and losing a friends list is not worth crashing a render over.
  */
-export function useFriends(): FriendsState {
+export function useFriends({
+  pollWhileHidden = false,
+}: { pollWhileHidden?: boolean } = {}): FriendsState {
   const store = useContext(FriendsContext);
   const retainLive = store?.retainLive;
+  const retainWhileHidden = store?.retainWhileHidden;
   useEffect(() => retainLive?.(), [retainLive]);
+  useEffect(
+    () => (pollWhileHidden ? retainWhileHidden?.() : undefined),
+    [pollWhileHidden, retainWhileHidden],
+  );
   return store ?? INERT;
 }
 
@@ -333,7 +429,9 @@ const INERT: FriendsState = {
   approveDepoimento: async () => {},
   removeDepoimento: async () => {},
   applyNudge: () => {},
+  applyReconnect: () => {},
   nudge: null,
   clearNudge: () => {},
   retainLive: () => () => {},
+  retainWhileHidden: () => () => {},
 };

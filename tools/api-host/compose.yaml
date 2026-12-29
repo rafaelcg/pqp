@@ -294,6 +294,7 @@ services:
       - VOICE_GATE
       - RAISED_HAND_STICKY
       - MESSAGE_LIST_WINDOWING
+      - VOICE_FAST_JOIN
     # The box has four cores and carries every voice signal and message. A
     # mistake in here must not be able to take them.
     mem_limit: 256m

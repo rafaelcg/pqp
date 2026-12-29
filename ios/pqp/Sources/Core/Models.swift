@@ -418,6 +418,9 @@ struct Message: Codable, Identifiable, Hashable, Sendable {
     /// Client-only. The correlation id sent with `message-create` — the only
     /// way to match a broadcast back to the row we drew ahead of it.
     var pendingNonce: String?
+    /// Client-only, and only on a pending row: it is not going out by itself.
+    /// The row keeps its text and offers to try again (`Outbox`).
+    var sendFailure: SendFailure? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, channelId, authorId, authorName, authorTag, authorAvatarUrl

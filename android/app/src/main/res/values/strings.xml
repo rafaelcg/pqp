@@ -103,6 +103,12 @@
     <string name="chat_reject_database_unavailable">Service is temporarily unavailable. Try again in a moment.</string>
     <string name="chat_reject_locked">This post is closed. Only staff can reply here.</string>
     <string name="chat_reject_generic">Failed to send</string>
+    <string name="chat_unsent_sending">Sending…</string>
+    <string name="chat_unsent_offline">Will send when you\'re back online</string>
+    <string name="chat_unsent_failed">Not sent</string>
+    <string name="chat_unsent_retry">Try again</string>
+    <string name="chat_unsent_delete">Delete</string>
+    <string name="chat_unsent_copy">Copy text</string>
     <string name="chat_slow_mode_wait">Slow mode. You can send again in %1$ds.</string>
     <!-- The row between two calendar days. Older days are formatted dates. -->
     <string name="chat_reply">Reply</string>
@@ -384,6 +390,8 @@
     <string name="voice_promoted_cameras">This call became a large room so more cameras fit</string>
     <string name="voice_promoted_screens">This call became a large room so more screens fit</string>
     <string name="voice_promoted_room">This call became a large room so more people fit</string>
+    <string name="voice_seat_lost">Your place in the call was lost, so you joined again.</string>
+    <string name="voice_seat_lost_share">Your place in the call was lost, so you joined again. Your screen share stopped.</string>
 
     <!-- Push notifications -->
     <string name="push_channel_messages">Mentions and messages</string>
@@ -770,6 +778,18 @@
     <string name="arrival_owner_copy">Copy invite</string>
     <string name="arrival_owner_copied">Copied</string>
     <string name="arrival_dismiss">Got it</string>
+    <!-- Somebody opened an invite that was made in a call. %1$s is the people in it. -->
+    <plurals name="call_invite_title">
+        <item quantity="one">%1$s is in the call</item>
+        <item quantity="other">%1$s are in the call</item>
+    </plurals>
+    <plurals name="call_invite_more">
+        <item quantity="one">%1$d more</item>
+        <item quantity="other">%1$d more</item>
+    </plurals>
+    <string name="call_invite_body">Your mic only opens once you join.</string>
+    <string name="call_invite_title_empty">You were invited to this call</string>
+    <string name="call_invite_body_empty">Join and wait for the others. Your mic only opens once you join.</string>
     <plurals name="onboarding_you_members">
         <item quantity="one">%1$d person inside</item>
         <item quantity="other">%1$d people inside</item>

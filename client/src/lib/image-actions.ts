@@ -6,6 +6,15 @@ import { planImageCopy } from "@/lib/image-lightbox";
  * clipboard and fall back the same way.
  */
 
+/**
+ * The bytes from the bucket, never from the browser's cache. The copy the
+ * `<img>` left there was fetched without CORS, so it may carry no
+ * `Access-Control-Allow-Origin`, and a `fetch` answered with it fails.
+ */
+function fetchBytes(url: string): Promise<Response> {
+  return fetch(url, { cache: "no-store" });
+}
+
 async function convertToPng(blob: Blob): Promise<Blob> {
   const bitmap = await createImageBitmap(blob);
   try {
@@ -38,7 +47,7 @@ export async function copyImageToClipboard(url: string, contentType: string): Pr
   if (typeof navigator.clipboard?.write !== "function" || typeof ClipboardItem === "undefined") {
     throw new Error("Clipboard image writes unsupported");
   }
-  const response = await fetch(url);
+  const response = await fetchBytes(url);
   if (!response.ok) {
     throw new Error(`fetch failed: ${response.status}`);
   }
@@ -60,7 +69,7 @@ export async function copyImageToClipboard(url: string, contentType: string): Pr
  */
 export async function downloadImage(url: string, filename: string): Promise<void> {
   try {
-    const response = await fetch(url);
+    const response = await fetchBytes(url);
     if (!response.ok) {
       throw new Error(`fetch failed: ${response.status}`);
     }

@@ -124,7 +124,6 @@ function baseProps(overrides: Partial<Props> = {}): Props {
     selectedChannelId: null,
     canManage: true,
     voiceOccupancy: {},
-    speakingPeerIds: [],
     activeVoiceChannelId: null,
     unread: {},
     onSelectChannel: () => {},

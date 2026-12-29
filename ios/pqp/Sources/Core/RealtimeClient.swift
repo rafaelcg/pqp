@@ -441,6 +441,17 @@ actor RealtimeClient {
     private var missedPongs = 0
     /// One reconnect at a time — see `scheduleReconnect`.
     private var isReconnecting = false
+    /// `ready` arrived on the current socket. A `message-create` before that is
+    /// answered by the server closing the connection.
+    private var isReady = false
+    /// A socket is about to exist: the token for it is being fetched.
+    private var isOpening = false
+    /// Coming back to the app: when, and the two things it starts.
+    private var activeSince: ContinuousClock.Instant?
+    private var firstWait: Task<Void, Never>?
+    private var returnCheck: Task<Void, Never>?
+    /// When the current socket last delivered anything.
+    private var lastHeardAt = ContinuousClock.now
     /// The baseline every `voice-roster-delta` is applied to. Kept here rather
     /// than in `VoiceModel` or `CallModel` because the sequence is a property
     /// of the SOCKET, not of whichever room this device happens to be in: both
@@ -520,6 +531,30 @@ actor RealtimeClient {
     private static let pingInterval: Duration = .seconds(20)
     private static let maxMissedPongs = 2
 
+    /// How long the connection may stay silent after the app comes back. Long
+    /// enough for a slow link that works: a 5.2 s round trip was measured.
+    static let returnAnswerLimit: Duration = .seconds(8)
+    /// A connection found closed this soon after coming back was lost while the
+    /// app was away. Later than this it may be a server restart, and then
+    /// everybody keeps the wait.
+    static let justBack: Duration = .seconds(10)
+
+    /// The wait before reconnect number `attempt` (from 1): 1, 2, 4... 20 s,
+    /// and nothing for the first one after the app comes back.
+    static func reconnectDelay(attempt: Int, sinceActive: Duration?) -> Duration {
+        if attempt == 1, let sinceActive, sinceActive < justBack { return .zero }
+        return .seconds(min(pow(2, Double(attempt)) * 0.5, 20))
+    }
+
+    /// Whether the connection that was asked on return is dead. Never in a
+    /// call: reconnecting tears down and rebuilds peer-to-peer media, and the
+    /// heartbeat still finds a dead connection there.
+    static func isDeadAfterReturn(
+        isSameSocket: Bool, heardSince: Bool, inCall: Bool
+    ) -> Bool {
+        isSameSocket && !heardSince && !inCall
+    }
+
     init(backend: Backend = .current, tokenProvider: any TokenProviding) {
         self.backend = backend
         self.tokenProvider = tokenProvider
@@ -570,8 +605,10 @@ actor RealtimeClient {
         isStopped = true
         pingTask?.cancel()
         pingTask = nil
+        returnCheck?.cancel()
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
+        isReady = false
         joinedChannelId = nil
         statusHandler?(.idle)
     }
@@ -582,11 +619,15 @@ actor RealtimeClient {
 
         // Resolved per attempt, never captured once: a token read at app launch
         // is expired by the time a reconnect happens an hour later.
-        guard let token = await tokenProvider.currentToken() else {
+        isOpening = true
+        let resolved = await tokenProvider.currentToken()
+        isOpening = false
+        guard let token = resolved else {
             statusHandler?(.unauthorized)
             return
         }
 
+        isReady = false
         let socket = session.webSocketTask(with: backend.webSocketURL)
         task = socket
         socket.resume()
@@ -640,11 +681,18 @@ actor RealtimeClient {
         guard let task else { return }
         task.receive { [weak self] result in
             guard let self else { return }
-            Task { await self.handle(result: result) }
+            Task { await self.handle(result: result, from: task) }
         }
     }
 
-    private func handle(result: Result<URLSessionWebSocketTask.Message, any Error>) async {
+    private func handle(
+        result: Result<URLSessionWebSocketTask.Message, any Error>,
+        from socket: URLSessionWebSocketTask
+    ) async {
+        // A socket already replaced has nothing to say about the new one: its
+        // late failure would tear down a connection that works.
+        guard task === socket else { return }
+        lastHeardAt = .now
         switch result {
         case .success(let message):
             if case .string(let text) = message, let data = text.data(using: .utf8) {
@@ -664,10 +712,12 @@ actor RealtimeClient {
     /// two of them can fire for the same dead socket. Without the flag that
     /// opens two sockets, and the server keeps one peer per socket.
     private func scheduleReconnect() async {
-        guard !isStopped, !isReconnecting else { return }
+        // `isOpening`: a new socket is already on its way.
+        guard !isStopped, !isReconnecting, !isOpening else { return }
         isReconnecting = true
         task?.cancel(with: .abnormalClosure, reason: nil)
         task = nil
+        isReady = false
         missedPongs = 0
         statusHandler?(.reconnecting)
         reconnectAttempt += 1
@@ -678,8 +728,19 @@ actor RealtimeClient {
         if reconnectAttempt % 3 == 0 { authSuspectHandler?() }
         // Capped exponential backoff. Without the cap a long outage pushes the
         // next attempt hours out and the app never comes back on its own.
-        let delay = min(pow(2, Double(reconnectAttempt)) * 0.5, 20)
-        try? await Task.sleep(for: .seconds(delay))
+        let delay = Self.reconnectDelay(
+            attempt: reconnectAttempt, sinceActive: activeSince.map { .now - $0 }
+        )
+        if reconnectAttempt == 1, delay > .zero {
+            // A socket that died while the app was away can report it a moment
+            // before iOS says the app is back: `appStateChanged` ends this one.
+            let wait = Task { _ = try? await Task.sleep(for: delay) }
+            firstWait = wait
+            await wait.value
+            firstWait = nil
+        } else {
+            try? await Task.sleep(for: delay)
+        }
         isReconnecting = false
         await openSocket()
     }
@@ -720,16 +781,48 @@ actor RealtimeClient {
     /// so the heartbeat pauses in the background and the foreground transition
     /// nudges the socket instead: a live one answers the immediate ping, a
     /// dead one fails the pending receive, which is the reconnect path.
-    func appStateChanged(active: Bool) async {
-        if active {
-            if task != nil, !isStopped {
-                startHeartbeat()
-                await beat()
-            }
-        } else {
+    ///
+    /// One that died without a word answers nothing and fails nothing, and the
+    /// heartbeat needs up to a minute to be sure. On return somebody is waiting
+    /// to read, so silence is given `returnAnswerLimit` instead.
+    func appStateChanged(
+        active: Bool, inCall: @escaping @MainActor @Sendable () -> Bool
+    ) async {
+        returnCheck?.cancel()
+        returnCheck = nil
+        guard active else {
+            activeSince = nil
             pingTask?.cancel()
             pingTask = nil
+            return
         }
+        activeSince = .now
+        firstWait?.cancel()
+        guard let asked = task, !isStopped else { return }
+        // Only one that was up: opening takes several round trips.
+        if isReady {
+            let askedAt = ContinuousClock.now
+            returnCheck = Task { [weak self] in
+                try? await Task.sleep(for: Self.returnAnswerLimit)
+                guard !Task.isCancelled else { return }
+                await self?.judge(asked, askedAt: askedAt, inCall: inCall)
+            }
+        }
+        startHeartbeat()
+        await beat()
+    }
+
+    private func judge(
+        _ asked: URLSessionWebSocketTask, askedAt: ContinuousClock.Instant,
+        inCall: @MainActor @Sendable () -> Bool
+    ) async {
+        let busy = await inCall()
+        guard !Task.isCancelled, Self.isDeadAfterReturn(
+            isSameSocket: task === asked, heardSince: lastHeardAt > askedAt, inCall: busy
+        ) else { return }
+        // Its own task: leaving the app again cancels this one, and a cancelled
+        // task sleeps for no time at all.
+        Task { await scheduleReconnect() }
     }
 
     func join(channelId: String, owner: String? = nil) async {
@@ -792,28 +885,35 @@ actor RealtimeClient {
         await leaveThread()
     }
 
-    /// Returns the nonce so the caller can match the echo back to its optimistic
-    /// row. There is no ack frame: the echo on `message-broadcast` is what
-    /// confirms a send, and `message-rejected` (same nonce) is what refuses
-    /// one. Anything else the server dislikes is still dropped silently.
-    @discardableResult
-    func sendMessage(
-        channelId: String,
-        body: String,
-        replyToId: String? = nil,
-        attachmentIds: [String] = []
-    ) async -> String {
-        let nonce = UUID().uuidString
-        var frame: [String: Any] = [
-            "type": "message-create",
-            "channelId": channelId,
-            "body": body,
-            "nonce": nonce,
-        ]
-        if let replyToId { frame["replyToId"] = replyToId }
-        if !attachmentIds.isEmpty { frame["attachmentIds"] = attachmentIds }
-        await send(raw: frame)
-        return nonce
+    /// Puts one message on the wire and says whether it left. Leaving is not
+    /// arriving: there is no ack frame, and a connection that died silently
+    /// takes frames for a while. The echo on `message-broadcast` confirms a
+    /// send and `message-rejected` refuses one, both by nonce; `Outbox` holds
+    /// the message until then and is the only caller.
+    ///
+    /// Never waits for a reconnect, unlike `send(raw:)`: it starts one and
+    /// answers false.
+    func sendMessage(_ message: OutgoingMessage) async -> Bool {
+        guard let socket = task, socket.state == .running else {
+            Task { await scheduleReconnect() }
+            return false
+        }
+        guard isReady,
+              let data = try? JSONSerialization.data(withJSONObject: message.frame),
+              let text = String(data: data, encoding: .utf8) else { return false }
+        do {
+            try await socket.send(.string(text))
+        } catch {
+            if task === socket { Task { await scheduleReconnect() } }
+            return false
+        }
+        // Posting joins the server's side of this socket to the channel when it
+        // is in none, and the server then stops counting that channel as
+        // unread. A message sent after its screen closed must not do that.
+        if joinedChannelId == nil {
+            Task { if joinedChannelId == nil { await send(raw: ["type": "leave-channel"]) } }
+        }
+        return true
     }
 
     // MARK: - Voice
@@ -1414,6 +1514,7 @@ actor RealtimeClient {
         case "ready":
             reconnectAttempt = 0
             missedPongs = 0
+            isReady = true
             statusHandler?(.online)
             // Now — and only now — the socket is authenticated, so the slots
             // the server forgot on disconnect can be re-asserted.

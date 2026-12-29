@@ -255,6 +255,32 @@ export const FEATURE_FLAGS = {
     codeDefault: true,
     perServer: false,
   },
+  channel_access_previous_sql: {
+    description:
+      "Reversão: a checagem de acesso a canais volta à consulta anterior (mesmas respostas, bem mais lenta em conta grande).",
+    env: "CHANNEL_ACCESS_PREVIOUS_SQL",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
+  unread_previous_sql: {
+    description:
+      "Reversão: a contagem de não lidas do servidor volta à consulta anterior (mesmos números).",
+    env: "UNREAD_PREVIOUS_SQL",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    perServer: false,
+  },
+  stable_media_urls: {
+    description:
+      "Endereço estável de mídia: as fotos do chat e as fotos, vídeos e capas do Baú (para membros) mantêm o mesmo endereço por algumas horas, então o navegador reaproveita o que já baixou e um vídeo do Baú não volta pro começo quando alguém posta. Desligado: um endereço novo a cada leitura, como antes. Nenhum endereço dura mais ligado do que desligado.",
+    env: "STABLE_MEDIA_URLS",
+    parseEnv: onUnlessOff,
+    codeDefault: true,
+    // GLOBAL: a chat attachment is signed from its own row, which does not say
+    // for which server (a DM has none).
+    perServer: false,
+  },
   user_stats: {
     description:
       "Conta por pessoa e por dia o tempo em call, o tempo compartilhando tela, as músicas postas na fila e as watch parties assistidas, pra Retrospectiva (desligado: nada novo é gravado).",
@@ -293,6 +319,15 @@ export const FEATURE_FLAGS = {
     env: "PRESENCE_LEAN_FANOUT",
     parseEnv: exactTrue,
     codeDefault: false,
+    perServer: false,
+  },
+  call_ring_state: {
+    description:
+      "Ligação privada: quem ligou fica sabendo se a pessoa está em outra call que ele já consegue ver na pqp, e na hora em que o toque acaba (desligado: nada é dito e o app conta 45 s sozinho).",
+    env: "CALL_RING_STATE",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    // A conversation has no server, so there is nothing to override it for.
     perServer: false,
   },
   community_home: {
@@ -672,6 +707,17 @@ export const FEATURE_FLAGS = {
     perServer: false,
     clientVia: "GET /api/voice/config (calmDetector)",
   },
+  voice_fast_join: {
+    description:
+      "Entrar na call sem esperar o som de entrada: no computador, o microfone abre e a pessoa senta na hora do clique, uns 0,6 s mais cedo, com o som tocando por cima (desligado: tudo espera o som acabar). No celular continua esperando.",
+    env: "VOICE_FAST_JOIN",
+    parseEnv: exactTrue,
+    // Off until somebody has listened to it with a Bluetooth headset: opening
+    // the microphone there can switch the headset's mode and cut the sound.
+    codeDefault: false,
+    perServer: false,
+    clientVia: "GET /api/voice/config (fastJoin)",
+  },
   raised_hand_sticky: {
     description:
       "Mão levantada que fica: só quem levantou, quem modera ou sair da call abaixa a mão. Liberar o microfone na plateia não abaixa mais, clicar na própria mão abaixa, e quem modera ganha \"Baixar todas\" (desligado: liberar o microfone na plateia abaixa a mão, sem clique na mão e sem \"Baixar todas\").",
@@ -850,6 +896,16 @@ export const FEATURE_FLAGS = {
     // and the call and DM paths have no server at all.
     perServer: false,
   },
+  client_wait_for_socket: {
+    description:
+      "Desligar o carregamento antecipado de mensagens: o cliente web ou desktop volta a pedir as primeiras mensagens só depois que o WebSocket conecta (mais lento em rede lenta). Vale a partir da próxima carga. Desligado (normal): pede na hora.",
+    env: "CLIENT_WAIT_FOR_SOCKET",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    // Read on `/api/me`, before the client has chosen a server.
+    perServer: false,
+    clientVia: "GET /api/me (waitForSocket)",
+  },
   client_force_update: {
     description:
       "Empurrar atualização: todo cliente web ou desktop fora do último build recebe o aviso na hora, sem esperar o horário diário (09:00 UTC), e o ícone de atualização fica em destaque. Não bloqueia a tela de ninguém e não recarrega ninguém numa call. Desligue quando o build bom já estiver na mão de todo mundo.",
@@ -858,6 +914,16 @@ export const FEATURE_FLAGS = {
     codeDefault: false,
     perServer: false,
     clientVia: "GET /api/client-update/config (forceUpdate)",
+  },
+  client_start_spread: {
+    description:
+      "Freio de carga inicial: o cliente web ou desktop volta a esperar de 0 a 3 s (aleatório) antes de carregar o app. Vale a partir da carga seguinte à que ouviu a resposta (quem nunca abriu o app não espera). Desligado (normal): abre na hora.",
+    env: "CLIENT_START_SPREAD",
+    parseEnv: exactTrue,
+    codeDefault: false,
+    // Decided before the client knows any server.
+    perServer: false,
+    clientVia: "GET /api/me (startSpread)",
   },
   client_force_update_in_call: {
     description:
@@ -891,6 +957,18 @@ export const FEATURE_FLAGS = {
     // hand. A per-server override would never be read.
     perServer: false,
     clientVia: "GET /api/onboarding/config (inviteMoment)",
+  },
+  first_night_test: {
+    description:
+      "Teste da primeira noite: de quem chega sozinho (sem convite nem intenção de entrar em algum lugar), metade ganha uma sala já criada com um link que não vence e, se tiver gente numa call do QG, um botão pra entrar nela. A outra metade segue como hoje. Desligado, ninguém entra no teste e todo mundo vê o de hoje.",
+    env: "FIRST_NIGHT_TEST",
+    parseEnv: exactTrue,
+    // Off: it is started by hand, once, and left alone until it has its
+    // numbers (docs/FIRST_NIGHT_TEST.md).
+    codeDefault: false,
+    // About an account with no server of its own yet.
+    perServer: false,
+    clientVia: "GET /api/onboarding/first-night (active)",
   },
   conversations_home: {
     description:

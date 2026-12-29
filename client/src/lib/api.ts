@@ -133,11 +133,13 @@ import type {
   BaselineStatus,
   CreateAutomodRuleInput,
   UpdateAutomodRuleInput,
+  JoinInviteResponse,
   PublicInvitePreview,
   CreateForwardRequest,
   CreateForwardResponse,
   ForwardDestinations,
 } from "@pqp/shared";
+import { noteInviteCall } from "@/lib/invite-call";
 import {
   LIVE_PREVIEW_ENDED_ERROR,
   livePreviewListingSchema,
@@ -148,7 +150,11 @@ import {
 } from "@pqp/shared";
 import { getApiBaseUrl } from "./utils";
 import { takePublicPostEmbed } from "./community-home/public-post-embed";
-import { parseRetryAfterMs } from "./reconnect-jitter";
+import {
+  noteCrowdEvent,
+  parseRetryAfterMs,
+  rememberStartSpread,
+} from "./reconnect-jitter";
 import type { AppRouteTarget } from "./app-route";
 import {
   channelsPrefetchKey,
@@ -391,6 +397,11 @@ async function apiFetchOnce<T>(
     }
 
     const contentType = response.headers.get("content-type") ?? "";
+    // A gateway with no API behind it. (The API's own overload answer is a
+    // JSON 503, noted below.)
+    if (response.status === 502 || response.status === 504 || response.status >= 520) {
+      noteCrowdEvent();
+    }
     if (!contentType.includes("application/json")) {
       throw new ApiError(
         response.status,
@@ -404,6 +415,10 @@ async function apiFetchOnce<T>(
       const body = (await response.json().catch(() => ({}))) as {
         error?: string;
       };
+      // Not every 503 is trouble: a feature that is not configured answers one.
+      if (body.error === "database_unavailable") {
+        noteCrowdEvent();
+      }
       throw new ApiError(
         response.status,
         body.error ?? "Request failed",
@@ -418,9 +433,15 @@ async function apiFetchOnce<T>(
       throw error;
     }
     if (error instanceof DOMException && error.name === "AbortError") {
+      // Our own timeout. A caller cancelling its read says nothing about the
+      // server, and screens do that on every ordinary load.
+      if (!options.signal?.aborted) {
+        noteCrowdEvent();
+      }
       throw new ApiError(0, apiUnreachableMessage("API request timed out."));
     }
     if (error instanceof TypeError) {
+      noteCrowdEvent();
       throw new ApiError(0, apiUnreachableMessage("Network error reaching API."));
     }
     throw error;
@@ -452,7 +473,12 @@ function del<T>(path: string, body?: unknown) {
 
 // ------------------------------------------------------------------ profile
 
-export const fetchMe = () => apiFetch<User>("/api/me");
+/** Also remembers whether the operator wants the next load spread out. */
+export const fetchMe = async () => {
+  const me = await apiFetch<User & { startSpread?: boolean }>("/api/me");
+  rememberStartSpread(me?.startSpread === true);
+  return me;
+};
 
 /** One-shot Clerk ticket for the Electron shell. Browser page only. */
 export const mintDesktopHandoff = () =>
@@ -1225,6 +1251,12 @@ export interface VoiceConfig {
    * it on.
    */
   messageListWindowing?: boolean;
+  /**
+   * `voice_fast_join`: a join on a computer opens the microphone and takes the
+   * seat at the click instead of after the join sound
+   * (`lib/voice-fast-join.ts`). Global, default off; absent is off.
+   */
+  fastJoin?: boolean;
 }
 
 export const fetchVoiceConfig = (serverId: string) =>
@@ -2070,7 +2102,7 @@ export const markChannelRead = (
 
 const fetchMessagesFromNetwork = (
   channelId: string,
-  options: { limit?: number; before?: string } = {},
+  options: { limit?: number; before?: string; around?: string } = {},
 ) => {
   const params = new URLSearchParams();
   if (options.limit) {
@@ -2079,8 +2111,11 @@ const fetchMessagesFromNetwork = (
   if (options.before) {
     params.set("before", options.before);
   }
+  if (options.around) {
+    params.set("around", options.around);
+  }
   const query = params.toString();
-  return apiFetch<{ messages: Message[]; hasMore: boolean }>(
+  return apiFetch<{ messages: Message[]; hasMore: boolean; hasNewer?: boolean }>(
     `/api/channels/${channelId}/messages${query ? `?${query}` : ""}`,
   );
 };
@@ -2092,9 +2127,9 @@ const fetchMessagesFromNetwork = (
  */
 export const fetchMessages = (
   channelId: string,
-  options: { limit?: number; before?: string } = {},
+  options: { limit?: number; before?: string; around?: string } = {},
 ) =>
-  options.limit || options.before
+  options.limit || options.before || options.around
     ? fetchMessagesFromNetwork(channelId, options)
     : takeOrFetch(messagesPrefetchKey(channelId), () =>
         fetchMessagesFromNetwork(channelId, options),
@@ -2745,7 +2780,12 @@ export const unblockUser = (userId: string) =>
 
 export const createInvite = (
   serverId: string,
-  body: { maxUses?: number | null; expiresInHours?: number | null } = {},
+  body: {
+    maxUses?: number | null;
+    expiresInHours?: number | null;
+    /** The voice channel it is made in: whoever opens it lands there. */
+    channelId?: string | null;
+  } = {},
 ) => post<{ invite: Invite }>(`/api/servers/${serverId}/invites`, body);
 
 export const listInvites = (serverId: string) =>
@@ -2764,10 +2804,13 @@ export const deleteInvite = (serverId: string, inviteId: string) =>
  * dashboard); the join behaves the same with or without it.
  */
 export const joinInvite = (code: string, ref?: string | null) =>
-  post<{ serverId: string; serverName: string }>(
+  post<JoinInviteResponse>(
     `/api/invites/${encodeURIComponent(code)}/join`,
     ref ? { ref } : undefined,
-  );
+  ).then((joined) => {
+    noteInviteCall(joined.serverId, joined.channelId);
+    return joined;
+  });
 
 export const previewInvite = (code: string) =>
   apiFetch<{ invite: Invite }>(`/api/invites/${encodeURIComponent(code)}`);

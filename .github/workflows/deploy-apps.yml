@@ -92,7 +92,7 @@ jobs:
       - name: Build the apps
         if: steps.gate.outputs.go == 'true'
         run: |
-          git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main || true
+          git fetch --no-tags --depth=1 origin +main:refs/remotes/origin/main || true
           pnpm apps:build
 
       # Install wrangler outside the pnpm workspace (npm + workspace:* fails), the

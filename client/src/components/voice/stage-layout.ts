@@ -1,4 +1,4 @@
-import { cameraSoloId } from "@/components/dm/call-stage-state";
+import { cameraSoloId, type PipCorner } from "@/components/dm/call-stage-state";
 
 /**
  * Who owns the call stage, and who collapses into the strip under it.
@@ -520,9 +520,148 @@ export function fitRoomCards(
   };
 }
 
+/**
+ * THE SAME ROOM ON A PHONE. The screen is tall and there is little of it, so a
+ * card is not held to 16:9: it takes what it is given between a portrait and a
+ * wide one, and the people fill the page. Two are two halves and five are pairs,
+ * and past that the grid is the one that draws the largest faces.
+ */
+export const PHONE_CARD_TALLEST = 4 / 5;
+export const PHONE_CARD_WIDEST = 2.2;
+/** Under this a face and its name no longer both fit. */
+export const PHONE_CARD_MIN = { width: 100, height: 76 };
+const PHONE_CARD_LIMIT = 12;
+
+export function fitPhoneCards(
+  cells: number,
+  box: { width: number; height: number },
+  gap: number,
+): RoomCardFit {
+  const count = Math.max(1, cells);
+  if (box.width <= 0 || box.height <= 0) {
+    return { columns: roomCardColumns(count), width: 0, height: 0 };
+  }
+  let best: RoomCardFit = { columns: 1, width: 0, height: 0 };
+  for (let columns = 1; columns <= count; columns += 1) {
+    const rows = Math.ceil(count / columns);
+    const cellWidth = (box.width - gap * (columns - 1)) / columns;
+    const cellHeight = (box.height - gap * (rows - 1)) / rows;
+    if (cellWidth <= 0 || cellHeight <= 0) {
+      continue;
+    }
+    const height = Math.min(cellHeight, cellWidth / PHONE_CARD_TALLEST);
+    const width = Math.min(cellWidth, height * PHONE_CARD_WIDEST);
+    // The largest face, and between two grids that draw it alike the wider card.
+    const face = Math.min(width, height);
+    const bestFace = Math.min(best.width, best.height);
+    if (
+      face > bestFace + 0.5 ||
+      (face > bestFace - 0.5 && width * height > best.width * best.height)
+    ) {
+      best = { columns, width, height };
+    }
+  }
+  return {
+    columns: best.columns,
+    width: Math.floor(best.width),
+    height: Math.floor(best.height),
+  };
+}
+
+/** How many cards a phone's box holds, the "+N" one included. */
+export function phoneCardCapacity(
+  box: { width: number; height: number },
+  gap: number,
+): number {
+  const along = (size: number, min: number) =>
+    Math.max(1, Math.floor((size + gap) / (min + gap)));
+  return Math.min(
+    PHONE_CARD_LIMIT,
+    along(box.width, PHONE_CARD_MIN.width) *
+      along(box.height, PHONE_CARD_MIN.height),
+  );
+}
+
+/** The most of the page a picture takes from the people under it. */
+const PHONE_PICTURE_SHARE = 0.62;
+
+/** The height of a picture over the people: its own shape, bounded. */
+export function phonePictureHeight(
+  box: { width: number; height: number },
+  aspect: number | null,
+): number {
+  const most = box.height * PHONE_PICTURE_SHARE;
+  return Math.floor(aspect ? Math.min(most, box.width / aspect) : most);
+}
+
+/**
+ * A phone card's circle, in px. Measured and not a share of the card's height
+ * with a cap on its width: a tall narrow card made the circle an oval.
+ */
+export function phoneFace(card: { width: number; height: number }): number {
+  return Math.round(
+    Math.max(40, Math.min(card.height * 0.56, card.width * 0.72, 160)),
+  );
+}
+
+/** The page and the card it floats on each leave 12. */
+const PHONE_CORNER_INSET_PX = 24;
+/** Gutter, inset and a finger's reach of the picture's row of buttons. */
+export const PHONE_PICTURE_ROW_PX = 58;
+/** Gutter, inset and height of a card's name. */
+export const PHONE_CARD_NAME_PX = 38;
+/** Gutter, inset and height of a picture's signal bars. */
+export const PHONE_SIGNAL_PX = 40;
+
+/**
+ * Where our own camera floats on a phone's private call, in px from the page's
+ * sides and from the bar's top. It stays off the other person's buttons, their
+ * name and their signal bars, in whichever corner it is dropped.
+ */
+export function phoneCornerInset(theirPicture: boolean): {
+  side: number;
+  top: { left: number; right: number };
+  bottom: number;
+} {
+  return {
+    side: PHONE_CORNER_INSET_PX,
+    top: { left: PHONE_CORNER_INSET_PX, right: PHONE_SIGNAL_PX + 12 },
+    bottom: (theirPicture ? PHONE_PICTURE_ROW_PX : PHONE_CARD_NAME_PX) + 8,
+  };
+}
+
+/**
+ * The corner our camera takes when a share or the Rádio leads a phone's
+ * private call: one over the people, never over what everybody is watching or
+ * its row of buttons. The people are under it upright and to its right
+ * sideways, so the corner keeps its other half.
+ */
+export function phoneCornerOffStage(corner: PipCorner, sideways: boolean): PipCorner {
+  if (sideways) {
+    return corner.startsWith("t") ? "tr" : "br";
+  }
+  return corner.endsWith("l") ? "bl" : "br";
+}
+
+/** One row of faces under the open queue, and the page it needs to be worth it. */
+const PHONE_QUEUE_FACES_PX = 88;
+const PHONE_QUEUE_FACES_FROM_PX = 480;
+
+/** The Rádio's open queue: a page of its own on a small phone. */
+export function phoneQueueHeight(box: { height: number }, gap: number): number {
+  return box.height >= PHONE_QUEUE_FACES_FROM_PX
+    ? box.height - PHONE_QUEUE_FACES_PX - gap
+    : box.height;
+}
+
 export function planRoomCards<T extends RoomCardPerson>(
   people: readonly T[],
-  options: { aloneCard: boolean; limit?: number },
+  options: {
+    aloneCard: boolean;
+    limit?: number;
+    /** Beside a picture on a phone two or three fit, and nobody needs their own face. */
+    selfLast?: boolean;
+  },
 ): RoomCardPlan<T> {
   const limit = options.limit ?? ROOM_CARD_LIMIT;
   let shown: T[];
@@ -537,14 +676,21 @@ export function planRoomCards<T extends RoomCardPerson>(
         picked.set(person.key, person);
       }
     };
-    people.filter((person) => person.isSelf).forEach(take);
-    people.filter((person) => person.camera === true).forEach(take);
-    people.filter((person) => person.speaking).forEach(take);
-    people
+    const self = people.filter((person) => person.isSelf);
+    const others = options.selfLast
+      ? people.filter((person) => !person.isSelf)
+      : people;
+    if (!options.selfLast) {
+      self.forEach(take);
+    }
+    others.filter((person) => person.camera === true).forEach(take);
+    others.filter((person) => person.speaking).forEach(take);
+    others
       .filter((person) => (person.handPosition ?? null) !== null)
       .sort((a, b) => (a.handPosition ?? 0) - (b.handPosition ?? 0))
       .forEach(take);
-    people.forEach(take);
+    others.forEach(take);
+    self.forEach(take);
     shown = [...picked.values()].sort(
       (a, b) => (index.get(a.key) ?? 0) - (index.get(b.key) ?? 0),
     );
@@ -689,7 +835,7 @@ export const STRIP_LIMIT_NARROW = 4;
 
 export interface StripPerson {
   key: string;
-  speaking: boolean;
+  speaking?: boolean;
   isSelf: boolean;
 }
 

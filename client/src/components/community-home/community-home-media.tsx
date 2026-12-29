@@ -9,7 +9,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { CommunityHomeCaptionTrack, CommunityHomeMedia } from "@pqp/shared";
 import { fetchCommunityHomeCaptions } from "@/lib/api";
 import {
@@ -288,6 +288,44 @@ export function formatVideoDuration(seconds: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 
+/** How close to the screen a video has to be before its info is asked for. */
+const NEAR_SCREEN_MARGIN = "600px 0px";
+
+/**
+ * The box the element scrolls in, or null for the page itself. The observer
+ * needs it as its root: the margin does not reach past a scrolling box that
+ * sits between the element and the page, and the feed is one.
+ */
+function scrollParent(node: Element): Element | null {
+  for (let el = node.parentElement; el; el = el.parentElement) {
+    const { overflowY } = getComputedStyle(el);
+    if (overflowY === "auto" || overflowY === "scroll") return el;
+  }
+  return null;
+}
+
+/**
+ * True once the player has come near the screen, and true from then on: a
+ * video that is loading or playing is never taken back by scrolling away.
+ * Without IntersectionObserver it is simply true.
+ */
+function useNearScreen(ref: RefObject<Element | null>) {
+  const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    const node = ref.current;
+    if (near || !node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+      },
+      { root: scrollParent(node), rootMargin: NEAR_SCREEN_MARGIN },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [ref, near]);
+  return [near, setNear] as const;
+}
+
 type IosVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
 
 type LoadedTrack = CommunityHomeCaptionTrack & { url: string; id: string };
@@ -336,6 +374,8 @@ function VideoPlayer({
   const { t, locale } = useTranslation();
   const wrapRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  // A feed full of videos must not ask for all of them when it opens.
+  const [near, setNear] = useNearScreen(wrapRef);
   const backdropRef = useRef<HTMLCanvasElement>(null);
   const hideTimer = useRef<number | null>(null);
   const [shape, setShape] = useState<{ w: number; h: number } | null>(null);
@@ -584,6 +624,8 @@ function VideoPlayer({
       onPointerEnter={captions ? () => setWantCaptions(true) : undefined}
       onKeyDown={() => wake()}
       onFocus={() => {
+        // A screen reader can land here without the card having scrolled near.
+        setNear(true);
         if (captions) setWantCaptions(true);
         wake();
       }}
@@ -599,7 +641,9 @@ function VideoPlayer({
         ref={videoRef}
         className="relative h-full w-full object-contain"
         playsInline
-        preload="metadata"
+        // Before `src`: React sets them in this order, and the other way round
+        // the browser would start loading before it was told not to.
+        preload={near ? "metadata" : "none"}
         poster={poster ?? undefined}
         // `#t=0.001` makes iOS Safari paint the first frame before play. Not
         // with a cover: that start time is a seek, and a seek hides the poster.

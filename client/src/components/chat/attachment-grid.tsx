@@ -318,12 +318,27 @@ function ImageTile({
    */
   const hasRetried = useRef(false);
 
-  // A newer response carries a newer presigned URL, which earns a new attempt.
+  // A newer presigned URL earns a new attempt.
   useEffect(() => {
     hasRetried.current = false;
     setSrc(attachment.url);
     setIsBroken(false);
   }, [attachment.url]);
+
+  // The server hands out the same URL for hours, so a message delivered again
+  // (a reconnect, a reopened channel) usually carries the one that failed. For
+  // a tile that gave up it is still a new attempt. `isBroken` is read through a
+  // ref and must stay out of the deps: there, giving up would itself start the
+  // next attempt, for ever.
+  const brokenRef = useRef(false);
+  brokenRef.current = isBroken;
+  useEffect(() => {
+    if (brokenRef.current) {
+      hasRetried.current = false;
+      setSrc(attachment.url);
+      setIsBroken(false);
+    }
+  }, [attachment]);
 
   function handleError() {
     if (hasRetried.current) {

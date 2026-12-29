@@ -26,6 +26,7 @@ import {
   presignGet,
   presignPut,
 } from "../lib/s3.js";
+import { stablePrivateRead } from "../lib/stable-image-read.js";
 import {
   isContentScanConfigured,
   SCAN_URL_TTL_SECONDS,
@@ -903,13 +904,38 @@ export async function claimAttachments(
 }
 
 /**
- * The wire shape, with a freshly minted read URL.
+ * The wire shape, with a read URL signed for this read.
  *
- * Presigning is pure HMAC with no network call, so paying for one per row per
- * read is cheaper than any scheme that caches them — and a cached URL would
- * outlive the access check that produced it.
+ * Presigning is pure HMAC with no network call, so one is made per row per
+ * read, after the access check, and none is kept on the server. A PICTURE's is
+ * dated at the start of the current window (`stablePrivateRead`), so every read
+ * in that window hands out the same address and the browser reuses the picture
+ * it already has. That address ends sooner than a per-request one, never later.
+ *
+ * Only pictures: a file, a video or a sound loads on a tap, so there is little
+ * to reuse, and a file's link has no way to ask for a new address.
+ *
+ * The `stable_media_urls` flag off signs every one per request.
  */
 export function toPublicAttachment(row: DbAttachment): Attachment {
+  return isEnabled("stable_media_urls")
+    ? publicAttachment(row, stablePrivateRead(attachmentUrlTtlSeconds()))
+    : toFreshAttachment(row);
+}
+
+/**
+ * The same shape, every address signed at this instant. For the route a client
+ * calls BECAUSE an address failed: it must answer with a different one, or the
+ * picture has nothing new to try.
+ */
+function toFreshAttachment(row: DbAttachment): Attachment {
+  return publicAttachment(row, { ttlSeconds: attachmentUrlTtlSeconds() });
+}
+
+function publicAttachment(
+  row: DbAttachment,
+  imageRead: ReturnType<typeof stablePrivateRead>,
+): Attachment {
   return {
     id: row.id,
     filename: row.filename,
@@ -921,16 +947,19 @@ export function toPublicAttachment(row: DbAttachment): Attachment {
     // and signing a host we do not hold the keys for would produce a dead link.
     url: row.remote_url
       ? row.remote_url
-      : presignGet(row.storage_key!, {
-      ttlSeconds: attachmentUrlTtlSeconds(),
-      // Anything that is not an inline image is signed as a download. A
-      // `text/plain` or `application/pdf` opened as a top-level document runs
-      // in the bucket's origin, and `Content-Disposition: attachment` is what
-      // stops a user-uploaded file from ever being a page.
-      ...(isImageContentType(row.content_type)
-        ? {}
-        : { downloadFilename: row.filename }),
-        }),
+      : presignGet(
+          row.storage_key!,
+          // Anything that is not an inline image is signed as a download. A
+          // `text/plain` or `application/pdf` opened as a top-level document runs
+          // in the bucket's origin, and `Content-Disposition: attachment` is what
+          // stops a user-uploaded file from ever being a page.
+          isImageContentType(row.content_type)
+            ? imageRead
+            : {
+                ttlSeconds: attachmentUrlTtlSeconds(),
+                downloadFilename: row.filename,
+              },
+        ),
     ...(isNoteAttachment(row) ? { voice: publicVoiceBlock(row) } : {}),
   };
 }
@@ -1066,7 +1095,7 @@ export async function getAttachmentForViewer(
   if (!row || !(await isChannelMember(row.channel_id, viewerId))) {
     return null;
   }
-  return toPublicAttachment(row);
+  return toFreshAttachment(row);
 }
 
 /**
