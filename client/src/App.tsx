@@ -12714,6 +12714,8 @@ function MainAppContent({
     inviteArrival?.channelId != null &&
     inviteArrival.channelId === selectedChannelId &&
     openCallChannel !== null &&
+    // On a phone the room's own page already says who is in and has the button.
+    phoneRoom !== "lobby" &&
     !(
       voiceState.voiceChannelId === selectedChannelId &&
       voiceState.status !== "idle"

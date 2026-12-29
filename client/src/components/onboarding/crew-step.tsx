@@ -70,7 +70,12 @@ export function useCrewStep({
     setName(night.room.name);
     setLive(night.liveCall);
     // The call's own "convidar" hands out this link too, not a second one.
-    rememberInviteCode(night.room.serverId, night.room.inviteCode);
+    rememberInviteCode(
+      night.room.serverId,
+      night.room.inviteCode,
+      Date.now(),
+      night.room.voiceChannelId,
+    );
   }, [night]);
 
   useEffect(() => {

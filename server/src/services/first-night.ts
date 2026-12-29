@@ -148,7 +148,9 @@ async function readRoom(userId: string, serverId: string): Promise<FirstNightRoo
   }
   let code = room.code;
   if (!code) {
-    const invite = await createInvite(serverId, userId, {});
+    const invite = await createInvite(serverId, userId, {
+      channelId: room.voice_channel_id,
+    });
     await logAudit({
       serverId,
       actorId: userId,
