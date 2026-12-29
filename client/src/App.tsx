@@ -883,6 +883,11 @@ import {
 import { useMemberRosterRefresh } from "@/hooks/use-member-roster-refresh";
 import { useConfirmedGoneAuthors } from "@/hooks/use-confirmed-gone-authors";
 import { useStableCallback } from "@/hooks/use-stable-callback";
+import {
+  CHANNEL_LIST_FOOTER,
+  CHANNEL_LIST_STORIES,
+  ChannelListSlots,
+} from "@/components/layout/channel-list-slots";
 import { useChannelLayoutConfig } from "@/hooks/use-channel-layout-config";
 import type { ApplyLayoutResult } from "@/components/layout/channel-list";
 import { useMemberSidebar } from "@/hooks/use-member-sidebar";
@@ -3802,17 +3807,21 @@ function MainAppContent({
   const stableOnOpenWatchPartyHistory = useStableCallback(
     (channelId: string) => setWatchPartyHistoryChannelId(channelId),
   );
-  const stableCanMoveIn = useStableCallback((channelId: string) =>
-    perms.can(moveMembersBit(), channelId),
+  // Not `useStableCallback`: the list CALLS these while it renders, so a change
+  // of permissions has to reach it as a new function, or the old answer stays
+  // on screen. `canKickOccupant` is a `useCallback` for the same reason.
+  const permsCan = perms.can;
+  const canMoveIn = useCallback(
+    (channelId: string) => permsCan(moveMembersBit(), channelId),
+    [permsCan],
   );
-  const stableCanConnectIn = useStableCallback((channelId: string) =>
-    perms.can(Permission.CONNECT, channelId),
+  const canConnectIn = useCallback(
+    (channelId: string) => permsCan(Permission.CONNECT, channelId),
+    [permsCan],
   );
-  const stableCanMuteIn = useStableCallback((channelId: string) =>
-    perms.can(Permission.MUTE_MEMBERS, channelId),
-  );
-  const stableCanKickUser = useStableCallback((userId: string) =>
-    canKickOccupant(userId),
+  const canMuteIn = useCallback(
+    (channelId: string) => permsCan(Permission.MUTE_MEMBERS, channelId),
+    [permsCan],
   );
   const stableOnMoveVoiceOccupant = useStableCallback(
     (userId: string, channelId: string) =>
@@ -3890,6 +3899,99 @@ function MainAppContent({
     setServerSettingsOpen(true),
   );
   const stableOnExpand = useStableCallback(() => toggleChannelSidebar());
+  const channelSidebarToggles = useMemo(
+    () => ({
+      folded: { iconsOnly: true, onToggle: stableOnExpand },
+      open: { iconsOnly: false, onToggle: stableOnExpand },
+    }),
+    [stableOnExpand],
+  );
+  const stableOnLeaveSelectedServer = useStableCallback(() => {
+    if (selectedServerId) {
+      void handleLeaveServer(selectedServerId);
+    }
+  });
+  const stableOnOpenEmulator = useStableCallback(() => setEmulatorRoomOpen(true));
+  const stableOnPostStory = useStableCallback(() => {
+    if (selectedServerId) {
+      openStoryComposer({
+        context: { kind: "server", serverId: selectedServerId },
+      });
+    }
+  });
+  const waitlistOnList = watchPartyWaitlist?.entry?.status === "waiting";
+  const watchPartyTeaserProps = useMemo(
+    () => ({
+      onList: waitlistOnList,
+      onOpen: () => setWaitlistDialogOpen(true),
+    }),
+    [waitlistOnList],
+  );
+  const upcomingSessionStartsAt = useMemo(
+    () =>
+      isChannelSessionScheduleEnabled()
+        ? Object.fromEntries(
+            Object.values(sessionsByChannel)
+              .filter((s) => s.status === "scheduled" || s.status === "live")
+              .map((s) => [s.channelId, s.startsAt]),
+          )
+        : undefined,
+    [sessionsByChannel],
+  );
+
+  /** The same for `ServerRail`, which draws every server you are in. */
+  const stableOnOpenCommunities = useStableCallback(() => {
+    setWhatsNewOpen(false);
+    setDirectoryOpen(true);
+  });
+  const stableOnOpenWhatsNew = useStableCallback(() => handleOpenWhatsNew());
+  const stableOnSelectPinned = useStableCallback((channelId: string) => {
+    trackDmOpen(pinnedChannelIds.has(channelId) ? "rail-pinned" : "rail-unread");
+    setWhatsNewOpen(false);
+    void selectConversation(channelId);
+    setMobileNavOpen(false);
+  });
+  const stableOnUnpinConversation = useStableCallback((channelId: string) =>
+    handleTogglePinnedConversation(channelId),
+  );
+  const stableOnSelectHome = useStableCallback(() => {
+    setWhatsNewOpen(false);
+    selectHome();
+    setMobileNavOpen(true);
+  });
+  const stableOnSelectServer = useStableCallback((id: string) => {
+    // From What's New under the Tu tab, the rail leads to Servidores.
+    if (phoneMenu) {
+      phoneFollowRef.current?.("servidores");
+    }
+    setWhatsNewOpen(false);
+    setSelection({ kind: "server", serverId: id });
+    void loadChannels(id);
+    setMobileNavOpen(true);
+  });
+  const stableOnReorderServers = useStableCallback((ids: string[]) =>
+    handleReorderServers(ids),
+  );
+  const stableOnCreateServer = useStableCallback(() => setShowCreateServer(true));
+  const stableOnJoinServer = useStableCallback(() => setInviteMode("join"));
+  const stableOnInviteForServer = useStableCallback((id: string) =>
+    openInviteForServer(id),
+  );
+  const stableOnOpenMembersForServer = useStableCallback((id: string) =>
+    openMembersForServer(id),
+  );
+  const stableOnOpenSettingsForServer = useStableCallback((id: string) => {
+    setWhatsNewOpen(false);
+    setSelection({ kind: "server", serverId: id });
+    setServerSettingsOpen(true);
+  });
+  const stableOnLeaveServer = useStableCallback((id: string) =>
+    void handleLeaveServer(id),
+  );
+  const stableOnToggleProfileVisibility = useStableCallback(
+    (id: string, showOnProfile: boolean) =>
+      void handleToggleProfileVisibility(id, showOnProfile),
+  );
   const stableOnSelectCommunityHome = useStableCallback(() => {
     if (selectedServerId) {
       setWhatsNewOpen(false);
@@ -4028,6 +4130,23 @@ function MainAppContent({
       }
     })();
   });
+  const stableOnMessageMember = useStableCallback((userId: string) =>
+    stableOnMessagePerson(userId, "member-row"),
+  );
+  const stableOnReopenStashedThread = useStableCallback(() => {
+    if (stashedThread) {
+      // The panel already had the origin; re-deriving it would lose the quote
+      // for one that has scrolled off.
+      void openThreadFromSidebar(stashedThread.thread, stashedThread.origin);
+    }
+  });
+  // `MessageList`'s two that were still built per render.
+  const stableOnBulkDelete = useStableCallback((messageIds: string[]) =>
+    handleBulkDeleteSelected(messageIds),
+  );
+  const stableOnCopyOwnerInvite = useStableCallback(() =>
+    selectedServerId ? copyOwnerInvite(selectedServerId) : Promise.resolve(),
+  );
   const stableOnBlockUser = useStableCallback((userId: string) =>
     void handleBlockUser(userId),
   );
@@ -9615,7 +9734,7 @@ function MainAppContent({
     }
   }
 
-  function canKickOccupant(userId: string): boolean {
+  const canKickOccupant = useCallback((userId: string): boolean => {
     if (!moderationBits.kick || !user) {
       return false;
     }
@@ -9626,8 +9745,8 @@ function MainAppContent({
     }
     if (!actor) {
       return (
-        (selectedServer?.role === "owner" ||
-          selectedServer?.role === "admin") &&
+        (manageableServer?.role === "owner" ||
+          manageableServer?.role === "admin") &&
         target.role === "member"
       );
     }
@@ -9643,7 +9762,7 @@ function MainAppContent({
       user.id,
       userId,
     );
-  }
+  }, [moderationBits.kick, user, serverMembers, serverRoles, manageableServer]);
 
   // --- conversation calls ---------------------------------------------------
 
@@ -11633,7 +11752,13 @@ function MainAppContent({
     return unreadByServer(unread, placedBy);
   }, [notificationChannels, unread]);
 
-  const conversationUnread = conversationUnreadTotals(conversations, unread);
+  // Rebuilt only when a number changed: the rail is memoized on it.
+  const { count: homeUnreadCount, mentions: homeUnreadMentions } =
+    conversationUnreadTotals(conversations, unread);
+  const conversationUnread = useMemo(
+    () => ({ count: homeUnreadCount, mentions: homeUnreadMentions }),
+    [homeUnreadCount, homeUnreadMentions],
+  );
 
   const pinnedConversations = useMemo(
     () =>
@@ -14855,9 +14980,9 @@ function MainAppContent({
             onLowerAllHands={() => void handleLowerAllHands(selectedChannel.id)}
             audienceHost={audienceHostFor(selectedChannel)}
             occupantModeration={{
-              canServerMute: stableCanMuteIn(selectedChannel.id),
-              canDisconnect: stableCanMoveIn(selectedChannel.id),
-              canKick: stableCanKickUser,
+              canServerMute: canMuteIn(selectedChannel.id),
+              canDisconnect: canMoveIn(selectedChannel.id),
+              canKick: canKickOccupant,
               onServerMute: stableOnServerMuteOccupant,
               onDisconnect: stableOnDisconnectVoiceOccupant,
               onKick: stableOnKickOccupant,
@@ -14958,7 +15083,7 @@ function MainAppContent({
       <MessageList
         onCopyOwnerInvite={
           ownerAloneHere && selectedServerId && selectedChannel.kind === "server"
-            ? () => copyOwnerInvite(selectedServerId)
+            ? stableOnCopyOwnerInvite
             : undefined
         }
         messages={chat.getMessages()}
@@ -15013,7 +15138,7 @@ function MainAppContent({
         // whose confirm ends in a 404.
         onBulkDelete={
           selectedChannel.kind === "server" && canManageMessages
-            ? handleBulkDeleteSelected
+            ? stableOnBulkDelete
             : undefined
         }
         onPinMessage={chat.pinMessage}
@@ -15567,16 +15692,11 @@ function MainAppContent({
         // Absent entirely with the flag off, which is what makes the compass
         // not exist rather than exist-and-refuse.
         onOpenCommunities={
-          communitiesEnabled
-            ? () => {
-                setWhatsNewOpen(false);
-                setDirectoryOpen(true);
-              }
-            : undefined
+          communitiesEnabled ? stableOnOpenCommunities : undefined
         }
         whatsNewSelected={whatsNewOpen}
         whatsNewUnread={whatsNewUnread}
-        onOpenWhatsNew={handleOpenWhatsNew}
+        onOpenWhatsNew={stableOnOpenWhatsNew}
         pinnedConversations={pinnedConversations}
         pinnedUnread={unread}
         conversationsHome={conversationsHome}
@@ -15585,42 +15705,18 @@ function MainAppContent({
           selection.kind === "dm" && !whatsNewOpen ? selectedChannelId : null
         }
         selectedPinnedId={selectedPinnedId}
-        onSelectPinned={(channelId) => {
-          trackDmOpen(pinnedChannelIds.has(channelId) ? "rail-pinned" : "rail-unread");
-          setWhatsNewOpen(false);
-          void selectConversation(channelId);
-          setMobileNavOpen(false);
-        }}
-        onUnpinConversation={handleTogglePinnedConversation}
-        onSelectHome={() => {
-          setWhatsNewOpen(false);
-          selectHome();
-          setMobileNavOpen(true);
-        }}
-        onSelectServer={(id) => {
-          // From What's New under the Tu tab, the rail leads to Servidores.
-          if (phoneMenu) {
-            phoneFollowRef.current?.("servidores");
-          }
-          setWhatsNewOpen(false);
-          setSelection({ kind: "server", serverId: id });
-          void loadChannels(id);
-          setMobileNavOpen(true);
-        }}
-        onReorderServers={handleReorderServers}
-        onCreateServer={() => setShowCreateServer(true)}
-        onJoinServer={() => setInviteMode("join")}
-        onInvite={openInviteForServer}
-        onOpenMembers={openMembersForServer}
-        onOpenSettings={(id) => {
-          setWhatsNewOpen(false);
-          setSelection({ kind: "server", serverId: id });
-          setServerSettingsOpen(true);
-        }}
-        onLeaveServer={(id) => void handleLeaveServer(id)}
-        onToggleProfileVisibility={(id, showOnProfile) =>
-          void handleToggleProfileVisibility(id, showOnProfile)
-        }
+        onSelectPinned={stableOnSelectPinned}
+        onUnpinConversation={stableOnUnpinConversation}
+        onSelectHome={stableOnSelectHome}
+        onSelectServer={stableOnSelectServer}
+        onReorderServers={stableOnReorderServers}
+        onCreateServer={stableOnCreateServer}
+        onJoinServer={stableOnJoinServer}
+        onInvite={stableOnInviteForServer}
+        onOpenMembers={stableOnOpenMembersForServer}
+        onOpenSettings={stableOnOpenSettingsForServer}
+        onLeaveServer={stableOnLeaveServer}
+        onToggleProfileVisibility={stableOnToggleProfileVisibility}
       />
 
       {phoneShell && phoneTab === "servidores" && phoneServersOpen && (
@@ -15794,11 +15890,27 @@ function MainAppContent({
           }
         />
       ) : (
+        <ChannelListSlots.Provider
+          value={{
+            footer: sidebarFooter(sidebarIconsOnly, { userPanel: !phoneShell }),
+            stories:
+              selectedServer && storiesSelf ? (
+                <StoryStrip
+                  audience={{
+                    kind: "server",
+                    serverId: selectedServer.id,
+                    serverName: selectedServer.name,
+                  }}
+                  me={storiesSelf}
+                />
+              ) : null,
+          }}
+        >
         <ChannelList
           communitiesEnabled={communitiesEnabled}
           channelSidebarToggle={
             columnLayout
-              ? { iconsOnly: sidebarIconsOnly, onToggle: toggleChannelSidebar }
+              ? channelSidebarToggles[sidebarIconsOnly ? "folded" : "open"]
               : undefined
           }
           server={selectedServer ?? null}
@@ -15822,15 +15934,7 @@ function MainAppContent({
           speakingPeerIds={voiceState.speakingPeerIds}
           activeVoiceChannelId={voiceState.voiceChannelId}
           unread={unread}
-          upcomingSessionStartsAtByChannel={
-            isChannelSessionScheduleEnabled()
-              ? Object.fromEntries(
-                  Object.values(sessionsByChannel)
-                    .filter((s) => s.status === "scheduled" || s.status === "live")
-                    .map((s) => [s.channelId, s.startsAt]),
-                )
-              : undefined
-          }
+          upcomingSessionStartsAtByChannel={upcomingSessionStartsAt}
           mobileOpen={mobileNavOpen}
           onMobileClose={stableOnMobileClose}
           onSelectChannel={stableOnSelectChannel}
@@ -15866,10 +15970,7 @@ function MainAppContent({
               hlsEnabled: liveHlsConfig?.enabled ?? null,
               state: watchPartyWaitlist,
             })
-              ? {
-                  onList: watchPartyWaitlist?.entry?.status === "waiting",
-                  onOpen: () => setWaitlistDialogOpen(true),
-                }
+              ? watchPartyTeaserProps
               : null
           }
           watchPartyHistoryChannels={watchPartyHistoryChannels}
@@ -15879,10 +15980,10 @@ function MainAppContent({
           peerVolumes={voiceState.peerVolumes}
           screenVolumes={voiceState.screenVolumes}
           screenAudioUserIds={screenAudioUserIds}
-          canMoveIn={stableCanMoveIn}
-          canConnectIn={stableCanConnectIn}
-          canMuteIn={stableCanMuteIn}
-          canKickUser={stableCanKickUser}
+          canMoveIn={canMoveIn}
+          canConnectIn={canConnectIn}
+          canMuteIn={canMuteIn}
+          canKickUser={canKickOccupant}
           onMoveVoiceOccupant={stableOnMoveVoiceOccupant}
           onDisconnectVoiceOccupant={stableOnDisconnectVoiceOccupant}
           onServerMuteOccupant={stableOnServerMuteOccupant}
@@ -15918,16 +16019,14 @@ function MainAppContent({
           onOpenMembers={stableOnOpenMembers}
           onOpenServerSettings={stableOnOpenServerSettings}
           onLeaveServer={
-            selectedServerId
-              ? () => void handleLeaveServer(selectedServerId)
-              : undefined
+            selectedServerId ? stableOnLeaveSelectedServer : undefined
           }
           streamAlertInfo={
             selectedServerId ? streamAlerts.byServer[selectedServerId] : undefined
           }
           iconsOnly={sidebarIconsOnly}
           onExpand={stableOnExpand}
-          footer={sidebarFooter(sidebarIconsOnly, { userPanel: !phoneShell })}
+          footer={CHANNEL_LIST_FOOTER}
           communityHomeEnabled={communityHomeEnabled}
           communityHomeShowNew={communityHomeRowNew}
           communityHomeUnread={communityHomeUnread}
@@ -15944,32 +16043,19 @@ function MainAppContent({
           communityHomePreview={communityHomePreviewProps}
           members={serverMembers}
           onSelectCommunityHome={stableOnSelectCommunityHome}
-          storiesSlot={
-            selectedServer && storiesSelf ? (
-              <StoryStrip
-                audience={{
-                  kind: "server",
-                  serverId: selectedServer.id,
-                  serverName: selectedServer.name,
-                }}
-                me={storiesSelf}
-              />
-            ) : null
-          }
+          storiesSlot={CHANNEL_LIST_STORIES}
           onOpenEmulator={
             selectedServer && emulatorOnHere
-              ? () => setEmulatorRoomOpen(true)
+              ? stableOnOpenEmulator
               : undefined
           }
           onPostStory={
             selectedServer && storiesOnHere && perms.can(Permission.POST_STORIES)
-              ? () =>
-                  openStoryComposer({
-                    context: { kind: "server", serverId: selectedServer.id },
-                  })
+              ? stableOnPostStory
               : undefined
           }
         />
+        </ChannelListSlots.Provider>
       )}
 
       <main
@@ -16508,15 +16594,7 @@ function MainAppContent({
       {memberSidebarAvailable && !openThread && !whatsNewOpen && (
         <MemberSidebar
           onSelectThread={
-            stashedThread
-              ? () =>
-                  void openThreadFromSidebar(
-                    stashedThread.thread,
-                    // The panel already had this; re-deriving it would lose
-                    // the quote for an origin that has scrolled off.
-                    stashedThread.origin,
-                  )
-              : null
+            stashedThread ? stableOnReopenStashedThread : null
           }
           open={memberSidebar.open}
           wide={memberSidebar.wide}
@@ -16548,9 +16626,7 @@ function MainAppContent({
           onMemberNickname={stableOnMemberNickname}
           onMention={stableOnMention}
           onMessageMember={
-            conversationsHome
-              ? (userId) => stableOnMessagePerson(userId, "member-row")
-              : undefined
+            conversationsHome ? stableOnMessageMember : undefined
           }
           onBlockUser={stableOnBlockUser}
           onUnblockUser={stableOnUnblockUser}

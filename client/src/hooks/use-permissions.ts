@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   hasPermission,
   parsePermissions,
@@ -103,5 +103,9 @@ export function usePermissions(serverId: string | null) {
     [channelBits, serverBits],
   );
 
-  return { can, canAny, knows, version, serverBits, refresh };
+  // One object per change: callers put `perms` in a dependency list.
+  return useMemo(
+    () => ({ can, canAny, knows, version, serverBits, refresh }),
+    [can, canAny, knows, version, serverBits, refresh],
+  );
 }
