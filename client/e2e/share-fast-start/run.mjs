@@ -79,6 +79,7 @@ const opts = {
   keepSfu: arg("keep-sfu", "0") === "1",
   grow: Number(arg("grow", "0")),
   growAfter: Number(arg("grow-after", "20")),
+  shrink: Number(arg("shrink", "0")),
   shapePresenter: arg("shape-presenter", ""),
   src: arg("src", ""),
   impair: arg("impair", "").replace(/_/g, " "), // netem words, "_" for spaces
@@ -165,6 +166,7 @@ export async function runScenario(o = opts) {
   let filler = null;
   let grower = null;
   const idlers = [];
+  process.once("exit", () => idlers.forEach((p) => p.kill()));
   const loadTest = (count) =>
     spawn(
       "lk",
@@ -267,6 +269,14 @@ export async function runScenario(o = opts) {
       grower = loadTest(o.grow);
       result.grewAtMs = Date.now() - joinedAt;
     }
+    if (o.shrink > 0) {
+      await sleep(8000);
+      result.countBeforeShrink = await participantCount(room);
+      for (const p of idlers.slice(0, o.shrink)) p.kill("SIGINT");
+      result.shrankAtMs = Date.now() - joinedAt;
+      await sleep(8000);
+      result.countAfterShrink = await participantCount(room);
+    }
     await sleep(Math.max(0, o.watch * 1000 - (Date.now() - joinedAt)));
     for (const page of viewerPages) {
       const sfs = await page.evaluate(() => window.__sfs);
@@ -294,6 +304,13 @@ export async function runScenario(o = opts) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  // Nothing here may hang for ever: give up well after the watch should be over.
+  const limitS = 150 + opts.watch;
+  setTimeout(() => {
+    console.log(`TIMEOUT after ${limitS} s`);
+    stopSfu();
+    process.exit(1);
+  }, limitS * 1000).unref();
   const result = await runScenario();
   const out = opts.out || path.join(HERE, "results", `run-${Date.now()}.json`);
   mkdirSync(path.dirname(out), { recursive: true });
