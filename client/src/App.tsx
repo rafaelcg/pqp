@@ -6763,6 +6763,9 @@ function MainAppContent({
             scheduleUnreadRefresh(true);
           }
           unreadSocketClosedAt = null;
+          // Friends and pending depoimentos: a `friend-activity` frame sent
+          // while the socket was down is gone, and no timer asks for the queue.
+          friendsRef.current.applyReconnect();
           // --- forums --- the forum list refetches its first page: frames
           // sent while the socket was down are not replayed.
           dispatchForumReconnected();
