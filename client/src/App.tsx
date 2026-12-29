@@ -4460,6 +4460,14 @@ function MainAppContent({
       move: (channelId) => clearUnreadRef.current(channelId),
     }),
   );
+  // The thread panel's own: a thread can be open beside its channel.
+  const [threadOpeningRead] = useState(() =>
+    createOpeningRead({
+      isOpen: (channelId) => openThreadChannelIdRef.current === channelId,
+      isHeld: (channelId) => unreadHoldRef.current.has(channelId),
+      move: (channelId) => clearUnreadRef.current(channelId),
+    }),
+  );
   const clearUnreadRef = useRef(clearUnread);
   clearUnreadRef.current = clearUnread;
 
@@ -5563,14 +5571,18 @@ function MainAppContent({
     }
     // The read cursor moves on close, not per message: the panel was on
     // screen, so everything it showed is read, and this is what keeps the
-    // chip's unread dot honest after the next reload.
-    if (!unreadHoldRef.current.has(openThreadChannelIdRef.current)) {
+    // chip's unread dot honest after the next reload. Closed before its
+    // messages came, it showed nothing and the thread is still unread.
+    if (
+      !unreadHoldRef.current.has(openThreadChannelIdRef.current) &&
+      !threadOpeningRead.owes(openThreadChannelIdRef.current)
+    ) {
       void clearUnread(openThreadChannelIdRef.current);
     }
     threadChat.leaveChannel();
     setOpenThread(null);
     setThreadUnreadSince(null);
-  }, [clearUnread, threadChat]);
+  }, [clearUnread, threadChat, threadOpeningRead]);
 
   /**
    * The switch's "Members" half: give the column to the roster but remember
@@ -5600,19 +5612,22 @@ function MainAppContent({
       setThreadUnreadSince(null);
       threadChat.joinChannel(thread.channelId);
       const held = unreadHoldRef.current.has(thread.channelId);
+      threadOpeningRead.opened(thread.channelId);
       try {
-        const [page, previousLastReadAt] = await Promise.all([
-          fetchMessages(thread.channelId),
-          held
-            ? Promise.resolve(
-                unreadCursorByChannelRef.current[thread.channelId] ?? null,
-              )
-            : clearUnread(thread.channelId),
-        ]);
+        // Read once its messages are on screen, as a channel is: see
+        // `opening-read.ts`.
+        const readPage = () => fetchMessages(thread.channelId, { cursor: true });
+        const page = await (readCursorQueue.busy(thread.channelId)
+          ? readCursorQueue.run(thread.channelId, readPage)
+          : readPage());
+        const previousLastReadAt = held
+          ? (unreadCursorByChannelRef.current[thread.channelId] ?? null)
+          : await threadOpeningRead.stoppedAt(thread.channelId, page);
         if (openThreadChannelIdRef.current !== thread.channelId) {
           return;
         }
         threadChat.setMessages(page.messages, page.hasMore);
+        threadOpeningRead.shown(thread.channelId);
         setThreadUnreadSince(
           previousLastReadAt &&
             findFirstUnreadMessageId(
@@ -5633,7 +5648,7 @@ function MainAppContent({
         }
       }
     },
-    [clearUnread, refresh, threadChat],
+    [readCursorQueue, refresh, threadChat, threadOpeningRead],
   );
 
   /**
