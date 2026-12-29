@@ -452,17 +452,16 @@ jobs:
             camera: true
           # No lanes: the stale-bundle suite needs no API and no database, only
           # its own builds and a real service worker (Chromium and Firefox).
-          - suite: stale-bundle
-            label: real service worker
-            stale: true
-          # No lanes: the app frame suite (client/playwright.app-frame.config.ts)
-          # runs the real frame controller, bridge host and SDK in a sandboxed
+          #
+          # The app frame suite rides in the same job: it is under a minute of
+          # tests behind over a minute of setup, and that setup (both browsers)
+          # is the same. client/playwright.app-frame.config.ts runs the real frame controller, bridge host and SDK in a sandboxed
           # frame, and the page's frame-src policy against a canary server. It
           # needs no API and no database. Chromium and Firefox here; WebKit is
           # local-only like the iPhone project.
-          - suite: app-frame
-            label: sandboxed frame policy
-            appframe: true
+          - suite: stale-bundle
+            label: real service worker, and app-frame
+            stale: true
           # No lanes: Locadora in a real sandboxed frame under its real CSP, with
           # generated test patterns and a canary server that must see nothing
           # (apps/locadora/e2e). No API, no database. Chromium only here; the
@@ -516,11 +515,11 @@ jobs:
         timeout-minutes: 8
         run: pnpm --filter @pqp/client exec playwright install chromium
 
-      # Firefox runs only the stale-bundle and app-frame specs, so only those
-      # jobs need it. Its own cache key: the Chromium cache above is immutable
+      # Firefox runs only the stale-bundle and app-frame specs, so only that
+      # job needs it. Its own cache key: the Chromium cache above is immutable
       # once saved and cannot pick Firefox up.
       - name: Cache Playwright Firefox
-        if: matrix.stale || matrix.appframe
+        if: matrix.stale
         id: playwright-firefox-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -528,7 +527,7 @@ jobs:
           key: playwright-firefox-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
 
       - name: Install Playwright Firefox
-        if: (matrix.stale || matrix.appframe) && steps.playwright-firefox-cache.outputs.cache-hit != 'true'
+        if: matrix.stale && steps.playwright-firefox-cache.outputs.cache-hit != 'true'
         timeout-minutes: 8
         run: pnpm --filter @pqp/client exec playwright install firefox
 
@@ -545,14 +544,14 @@ jobs:
       # `timeout-minutes` (a step killed by the runner cannot save the cache);
       # the job's budget is the backstop.
       - name: Playwright system deps (Chromium and Firefox)
-        if: matrix.stale || matrix.appframe
+        if: matrix.stale
         uses: ./.github/actions/apt-install
         with:
           browsers: chromium firefox
 
       # The camera sync and jam legs also need a real ffmpeg to make their media.
       - name: Playwright system deps (Chromium, plus ffmpeg for the camera leg)
-        if: ${{ !(matrix.stale || matrix.appframe) }}
+        if: ${{ !matrix.stale }}
         uses: ./.github/actions/apt-install
         with:
           browsers: chromium
@@ -571,8 +570,11 @@ jobs:
       # The sandboxed app frame, the bridge and the page's frame-src policy in
       # real browsers (client/e2e/app-frame/), no API and no database.
       - name: E2E app frame (sandbox, frame-src policy, bridge)
-        if: matrix.appframe
-        run: pnpm --filter @pqp/client e2e:app-frame --project=chromium --project=firefox
+        # Whatever the stale bundle suite said: a failure there must not hide one
+        # here. Its own output folder: Playwright empties the folder it is given,
+        # and the traces of that failure are in it.
+        if: ${{ !cancelled() && matrix.stale }}
+        run: pnpm --filter @pqp/client e2e:app-frame --project=chromium --project=firefox --output=test-results/app-frame
       # The apps sandbox, end to end: the real packager's build of Locadora in
       # an `allow-scripts` frame, a generated NES and GBA test pattern (never a
       # game) painted by the real cores, every escape probe failing inside the
