@@ -11914,16 +11914,6 @@
         }
       }
     },
-    "The connection dropped and some messages were not sent." : {
-      "localizations" : {
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A conexão caiu e algumas mensagens não foram enviadas."
-          }
-        }
-      }
-    },
     "The connection to the stream server dropped, so the stream stopped. Try again to come back." : {
       "localizations" : {
         "pt-BR" : {

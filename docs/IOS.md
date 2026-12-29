@@ -102,6 +102,17 @@ environment value traps inside SwiftUI with a stack that never mentions Clerk â€
 over `/ws`. That makes the socket load-bearing rather than an enhancement, which
 is why `RealtimeClient` reconnects with capped backoff instead of giving up.
 
+**A sent message is held until the server answers for it.** A connection that
+died silently accepts frames for up to a minute, so `Outbox` (on `SessionStore`,
+so it outlives the screen) keeps the whole `message-create` until its `nonce`
+comes back or is refused, and sends what is unanswered again on the next
+`ready`: same nonce, one at a time per channel, in order. The server stores a
+nonce once per author and channel, so a repeat is answered with the message it
+already has. A refusal is never sent again. What cannot go (refused on a resend
+or with the screen closed, or older than ten minutes) keeps its row and text,
+with "Try again" and "Discard". Memory only: a killed app loses it, and signing
+out clears it.
+
 **There is no ack frame, and the error frames are the exception, not the
 rule.** A malformed frame is still silently dropped server-side. Two refusals
 explain themselves, both unicast to the sender: `sanction-notice` (you are

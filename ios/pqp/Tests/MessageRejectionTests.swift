@@ -176,7 +176,7 @@ final class MessageRejectionTests: XCTestCase {
     func testAnUnrelatedErrorSurvivesASuccessfulSend() throws {
         let model = ChatModel()
         model.stage(channelId: "c", messages: [try pendingRow("hi", nonce: "n1")])
-        model.error = "The connection dropped and some messages were not sent."
+        model.error = "The upload failed."
 
         model.apply(.messageCreated(try stored(id: "m1", body: "hi"), nonce: "n1"))
 

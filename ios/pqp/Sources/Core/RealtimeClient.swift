@@ -441,6 +441,11 @@ actor RealtimeClient {
     private var missedPongs = 0
     /// One reconnect at a time — see `scheduleReconnect`.
     private var isReconnecting = false
+    /// `ready` arrived on the current socket. A `message-create` before that is
+    /// answered by the server closing the connection.
+    private var isReady = false
+    /// A socket is about to exist: the token for it is being fetched.
+    private var isOpening = false
     /// The baseline every `voice-roster-delta` is applied to. Kept here rather
     /// than in `VoiceModel` or `CallModel` because the sequence is a property
     /// of the SOCKET, not of whichever room this device happens to be in: both
@@ -572,6 +577,7 @@ actor RealtimeClient {
         pingTask = nil
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
+        isReady = false
         joinedChannelId = nil
         statusHandler?(.idle)
     }
@@ -582,11 +588,15 @@ actor RealtimeClient {
 
         // Resolved per attempt, never captured once: a token read at app launch
         // is expired by the time a reconnect happens an hour later.
-        guard let token = await tokenProvider.currentToken() else {
+        isOpening = true
+        let resolved = await tokenProvider.currentToken()
+        isOpening = false
+        guard let token = resolved else {
             statusHandler?(.unauthorized)
             return
         }
 
+        isReady = false
         let socket = session.webSocketTask(with: backend.webSocketURL)
         task = socket
         socket.resume()
@@ -664,10 +674,12 @@ actor RealtimeClient {
     /// two of them can fire for the same dead socket. Without the flag that
     /// opens two sockets, and the server keeps one peer per socket.
     private func scheduleReconnect() async {
-        guard !isStopped, !isReconnecting else { return }
+        // `isOpening`: a new socket is already on its way.
+        guard !isStopped, !isReconnecting, !isOpening else { return }
         isReconnecting = true
         task?.cancel(with: .abnormalClosure, reason: nil)
         task = nil
+        isReady = false
         missedPongs = 0
         statusHandler?(.reconnecting)
         reconnectAttempt += 1
@@ -792,28 +804,35 @@ actor RealtimeClient {
         await leaveThread()
     }
 
-    /// Returns the nonce so the caller can match the echo back to its optimistic
-    /// row. There is no ack frame: the echo on `message-broadcast` is what
-    /// confirms a send, and `message-rejected` (same nonce) is what refuses
-    /// one. Anything else the server dislikes is still dropped silently.
-    @discardableResult
-    func sendMessage(
-        channelId: String,
-        body: String,
-        replyToId: String? = nil,
-        attachmentIds: [String] = []
-    ) async -> String {
-        let nonce = UUID().uuidString
-        var frame: [String: Any] = [
-            "type": "message-create",
-            "channelId": channelId,
-            "body": body,
-            "nonce": nonce,
-        ]
-        if let replyToId { frame["replyToId"] = replyToId }
-        if !attachmentIds.isEmpty { frame["attachmentIds"] = attachmentIds }
-        await send(raw: frame)
-        return nonce
+    /// Puts one message on the wire and says whether it left. Leaving is not
+    /// arriving: there is no ack frame, and a connection that died silently
+    /// takes frames for a while. The echo on `message-broadcast` confirms a
+    /// send and `message-rejected` refuses one, both by nonce; `Outbox` holds
+    /// the message until then and is the only caller.
+    ///
+    /// Never waits for a reconnect, unlike `send(raw:)`: it starts one and
+    /// answers false.
+    func sendMessage(_ message: OutgoingMessage) async -> Bool {
+        guard let socket = task, socket.state == .running else {
+            Task { await scheduleReconnect() }
+            return false
+        }
+        guard isReady,
+              let data = try? JSONSerialization.data(withJSONObject: message.frame),
+              let text = String(data: data, encoding: .utf8) else { return false }
+        do {
+            try await socket.send(.string(text))
+        } catch {
+            if task === socket { Task { await scheduleReconnect() } }
+            return false
+        }
+        // Posting joins the server's side of this socket to the channel when it
+        // is in none, and the server then stops counting that channel as
+        // unread. A message sent after its screen closed must not do that.
+        if joinedChannelId == nil {
+            Task { if joinedChannelId == nil { await send(raw: ["type": "leave-channel"]) } }
+        }
+        return true
     }
 
     // MARK: - Voice
@@ -1414,6 +1433,7 @@ actor RealtimeClient {
         case "ready":
             reconnectAttempt = 0
             missedPongs = 0
+            isReady = true
             statusHandler?(.online)
             // Now — and only now — the socket is authenticated, so the slots
             // the server forgot on disconnect can be re-asserted.

@@ -277,6 +277,9 @@ final class SessionStore {
     /// outside takes and the take notices. Fed from the socket for the whole
     /// session; see `JamPublicStore`. Inert while public jam is off.
     let jamPublic = JamPublicStore()
+    /// Messages on their way out. On the session, so that closing a channel
+    /// does not lose what the server has not answered for yet; see `Outbox`.
+    @ObservationIgnored private(set) var outbox: Outbox!
     /// Stories being posted in the background: the composer hands a story over
     /// and closes, so the post has to outlive the screen that started it.
     let storyPosts: StoryPostQueue
@@ -302,6 +305,14 @@ final class SessionStore {
         realtime = RealtimeClient(tokenProvider: provider)
         storyPosts = StoryPostQueue(backend: LiveStoryPostBackend(api: client))
         jamPublic.attach(api: client)
+        outbox = Outbox(
+            currentUserId: { [weak self] in
+                guard let self, self.phase.hasAccount else { return nil }
+                return self.currentUser?.id
+            },
+            appIsActive: { UIApplication.shared.applicationState == .active },
+            write: { [realtime] in await realtime.sendMessage($0) }
+        )
         // ONE door for a dead session: any authenticated call that is refused
         // with a 401 lands in `handleSessionExpired`, so no screen has to
         // notice for itself (it used to be every screen, which is how a dead
@@ -990,6 +1001,7 @@ final class SessionStore {
         // The next account to use this device must not be dropped into the
         // previous one's conversation.
         LastVisited.clear()
+        outbox.clear()
         await realtime.stop()
         eventTask?.cancel()
         eventTask = nil
@@ -1178,6 +1190,7 @@ final class SessionStore {
                     Task { await self.realtime.sendIdle(true) }
                 }
                 self.applyAccountFrame(event)
+                self.outbox.apply(event)
                 for handler in self.eventHandlers.values {
                     handler(event)
                 }

@@ -99,6 +99,16 @@ final class ChatModel {
     /// a new message should pull the view down.
     var isNearBottom = true
 
+    /// What the scroll view follows. The last row's id says that something was
+    /// added below; `shift` says the last row is the same but was pushed down,
+    /// by rows slipped in above it or by growing itself.
+    struct Tail: Equatable {
+        let id: String?
+        let shift: Int
+    }
+    var tail: Tail { Tail(id: messages.last?.id, shift: tailShift) }
+    private var tailShift = 0
+
     private var session: SessionStore?
     private var channelId: String?
     /// Whether the app is in front. A message that lands while the phone is
@@ -214,12 +224,16 @@ final class ChatModel {
         session.eventHandlers[handlerKey] = { [weak self] event in
             self?.apply(event)
         }
+        session.outbox.attach(key: handlerKey, channelId: channelId) { [weak self] nonce, failure in
+            self?.markSend(nonce: nonce, failure: failure)
+        }
         uploader = AttachmentUploader(api: session.api)
 
         if let cached = await session.api.cachedMessages(channelId: channelId) {
             messages = cached.messages
             hasMore = cached.hasMore
         }
+        drawUnsent()
         // The spinner is the disruption being complained about. It stays only
         // for a channel this device has genuinely never opened.
         isLoading = messages.isEmpty
@@ -306,8 +320,22 @@ final class ChatModel {
         return page + local.filter { !stored.contains($0.id) }
     }
 
+    /// Puts the server's copy in place of the optimistic row at `index`, moved
+    /// down past anything the server stored before it: a message sent again
+    /// after a gap lands behind what others said meanwhile.
+    static func confirm(_ message: Message, at index: Int, in rows: inout [Message]) {
+        rows.remove(at: index)
+        var target = index
+        for later in index..<rows.count
+        where !rows[later].isPending && rows[later].createdAt < message.createdAt {
+            target = later + 1
+        }
+        rows.insert(message, at: target)
+    }
+
     func close() {
         session?.eventHandlers.removeValue(forKey: handlerKey)
+        session?.outbox.detach(key: handlerKey)
         if let channelId {
             session?.channelWentAway(channelId)
         }
@@ -359,13 +387,10 @@ final class ChatModel {
         isSending = true
         do {
             let attachmentId = try await session.api.attachGif(channelId: channelId, gif: gif)
-            var pending = Message(pendingBody: "", channelId: channelId, author: user)
-            let nonce = await session.realtime.sendMessage(
-                channelId: channelId, body: "", attachmentIds: [attachmentId]
+            post(
+                OutgoingMessage(channelId: channelId, body: "", attachmentIds: [attachmentId]),
+                as: user
             )
-            pending.pendingNonce = nonce
-            messages.append(pending)
-            isNearBottom = true
         } catch {
             if let shown = error.userFacingMessage { self.error = shown }
         }
@@ -446,12 +471,14 @@ final class ChatModel {
                 ),
                 channelId: channelId
             )
-            let nonce = await session.realtime.sendMessage(
+            let message = OutgoingMessage(
                 channelId: channelId, body: "", replyToId: held.replyId, attachmentIds: [attachmentId]
             )
+            pending.pendingNonce = message.nonce
             if let index = messages.firstIndex(where: { $0.id == rowId }) {
-                messages[index].pendingNonce = nonce
+                messages[index].pendingNonce = message.nonce
             }
+            session.outbox.send(message, row: pending)
             if slowmodeSeconds > 0 {
                 holdForSlowMode(milliseconds: slowmodeSeconds * 1000)
             }
@@ -555,19 +582,64 @@ final class ChatModel {
         // Optimistic echo. There is no ack: the nonce coming back on
         // `message-broadcast` is what retires this row, and the same nonce on
         // `message-rejected` is what removes it and hands the text back.
-        var pending = Message(pendingBody: body, channelId: channelId, author: user)
-        let nonce = await session.realtime.sendMessage(
-            channelId: channelId, body: body, replyToId: replyId, attachmentIds: attachmentIds
+        post(
+            OutgoingMessage(
+                channelId: channelId, body: body, replyToId: replyId, attachmentIds: attachmentIds
+            ),
+            as: user
         )
-        pending.pendingNonce = nonce
-        messages.append(pending)
-        isNearBottom = true
         isSending = false
         // Start the wait now rather than on the refusal: the server charges
         // the interval from this send, so the honest thing to show is a
         // countdown that begins here.
         if slowmodeSeconds > 0 {
             holdForSlowMode(milliseconds: slowmodeSeconds * 1000)
+        }
+    }
+
+    // MARK: - Unsent messages
+
+    /// Draws the row, then hands the message to the outbox, which keeps it
+    /// until the server answers.
+    private func post(_ message: OutgoingMessage, as user: CurrentUser) {
+        var pending = Message(pendingBody: message.body, channelId: message.channelId, author: user)
+        pending.pendingNonce = message.nonce
+        messages.append(pending)
+        isNearBottom = true
+        session?.outbox.send(message, row: pending)
+    }
+
+    /// Rows for what this channel still has on its way out, from an earlier
+    /// visit to it.
+    private func drawUnsent() {
+        guard let session, let channelId else { return }
+        let drawn = Set(messages.compactMap(\.pendingNonce))
+        for entry in session.outbox.unsent(in: channelId) where !drawn.contains(entry.message.nonce) {
+            var row = entry.row
+            row.sendFailure = entry.failure
+            messages.append(row)
+        }
+    }
+
+    private func markSend(nonce: String, failure: SendFailure?) {
+        guard let index = messages.firstIndex(where: { $0.pendingNonce == nonce }) else { return }
+        messages[index].sendFailure = failure
+        tailShift += 1
+    }
+
+    /// "Try again" on a row that did not go. The same nonce, so if it did
+    /// arrive after all, this answers with that message instead of a second.
+    func retrySend(_ message: Message) {
+        guard let nonce = message.pendingNonce else { return }
+        session?.outbox.retry(nonce: nonce)
+    }
+
+    func discardUnsent(_ message: Message) {
+        guard let nonce = message.pendingNonce else { return }
+        session?.outbox.discard(nonce: nonce)
+        messages.removeAll { $0.pendingNonce == nonce }
+        if let held = inFlightVoice.removeValue(forKey: message.id) {
+            Self.removeFile(held.note.fileURL)
         }
     }
 
@@ -679,6 +751,8 @@ final class ChatModel {
 
     func delete(_ message: Message) async {
         guard let session else { return }
+        // Nothing on the server to delete.
+        if message.sendFailure != nil { return discardUnsent(message) }
         // Removed locally first; the broadcast confirms it for everyone else.
         let previous = messages
         messages.removeAll { $0.id == message.id }
@@ -903,7 +977,7 @@ final class ChatModel {
                 if messages.contains(where: { $0.id == message.id }) {
                     messages.remove(at: index)
                 } else {
-                    messages[index] = message
+                    ChatModel.confirm(message, at: index, in: &messages)
                 }
             } else if !messages.contains(where: { $0.id == message.id }) {
                 messages.append(message)
@@ -991,6 +1065,9 @@ final class ChatModel {
             // pending row would punish a send that may still land.
             guard let nonce = rejection.nonce,
                   let index = messages.firstIndex(where: { $0.pendingNonce == nonce }) else { return }
+            // The outbox kept it: it will go again by itself, or the row now
+            // says why not. Either way the text stays where it is.
+            guard session?.outbox.entry(nonce: nonce) == nil else { return }
             let body = messages[index].body
             // A refused voice note is handed back for a retry, not dropped.
             settleVoiceRow(messages[index].id, delivered: false)
@@ -1034,8 +1111,12 @@ final class ChatModel {
             guard notice.channelId == channelId else { return }
             sanction = notice
             // The optimistic rows this notice answers will never be confirmed.
-            for row in messages where row.isPending { settleVoiceRow(row.id, delivered: false) }
-            messages.removeAll { $0.isPending }
+            // What the outbox holds keeps its row, marked as not sent.
+            let gone = messages.filter { row in
+                row.isPending && row.pendingNonce.flatMap { session?.outbox.entry(nonce: $0) } == nil
+            }
+            for row in gone { settleVoiceRow(row.id, delivered: false) }
+            messages.removeAll { row in gone.contains { $0.id == row.id } }
 
         case .voiceNoteListened(let noteChannelId, let messageId, let attachmentId, let userId, let listenedAt):
             guard noteChannelId == channelId else { return }
@@ -1147,19 +1228,21 @@ final class ChatModel {
 
     private func reloadAfterReconnect() async {
         guard let session, let channelId else { return }
+        // The outbox is sending again whatever was unanswered. One whose
+        // confirmation was lost is already on the server, so its answer comes
+        // before the page: the other way round draws it twice for a moment.
+        await session.outbox.settle(channelId: channelId)
+        let before = Set(messages.map(\.id))
         guard let page = try? await session.api.messages(channelId: channelId) else { return }
-        // There is no offline send queue: a frame sent into a dead socket was
-        // dropped. A very recent optimistic row may still get its echo (the
-        // send may have raced the drop), but anything older is gone and keeping
-        // it dimmed forever would claim otherwise.
-        let cutoff = Date().addingTimeInterval(-10)
-        let pending = messages.filter { $0.isPending && $0.createdAt > cutoff }
-        let lost = messages.contains { $0.isPending && $0.createdAt <= cutoff }
-        messages = ChatModel.merge(page: page.messages, with: pending)
-        hasMore = page.hasMore
-        if lost {
-            error = String(localized: "The connection dropped and some messages were not sent.")
+        // Whatever landed since the page was asked for, then what is still
+        // unsent.
+        let landed = messages.filter { !$0.isPending && !before.contains($0.id) }
+        let merged = ChatModel.merge(page: page.messages, with: landed + messages.filter(\.isPending))
+        if merged != messages {
+            messages = merged
+            tailShift += 1
         }
+        hasMore = page.hasMore
     }
 
     /// There is no "stopped typing" frame, so indicators have to expire locally.
