@@ -42,6 +42,45 @@ function makeClock(startMs = 0) {
   };
 }
 
+/**
+ * A fake clock that keeps timers in order: time only moves once everything
+ * that can run has run, and then straight to the next timer due. Unlike
+ * `makeClock`, arming a timer does not move it, so a sleep raced against a
+ * deadline ends the way it would in real time, and the number of polls in a
+ * hold is exact on any machine.
+ */
+function makeTimerClock() {
+  let now = 0;
+  let turning = false;
+  /** @type {Set<{at: number, cb: () => void}>} */
+  const timers = new Set();
+  const turn = () => {
+    turning = false;
+    const next = [...timers].sort((a, b) => a.at - b.at)[0];
+    if (!next) return;
+    timers.delete(next);
+    now = next.at;
+    next.cb();
+    schedule();
+  };
+  const schedule = () => {
+    if (turning || timers.size === 0) return;
+    turning = true;
+    setImmediate(turn);
+  };
+  const setTimer = (ms, cb) => {
+    const timer = { at: now + ms, cb };
+    timers.add(timer);
+    schedule();
+    return () => timers.delete(timer);
+  };
+  return {
+    now: () => now,
+    sleep: (ms) => new Promise((resolve) => setTimer(ms, resolve)),
+    setTimer,
+  };
+}
+
 /** @param {string} text @returns {{status: number, headers: Headers, body: ArrayBuffer}} */
 function toFetched(text, status = 200) {
   return {
@@ -576,12 +615,18 @@ test("awaitBlockingReload: N waiters on the same rendition, wildly different req
   resetBlockingReloadStateForTests();
   const playlists = [PLAYLIST_A_FAST, PLAYLIST_B_FAST]; // clamps to B once exhausted
   let fetchCalls = 0;
+  // Not real timers: the exact number of polls is what is checked, and a busy
+  // machine can fit in one more.
+  const clock = makeTimerClock();
   const deps = {
     fetchRendition: async () => {
       const text = playlists[Math.min(fetchCalls, playlists.length - 1)];
       fetchCalls += 1;
       return toFetched(text);
     },
+    now: clock.now,
+    sleep: clock.sleep,
+    setTimer: clock.setTimer,
   };
 
   const key = "rendition-coalesced";
