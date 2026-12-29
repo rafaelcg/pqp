@@ -159,6 +159,11 @@ jobs:
       - name: Test deploy relevance
         run: node --test scripts/deploy/*.test.mjs
 
+      # What decides which test runs where (or not at all): a mistake there is a
+      # test that silently stopped running.
+      - name: Test the CI scripts
+        run: node --test scripts/ci/*.test.mjs
+
       # `tools/support-bot` is outside the workspace too, for the reason its
       # README gives, so `pnpm test` never saw it either. It is the one thing in
       # this repo that writes into a public channel on its own judgement: the
@@ -308,13 +313,38 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its parent, for the question below.
+          fetch-depth: 2
+
+      # A pull request that only touches client/ cannot change a server test's
+      # answer, so the rest of this job has nothing to do there. The proof is
+      # "Take the client away", which every other run does. On main the whole
+      # suite always runs, so nothing is deployed without it.
+      - name: Does this change reach the server suite?
+        id: reach
+        run: |
+          needed="$(scripts/ci/server-tests-needed.sh "$GITHUB_EVENT_NAME")"
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          if [ "$needed" = "false" ]; then
+            echo "Only client/ changed: the server suite cannot be affected, and runs again on main." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Set up workspace
+        if: steps.reach.outputs.needed != 'false'
         uses: ./.github/actions/setup-workspace
+
+      # A server test that starts to read a file under client/ or docs/ fails
+      # here, in the pull request that adds it. Put it beside
+      # flag-client-contract in `test client` instead, where it always runs.
+      - name: Take the client away
+        if: steps.reach.outputs.needed != 'false'
+        run: rm -rf client docs
 
       # Before the tests: the DB-backed suites under server/test import the
       # compiled output from server/dist.
       - name: Build server
+        if: steps.reach.outputs.needed != 'false'
         run: pnpm --filter @pqp/server build
 
       # A real ffmpeg (with libx264, AAC, libvpx and libopus: Ubuntu's has all
@@ -322,12 +352,16 @@ jobs:
       # copy is pinned by finding a flash and a click again in the output
       # (`speech/video-transcode.test.ts`); without ffmpeg those tests skip.
       - name: Install ffmpeg
+        if: steps.reach.outputs.needed != 'false'
         uses: ./.github/actions/apt-install
         with:
           packages: ffmpeg
 
       - name: Test server (shard ${{ matrix.shard }}/3)
-        run: pnpm --filter @pqp/server test --shard=${{ matrix.shard }}/3
+        if: steps.reach.outputs.needed != 'false'
+        run: >-
+          pnpm --filter @pqp/server test --shard=${{ matrix.shard }}/3
+          --exclude src/lib/flag-client-contract.test.ts
         env:
           # Three files at once, each on a database of its own
           # (server/test/setup/worker-databases.ts). Not more: the runner has
@@ -353,6 +387,12 @@ jobs:
         # includes it, and its `test` script is `pnpm run -r test`, which
         # would run the server suite here too (with no database).
         run: pnpm run -r --parallel --filter '!@pqp/server' --filter '!pqp' test
+
+      # The one server test that reads the client's source: every flag the
+      # server says a client reads is really read there. It needs no database,
+      # and it lives here so that it runs on client-only changes too.
+      - name: Test the flag contract between server and client
+        run: pnpm --filter @pqp/server test src/lib/flag-client-contract.test.ts
 
   # Aggregator, named for the job it replaced. Required status checks match on
   # the job name, so this keeps a rule on `checks` meaningful without anyone
