@@ -115,6 +115,15 @@ class RealtimeClient(
      */
     @Volatile private var subscribedThreadId: String? = null
 
+    /** Test seams: the state and the frames a socket would deliver, with no socket. */
+    internal fun seedStateForTesting(next: RealtimeState) {
+        _state.value = next
+    }
+
+    internal fun deliverForTesting(frame: JsonObject) {
+        _frames.tryEmit(frame)
+    }
+
     fun connect() {
         wanted = true
         if (connectJob?.isActive == true) return

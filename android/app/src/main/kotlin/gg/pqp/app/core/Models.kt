@@ -540,7 +540,15 @@ data class ServerMember(
 )
 
 @Serializable
-data class MembersResponse(val members: List<ServerMember> = emptyList())
+data class MembersResponse(
+    val members: List<ServerMember> = emptyList(),
+    /** Who is in the list, as one token; `/members/status` answers the same one while nobody joined or left. */
+    val roster: String? = null,
+)
+
+/** `GET /api/servers/:serverId/members/status`, as much of it as [MemberRosterCache] compares. */
+@Serializable
+data class MembersStatusResponse(val roster: String, val count: Int)
 
 // --- gifs ---
 
