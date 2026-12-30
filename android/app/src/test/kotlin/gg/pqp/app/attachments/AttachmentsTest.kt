@@ -221,4 +221,10 @@ class AttachmentsTest {
         assertEquals("1.0 MB", formatAttachmentSize(1024 * 1024))
         assertEquals("10.0 MB", formatAttachmentSize(DEFAULT_MAX_ATTACHMENT_BYTES))
     }
+
+    @Test
+    fun `a photo taken upright is announced upright`() {
+        for (orientation in 1..4) assertEquals(4000 to 3000, seenSize(4000, 3000, orientation))
+        for (orientation in 5..8) assertEquals(3000 to 4000, seenSize(4000, 3000, orientation))
+    }
 }
