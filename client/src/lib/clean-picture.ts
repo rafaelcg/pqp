@@ -1,5 +1,5 @@
 /**
- * What a chat picture is sent without: the notes a camera or an editor writes
+ * What a picture in a message or a Baú post is sent without: the notes a camera or an editor writes
  * around the pixels. The pixels are never decoded or encoded again. This walks
  * the file's own blocks and leaves some out, so the picture is bit for bit the
  * one that was picked, and usually a little smaller.
@@ -415,13 +415,33 @@ function cleanWebp(bytes: Bytes): CleanedPicture {
   return { kind: "cleaned", parts: [header, ...parts] };
 }
 
+/**
+ * The picture as it goes up. One whose blocks cannot be read is drawn again, and
+ * null is one the browser cannot draw either, which nobody could see.
+ */
+export async function pictureToSend(
+  file: Blob,
+  contentType: string,
+): Promise<{ file: Blob; contentType: string } | null> {
+  const cleaned = cleanPictureBytes(new Uint8Array(await file.arrayBuffer()), contentType);
+  if (cleaned.kind === "same") {
+    return { file, contentType };
+  }
+  if (cleaned.kind === "cleaned") {
+    return { file: new Blob(cleaned.parts, { type: contentType }), contentType };
+  }
+  const redrawn = await redrawPicture(file, contentType);
+  // A browser that cannot write the type asked for answers with a PNG.
+  return redrawn && { file: redrawn, contentType: redrawn.type };
+}
+
 // ------------------------------------------------------------ the last resort
 
 /**
  * The picture drawn again at its own size, for a file whose blocks could not be
  * read but which the browser can still show. Null when it cannot.
  */
-export async function redrawPicture(file: Blob, type: string): Promise<Blob | null> {
+async function redrawPicture(file: Blob, type: string): Promise<Blob | null> {
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
     const canvas = document.createElement("canvas");

@@ -603,6 +603,10 @@ export async function connectLiveKit({
    * settle with the newer publish.
    */
   let micPublishing: Promise<void> | null = null;
+  /** Microphone publishes asked for and not settled yet. */
+  let micPublishesOpen = 0;
+  /** Counts `setMuted` calls: one that waited yields to a newer one. */
+  let micMuteAsks = 0;
   /** The publish waiting its turn, if any. A newer request takes it over. */
   let pendingMicPublish: { stream: MediaStream; done: Promise<void> } | null =
     null;
@@ -2729,10 +2733,11 @@ export async function connectLiveKit({
       });
     entry.done = result;
     pendingMicPublish = entry;
-    micPublishing = result.then(
-      () => undefined,
-      () => undefined,
-    );
+    micPublishesOpen += 1;
+    const settled = () => {
+      micPublishesOpen -= 1;
+    };
+    micPublishing = result.then(settled, settled);
     return result;
   }
 
@@ -2891,6 +2896,24 @@ export async function connectLiveKit({
     },
 
     async setMuted(muted: boolean) {
+      const ask = ++micMuteAsks;
+      if (micPublishesOpen > 0) {
+        // LiveKit writes the mute state into the publish request and DROPS a
+        // change made before the server answers it with the track's id
+        // ("could not update mute status for unpublished track"). The local
+        // track then says unmuted, the server says muted, and unmuting again
+        // changes nothing: a microphone nobody hears. So the change waits for
+        // the publish. A mute is silent from this moment all the same.
+        if (muted && published) {
+          published.mediaStreamTrack.enabled = false;
+        }
+        while (micPublishesOpen > 0) {
+          await micPublishing;
+        }
+        if (ask !== micMuteAsks) {
+          return;
+        }
+      }
       if (published) {
         await (muted ? published.mute() : published.unmute());
       }
