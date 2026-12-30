@@ -108,11 +108,15 @@ fun Avatar(
         // a missing person rather than a missing picture (forum QA P20).
         var failedUrl by remember { mutableStateOf<String?>(null) }
         if (resolved != null && resolved != failedUrl) {
+            // The small copy first; if that address fails, the original gets
+            // its turn before the initials do.
+            val sized = avatarAtDrawnSize(resolved, size)
+            val shown = if (sized == failedUrl) resolved else sized
             AsyncImage(
-                model = resolved,
+                model = shown,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                onError = { failedUrl = resolved },
+                onError = { failedUrl = shown },
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -153,6 +157,25 @@ fun Avatar(
  */
 internal fun speakingRingInset(ring: Dp): Dp =
     if (ring > 0.dp) ring + 1.5.dp else 0.dp
+
+/**
+ * The picture to ask for, given how big it will be drawn.
+ *
+ * A picture that came with the sign-in (Google, Discord, X) lives on Clerk's
+ * image host, which sends the original, often 1000 pixels wide, unless the
+ * address says a size. Two sizes and no more, so every list shares one
+ * download, each at least three times the drawn size. Any other host is left
+ * alone. The web client's rule (`avatarAtDrawnSize` in client/src/lib/avatar.ts).
+ */
+internal fun avatarAtDrawnSize(url: String, drawn: Dp): String {
+    if (!url.startsWith("https://img.clerk.com/") || '?' in url) return url
+    val pixels = when {
+        drawn <= 40.dp -> 128
+        drawn <= 80.dp -> 256
+        else -> return url
+    }
+    return "$url?width=$pixels&height=$pixels&fit=crop"
+}
 
 /**
  * The seed's colour.
