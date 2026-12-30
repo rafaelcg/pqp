@@ -1,11 +1,17 @@
 package gg.pqp.app.attachments
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.nio.ByteBuffer
 
 /**
  * One file the picker handed back, already in memory and already described.
@@ -68,18 +74,59 @@ class ContentAttachmentFiles(context: Context) : AttachmentFiles {
                     stream.readBytesUpTo(maxBytes + 1)
                 } ?: return@runCatching null
 
-                val type = attachmentContentTypeFor(reported, filename)
-                val size = measureImage(bytes, type)
+                val declared = attachmentContentTypeFor(reported, filename)
+                // Over the cap means `bytes` is only the start of the file,
+                // which must stay over the cap to be refused for it.
+                val (type, sending) = if (bytes.size > maxBytes) {
+                    declared to bytes
+                } else {
+                    pictureToSend(bytes, declared) ?: return@runCatching null
+                }
+                val size = measureImage(sending, type)
 
                 LocalAttachment(
                     filename = filename,
                     contentType = type,
-                    bytes = bytes,
+                    bytes = sending,
                     width = size?.first,
                     height = size?.second,
                 )
             }.getOrNull()
         }
+
+    /**
+     * A picture without its camera and editor notes, anything else untouched.
+     *
+     * One whose blocks cannot be read is drawn again instead, and one the phone
+     * cannot draw either is refused as unreadable: nobody could see it in the
+     * chat.
+     */
+    private fun pictureToSend(bytes: ByteArray, type: String?): Pair<String?, ByteArray>? =
+        when (val cleaned = cleanPicture(bytes, type)) {
+            CleanedPicture.Same -> type to bytes
+            is CleanedPicture.Cleaned -> type to cleaned.bytes
+            CleanedPicture.Unreadable -> redraw(bytes, type)
+        }
+
+    private fun redraw(bytes: ByteArray, type: String?): Pair<String, ByteArray>? {
+        // The older decoders do not turn the picture the way it was taken.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+        return try {
+            val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+            val bitmap = ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+            val jpeg = type == "image/jpeg"
+            val out = ByteArrayOutputStream()
+            bitmap.compress(if (jpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, 92, out)
+            bitmap.recycle()
+            (if (jpeg) "image/jpeg" else "image/png") to out.toByteArray()
+        } catch (_: IOException) {
+            null
+        } catch (_: OutOfMemoryError) {
+            null
+        }
+    }
 
     private fun displayName(uri: Uri): String? = runCatching {
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
@@ -125,7 +172,7 @@ const val ATTACHMENT_MAX_DIMENSION = 65535
  * the cap is 10 MiB and the provider is free to hand over a 4 GB video.
  */
 private fun java.io.InputStream.readBytesUpTo(limit: Long): ByteArray {
-    val out = java.io.ByteArrayOutputStream()
+    val out = ByteArrayOutputStream()
     val buffer = ByteArray(64 * 1024)
     var total = 0L
     while (total < limit) {
