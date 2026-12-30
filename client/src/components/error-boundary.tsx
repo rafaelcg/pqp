@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { POPOVER_SURFACE } from "@/components/ui/popover";
 import { translateMessage } from "@/lib/i18n";
 import {
+  isReloading,
   recoverFromChunkLoadError,
   type ChunkErrorAction,
 } from "@/lib/chunk-reload";
@@ -57,6 +58,9 @@ export class ErrorBoundary extends Component<Props, State> {
     });
     if (action !== "ignored") {
       this.setState({ chunkAction: action });
+    } else if (isReloading()) {
+      // What failed is an import `main.tsx` already answered with a reload.
+      this.setState({ chunkAction: "reloaded" });
     }
   }
 

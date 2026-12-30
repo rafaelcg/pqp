@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  isReloading,
+  markAppLoaded,
   isChunkLoadError,
   recoverFromChunkLoadError,
   reloadedRecently,
@@ -254,5 +256,53 @@ describe("recoverFromChunkLoadError", () => {
     expect(action).toBe("deferred");
     expect(reload).not.toHaveBeenCalled();
     expect(onDeferred).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the default reload", () => {
+  const error = new TypeError("Failed to fetch dynamically imported module: /assets/App-1.js");
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  let reload: ReturnType<typeof vi.fn>;
+  let wait: ReturnType<typeof vi.fn>;
+  function page(pathname: string, answers: boolean) {
+    reload = vi.fn();
+    wait = vi.fn();
+    vi.stubGlobal("window", { location: { pathname, reload }, __pqpWait: wait });
+    vi.stubGlobal("fetch", vi.fn(() => (answers ? Promise.resolve(new Response()) : Promise.reject(new TypeError()))));
+  }
+  afterEach(() => {
+    markAppLoaded(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("waits for the site while the app is still loading, and again when it fails again", () => {
+    page("/app/dm", false);
+    const storage = memoryStorage();
+    expect(recoverFromChunkLoadError(error, { storage })).toBe("reloaded");
+    expect(recoverFromChunkLoadError(error, { storage })).toBe("reloaded");
+    expect(wait).toHaveBeenCalledTimes(2);
+    expect(isReloading()).toBe(true);
+    expect(recoverFromChunkLoadError(error, { storage, isInCall: () => true })).toBe("ignored");
+  });
+
+  it.each([
+    ["the app is up", "/app", true],
+    ["another page is open", "/privacy", false],
+  ])("never covers the page or leaves it for an error page when %s", async (_name, path, loaded) => {
+    page(path, false);
+    markAppLoaded(loaded);
+    recoverFromChunkLoadError(error, { storage: memoryStorage() });
+    await settle();
+    expect(wait).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+    expect(isReloading()).toBe(false);
+  });
+
+  it("reloads as soon as the site answers", async () => {
+    page("/app", true);
+    markAppLoaded();
+    recoverFromChunkLoadError(error, { storage: memoryStorage() });
+    await settle();
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });

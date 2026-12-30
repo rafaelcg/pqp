@@ -68,7 +68,7 @@ import { ForcedUpdateScreen } from "./components/layout/forced-update-screen";
 import { UpdatePrompt } from "./components/layout/update-prompt";
 import { StaleChunkBanner } from "./components/layout/stale-chunk-banner";
 import { StandaloneUpdateIndicator } from "./components/layout/standalone-update-indicator";
-import { recoverFromChunkLoadError } from "./lib/chunk-reload";
+import { markAppLoaded, recoverFromChunkLoadError } from "./lib/chunk-reload";
 import { isBusyNow } from "./lib/in-call-state";
 import { ensureOsCanExcludeCallAudio } from "./lib/screen-capture-audio";
 import { installFileDropGuard } from "./lib/file-drop";
@@ -87,7 +87,11 @@ import "./index.css";
 // painted, however early its chunk is here, and the first API call with it
 // (`loadedComponent`).
 const { fetch: fetchApp, Loaded: LoadedApp } = loadedComponent(() =>
-  import("./App").then((m) => ({ default: m.App })),
+  import("./App").then((m) => {
+    const loaded = { default: m.App };
+    markAppLoaded();
+    return loaded;
+  }),
 );
 if (/^\/app(\/|$)/.test(window.location.pathname)) {
   // A failure is thrown where the app is drawn, for the boundary there.

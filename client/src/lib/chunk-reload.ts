@@ -27,8 +27,60 @@
  * has already tried.
  */
 
-const STORAGE_KEY = "pqp:stale-chunk-reload-at";
-const COOLDOWN_MS = 30_000;
+import {
+  RELOAD_COOLDOWN_MS as COOLDOWN_MS,
+  RELOADED_AT_KEY as STORAGE_KEY,
+} from "./boot-recovery";
+
+/**
+ * Whether the chat client's own chunk has arrived. Until it has, there is
+ * nothing on screen to protect, and a chunk that fails is far more often a lost
+ * connection than a deploy: the page waits for the site and says so
+ * (`boot-recovery.ts`). Afterwards the app is up and usable without the panel
+ * that failed, so it is never covered.
+ */
+let appLoaded = false;
+export function markAppLoaded(loaded = true): void {
+  appLoaded = loaded;
+}
+
+/** Only `/app` waits like this: another page may be readable without the chunk. */
+function isStillLoading(): boolean {
+  return (
+    !appLoaded &&
+    typeof window !== "undefined" &&
+    Boolean(window.__pqpWait) &&
+    /^\/app(\/|$)/.test(window.location.pathname)
+  );
+}
+
+let reloading = false;
+/** A reload is on its way, so whatever failed because of it needs no words. */
+export function isReloading(): boolean {
+  return reloading;
+}
+
+/**
+ * A reload while the site cannot be reached swaps the page for the browser's
+ * own error page. So ask first; with no answer the app stays as it is, and the
+ * panel says it could not open.
+ */
+function reloadIfReachable(): void {
+  reloading = true;
+  if (isStillLoading()) {
+    window.__pqpWait?.();
+    return;
+  }
+  void fetch(`/version.json?t=${Date.now()}`, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(8000),
+  }).then(
+    () => window.location.reload(),
+    () => {
+      reloading = false;
+    },
+  );
+}
 
 const CHUNK_ERROR_PATTERNS = [
   // Vite/Chromium's own wording for a dynamic import() that 404s.
@@ -136,7 +188,7 @@ export interface ChunkErrorRecoveryOptions {
   storage?: StorageLike | null;
   /** Whether this tab is in an active voice call right now. Defaults to false. */
   isInCall?: () => boolean;
-  /** Test seam. Defaults to `() => window.location.reload()`. */
+  /** Test seam. Defaults to a reload once the site has answered. */
   reload?: () => void;
   /** Called instead of reloading when `isInCall()` is true. */
   onDeferred?: () => void;
@@ -155,7 +207,8 @@ export interface ChunkErrorRecoveryOptions {
  *   take one automatically rather than risk looping;
  * - a reload for this reason already happened in the last 30s: also
  *   `"ignored"`, so a genuinely broken deploy surfaces its real error
- *   instead of reloading forever;
+ *   instead of reloading forever (while the app is still loading, the page
+ *   waits and tries again after the 30s instead: see `boot-recovery.ts`);
  * - the tab is in an active call: never reload out from under it. Calls
  *   `onDeferred` (a toast/banner asking the person to reload when they're
  *   done) and returns `"deferred"`;
@@ -183,6 +236,13 @@ export function recoverFromChunkLoadError(
   const nowMs = now();
 
   if (reloadedRecently(nowMs, storage)) {
+    if (!options.isInCall?.() && isStillLoading()) {
+      // Still loading, and it failed again: keep waiting, spaced by the same
+      // 30 seconds, instead of ending on an error screen.
+      reloading = true;
+      window.__pqpWait?.();
+      return "reloaded";
+    }
     return "ignored";
   }
 
@@ -195,7 +255,7 @@ export function recoverFromChunkLoadError(
     return "ignored";
   }
 
-  const reload = options.reload ?? (() => window.location.reload());
+  const reload = options.reload ?? reloadIfReachable;
   reload();
   return "reloaded";
 }
