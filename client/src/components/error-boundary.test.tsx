@@ -127,3 +127,37 @@ describe("without a boundary of its own (what used to happen)", () => {
     expect(document.body.textContent).toContain("pqp updated");
   });
 });
+
+describe("a reload that is due but does not happen", () => {
+  const mountRoot = async () => {
+    const Panel = staleChunk();
+    await mount(
+      <ErrorBoundary>
+        <Suspense fallback={null}>
+          <Panel />
+        </Suspense>
+      </ErrorBoundary>,
+    );
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["the site does not answer", false, "Something broke"],
+    ["a call started in the meantime", true, "pqp updated"],
+  ])("does not stay on Updating when %s", async (_name, call, words) => {
+    let answer: (up: boolean) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise((ok, no) => { answer = (up) => (up ? ok({}) : no(new TypeError())); })),
+    );
+    await mountRoot();
+    expect(document.body.textContent).toContain("Updating pqp");
+    setInCall(call);
+    await act(async () => {
+      answer(call);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(document.body.textContent).toContain(words);
+    expect(reloaded).toBe(0);
+  });
+});

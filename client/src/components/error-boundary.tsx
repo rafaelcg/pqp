@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { POPOVER_SURFACE } from "@/components/ui/popover";
 import { translateMessage } from "@/lib/i18n";
 import {
+  pendingReload,
   recoverFromChunkLoadError,
   type ChunkErrorAction,
 } from "@/lib/chunk-reload";
@@ -55,9 +56,15 @@ export class ErrorBoundary extends Component<Props, State> {
       isInCall: isBusyNow,
       onDeferred: () => setStaleChunkBannerVisible(true),
     });
-    if (action !== "ignored") {
+    if (action === "reloaded" || action === "deferred") {
       this.setState({ chunkAction: action });
+    } else if (pendingReload()) {
+      // What failed is an import `main.tsx` already answered with a reload.
+      this.setState({ chunkAction: "reloaded" });
     }
+    // The reload may not happen after all (no answer, or a call started): say
+    // that instead of "Updating pqp…" for good.
+    void pendingReload()?.then((chunkAction) => this.setState({ chunkAction }));
   }
 
   reset = () => {
