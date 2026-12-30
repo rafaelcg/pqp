@@ -1,3 +1,4 @@
+import { BUILD_ID } from "@/lib/build-info";
 import { isDesktopApp } from "@/lib/desktop";
 
 /** The public address. The same one the legal pages print. */
@@ -45,9 +46,7 @@ export function collectHelpDiagnostics(
   const fromApp =
     env.locale ?? (typeof document !== "undefined" ? document.documentElement.lang : "");
   const fromBrowser = typeof navigator !== "undefined" ? navigator.language : "";
-  const version = (env.appVersion ?? import.meta.env.VITE_FARO_APP_VERSION ?? "")
-    .trim()
-    .slice(0, 12);
+  const version = (env.appVersion ?? BUILD_ID).trim().slice(0, 12);
   const desktop = env.desktop ?? isDesktopApp();
   return {
     appVersion: version || "dev",

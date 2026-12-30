@@ -117,9 +117,16 @@ function edgeConfig(): Plugin {
 }
 
 /**
- * WHICH BUILD IS THIS, stated twice by the same build: baked into the bundle
- * (`__PQP_BUILD_ID__`, `__PQP_BUILD_TIME__`, read through `src/lib/build-info.ts`)
- * and written beside it as `/version.json`.
+ * WHICH BUILD IS THIS, stated twice by the same build: written into the page
+ * (`window.__PQP_PAGE_BUILD__`, read through `src/lib/build-info.ts`) and beside
+ * it as `/version.json`.
+ *
+ * IN THE PAGE, NEVER IN A BUNDLE FILE. A file's name carries a hash of what is in
+ * it, and every file that imports it carries that name. The commit and the time
+ * used to be compiled in, so every deploy, a server-only one included, renamed
+ * the app and everything around it, and every browser downloaded 1.5 MB that had
+ * not changed. The page names its own files, so its id is theirs too.
+ * `generateBundle` below refuses a build that puts the commit back in a file.
  *
  * A running page compares the first to a fresh read of the second. That is how a
  * window that has been open for a week finds out it is a week old, which nothing
@@ -177,7 +184,23 @@ function versionManifest(): Plugin {
   return {
     name: "pqp-version-manifest",
     apply: "build",
-    generateBundle() {
+    transformIndexHtml: () => [
+      {
+        tag: "script",
+        children: `window.__PQP_PAGE_BUILD__=${JSON.stringify({ build: BUILD_ID, builtAt: BUILD_TIME }).replace(/</g, "\\u003c")}`,
+        injectTo: "head",
+      },
+    ],
+    generateBundle(_options, bundle) {
+      if (/^[0-9a-f]{40}$/.test(BUILD_ID)) {
+        for (const file of Object.values(bundle)) {
+          if (file.type === "chunk" && file.code.includes(BUILD_ID)) {
+            this.error(
+              `${file.fileName} has the commit id in it, so every deploy would make every browser download it and whatever imports it again. Read it from src/lib/build-info.ts.`,
+            );
+          }
+        }
+      }
       this.emitFile({
         type: "asset",
         fileName: "version.json",
@@ -439,7 +462,7 @@ function deferEntry(): Plugin {
   };
 }
 
-export default defineConfig(({ command }) => ({
+export default defineConfig(() => ({
   plugins: [
     react(),
     jamSiteRouting(),
@@ -638,12 +661,6 @@ export default defineConfig(({ command }) => ({
         },
       },
     },
-  },
-  define: {
-    // `dev` under `vite dev`: a developer's own tab must never poll for, or be
-    // told about, a deploy (`src/lib/build-info.ts`). Only a BUILD has an id.
-    __PQP_BUILD_ID__: JSON.stringify(command === "build" ? BUILD_ID : "dev"),
-    __PQP_BUILD_TIME__: String(BUILD_TIME),
   },
   resolve: {
     alias: {

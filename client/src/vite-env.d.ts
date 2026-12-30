@@ -96,14 +96,13 @@ interface ImportMeta {
 }
 
 declare global {
-  /**
-   * Stamped into the bundle by `client/vite.config.ts` (`define`), which also
-   * writes the same two values to `/version.json`. Absent under vitest, which
-   * does not load that config: read them through `lib/build-info.ts`, never raw.
-   */
-  const __PQP_BUILD_ID__: string;
-  const __PQP_BUILD_TIME__: number;
   interface Window {
+    /**
+     * Written into the page by `client/vite.config.ts`, which also writes it to
+     * `/version.json`. Absent under vitest and `vite dev`: read it through
+     * `lib/build-info.ts`, never raw.
+     */
+    __PQP_PAGE_BUILD__?: { build: string; builtAt: number };
     pqpDesktop?: PqpDesktop;
     /**
      * Attached only once a mesh call has opened its first connection — see

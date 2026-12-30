@@ -8,7 +8,8 @@ const CLIENT_DIR = path.resolve(import.meta.dirname, "../..");
 /**
  * Build the real client, once, as a named fixture with a given build id.
  *
- * Two fixtures of ONE source tree that differ only in `VITE_PQP_BUILD_ID` are
+ * Two fixtures of ONE source tree that differ only in `VITE_PQP_BUILD_ID` (and in
+ * one string compiled into the entry, which stands in for a code change) are
  * exactly what a deploy is to a page that is already open: different hashed
  * bundle, different `sw.js` precache, different `version.json`, same behaviour.
  * That is what lets these specs use the real service worker and the real
@@ -41,6 +42,8 @@ export function buildFixture(
         // Never inherited from a developer's shell: the fixtures must be the
         // same tree apart from the id.
         VITE_FARO_URL: "",
+        // Never read without the URL above; it only makes the hashes differ.
+        VITE_FARO_APP_NAME: buildId,
         FARO_SOURCEMAP_API_KEY: "",
       },
       stdio: ["ignore", "inherit", "inherit"],
