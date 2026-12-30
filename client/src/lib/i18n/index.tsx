@@ -4,14 +4,18 @@ import {
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { applyDocumentLocale, detectLocale, type Locale } from "@/lib/locale";
 import { getDesktop } from "@/lib/desktop";
 import { useRedesign } from "@/lib/redesign";
 import {
+  catalogueVersion,
+  hasCatalogue,
   isLocaleLoaded,
   loadLocale,
+  onCatalogueChange,
   translateMessage,
   type MessageKey,
   type MessageVars,
@@ -19,7 +23,6 @@ import {
 
 export type { MessageKey, MessageVars } from "./instance";
 export {
-  enMessages as en,
   i18n,
   isLocaleLoaded,
   loadLocale,
@@ -44,22 +47,19 @@ export interface Translator {
 const I18nContext = createContext<Translator | null>(null);
 
 /**
- * Non-English catalogues are fetched, not bundled — the same treatment
- * `main.tsx` already uses for Clerk's pt-BR strings, and for the same reason: an
- * English visitor should not download Portuguese.
- *
- * The cost is a first paint in English for a Portuguese reader. It is a narrow
- * window (the chunk is a few KB from the same origin, requested during mount)
- * and it is the right trade against making every visitor pay for every language.
+ * The reader's catalogue is here before the app is (`first-copy.ts`), so the
+ * first render is already in their language. When its file did not arrive the
+ * page starts in English, and this asks for theirs once more. A reload is the
+ * recovery after that, not a request loop: only a page with no words at all
+ * (English did not arrive either) keeps asking.
  */
+const NO_WORDS_RETRY_MS = 3000;
+
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [locale] = useState(detectLocale);
-  // A catalogue the entry point already fetched before rendering (main.tsx does
-  // that on the prerendered landing page, so it never flips from English to
-  // Portuguese in front of the reader) is ready on the very first render.
-  const [readyLocale, setReadyLocale] = useState<Locale>(() =>
-    isLocaleLoaded(locale) ? locale : "en",
-  );
+  // Moves when a catalogue arrives after the first render.
+  const copy = useSyncExternalStore(onCatalogueChange, catalogueVersion, catalogueVersion);
+  const ready = isLocaleLoaded(locale);
 
   useEffect(() => {
     applyDocumentLocale(locale);
@@ -67,35 +67,28 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, [locale]);
 
   useEffect(() => {
-    if (locale === "en") {
-      setReadyLocale("en");
-      return;
-    }
-    let cancelled = false;
-    void loadLocale(locale)
-      .then(() => {
-        if (!cancelled) {
-          setReadyLocale(locale);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = () =>
+      loadLocale(locale).catch(() => {
+        // With no words at all there is nothing to read, so keep asking.
+        if (!hasCatalogue()) {
+          timer = setTimeout(ask, NO_WORDS_RETRY_MS);
         }
-      })
-      .catch(() => {
-        // A blocked or failed chunk leaves English on screen, which is a working
-        // page. A reload is the recovery, not a request loop.
       });
-    return () => {
-      cancelled = true;
-    };
+    void ask();
+    return () => clearTimeout(timer);
   }, [locale]);
 
-  // A new `t` when the look flips, so copy with a `_redesign` variant redraws.
+  // A new `t` when the look flips, so copy with a `_redesign` variant redraws,
+  // and when a catalogue arrives.
   const redesign = useRedesign();
   const value = useMemo<Translator>(
     () => ({
-      locale: readyLocale === locale ? locale : "en",
+      locale: ready ? locale : "en",
       t: (key, vars) => translateMessage(key, vars),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [locale, readyLocale, redesign],
+    [locale, ready, redesign, copy],
   );
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;

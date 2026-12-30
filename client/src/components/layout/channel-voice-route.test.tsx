@@ -2,12 +2,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Channel } from "@pqp/shared";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { en as enMessages } from "@/lib/i18n";
+import enJson from "@/locales/en/translation.json";
 import {
   ChannelOverviewSection,
   voiceRouteReasonKey,
   type ChannelOverviewDraft,
 } from "./channel-overview-section";
+
+const enMessages: Record<string, string> = enJson;
 
 /**
  * The voice route block states two facts and must never conflate them: what a

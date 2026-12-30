@@ -447,6 +447,19 @@ function jamSiteRouting(): Plugin {
 }
 
 /**
+ * The dev server's half of `src/lib/i18n/first-copy.ts`: the page's loader is
+ * only in a build, and module scripts run in the order they are written.
+ */
+function firstCopyInDev(): Plugin {
+  return {
+    name: "pqp-first-copy-in-dev",
+    apply: "serve",
+    transformIndexHtml: (_html, ctx) =>
+      ctx.path === "/index.html" ? [{ tag: "script", attrs: { type: "module", src: "/src/lib/i18n/first-copy-dev.ts" }, injectTo: "head-prepend" }] : [],
+  };
+}
+
+/**
  * Starts the app bundle after the first paint on the home page (and at once
  * everywhere else). Runs last, when Vite has already written the entry tag.
  * See `src/lib/defer-entry.ts`.
@@ -469,7 +482,21 @@ function deferEntry(): Plugin {
             output.isDynamicEntry &&
             /[\\/]src[\\/]App\.tsx$/.test(output.facadeModuleId ?? ""),
         );
-        return deferEntryScript(html, appChunk?.fileName);
+        const catalogues: Record<string, string> = {};
+        for (const output of Object.values(ctx.bundle ?? {})) {
+          const locale =
+            output.type === "chunk" &&
+            /[\\/]src[\\/]locales[\\/]([^\\/]+)[\\/]translation\.json$/.exec(output.facadeModuleId ?? "")?.[1];
+          if (locale) {
+            catalogues[locale] = output.fileName;
+          }
+        }
+        if (ctx.bundle && Object.keys(catalogues).length !== 3) {
+          // Something imports a catalogue statically, so it is in everybody's
+          // first download again, and the page cannot ask for it by name.
+          throw new Error(`Expected one file per language, found ${Object.keys(catalogues).join(", ") || "none"} (src/lib/i18n/instance.ts).`);
+        }
+        return deferEntryScript(html, appChunk?.fileName, catalogues);
       },
     },
     generateBundle: {
@@ -497,6 +524,7 @@ export default defineConfig(() => ({
     staticPages(),
     emulatorRoom(),
     deferEntry(),
+    firstCopyInDev(),
     versionManifest(),
     umami(),
     preconnectApi(),

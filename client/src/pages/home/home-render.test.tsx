@@ -3,7 +3,7 @@ import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createIntentHref } from "@/lib/handle-intent";
-import { en as enCatalogue, loadLocale } from "@/lib/i18n";
+import { loadLocale } from "@/lib/i18n";
 import type { Locale } from "@/lib/locale";
 import en from "@/locales/en/translation.json";
 import es from "@/locales/es/translation.json";
@@ -189,7 +189,7 @@ const readable = (html: string) => [textOf(html), ...accessibleAttributes(html)]
 const hrefs = (html: string) => [...html.matchAll(/\shref="([^"]*)"/g)].map((match) => decode(match[1]!));
 const ids = (html: string) => [...html.matchAll(/\sid="([^"]*)"/g)].map((match) => match[1]!);
 
-const ENGLISH_KEYS = new Set(Object.keys(enCatalogue));
+const ENGLISH_KEYS = new Set(Object.keys(en));
 
 beforeAll(async () => {
   // Load both catalogues once; each render then switches by `loadLocale`.
@@ -369,8 +369,8 @@ describe("signed in", () => {
   it("offers the app instead of sign-in, and /app on the header button", async () => {
     const out = await renderHome({ locale: "en", signedIn: false });
     const signedIn = await renderHome({ locale: "en", signedIn: true });
-    const openApp = enCatalogue["nav.openApp"];
-    const signIn = enCatalogue["nav.signIn"];
+    const openApp = en["nav.openApp"];
+    const signIn = en["nav.signIn"];
     // Positive control first: signed out, the header offers sign-in and no app.
     expect(readable(out)).toContain(signIn);
     const header = (html: string) => /<header[\s\S]*?<\/header>/.exec(html)![0];

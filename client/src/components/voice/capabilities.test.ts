@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { en, setActiveCatalogue } from "@/lib/i18n";
+import { setActiveCatalogue } from "@/lib/i18n";
+import en from "@/locales/en/translation.json";
 import {
   canShareScreenAudio,
   detectFullscreenMode,
