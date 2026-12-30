@@ -22,6 +22,8 @@ import {
   claimCommunityHomeMediaUpload,
   createCommunityHomeMediaUpload,
 } from "@/lib/api";
+import { pictureToSend } from "@/lib/clean-picture";
+import { translateMessage } from "@/lib/i18n";
 
 /**
  * Baú media helpers.
@@ -161,7 +163,7 @@ function safeHomeFilename(raw: string, contentType: string): string {
  */
 function putHomeObject(
   url: string,
-  file: File,
+  file: Blob,
   contentType: string,
   options: { signal?: AbortSignal; onProgress?: (fraction: number) => void },
 ): Promise<void> {
@@ -264,12 +266,26 @@ export async function uploadHomeMedia(
     );
   }
 
+  let sending: Blob = file;
+  if (sniffed) {
+    // Without camera and editor notes, as in chat. The page shows its own copy.
+    const picture = await pictureToSend(file, sniffed);
+    if (!picture || !ALLOWED_CONTENT_TYPES.has(picture.contentType)) {
+      throw new Error(translateMessage("composer.pictureUnreadable"));
+    }
+    sending = picture.file;
+    contentType = picture.contentType;
+  }
+  if (options.signal?.aborted) {
+    throw new DOMException("Upload cancelled", "AbortError");
+  }
+
   const typedContentType = contentType as CommunityHomeContentType;
   const filename = safeHomeFilename(file.name, typedContentType);
 
   const minted = await createCommunityHomeMediaUpload(serverId, {
     contentType: typedContentType,
-    byteSize: file.size,
+    byteSize: sending.size,
     filename,
   });
 
@@ -277,7 +293,7 @@ export async function uploadHomeMedia(
     throw new DOMException("Upload cancelled", "AbortError");
   }
 
-  await putHomeObject(minted.uploadUrl, file, typedContentType, options);
+  await putHomeObject(minted.uploadUrl, sending, typedContentType, options);
 
   return claimCommunityHomeMediaUpload(serverId, {
     uploadId: minted.uploadId,

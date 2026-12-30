@@ -141,6 +141,7 @@ describeDb("audience mode routes", () => {
       raisedHandSticky: true,
       messageListWindowing: true,
       fastJoin: false,
+      joinEarly: false,
       instantSwitch: false,
     });
     process.env.AUDIENCE_MODE = "false";
@@ -154,6 +155,7 @@ describeDb("audience mode routes", () => {
       raisedHandSticky: true,
       messageListWindowing: true,
       fastJoin: false,
+      joinEarly: false,
       instantSwitch: false,
     });
   });
