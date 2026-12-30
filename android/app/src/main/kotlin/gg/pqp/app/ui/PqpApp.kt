@@ -35,7 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
@@ -310,10 +313,20 @@ fun PqpApp(
                     arrivedOnInvite = push.pendingTarget.value is DeepLinkTarget.Invite,
                 )
                 PhaseKey.Onboarding -> OnboardingFlow(session, push)
-                PhaseKey.Failed -> FailedScreen(
-                    reason = (phase as? SessionPhase.Failed)?.reason.orEmpty(),
-                    onRetry = session::restore,
-                )
+                PhaseKey.Failed -> {
+                    // Kept while the screen fades out: the phase has moved on by then.
+                    var failed by remember { mutableStateOf(phase as? SessionPhase.Failed) }
+                    (phase as? SessionPhase.Failed)?.let { failed = it }
+                    FailedScreen(
+                        reason = failed?.reason.orEmpty(),
+                        unreachable = failed?.unreachable == true,
+                        onRetry = session::restore,
+                    )
+                    val owner = LocalLifecycleOwner.current
+                    LaunchedEffect(session, owner) {
+                        owner.repeatOnLifecycle(Lifecycle.State.STARTED) { session.keepAsking() }
+                    }
+                }
                 PhaseKey.Blocked -> AgeGateBlockedScreen()
                 PhaseKey.Ready -> SignedInNav(session, voice, push, calls, watch, watchPartyHost)
             }

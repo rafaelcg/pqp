@@ -446,6 +446,8 @@
         <item quantity="one">Usado %1$d vez</item>
         <item quantity="other">Usado %1$d vezes</item>
     </plurals>
+    <string name="launch_unreachable">Não deu pra falar com o pqp. Vê a tua conexão.</string>
+    <string name="launch_retry">Tentar de novo</string>
     <string name="error_network">O servidor não respondeu.</string>
 
     <!-- Conversas -->

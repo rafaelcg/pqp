@@ -213,7 +213,7 @@ fun EmptyState(
  * two agents end up editing one file to restyle two different things.
  */
 @Composable
-fun FailedScreen(reason: String, onRetry: (() -> Unit)?) {
+fun FailedScreen(reason: String, unreachable: Boolean, onRetry: (() -> Unit)?) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -237,7 +237,9 @@ fun FailedScreen(reason: String, onRetry: (() -> Unit)?) {
         }
         Spacer(Modifier.height(Spacing.lg))
         Text(
-            text = reason.ifBlank { stringResource(R.string.error_network) },
+            text = reason.ifBlank {
+                stringResource(if (unreachable) R.string.launch_unreachable else R.string.error_generic)
+            },
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
@@ -245,7 +247,7 @@ fun FailedScreen(reason: String, onRetry: (() -> Unit)?) {
         )
         if (onRetry != null) {
             Spacer(Modifier.height(Spacing.lg))
-            TextButton(onClick = onRetry) { Text(stringResource(R.string.connection_retry)) }
+            TextButton(onClick = onRetry) { Text(stringResource(R.string.launch_retry)) }
         }
     }
 }

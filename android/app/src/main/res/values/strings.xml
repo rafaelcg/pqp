@@ -461,6 +461,8 @@
         <item quantity="one">Used %1$d time</item>
         <item quantity="other">Used %1$d times</item>
     </plurals>
+    <string name="launch_unreachable">Couldn\'t reach pqp. Check your connection.</string>
+    <string name="launch_retry">Try again</string>
     <string name="error_network">The server did not answer.</string>
 
     <!-- Conversations -->
