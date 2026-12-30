@@ -4310,6 +4310,7 @@
   "composer.emoji": "Emoji",
   "composer.noEmoji": "Nenhum emoji correspondente",
   "composer.gifFailed": "Não deu para adicionar esse GIF",
+  "composer.pictureUnreadable": "Não deu pra abrir essa imagem",
   "composer.uploadFailed": "O upload falhou",
   "composer.dropFolder_one": "{name} é uma pasta e pasta não dá para anexar. Solta os arquivos que estão dentro dela.",
   "composer.dropFolder_other": "{count} pastas ficaram de fora. Pasta não dá para anexar, então solta os arquivos que estão dentro delas.",

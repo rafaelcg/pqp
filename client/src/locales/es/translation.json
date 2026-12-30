@@ -4354,6 +4354,7 @@
   "composer.emoji": "Emoji",
   "composer.noEmoji": "No hay emojis que coincidan",
   "composer.gifFailed": "No se pudo agregar ese GIF",
+  "composer.pictureUnreadable": "No se pudo abrir esta imagen",
   "composer.uploadFailed": "No se pudo subir",
   "composer.dropFolder_one": "{name} es una carpeta y las carpetas no se pueden adjuntar. Suelta los archivos que tiene dentro.",
   "composer.dropFolder_other": "Se omitieron {count} carpetas. Las carpetas no se pueden adjuntar, así que suelta los archivos que tienen dentro.",

@@ -179,6 +179,59 @@ describe("uploadAttachment", () => {
     expect(xhrSpy).not.toHaveBeenCalled();
   });
 
+  it("signs and sends the cleaned picture, not the one that was picked", async () => {
+    vi.stubGlobal("XMLHttpRequest", FakeXhr);
+    const mint = vi.fn((_url: string, _init: RequestInit) =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            attachmentId: "a1",
+            uploadUrl: "https://storage.test/put",
+            expiresAt: new Date().toISOString(),
+          }),
+          { headers: { "content-type": "application/json" } },
+        ),
+      ),
+    );
+    vi.stubGlobal("fetch", mint);
+    const picture = [0xff, 0xda, 0, 3, 1, 9, 9, 0xff, 0xd9];
+    const note = [0xff, 0xfe, 0, 6, 1, 2, 3, 4];
+    const controller = new AbortController();
+    const pending = uploadAttachment(
+      "channel-1",
+      {
+        file: new File([new Uint8Array([0xff, 0xd8, ...note, ...picture])], "photo.jpg", { type: "image/jpeg" }),
+        filename: "photo.jpg",
+        contentType: "image/jpeg",
+      },
+      { signal: controller.signal },
+    );
+    await vi.waitFor(() => expect(xhrs).toHaveLength(1));
+    const sent = xhrs[0]!.body!;
+    expect([...new Uint8Array(await sent.arrayBuffer())]).toEqual([0xff, 0xd8, ...picture]);
+    expect(JSON.parse(String(mint.mock.calls[0]![1].body))).toMatchObject({
+      byteSize: sent.size,
+      contentType: "image/jpeg",
+    });
+    controller.abort();
+    await expect(pending).rejects.toBeInstanceOf(AttachmentAbortError);
+  });
+
+  it("does not send a picture nothing can read", async () => {
+    await expect(
+      uploadAttachment(
+        "channel-1",
+        {
+          file: new File(["not a picture"], "photo.jpg", { type: "image/jpeg" }),
+          filename: "photo.jpg",
+          contentType: "image/jpeg",
+        },
+        { signal: new AbortController().signal },
+      ),
+    ).rejects.toThrow();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it("aborts the transfer and unsubscribes when cancelled mid-upload", async () => {
     vi.stubGlobal("XMLHttpRequest", FakeXhr);
     vi.stubGlobal(
@@ -225,6 +278,7 @@ class FakeXhr {
   }
 
   sent = false;
+  body: Blob | null = null;
   aborted = false;
   status = 0;
   upload: { onprogress: ((event: ProgressEvent) => void) | null } = {
@@ -238,8 +292,9 @@ class FakeXhr {
   open() {}
   setRequestHeader() {}
 
-  send() {
+  send(body: Blob) {
     this.sent = true;
+    this.body = body;
   }
 
   abort() {

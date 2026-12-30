@@ -4310,6 +4310,7 @@
   "composer.emoji": "Emoji",
   "composer.noEmoji": "No matching emoji",
   "composer.gifFailed": "Could not add that GIF",
+  "composer.pictureUnreadable": "This picture could not be opened",
   "composer.uploadFailed": "Upload failed",
   "composer.dropFolder_one": "{name} is a folder, and folders cannot be attached. Drop the files inside it instead.",
   "composer.dropFolder_other": "{count} folders were skipped. Folders cannot be attached, so drop the files inside them instead.",
