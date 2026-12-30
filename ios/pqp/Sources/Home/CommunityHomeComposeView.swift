@@ -132,8 +132,9 @@ private struct PickedImage: Transferable {
 enum ComposePicker {
     /// A library item, as something the Baú will sign an upload for.
     ///
-    /// Images keep their format when the Baú takes it (PNG, JPEG, GIF, WebP)
-    /// and become JPEG otherwise, which is what HEIC, the iPhone's own, is.
+    /// Images keep their format and their pixels when the Baú takes it (PNG,
+    /// JPEG, GIF, WebP) and become JPEG otherwise, which is what HEIC, the
+    /// iPhone's own, is.
     /// Video is MP4 as-is, or re-encoded to H.264 MP4 when it is a QuickTime
     /// `.mov`: the allowlist has no `video/quicktime`, and a browser cannot play
     /// the HEVC an iPhone records by default.
@@ -165,7 +166,13 @@ enum ComposePicker {
                 try? FileManager.default.removeItem(at: picked.url)
                 throw PickFailure.tooLarge
             }
-            return PreparedMedia(url: picked.url, contentType: match.1, filename: "photo.\(match.2)", isVideo: false)
+            // Without its camera and editor notes, as in chat. One whose blocks
+            // cannot be read is drawn again below, like a HEIC.
+            if try cleanInPlace(picked.url, contentType: match.1) {
+                return PreparedMedia(
+                    url: picked.url, contentType: match.1, filename: "photo.\(match.2)", isVideo: false
+                )
+            }
         }
         // HEIC and the rest become JPEG, decoded through ImageIO's thumbnailer
         // so a 48 MP original is scaled while it is read, never held whole.
@@ -184,6 +191,18 @@ enum ComposePicker {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("bau-\(UUID().uuidString).jpg")
         try jpeg.write(to: url)
         return PreparedMedia(url: url, contentType: "image/jpeg", filename: "photo.jpg", isVideo: false)
+    }
+
+    /// False when the file's blocks do not add up. A file with nothing to leave
+    /// out is not written again.
+    static func cleanInPlace(_ url: URL, contentType: String) throws -> Bool {
+        guard contentType != "image/gif" else { return true }
+        switch CleanPicture.clean([UInt8](try Data(contentsOf: url)), declaredType: contentType) {
+        case .same: break
+        case .cleaned(let bytes): try Data(bytes).write(to: url)
+        case .unreadable: return false
+        }
+        return true
     }
 
     private static func fileSize(_ url: URL) -> Int64 {
