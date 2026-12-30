@@ -87,7 +87,6 @@ Geometry is asserted in `client/e2e/dialog-mobile-layout.spec.ts` at 320px and
 - **The service worker is not installed by a reader.** Installing it precaches the whole shell (about 6.5 MB), so on the home page, for somebody with no worker yet, registration waits for a touch, a click, a key press or 20 s (`lib/register-sw.ts`). Everywhere else, and for anybody who already has a worker, nothing changed. This does not interact badly with "Nobody stays on an old bundle" below: a visitor with no worker has no stale precache to be pinned to, the build watcher and the forced-update screen mount with the rest of the app on the landing page and poll `/version.json` whether or not a worker exists, and `apply-update.ts` already copes with there being no registration. The Vietnamese, Cyrillic and Greek font subsets are left out of the precache.
 - **Cache headers** (`public/_headers`): `/images/*`, `/media/*` and `/icons/*` are a day fresh plus a week of stale-while-revalidate; hashed `/assets/*` were already immutable. Rename a file rather than replacing it in place when it must change today.
 
-
 ### What a deploy makes a browser download again
 
 Only the files that changed. Two things keep it that way (`client/vite.config.ts`):
