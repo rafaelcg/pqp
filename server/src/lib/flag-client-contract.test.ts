@@ -289,6 +289,25 @@ describe("GET /api/voice/config against the client that reads it", () => {
     expect(dashboard).toMatch(/\bvoice_fast_join:\s*"/);
   });
 
+  it("voice_join_early is global, off by default, read off the global config, and decides whether a join takes its seat before its microphone", () => {
+    const def = FEATURE_FLAGS.voice_join_early;
+    expect(def.perServer).toBe(false);
+    expect(def.codeDefault).toBe(false);
+    expect(def.clientVia).toBe("GET /api/voice/config (joinEarly)");
+    expect(served).toContain("joinEarly");
+    const flag = readFileSync(path.join(clientSrc, "lib/voice-join-early.ts"), "utf8");
+    expect(flag).toContain("answer.joinEarly === true");
+    const loader = readFileSync(path.join(clientSrc, "lib/calm-detector-flag.ts"), "utf8");
+    expect(loader).toContain("applyVoiceJoinEarly(answer)");
+    const voice = readFileSync(path.join(clientSrc, "hooks/use-voice.ts"), "utf8");
+    expect(voice).toContain("joinsBeforeMic()");
+    const dashboard = readFileSync(
+      path.resolve(here, "../../../tools/admin-dashboard/site/novo.js"),
+      "utf8",
+    );
+    expect(dashboard).toMatch(/\bvoice_join_early:\s*"/);
+  });
+
   it("voice_gate is global, on by default, read off the global config and handed to every live gate", () => {
     const def = FEATURE_FLAGS.voice_gate;
     expect(def.perServer).toBe(false);

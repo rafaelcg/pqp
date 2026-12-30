@@ -1,5 +1,7 @@
 package gg.pqp.app.attachments
 
+import gg.pqp.app.stories.StoriesRules
+
 /**
  * What may be uploaded, and what a file has to be turned into before it can be.
  *
@@ -207,6 +209,10 @@ fun refuseAttachment(
     byteSize > maxBytes -> AttachmentRefusal.TooLarge
     else -> null
 }
+
+/** The size a picture is seen at: a quarter turn swaps its sides. */
+internal fun seenSize(width: Int, height: Int, orientation: Int): Pair<Int, Int> =
+    if (StoriesRules.exifTurn(orientation).degrees % 180 == 0) width to height else height to width
 
 /** Renders a byte count the way a chip has room for. */
 fun formatAttachmentSize(bytes: Long): String = when {

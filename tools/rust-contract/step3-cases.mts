@@ -75,6 +75,7 @@ const voiceAnswer = (changed: Record<string, boolean> = {}) => ({
   raisedHandSticky: true,
   messageListWindowing: true,
   fastJoin: false,
+  joinEarly: false,
   instantSwitch: false,
   ...changed,
 });

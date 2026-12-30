@@ -1258,6 +1258,11 @@ export interface VoiceConfig {
    */
   fastJoin?: boolean;
   /**
+   * `voice_join_early`: a join on a computer takes its seat and connects while
+   * the join sound plays and the microphone opens. See `lib/voice-join-early.ts`.
+   */
+  joinEarly?: boolean;
+  /**
    * `instant_switch`: a channel or server opened a moment ago is shown at once
    * from memory while the fresh copy is read (`lib/recent-places.ts`). Global,
    * default off; absent is off.

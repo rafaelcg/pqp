@@ -175,6 +175,24 @@ class BauComposeTest {
         assertNull(BauLinks.provider(""))
     }
 
+    // --- the picked picture ---
+
+    @Test
+    fun `a picked picture loses its camera notes and an unreadable one is refused`() {
+        fun jpeg(vararg note: Int) = (intArrayOf(0xFF, 0xD8) + note + intArrayOf(0xFF, 0xDA, 0, 3, 1, 7, 0xFF, 0xD9))
+            .map { it.toByte() }.toByteArray()
+        val file = java.io.File.createTempFile("bau", null)
+        try {
+            file.writeBytes(jpeg(0xFF, 0xFE, 0, 4, 'h'.code, 'i'.code))
+            assertEquals("image/jpeg", cleanInPlace(file, "image/jpeg"))
+            assertTrue(jpeg().contentEquals(file.readBytes()))
+            file.writeText("ftypheic")
+            assertNull(cleanInPlace(file, "image/jpeg"))
+        } finally {
+            file.delete()
+        }
+    }
+
     // --- refusals ---
 
     @Test
