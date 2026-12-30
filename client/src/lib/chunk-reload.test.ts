@@ -317,10 +317,13 @@ describe("the default reload", () => {
     expect(recoverFromChunkLoadError(css, { storage: memoryStorage() })).toBe("reloaded");
     expect(wait).toHaveBeenLastCalledWith(expect.any(Function), true);
     // Two reloads did not bring it, or nobody can say how many there were.
+    const offer = (window.__pqpOffer = vi.fn());
     for (const reloads of [2, -1]) {
       window.__pqpReloads = () => reloads;
       expect(recoverFromChunkLoadError(css, { storage: memoryStorage() })).toBe("unstyled");
     }
+    expect(offer).toHaveBeenCalledTimes(2);
+    delete window.__pqpOffer;
     expect(wait).toHaveBeenCalledTimes(1);
     markAppLoaded();
     expect(recoverFromChunkLoadError(css, { storage: memoryStorage() })).toBe("ignored");
@@ -334,6 +337,41 @@ describe("the default reload", () => {
     page("/app", true);
     markAppLoaded();
     recoverFromChunkLoadError(error, { storage: memoryStorage() });
+    await settle();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for somebody who is typing, then reloads by itself", async () => {
+    vi.useFakeTimers();
+    try {
+      page("/app", true);
+      markAppLoaded();
+      let typing = true;
+      const options = { storage: memoryStorage(), isTyping: () => typing };
+      expect(recoverFromChunkLoadError(error, options)).toBe("waiting");
+      expect(recoverFromChunkLoadError(error, options)).toBe("waiting");
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(reload).not.toHaveBeenCalled();
+      typing = false;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits too when they started while it was asking", async () => {
+    page("/app", true);
+    markAppLoaded();
+    let typing = false;
+    const storage = memoryStorage();
+    expect(recoverFromChunkLoadError(error, { storage, isTyping: () => typing })).toBe("reloaded");
+    const ended = pendingReload();
+    typing = true;
+    expect(await ended).toBe("waiting");
+    expect(reload).not.toHaveBeenCalled();
+    // The app itself broke: what was typed into is gone, so there is no more waiting.
+    expect(recoverFromChunkLoadError(error, { storage })).toBe("reloaded");
     await settle();
     expect(reload).toHaveBeenCalledTimes(1);
   });

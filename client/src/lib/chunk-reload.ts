@@ -78,6 +78,7 @@ function reloadIfReachable(
   isBusy: () => boolean,
   onBusy: () => void,
   onlyStyles: boolean,
+  waitsForTyping: () => boolean,
 ): void {
   pending ??= new Promise((resolve) => {
     settle = (action) => {
@@ -102,12 +103,36 @@ function reloadIfReachable(
     signal: AbortSignal.timeout(8000),
   }).then(
     () => {
-      if (!stopForCall()) {
-        window.location.reload();
+      if (stopForCall()) {
+        return;
       }
+      if (waitsForTyping()) {
+        settle("waiting");
+        return;
+      }
+      window.location.reload();
     },
     () => settle("ignored"),
   );
+}
+
+const TYPING_CHECK_MS = 1000;
+let typingTimer: ReturnType<typeof setInterval> | null = null;
+/** One wait, however many files failed: they all end in the same reload. */
+function waitForTyping(isTyping: () => boolean, then: () => void): void {
+  typingTimer ??= setInterval(() => {
+    if (!isTyping()) {
+      stopWaitingForTyping();
+      then();
+    }
+  }, TYPING_CHECK_MS);
+}
+
+function stopWaitingForTyping(): void {
+  if (typingTimer !== null) {
+    clearInterval(typingTimer);
+    typingTimer = null;
+  }
 }
 
 const CHUNK_ERROR_PATTERNS = [
@@ -215,6 +240,8 @@ export function reloadedRecently(
 export type ChunkErrorAction =
   | "reloaded"
   | "deferred"
+  /** Somebody is typing: the reload comes by itself when they have stopped. */
+  | "waiting"
   | "ignored"
   /** A stylesheet that reloading did not bring: go on without it. */
   | "unstyled";
@@ -231,6 +258,11 @@ export interface ChunkErrorRecoveryOptions {
   storage?: StorageLike | null;
   /** Whether this tab is in an active voice call right now. Defaults to false. */
   isInCall?: () => boolean;
+  /**
+   * Whether somebody is typing right now. The reload then waits for them, and
+   * takes itself. Left out where what they typed into is gone already.
+   */
+  isTyping?: () => boolean;
   /** Test seam. Defaults to a reload once the site has answered. */
   reload?: () => void;
   /** Called instead of reloading when `isInCall()` is true, now or when the reload is due. */
@@ -258,6 +290,8 @@ export interface ChunkErrorRecoveryOptions {
  * - the tab is in an active call: never reload out from under it. Calls
  *   `onDeferred` (a toast/banner asking the person to reload when they're
  *   done) and returns `"deferred"`;
+ * - somebody is typing: the same, but nothing is asked of them. Returns
+ *   `"waiting"`, and the reload is decided again once they have stopped;
  * - otherwise: marks the reload so the guard above can see it, reloads, and
  *   returns `"reloaded"`. If marking it fails (write throws, e.g. quota),
  *   the reload is skipped too and this also returns `"ignored"`, because
@@ -278,6 +312,7 @@ export function recoverFromChunkLoadError(
     if (isStillLoading()) {
       const reloads = window.__pqpReloads?.() ?? 0;
       if (reloads < 0 || reloads >= MAX_BLIND_RELOADS) {
+        window.__pqpOffer?.();
         return "unstyled";
       }
     }
@@ -303,6 +338,14 @@ export function recoverFromChunkLoadError(
           options.onDeferred?.();
         },
         onlyStyles,
+        () => {
+          if (!options.isTyping?.()) {
+            return false;
+          }
+          writeReloadedAt(storage, 0);
+          waitForTyping(options.isTyping, () => recoverFromChunkLoadError(error, options));
+          return true;
+        },
       ));
 
   if (reloadedRecently(nowMs, storage)) {
@@ -319,6 +362,12 @@ export function recoverFromChunkLoadError(
     options.onDeferred?.();
     return "deferred";
   }
+
+  if (options.isTyping?.()) {
+    waitForTyping(options.isTyping, () => recoverFromChunkLoadError(error, options));
+    return "waiting";
+  }
+  stopWaitingForTyping();
 
   if (!writeReloadedAt(storage, nowMs)) {
     return "ignored";

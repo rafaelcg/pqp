@@ -5593,7 +5593,7 @@
   "update.error.restart": "Could not restart. Quit pqp and open it again to install.",
   "staleChunk.ready": "pqp updated, reload to continue.",
   "staleChunk.inCall": "You are in a call, so this waits for you.",
-  "staleChunk.contained": "Could not open this right now. It works again after the app updates, which waits until you leave the call.",
+  "staleChunk.contained": "Could not open this right now. It works again once pqp updates, which waits for you to finish.",
   "staleChunk.dismiss": "Dismiss",
   "claim.edition": "aug 2026",
   "handle.share.cta": "Show it off",

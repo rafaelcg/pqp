@@ -1,9 +1,40 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { inlineEnv, scriptBody } from "@/test/inline-script-env";
 import { INTERACTIONS } from "./boot-gate";
-import { deferEntryLoader, deferEntryScript, placeImportMap } from "./defer-entry";
+import { deferEntryLoader, deferEntryScript, placeImportMap, startEntryByScript } from "./defer-entry";
 
 const ENTRY = '<script type="module" crossorigin src="/assets/index-abc123.js"></script>';
+
+describe("startEntryByScript", () => {
+  const html = `<head>${ENTRY}\n<link rel="modulepreload" crossorigin href="/assets/dep.js">\n<link rel="stylesheet" href="/x.css"></head>`;
+  const run = (tooOld?: number) => {
+    const asked: Record<string, unknown>[] = [];
+    const document = { head: { appendChild: (e: Record<string, unknown>) => asked.push(e) }, createElement: (tag: string) => ({ tag }) };
+    new Function("window", "document", scriptBody(startEntryByScript(html)))({ __pqpTooOld: tooOld }, document);
+    return asked;
+  };
+
+  it("leaves no tag for the preload scanner to act on, and starts at once", () => {
+    const out = startEntryByScript(html);
+    expect(out).not.toMatch(/<script type="module"|<link rel="modulepreload"/);
+    expect(out).toContain('href="/x.css"');
+    expect(run()).toEqual([
+      { tag: "script", type: "module", crossOrigin: "", src: "/assets/index-abc123.js" },
+      { tag: "link", rel: "modulepreload", crossOrigin: "", href: "/assets/dep.js" },
+    ]);
+  });
+
+  it("asks for nothing in a browser that is too old", () => {
+    expect(run(1)).toEqual([]);
+  });
+
+  it("is found by the import map", () => {
+    const map = '<script type="importmap">{}</script>';
+    const out = placeImportMap(`${map}\n<!doctype html>${startEntryByScript(html)}`);
+    expect(out.startsWith("<!doctype html>")).toBe(true);
+    expect(out.indexOf(map)).toBeLessThan(out.indexOf("__pqpTooOld"));
+  });
+});
 
 describe("deferEntryScript", () => {
   it("swaps the entry tag for the loader and keeps the file name", () => {

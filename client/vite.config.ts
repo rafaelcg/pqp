@@ -7,7 +7,7 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 import faroUploader from "@grafana/faro-rollup-plugin";
 import { apiPreconnect } from "./src/lib/api-preconnect";
-import { deferEntryScript, placeImportMap } from "./src/lib/defer-entry";
+import { deferEntryScript, placeImportMap, startEntryByScript } from "./src/lib/defer-entry";
 import { deferredScriptTag } from "./src/lib/deferred-tag";
 import { pageStartProblem, pageStartScript, placePageStart } from "./src/lib/page-start";
 import { googleAds } from "./src/lib/google-ads-tag";
@@ -459,7 +459,7 @@ function deferEntry(): Plugin {
       order: "post",
       handler: (html, ctx) => {
         if (ctx.path !== "/index.html") {
-          return html;
+          return startEntryByScript(html);
         }
         // The chat client's chunk, when this is a production build: preloaded
         // beside the entry on `/app` routes (see `src/lib/defer-entry.ts`).
@@ -475,13 +475,15 @@ function deferEntry(): Plugin {
     generateBundle: {
       order: "post",
       handler(_options, bundle) {
-        const page = bundle["index.html"];
-        if (page?.type !== "asset") {
-          return;
-        }
-        page.source = placeImportMap(String(page.source));
-        if (!page.source.startsWith("<!doctype html>")) {
-          this.error("index.html no longer starts with its doctype: the import map was not moved (src/lib/defer-entry.ts).");
+        for (const name of ["index.html", "jam-site/index.html"]) {
+          const page = bundle[name];
+          if (page?.type !== "asset") {
+            continue;
+          }
+          page.source = placeImportMap(String(page.source));
+          if (!page.source.startsWith("<!doctype html>")) {
+            this.error(`${name} no longer starts with its doctype: the import map was not moved (src/lib/defer-entry.ts).`);
+          }
         }
       },
     },

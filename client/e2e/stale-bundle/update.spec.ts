@@ -472,13 +472,48 @@ test("the page knows its build when the stylesheet is slower than the app", asyn
   }
 });
 
+test("a file that is gone does not reload the page under somebody who is typing", async ({ page }) => {
+  await openOn(page, OLD);
+  await startTyping(page);
+  await page.evaluate(() => {
+    const event = new CustomEvent("vite:preloadError", { cancelable: true });
+    Object.assign(event, { payload: new TypeError("Importing a module script failed.") });
+    window.dispatchEvent(event);
+  });
+  await page.waitForTimeout(3_000);
+  expect(await page.locator("textarea").inputValue()).toBe("rascunho");
+  const reloaded = page.waitForEvent("load");
+  await page.locator("textarea").evaluate((box: HTMLTextAreaElement) => box.blur());
+  await reloaded;
+});
+
+test("an app that lost only its styles keeps a small way to ask for them again", async ({ browser }) => {
+  const styles = precacheUrls(oldDir).filter((url) => /^\/assets\/.*\.css$/.test(url));
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  try {
+    for (const url of styles) server.fail(url, 404);
+    const page = await context.newPage();
+    await page.goto(`${server.origin}/app`);
+    const ask = page.locator("#pqp-look button");
+    await expect(ask).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("#pqp-wait")).toHaveCount(0);
+    for (const url of styles) server.fail(url, null);
+    await ask.click();
+    await expect(ask).toHaveCount(0);
+    await page.waitForFunction(() => document.styleSheets.length > 0 && getComputedStyle(document.documentElement).getPropertyValue("--color-surface-0") !== "");
+  } finally {
+    for (const url of styles) server.fail(url, null);
+    await context.close();
+  }
+});
+
 test("a browser that is too old gets one page that says so, and nothing else", async ({ browser }) => {
   const context = await browser.newContext({ locale: "pt-BR", serviceWorkers: "block" });
   await context.addInitScript(() => {
     HTMLScriptElement.supports = () => false;
   });
   try {
-    for (const address of ["/app", "/jam-site/"]) {
+    for (const address of ["/app", "/jam-site/index"]) {
       const page = await context.newPage();
       const loaded: string[] = [];
       page.on("request", (request) => loaded.push(new URL(request.url()).pathname));
@@ -488,7 +523,7 @@ test("a browser that is too old gets one page that says so, and nothing else", a
       expect(loaded.filter((url) => url.endsWith(".js")), address).toEqual([]);
       expect(loaded.filter((url) => url === address), address).toHaveLength(1);
     }
-    // The home page keeps its words underneath, for a crawler, and starts nothing.
+    // The home page stays there to be read and clicked, and starts nothing.
     const home = await context.newPage();
     const scripts: string[] = [];
     home.on("request", (request) => {
@@ -499,7 +534,21 @@ test("a browser that is too old gets one page that says so, and nothing else", a
     await expect(home.locator("#pqp-too-old")).toBeVisible();
     await home.waitForTimeout(1_000);
     expect(scripts).toEqual([]);
-    expect(await home.locator("#root").textContent()).toContain("navegador");
+    const strip = (await home.locator("#pqp-too-old").boundingBox())!;
+    expect(strip.height).toBeLessThan(home.viewportSize()!.height * 0.3);
+    await expect(home.locator("#root")).toContainText("navegador");
+    // With the mouse itself: `click()` waits for a load that the full page stops.
+    const link = (await home.locator('#root a[href^="/app"]:visible').first().boundingBox())!;
+    await home.mouse.click(link.x + link.width / 2, link.y + link.height / 2);
+    await expect(home.getByRole("heading")).toHaveText("Este navegador é antigo demais pro pqp");
+    // Nothing under the full message can take the focus.
+    await home.keyboard.press("Tab");
+    expect(await home.evaluate(() => document.activeElement?.tagName)).not.toBe("A");
+    // A community is an empty page without the app, so it gets the message and a way out.
+    await home.goto(`${server.origin}/c/cinema`);
+    await expect(home.getByRole("heading")).toHaveText("Este navegador é antigo demais pro pqp");
+    await home.getByRole("link", { name: "Página inicial" }).click();
+    await expect(home.locator("#root")).toContainText("navegador");
   } finally {
     await context.close();
   }

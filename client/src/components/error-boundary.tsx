@@ -8,6 +8,7 @@ import {
   recoverFromChunkLoadError,
   type ChunkErrorAction,
 } from "@/lib/chunk-reload";
+import { isTypingNow } from "@/lib/user-activity";
 import { isBusyNow } from "@/lib/in-call-state";
 import { setStaleChunkBannerVisible } from "@/lib/stale-chunk-state";
 import { cn } from "@/lib/utils";
@@ -54,6 +55,9 @@ export class ErrorBoundary extends Component<Props, State> {
     const action = recoverFromChunkLoadError(error, {
       // A call or a watch party: a reload would take either away.
       isInCall: isBusyNow,
+      // Without a fallback of its own this one has just replaced the whole app,
+      // and with it whatever was being typed into: nothing left to wait for.
+      isTyping: this.props.fallback ? isTypingNow : undefined,
       onDeferred: () => setStaleChunkBannerVisible(true),
     });
     if (action === "reloaded" || action === "deferred") {
@@ -81,7 +85,7 @@ export class ErrorBoundary extends Component<Props, State> {
       return this.props.fallback(this.reset);
     }
 
-    if (chunkAction === "reloaded") {
+    if (chunkAction === "reloaded" || chunkAction === "waiting") {
       // The page is already being replaced by the reload triggered in
       // componentDidCatch; this is only ever on screen for an instant.
       return (

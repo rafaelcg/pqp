@@ -48,6 +48,9 @@ const ENTRY_TAG = /<script type="module" crossorigin src="([^"]+)"><\/script>/;
  */
 const VITE_PRELOAD = /[ \t]*<link rel="modulepreload" crossorigin href="([^"]+)">\r?\n?/g;
 
+/** How both loaders begin, and how `placeImportMap` finds them. */
+const UNLESS_TOO_OLD = "if(window.__pqpTooOld)return;";
+
 /** The stylesheets Vite links from the document itself. */
 const STYLESHEET = /<link rel="stylesheet" crossorigin href="([^"]+)">/g;
 
@@ -82,7 +85,7 @@ export function deferEntryLoader(
   const preload = appChunk
     ? `var app=${JSON.stringify(appChunk).replace(/</g, "\\u003c")};if(/^\\/app(\\/|$)/.test(location.pathname)){var link=document.createElement("link");link.rel="modulepreload";link.crossOrigin="";link.href=app;document.head.appendChild(link)}`
     : "";
-  return `<script>(function(){if(window.__pqpTooOld)return;${AFTER_FIRST_SCREEN_JS}${preload}var src=${url};function load(){if(load.d)return;load.d=1;${depPreload}var s=document.createElement("script");s.type="module";s.crossOrigin="";s.src=src;document.head.appendChild(s)}if(document.documentElement.getAttribute("data-route")!=="home"){load();return}afterFirstScreen(load);["pointerdown","keydown","touchstart","wheel"].forEach(function(e){addEventListener(e,load,{once:true,passive:true,capture:true})})})();</script>`;
+  return `<script>(function(){${UNLESS_TOO_OLD}${AFTER_FIRST_SCREEN_JS}${preload}var src=${url};function load(){if(load.d)return;load.d=1;${depPreload}var s=document.createElement("script");s.type="module";s.crossOrigin="";s.src=src;document.head.appendChild(s)}if(document.documentElement.getAttribute("data-route")!=="home"){load();return}afterFirstScreen(load);["pointerdown","keydown","touchstart","wheel"].forEach(function(e){addEventListener(e,load,{once:true,passive:true,capture:true})})})();</script>`;
 }
 
 /**
@@ -115,6 +118,29 @@ export function deferEntryScript(html: string, appChunkFile?: string): string {
   );
 }
 
+/**
+ * The Jam site's entry, started by a script instead of by tags. It still starts
+ * at once. Tags are asked for by the browser's preload scanner whatever the page
+ * decides, so a browser that is too old downloaded the whole site for nothing.
+ */
+export function startEntryByScript(html: string): string {
+  const match = ENTRY_TAG.exec(html);
+  if (!match) {
+    return html;
+  }
+  const deps: string[] = [];
+  const without = html.replace(VITE_PRELOAD, (_all, href: string) => {
+    deps.push(href);
+    return "";
+  });
+  const files = JSON.stringify([match[1], ...deps]).replace(/</g, "\\u003c");
+  return without.replace(
+    match[0],
+    () =>
+      `<script>(function(){${UNLESS_TOO_OLD}${files}.forEach(function(h,i){var e=document.createElement(i?"link":"script");e.crossOrigin="";if(i){e.rel="modulepreload";e.href=h}else{e.type="module";e.src=h}document.head.appendChild(e)})})();</script>`,
+  );
+}
+
 const IMPORT_MAP = /[ \t]*<script type="importmap">[\s\S]*?<\/script>\r?\n?/;
 
 /**
@@ -132,7 +158,7 @@ export function placeImportMap(html: string): string {
     return html;
   }
   const without = html.replace(map[0], "");
-  const inside = without.indexOf(AFTER_FIRST_SCREEN_JS);
+  const inside = without.indexOf(UNLESS_TOO_OLD);
   const loader = inside < 0 ? -1 : without.lastIndexOf("<script>", inside);
   if (loader < 0) {
     return html;

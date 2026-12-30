@@ -14,7 +14,7 @@ function boot(
 ) {
   const reload = vi.fn();
   const listeners: Record<string, () => void> = {};
-  const win: Pick<Window, "__pqpWait" | "__pqpBusy"> = {};
+  const win: Pick<Window, "__pqpWait" | "__pqpBusy" | "__pqpOffer"> = {};
   const asked = vi.fn(site);
   const files = vi.fn();
   const fetch = async (url: string) => {
@@ -132,6 +132,21 @@ describe("waiting for the site while the page loads", () => {
       reloads += page.reload.mock.calls.length;
     }
     expect(reloads).toBe(2);
+    // One small button is left, however often it was asked for, and it asks again.
+    expect(document.querySelectorAll("#pqp-look")).toHaveLength(1);
+    document.body.innerHTML = "";
+    let answer = down as () => Promise<Answer>;
+    const last = boot(() => answer(), { file: () => false });
+    last.win.__pqpOffer!();
+    const button = document.querySelector<HTMLButtonElement>("#pqp-look button")!;
+    button.click();
+    await flush();
+    expect(last.reload).not.toHaveBeenCalled();
+    expect(button.disabled).toBe(false);
+    answer = up;
+    button.click();
+    await flush();
+    expect(last.reload).toHaveBeenCalledTimes(1);
   });
 
   it("stops when the file is there and the page still does not start", async () => {
