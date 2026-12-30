@@ -54,6 +54,27 @@ final class AvatarTests: XCTestCase {
         XCTAssertNil(Avatar.resolve("", backend: backend))
     }
 
+    // MARK: - asked for at the size it is drawn
+
+    func testListsShareOneSmallCopyAndBiggerPicturesKeepTheOriginal() throws {
+        let clerk = try XCTUnwrap(URL(string: "https://img.clerk.com/eyJ0eXBlIjoicHJveHkifQ"))
+        for points in [16.0, 32, 40] {
+            XCTAssertEqual(Avatar.atDrawnSize(clerk, points: points).absoluteString,
+                           clerk.absoluteString + "?width=128&height=128&fit=crop")
+        }
+        XCTAssertEqual(Avatar.atDrawnSize(clerk, points: 80).absoluteString,
+                       clerk.absoluteString + "?width=256&height=256&fit=crop")
+        XCTAssertEqual(Avatar.atDrawnSize(clerk, points: 96), clerk)
+    }
+
+    func testLeavesEveryOtherAddressAlone() throws {
+        for raw in ["https://api.example.test/api/avatars/abc?v=1", "https://cdn.example.com/a.png",
+                    "https://img.clerk.com.example.com/a", "https://img.clerk.com/a?width=80"] {
+            let url = try XCTUnwrap(URL(string: raw))
+            XCTAssertEqual(Avatar.atDrawnSize(url, points: 40), url)
+        }
+    }
+
     // MARK: - downscale
 
     private func image(width: Int, height: Int) -> UIImage {

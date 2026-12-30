@@ -131,13 +131,37 @@ struct Avatar: View {
         return parsed
     }
 
+    /// The picture to ask for, given how big it will be drawn.
+    ///
+    /// A picture that came with the sign-in (Google, Discord, X) lives on
+    /// Clerk's image host, which sends the original, often 1000 pixels wide,
+    /// unless the address says a size. Two sizes and no more, so every list
+    /// shares one download, each at least three times the drawn size. Any other
+    /// host is left alone. The web client's rule (`avatarAtDrawnSize` in
+    /// client/src/lib/avatar.ts).
+    static func atDrawnSize(_ url: URL, points: CGFloat) -> URL {
+        guard url.scheme == "https", url.host() == "img.clerk.com", url.query() == nil, points <= 80 else { return url }
+        let pixels = points <= 40 ? 128 : 256
+        return URL(string: "\(url.absoluteString)?width=\(pixels)&height=\(pixels)&fit=crop") ?? url
+    }
+
     var body: some View {
         ZStack {
             monogram
             if let imageUrl {
-                CachedImage(key: imageUrl.absoluteString, url: imageUrl, maxEdge: size, fill: true) { phase in
+                let sized = Avatar.atDrawnSize(imageUrl, points: size)
+                CachedImage(key: sized.absoluteString, url: sized, maxEdge: size, fill: true) { phase in
                     if let image = phase.image {
                         image.resizable().scaledToFill()
+                    } else if phase.error != nil, sized != imageUrl {
+                        // The small copy could not be had: the original gets its turn.
+                        CachedImage(key: imageUrl.absoluteString, url: imageUrl, maxEdge: size, fill: true) { phase in
+                            if let image = phase.image {
+                                image.resizable().scaledToFill()
+                            } else {
+                                Color.clear
+                            }
+                        }
                     } else {
                         // The monogram underneath is the placeholder.
                         Color.clear
