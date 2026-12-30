@@ -103,6 +103,8 @@ declare global {
      * `lib/build-info.ts`, never raw.
      */
     __PQP_PAGE_BUILD__?: { build: string; builtAt: number };
+    /** This browser cannot run the bundle (`lib/page-start.ts`). */
+    __pqpTooOld?: 1;
     pqpDesktop?: PqpDesktop;
     /**
      * Attached only once a mesh call has opened its first connection — see

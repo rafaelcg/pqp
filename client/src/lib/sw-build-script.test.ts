@@ -97,7 +97,22 @@ describe("the worker's build stamp", () => {
     expect(posted).toEqual([{ build: "abc123" }]);
   });
 
-  it("ignores other messages (Workbox's SKIP_WAITING is not ours)", () => {
+  it("takes over when the page asks a second time, and only then", () => {
+    const { scope, listeners } = makeScope({});
+    let asked = 0;
+    scope.skipWaiting = async () => void (asked += 1);
+    const send = (type: string) => {
+      for (const listener of listeners.message!) {
+        listener({ data: { type }, ports: [], waitUntil: () => {} });
+      }
+    };
+    send("PQP_BUILD");
+    expect(asked).toBe(0);
+    send("SKIP_WAITING");
+    expect(asked).toBe(1);
+  });
+
+  it("answers no other message with its build", () => {
     const { listeners } = makeScope({});
     const posted: unknown[] = [];
     listeners.message![0]!({
