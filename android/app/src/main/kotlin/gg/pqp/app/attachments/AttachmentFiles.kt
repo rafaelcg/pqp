@@ -4,11 +4,13 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -142,6 +144,9 @@ class ContentAttachmentFiles(context: Context) : AttachmentFiles {
      * `inJustDecodeBounds` reads the header only, so this costs nothing and
      * never allocates the bitmap. Display-only hints: a failure here loses a
      * placeholder size and nothing else, which is why it is allowed to be null.
+     *
+     * The header has the size the camera stored, and a phone held upright stores
+     * the picture lying down with a note to turn it, so the note counts here too.
      */
     private fun measureImage(bytes: ByteArray, contentType: String?): Pair<Int, Int>? {
         if (contentType == null || !contentType.startsWith("image/")) return null
@@ -153,7 +158,10 @@ class ContentAttachmentFiles(context: Context) : AttachmentFiles {
             if (width > 0 && height > 0 && width <= ATTACHMENT_MAX_DIMENSION &&
                 height <= ATTACHMENT_MAX_DIMENSION
             ) {
-                width to height
+                val orientation = runCatching {
+                    ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)
+                }.getOrDefault(1)
+                seenSize(width, height, orientation)
             } else {
                 null
             }
