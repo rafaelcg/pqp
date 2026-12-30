@@ -7,7 +7,7 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 import faroUploader from "@grafana/faro-rollup-plugin";
 import { apiPreconnect } from "./src/lib/api-preconnect";
-import { deferEntryScript } from "./src/lib/defer-entry";
+import { deferEntryScript, placeImportMap } from "./src/lib/defer-entry";
 import { deferredScriptTag } from "./src/lib/deferred-tag";
 import { googleAds } from "./src/lib/google-ads-tag";
 import {
@@ -459,6 +459,19 @@ function deferEntry(): Plugin {
         return deferEntryScript(html, appChunk?.fileName);
       },
     },
+    generateBundle: {
+      order: "post",
+      handler(_options, bundle) {
+        const page = bundle["index.html"];
+        if (page?.type !== "asset") {
+          return;
+        }
+        page.source = placeImportMap(String(page.source));
+        if (!page.source.startsWith("<!doctype html>")) {
+          this.error("index.html no longer starts with its doctype: the import map was not moved (src/lib/defer-entry.ts).");
+        }
+      },
+    },
   };
 }
 
@@ -629,6 +642,11 @@ export default defineConfig(() => ({
   // Source maps are emitted only when the Faro uploader is active, and `hidden`
   // so the `.map` files are generated for upload without being served publicly.
   build: {
+    // Files call each other by a name that does not change, and a map in the page
+    // says which file each name is. Without it a changed file changes its own
+    // name, which changes every file that imports it, and so on up: one line in
+    // the app and every browser downloaded a hundred files again.
+    chunkImportMap: true,
     sourcemap: faroSourcemapPlugin ? "hidden" : false,
     rollupOptions: {
       // Two pages. `index.html` is the app and every marketing route; the public

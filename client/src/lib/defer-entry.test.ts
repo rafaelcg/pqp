@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { inlineEnv, scriptBody } from "@/test/inline-script-env";
 import { INTERACTIONS } from "./boot-gate";
-import { deferEntryLoader, deferEntryScript } from "./defer-entry";
+import { deferEntryLoader, deferEntryScript, placeImportMap } from "./defer-entry";
 
 const ENTRY = '<script type="module" crossorigin src="/assets/index-abc123.js"></script>';
 
@@ -206,5 +206,23 @@ describe("the loader, run as the browser would", () => {
     env.fire("load");
     vi.advanceTimersByTime(10_000);
     expect(env.appended).toHaveLength(1);
+  });
+});
+
+describe("the import map (build.chunkImportMap)", () => {
+  const MAP = '<script type="importmap">{"imports":{"/assets/a-1.js":"/assets/a-2.js"}}</script>';
+  const page = deferEntryScript(`<!doctype html>\n<head>\n    ${ENTRY}\n</head>`);
+
+  it("goes in front of the loader, never in front of the doctype", () => {
+    const out = placeImportMap(`${MAP}\n${page}`);
+    expect(out.startsWith("<!doctype html>")).toBe(true);
+    expect(out.match(/type="importmap"/g)).toHaveLength(1);
+    expect(out.indexOf(MAP)).toBeLessThan(out.indexOf("<script>(function(){"));
+  });
+
+  it("leaves a page alone that has no map, or no loader to put it before", () => {
+    expect(placeImportMap(page)).toBe(page);
+    const plain = `${MAP}\n<!doctype html>\n<head></head>`;
+    expect(placeImportMap(plain)).toBe(plain);
   });
 });

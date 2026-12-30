@@ -93,3 +93,27 @@ export function deferEntryScript(html: string, appChunkFile?: string): string {
   });
   return without.replace(match[0], () => deferEntryLoader(entry, appChunk, deps));
 }
+
+const IMPORT_MAP = /[ \t]*<script type="importmap">[\s\S]*?<\/script>\r?\n?/;
+
+/**
+ * Put the import map (`build.chunkImportMap`) right in front of the loader.
+ *
+ * Vite writes it before the first module tag, and the loader leaves no such tag,
+ * so Vite falls back to the very top of the file, before the doctype, which
+ * would put the page in quirks mode. A map only has to come before the first
+ * module is asked for, and the loader is what asks: here it also stays out of
+ * the way of the first screen, which is drawn from what comes above it.
+ */
+export function placeImportMap(html: string): string {
+  const map = IMPORT_MAP.exec(html);
+  if (!map) {
+    return html;
+  }
+  const without = html.replace(map[0], "");
+  const loader = without.indexOf("<script>(function(){" + AFTER_FIRST_SCREEN_JS);
+  if (loader < 0) {
+    return html;
+  }
+  return without.slice(0, loader) + map[0].trim() + "\n    " + without.slice(loader);
+}
