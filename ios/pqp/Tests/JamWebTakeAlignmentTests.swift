@@ -344,11 +344,11 @@ final class JamWebTakeAlignmentTests: XCTestCase {
     /// tapped, and answers where every click landed. Which take a click is
     /// comes from where it falls in its second (0, 250 or 500 ms), read
     /// against the engine's own clock.
-    private func playLive(_ engine: JamEngine, tap: Tap, fromMs: Double, seconds: Double) throws -> LiveRun {
+    private func playLive(_ engine: JamEngine, tap: Tap, fromMs: Double, seconds: Double, leadSeconds: Double = 0.12) throws -> LiveRun {
         let arrived = tap.expect(seconds: seconds, "\(seconds) s of live output")
         let startHost: UInt64
         do {
-            startHost = try engine.play(from: fromMs - engine.originMs)
+            startHost = try engine.play(from: fromMs - engine.originMs, leadSeconds: leadSeconds)
         } catch {
             throw XCTSkip("the engine cannot start here (no audio device): \(error)")
         }
@@ -390,8 +390,12 @@ final class JamWebTakeAlignmentTests: XCTestCase {
         let first = try playLive(engine, tap: tap, fromMs: 10_100, seconds: 3)
         let pausedAt = engine.pause() + engine.originMs
         let resumed = try playLive(engine, tap: tap, fromMs: pausedAt, seconds: 3)
+        // A phone too busy to tell every player in time: with no lead at all
+        // the start has to be made again, not played with a stem behind.
+        _ = engine.pause()
+        let hurried = try playLive(engine, tap: tap, fromMs: 20_100, seconds: 3, leadSeconds: 0)
 
-        for (label, run) in [("live from 10.1 s", first), ("live after pause and resume", resumed)] {
+        for (label, run) in [("live from 10.1 s", first), ("live after pause and resume", resumed), ("live with no time to spare", hurried)] {
             // Stem against stem, by counting samples: a guitar click at song
             // time g and another take's click at song time s must be heard
             // s - g apart. One and a half output frames of slack, plus the
