@@ -1,3 +1,4 @@
+import type { VoiceParticipant } from "@pqp/shared";
 import {
   useEffect,
   useRef,
@@ -96,6 +97,26 @@ export interface RoomCardEntry extends SpeakingRef {
     voice?: PeerAudioTrack;
     share?: PeerAudioTrack;
     soundboardUserId?: string;
+  };
+}
+
+/** Somebody in the room as the roster has them: no sound of ours to turn. */
+export function rosterCardEntry(
+  person: VoiceParticipant,
+  connecting = false,
+): RoomCardEntry {
+  return {
+    key: person.peerId,
+    userId: person.userId,
+    name: person.displayName,
+    avatarUrl: person.avatarUrl,
+    speaking: false,
+    muted: person.muted === true,
+    deafened: person.deafened === true,
+    serverMuted: false,
+    handPosition: null,
+    connecting,
+    isSelf: false,
   };
 }
 

@@ -138,6 +138,10 @@ export const CommunityHomeFeed = deferredPanel(() =>
 export const ForumPane = deferredPanel(() =>
   import("@/components/forum").then((m) => ({ default: m.ForumPane })),
 );
+// The Jam channel: the wall, the song and the studio.
+export const JamPane = deferredPanel(() =>
+  import("@/components/jam/jam-pane").then((m) => ({ default: m.JamPane })),
+);
 export const WatchPartyPanel = deferredPanel(() =>
   import("@/components/watch-party/watch-party-panel").then((m) => ({
     default: m.WatchPartyPanel,
