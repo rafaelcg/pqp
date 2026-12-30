@@ -551,6 +551,9 @@ class VoiceController(
 
     private var pendingIce: List<IceServer> = emptyList()
 
+    /** What the room says while this join's relay list is still on its way. */
+    private val joinGate = JoinGate()
+
     /**
      * Whether this seat outlives its socket, and the proof that it is ours.
      *
@@ -636,23 +639,31 @@ class VoiceController(
         // notification is killed within a minute regardless of version.
         VoiceService.start(context)
 
-        // Armed before the frame goes out rather than after, because the ICE
-        // fetch below is on this path and a `/api/ice-servers` that hangs is
-        // one of the ways a join never happens.
+        // Armed before the frame goes out rather than after, and settled only
+        // once `welcome` is acted on: a `/api/ice-servers` that hangs holds
+        // the welcome back and is one of the ways a join never happens.
         val ticket = joinWatchdog.arm(channelId)
         scope.launch {
             delay(VOICE_JOIN_TIMEOUT_MS)
             joinWatchdog.claim(ticket)?.let { onJoinTimedOut(it) }
         }
 
+        // The join goes out beside the relay list and not after it: one after
+        // the other was a whole round trip added to every call. Media needs
+        // both, so a `welcome` that wins the race waits in [joinGate].
+        val pass = joinGate.begin()
+        // No promise to resume: which kind of room this is is not known
+        // until `welcome`. See [promiseResume].
+        seats.joinSent(promisesResume = false)
+        // A socket still coming up takes nothing. Its `Ready` sends the join,
+        // which the time spent on the relay list used to cover by luck.
+        if (!session.realtime.send(joinVoiceRoomFrame(channelId))) needsRejoin = true
         scope.launch {
-            pendingIce = resolveIceServers()
-            // Hung up, or gone elsewhere, while the servers were being fetched.
-            if (wantedChannel?.first != channelId) return@launch
-            // No promise to resume: which kind of room this is is not known
-            // until `welcome`. See [promiseResume].
-            seats.joinSent(promisesResume = false)
-            session.realtime.send(joinVoiceRoomFrame(channelId))
+            val servers = resolveIceServers()
+            // Null: hung up, refused, or gone elsewhere in the meantime.
+            val waiting = joinGate.open(pass) ?: return@launch
+            pendingIce = servers
+            waiting.forEach(::onFrame)
         }
     }
 
@@ -1032,24 +1043,28 @@ class VoiceController(
 
     private suspend fun listen() {
         session.realtime.frames.collect { frame ->
-            when (frame.str("type")) {
-                "welcome" -> onWelcome(frame)
-                "peer-joined" -> onPeerJoined(frame)
-                "peer-updated" -> onPeerUpdated(frame)
-                "peer-left" -> onPeerLeft(frame)
-                "voice-roster" -> onRoster(frame)
-                "voice-roster-delta" -> onRosterDelta(frame)
-                "voice-speak-changed" -> onSpeakChanged(frame)
-                "voice-room-full" -> onRefused(frame, Refusal.RoomFull)
-                "voice-transport-unsupported" -> onRefused(frame, Refusal.TransportUnsupported)
-                "voice-join-refused" -> onRefused(frame, Refusal.JoinRefused)
-                "voice-transport-changed" -> onTransportChanged(frame)
-                "screen-share-denied" -> onScreenShareDenied(frame)
-                "voice-moderation" -> onModeration(frame)
-                "offer" -> frame.str("sdp")?.let { engine.handleOffer(frame.str("from")!!, it) }
-                "answer" -> frame.str("sdp")?.let { engine.handleAnswer(frame.str("from")!!, it) }
-                "ice-candidate" -> onCandidate(frame)
-            }
+            if (!joinGate.holds(frame.str("type"), frame)) onFrame(frame)
+        }
+    }
+
+    private fun onFrame(frame: JsonObject) {
+        when (frame.str("type")) {
+            "welcome" -> onWelcome(frame)
+            "peer-joined" -> onPeerJoined(frame)
+            "peer-updated" -> onPeerUpdated(frame)
+            "peer-left" -> onPeerLeft(frame)
+            "voice-roster" -> onRoster(frame)
+            "voice-roster-delta" -> onRosterDelta(frame)
+            "voice-speak-changed" -> onSpeakChanged(frame)
+            "voice-room-full" -> onRefused(frame, Refusal.RoomFull)
+            "voice-transport-unsupported" -> onRefused(frame, Refusal.TransportUnsupported)
+            "voice-join-refused" -> onRefused(frame, Refusal.JoinRefused)
+            "voice-transport-changed" -> onTransportChanged(frame)
+            "screen-share-denied" -> onScreenShareDenied(frame)
+            "voice-moderation" -> onModeration(frame)
+            "offer" -> frame.str("sdp")?.let { engine.handleOffer(frame.str("from")!!, it) }
+            "answer" -> frame.str("sdp")?.let { engine.handleAnswer(frame.str("from")!!, it) }
+            "ice-candidate" -> onCandidate(frame)
         }
     }
 
@@ -1114,6 +1129,8 @@ class VoiceController(
         // when the socket comes back arms a fresh one. Without this the old
         // deadline fires during the reconnect and refuses a call nobody refused.
         joinWatchdog.settled()
+        // A `welcome` still waiting was for a seat on the socket that is gone.
+        joinGate.cancel()
         // The socket is what carried the sequence, and a fresh one may land on
         // a server process that restarted its numbering at 1. Holding the old
         // number would refuse every delta until a keyframe.
@@ -1813,6 +1830,7 @@ class VoiceController(
     }
 
     private fun teardown() {
+        joinGate.cancel()
         engine.stop()
         // The proof belongs to the seat that just went away. A leave the
         // server may have missed is kept apart from it.
