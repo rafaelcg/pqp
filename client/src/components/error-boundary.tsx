@@ -56,7 +56,7 @@ export class ErrorBoundary extends Component<Props, State> {
       isInCall: isBusyNow,
       onDeferred: () => setStaleChunkBannerVisible(true),
     });
-    if (action !== "ignored") {
+    if (action === "reloaded" || action === "deferred") {
       this.setState({ chunkAction: action });
     } else if (pendingReload()) {
       // What failed is an import `main.tsx` already answered with a reload.

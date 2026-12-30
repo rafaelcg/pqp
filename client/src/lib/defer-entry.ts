@@ -49,11 +49,21 @@ const VITE_PRELOAD = /[ \t]*<link rel="modulepreload" crossorigin href="([^"]+)"
 /** The stylesheets Vite links from the document itself. */
 const STYLESHEET = /<link rel="stylesheet" crossorigin href="([^"]+)">/g;
 
+/**
+ * The page's own stylesheet or script not arriving is the one failure nothing in
+ * the bundle can answer (`boot-recovery.ts`). The home page's script is left out:
+ * its first screen is plain HTML and its links work without it. A script of its
+ * own, in front of the loader, so it is listening when the first file is asked for.
+ */
+function recovery(stylesheets: readonly string[]): string {
+  const styles = JSON.stringify(stylesheets).replace(/</g, "\\u003c");
+  return `<script>!function(){${BOOT_RECOVERY_JS}addEventListener("error",function(e){var t=e.target,r=t&&t.rel;if(t&&t.type==="module"&&t.src){bad[t.src]=1;if(document.documentElement.getAttribute("data-route")!=="home")__pqpWait()}else if(r==="modulepreload"||r==="stylesheet"){bad[t.href]=1;if(${styles}.indexOf(t.getAttribute("href"))>=0)__pqpWait(null,true)}},true)}();</script>`;
+}
+
 export function deferEntryLoader(
   src: string,
   appChunk?: string,
   deps: readonly string[] = [],
-  stylesheets: readonly string[] = [],
 ): string {
   const url = JSON.stringify(src).replace(/</g, "\\u003c");
   // The entry's own static imports, requested at the moment the entry is and
@@ -70,12 +80,7 @@ export function deferEntryLoader(
   const preload = appChunk
     ? `var app=${JSON.stringify(appChunk).replace(/</g, "\\u003c")};if(/^\\/app(\\/|$)/.test(location.pathname)){var link=document.createElement("link");link.rel="modulepreload";link.crossOrigin="";link.href=app;document.head.appendChild(link)}`
     : "";
-  // The page's own stylesheet or script not arriving is the one failure nothing
-  // in the bundle can answer (`boot-recovery.ts`). The home page's script is
-  // left out: its first screen is plain HTML and its links work without it.
-  const styles = JSON.stringify(stylesheets).replace(/</g, "\\u003c");
-  const recovery = `${BOOT_RECOVERY_JS}addEventListener("error",function(e){var t=e.target;if(t&&t.rel==="stylesheet"&&${styles}.indexOf(t.getAttribute("href"))>=0)__pqpWait()},true);`;
-  return `<script>(function(){${recovery}${AFTER_FIRST_SCREEN_JS}${preload}var src=${url};function load(){if(load.d)return;load.d=1;${depPreload}var s=document.createElement("script");s.type="module";s.crossOrigin="";s.src=src;s.onerror=function(){if(document.documentElement.getAttribute("data-route")!=="home")__pqpWait()};document.head.appendChild(s)}if(document.documentElement.getAttribute("data-route")!=="home"){load();return}afterFirstScreen(load);["pointerdown","keydown","touchstart","wheel"].forEach(function(e){addEventListener(e,load,{once:true,passive:true,capture:true})})})();</script>`;
+  return `<script>(function(){${AFTER_FIRST_SCREEN_JS}${preload}var src=${url};function load(){if(load.d)return;load.d=1;${depPreload}var s=document.createElement("script");s.type="module";s.crossOrigin="";s.src=src;document.head.appendChild(s)}if(document.documentElement.getAttribute("data-route")!=="home"){load();return}afterFirstScreen(load);["pointerdown","keydown","touchstart","wheel"].forEach(function(e){addEventListener(e,load,{once:true,passive:true,capture:true})})})();</script>`;
 }
 
 /**
@@ -102,5 +107,8 @@ export function deferEntryScript(html: string, appChunkFile?: string): string {
     return "";
   });
   const stylesheets = [...html.matchAll(STYLESHEET)].map((found) => found[1]);
-  return without.replace(match[0], () => deferEntryLoader(entry, appChunk, deps, stylesheets));
+  return without.replace(
+    match[0],
+    () => recovery(stylesheets) + deferEntryLoader(entry, appChunk, deps),
+  );
 }

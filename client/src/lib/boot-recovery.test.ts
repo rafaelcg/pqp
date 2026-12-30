@@ -1,19 +1,38 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BOOT_RECOVERY_JS, RELOADED_AT_KEY } from "./boot-recovery";
+import { BOOT_RECOVERY_JS, BOOT_RELOADS_KEY, RELOADED_AT_KEY } from "./boot-recovery";
 import { deferEntryScript } from "./defer-entry";
 
-/** Runs the string exactly as the page does, with its own `location` and `fetch`. */
-function boot(site: () => Promise<{ status: number }>, storage: Storage | null = window.sessionStorage) {
+type Answer = { status: number; ok?: boolean };
+/**
+ * Runs the string exactly as the page does, with its own `location` and `fetch`.
+ * `site` answers `/version.json`; `file` says whether the page's files are there.
+ */
+function boot(
+  site: () => Promise<Answer>,
+  { storage = window.sessionStorage as Storage | null, file = (): boolean => true } = {},
+) {
   const reload = vi.fn();
   const listeners: Record<string, () => void> = {};
-  const win: Pick<Window, "__pqpWait"> = {};
-  const fetch = vi.fn(site);
+  const win: Pick<Window, "__pqpWait" | "__pqpBusy"> = {};
+  const asked = vi.fn(site);
+  const files = vi.fn();
+  const fetch = async (url: string) => {
+    if (url.startsWith("/version.json")) {
+      return asked();
+    }
+    files(url);
+    return { ok: file(), blob: async () => "" };
+  };
   new Function("window", "location", "fetch", "sessionStorage", "addEventListener", BOOT_RECOVERY_JS)(
     win, { reload }, fetch, storage, (name: string, fn: () => void) => { listeners[name] = fn; },
   );
-  return { reload, fetch, listeners, wait: win.__pqpWait! };
+  return { reload, fetch: asked, files, listeners, win, wait: win.__pqpWait! };
 }
+/** One of the page's files, so there is something to ask for. */
+const own = () => {
+  document.head.innerHTML = '<link rel="stylesheet" href="/assets/a.css">';
+};
 const down = () => Promise.reject(new TypeError());
 const up = () => Promise.resolve({ status: 200 });
 const flush = () => vi.advanceTimersByTimeAsync(0);
@@ -27,12 +46,13 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   document.body.innerHTML = "";
+  document.head.innerHTML = "";
 });
 
 describe("waiting for the site while the page loads", () => {
   it("says so in the person's language and reloads once when the site answers", async () => {
     window.localStorage.setItem("pqp:locale", "pt-BR");
-    let answer = down as () => Promise<{ status: number }>;
+    let answer = down as () => Promise<Answer>;
     const page = boot(() => answer());
     page.wait();
     page.wait();
@@ -73,20 +93,64 @@ describe("waiting for the site while the page loads", () => {
     expect(page.fetch.mock.calls.length).toBeLessThan(10);
   });
 
-  it("waits out the 30 seconds after a reload that did not help", async () => {
-    window.sessionStorage.setItem(RELOADED_AT_KEY, String(Date.now() - 5000));
-    const page = boot(up);
-    page.wait();
-    await vi.advanceTimersByTimeAsync(24_000);
-    expect(box()).not.toBeNull();
-    expect(page.reload).not.toHaveBeenCalled();
+  it("reloads twice for a file that is missing while the site is up, then asks for the file", async () => {
+    own();
+    let there = false;
+    const next = () => boot(up, { file: () => there });
+    const first = next();
+    first.wait();
+    await flush();
+    expect(first.reload).toHaveBeenCalledTimes(1);
+
+    const second = next();
+    second.wait();
+    await flush();
+    expect(second.reload).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(2000);
-    expect(page.reload).toHaveBeenCalledTimes(1);
+    expect(second.reload).toHaveBeenCalledTimes(1);
+    document.body.innerHTML = "";
+
+    const third = next();
+    third.wait();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(third.reload).not.toHaveBeenCalled();
+    expect(box()?.textContent).toContain("Part of pqp didn't load");
+    expect(box()?.textContent).not.toContain("Can't reach");
+    there = true;
+    await vi.advanceTimersByTimeAsync(18_000);
+    expect(third.reload).toHaveBeenCalledTimes(1);
   });
 
-  it("does not wait them out when the site was gone in between", async () => {
-    window.sessionStorage.setItem(RELOADED_AT_KEY, String(Date.now() - 5000));
-    let answer = down as () => Promise<{ status: number }>;
+  it("leaves the page alone when all that is missing is a stylesheet", async () => {
+    own();
+    let reloads = 0;
+    for (let load = 0; load < 6; load += 1) {
+      const page = boot(up, { file: () => false });
+      page.wait(null, true);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(box()).toBeNull();
+      reloads += page.reload.mock.calls.length;
+    }
+    expect(reloads).toBe(2);
+  });
+
+  it("stops when the file is there and the page still does not start", async () => {
+    own();
+    let reloads = 0;
+    for (let load = 0; load < 8; load += 1) {
+      const page = boot(up);
+      page.wait();
+      await vi.advanceTimersByTimeAsync(20_000);
+      reloads += page.reload.mock.calls.length;
+      if (load < 7) document.body.innerHTML = "";
+    }
+    expect(reloads).toBe(4);
+    expect(box()).not.toBeNull();
+  });
+
+  it("starts over when the site was gone in between", async () => {
+    window.sessionStorage.setItem(BOOT_RELOADS_KEY, `4:${Date.now()}`);
+    let answer = down as () => Promise<Answer>;
     const page = boot(() => answer());
     page.wait();
     await flush();
@@ -95,8 +159,17 @@ describe("waiting for the site while the page loads", () => {
     expect(page.reload).toHaveBeenCalledTimes(1);
   });
 
+  it("does not take a call away for a stylesheet", async () => {
+    const page = boot(up);
+    page.win.__pqpBusy = () => true;
+    page.wait(null, true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(page.reload).not.toHaveBeenCalled();
+    expect(box()).toBeNull();
+  });
+
   it("steps aside for a call that started while it was asking", async () => {
-    let answer = down as () => Promise<{ status: number }>;
+    let answer = down as () => Promise<Answer>;
     const page = boot(() => answer());
     page.wait(() => true);
     await flush();
@@ -112,7 +185,7 @@ describe("waiting for the site while the page loads", () => {
   });
 
   it("without storage it leaves the reload to the button", async () => {
-    const page = boot(up, null);
+    const page = boot(up, { storage: null });
     page.wait();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(page.reload).not.toHaveBeenCalled();
@@ -133,9 +206,10 @@ describe("the page's own files", () => {
   ])("on a %s route a script that does not arrive calls it %i times", (route, times) => {
     document.head.innerHTML = "";
     document.documentElement.setAttribute("data-route", route);
-    const source = /<script>([\s\S]*?)<\/script>/.exec(deferEntryScript(html(route)))![1]!;
+    const scripts = [...deferEntryScript(html(route)).matchAll(/<script>([\s\S]*?)<\/script>/g)];
     const wait = vi.fn();
-    new Function(`${source}`)();
+    expect(scripts).toHaveLength(2);
+    for (const script of scripts) new Function(script[1]!)();
     window.__pqpWait = wait;
     window.dispatchEvent(new Event("pointerdown"));
     document.head.querySelector("script")!.dispatchEvent(new Event("error"));
@@ -149,6 +223,7 @@ describe("the page's own files", () => {
       link.dispatchEvent(new Event("error"));
     }
     expect(wait).toHaveBeenCalledTimes(times + 1);
+    expect(wait).toHaveBeenLastCalledWith(null, true);
     document.documentElement.removeAttribute("data-route");
     document.head.innerHTML = "";
   });

@@ -28,6 +28,7 @@
  */
 
 import {
+  MAX_BLIND_RELOADS,
   RELOAD_COOLDOWN_MS as COOLDOWN_MS,
   RELOADED_AT_KEY as STORAGE_KEY,
 } from "./boot-recovery";
@@ -73,7 +74,11 @@ export function pendingReload(): Promise<ChunkErrorAction> | null {
  * The question can take seconds, and a call can start in them, so `isBusy` is
  * asked again at the moment of the reload itself.
  */
-function reloadIfReachable(isBusy: () => boolean, onBusy: () => void): void {
+function reloadIfReachable(
+  isBusy: () => boolean,
+  onBusy: () => void,
+  onlyStyles: boolean,
+): void {
   pending ??= new Promise((resolve) => {
     settle = (action) => {
       pending = null;
@@ -89,7 +94,7 @@ function reloadIfReachable(isBusy: () => boolean, onBusy: () => void): void {
     return true;
   };
   if (isStillLoading()) {
-    window.__pqpWait?.(stopForCall);
+    window.__pqpWait?.(stopForCall, onlyStyles);
     return;
   }
   void fetch(`/version.json?t=${Date.now()}`, {
@@ -113,6 +118,13 @@ const CHUNK_ERROR_PATTERNS = [
   // Firefox's wording for the same failure.
   /importing a module script failed/i,
 ];
+
+/**
+ * Vite's wording when a stylesheet a chunk brings with it does not arrive. In a
+ * lost connection it is often the first of the two to fail. The chunk works
+ * without it, so once the app is up it is no reason to reload (`recoverFromChunkLoadError`).
+ */
+const CSS_ERROR_PATTERN = /unable to preload css/i;
 
 function errorMessage(error: unknown): string {
   if (typeof error === "string") {
@@ -138,7 +150,10 @@ export function isChunkLoadError(error: unknown): boolean {
   if (!message) {
     return false;
   }
-  return CHUNK_ERROR_PATTERNS.some((pattern) => pattern.test(message));
+  return (
+    CSS_ERROR_PATTERN.test(message) ||
+    CHUNK_ERROR_PATTERNS.some((pattern) => pattern.test(message))
+  );
 }
 
 type StorageLike = Pick<Storage, "getItem" | "setItem">;
@@ -197,7 +212,12 @@ export function reloadedRecently(
   return nowMs - at < COOLDOWN_MS;
 }
 
-export type ChunkErrorAction = "reloaded" | "deferred" | "ignored";
+export type ChunkErrorAction =
+  | "reloaded"
+  | "deferred"
+  | "ignored"
+  /** A stylesheet that reloading did not bring: go on without it. */
+  | "unstyled";
 
 export interface ChunkErrorRecoveryOptions {
   /** Test seam. Defaults to `Date.now`. */
@@ -222,6 +242,9 @@ export interface ChunkErrorRecoveryOptions {
  *
  * - not a chunk-load error at all: does nothing and returns `"ignored"`,
  *   and the caller should let the error surface like any other bug;
+ * - a stylesheet of a chunk, once the app is up: `"ignored"` too, a reload is
+ *   too much for it. While the app is loading it counts like the chunk, until
+ *   the reloads did not bring it: then `"unstyled"`, and the caller goes on;
  * - no storage that can be relied on to persist the guard (private mode,
  *   storage disabled): also `"ignored"`. The guard only works because
  *   `sessionStorage` survives the reload it is guarding; in-memory state
@@ -231,7 +254,7 @@ export interface ChunkErrorRecoveryOptions {
  * - a reload for this reason already happened in the last 30s: also
  *   `"ignored"`, so a genuinely broken deploy surfaces its real error
  *   instead of reloading forever (while the app is still loading, the page
- *   waits and tries again after the 30s instead: see `boot-recovery.ts`);
+ *   decides instead: see `boot-recovery.ts`);
  * - the tab is in an active call: never reload out from under it. Calls
  *   `onDeferred` (a toast/banner asking the person to reload when they're
  *   done) and returns `"deferred"`;
@@ -246,6 +269,18 @@ export function recoverFromChunkLoadError(
 ): ChunkErrorAction {
   if (!isChunkLoadError(error)) {
     return "ignored";
+  }
+  const onlyStyles = CSS_ERROR_PATTERN.test(errorMessage(error));
+  if (onlyStyles) {
+    if (appLoaded) {
+      return "ignored";
+    }
+    if (isStillLoading()) {
+      const reloads = window.__pqpReloads?.() ?? 0;
+      if (reloads < 0 || reloads >= MAX_BLIND_RELOADS) {
+        return "unstyled";
+      }
+    }
   }
 
   const now = options.now ?? Date.now;
@@ -267,12 +302,13 @@ export function recoverFromChunkLoadError(
           writeReloadedAt(storage, 0);
           options.onDeferred?.();
         },
+        onlyStyles,
       ));
 
   if (reloadedRecently(nowMs, storage)) {
     if (!options.isInCall?.() && isStillLoading()) {
-      // Still loading, and it failed again: keep waiting, spaced by the same
-      // 30 seconds, instead of ending on an error screen.
+      // Still loading, and it failed again: `boot-recovery.ts` counts, and says
+      // so instead of ending on an error screen.
       reload();
       return "reloaded";
     }

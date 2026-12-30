@@ -722,6 +722,7 @@ installFileDropGuard();
 // calls this same helper again and renders the in-call fallback in the
 // broken chunk's place. Swallowing it here instead would leave `React.lazy`
 // resolving to nothing usable, with no error and no fallback to show for it.
+window.__pqpBusy = isBusyNow;
 window.addEventListener("vite:preloadError", (event) => {
   const preloadEvent = event as CustomEvent & { payload?: unknown };
   const action = recoverFromChunkLoadError(
@@ -732,7 +733,7 @@ window.addEventListener("vite:preloadError", (event) => {
       onDeferred: () => setStaleChunkBannerVisible(true),
     },
   );
-  if (action === "reloaded") {
+  if (action === "reloaded" || action === "unstyled") {
     event.preventDefault();
   }
 });

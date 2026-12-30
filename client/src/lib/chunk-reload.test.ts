@@ -311,6 +311,25 @@ describe("the default reload", () => {
     expect(pendingReload()).toBeNull();
   });
 
+  it("counts a chunk's stylesheet only while the app is loading, and then goes on without it", async () => {
+    const css = new Error("Unable to preload CSS for /assets/App-1.css");
+    page("/app", false);
+    expect(recoverFromChunkLoadError(css, { storage: memoryStorage() })).toBe("reloaded");
+    expect(wait).toHaveBeenLastCalledWith(expect.any(Function), true);
+    // Two reloads did not bring it, or nobody can say how many there were.
+    for (const reloads of [2, -1]) {
+      window.__pqpReloads = () => reloads;
+      expect(recoverFromChunkLoadError(css, { storage: memoryStorage() })).toBe("unstyled");
+    }
+    expect(wait).toHaveBeenCalledTimes(1);
+    markAppLoaded();
+    expect(recoverFromChunkLoadError(css, { storage: memoryStorage() })).toBe("ignored");
+    // The chunk itself is another matter.
+    markAppLoaded(false);
+    expect(recoverFromChunkLoadError(error, { storage: memoryStorage() })).toBe("reloaded");
+    expect(wait).toHaveBeenLastCalledWith(expect.any(Function), false);
+  });
+
   it("reloads as soon as the site answers", async () => {
     page("/app", true);
     markAppLoaded();
