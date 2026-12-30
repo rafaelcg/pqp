@@ -10,6 +10,8 @@ import { DEV_BUILD_ID, type BuildIdentity } from "@/lib/build-info";
 export interface LatestBuild {
   build: string;
   builtAt: number | null;
+  /** The build's contents (`lib/build-files.ts`). Absent on builds from before it. */
+  files?: string;
 }
 
 /**
@@ -25,7 +27,11 @@ export function parseVersionManifest(raw: unknown): LatestBuild | null {
   if (!raw || typeof raw !== "object") {
     return null;
   }
-  const { build, builtAt } = raw as { build?: unknown; builtAt?: unknown };
+  const { build, builtAt, files } = raw as {
+    build?: unknown;
+    builtAt?: unknown;
+    files?: unknown;
+  };
   if (typeof build !== "string" || build.trim() === "" || build.length > 128) {
     return null;
   }
@@ -35,6 +41,7 @@ export function parseVersionManifest(raw: unknown): LatestBuild | null {
       typeof builtAt === "number" && Number.isFinite(builtAt) && builtAt > 0
         ? builtAt
         : null,
+    ...(typeof files === "string" && files !== "" ? { files } : {}),
   };
 }
 
@@ -54,6 +61,21 @@ export function isStaleBuild(
     return false;
   }
   return latest.build !== running.build;
+}
+
+/**
+ * Whether the deployed build is made of the very files this page is running: a
+ * deploy of the server, the phone apps or the docs. The web is built and
+ * deployed on every merge, so about four in ten "new versions" were this.
+ *
+ * Both sides have to say so. A build that does not name its files is compared
+ * by its id alone, as before.
+ */
+export function hasSameFiles(
+  running: BuildIdentity,
+  latest: LatestBuild,
+): boolean {
+  return Boolean(running.files) && running.files === latest.files;
 }
 
 /** The operator's half, from `GET /api/client-update/config`. */

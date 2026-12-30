@@ -102,7 +102,7 @@ declare global {
      * `/version.json`. Absent under vitest and `vite dev`: read it through
      * `lib/build-info.ts`, never raw.
      */
-    __PQP_PAGE_BUILD__?: { build: string; builtAt: number };
+    __PQP_PAGE_BUILD__?: { build: string; builtAt: number; files?: string };
     pqpDesktop?: PqpDesktop;
     /**
      * Attached only once a mesh call has opened its first connection — see

@@ -33,6 +33,12 @@ import { isAnnounced } from "@/lib/client-version";
 export interface BuildStaleness {
   stale: boolean;
   /**
+   * The version poll ASKED and this page runs what is deployed (or the same
+   * files under another commit). Not the same as `stale: false`, which is also
+   * what a page says before the first answer.
+   */
+  current?: boolean;
+  /**
    * The operator pushed this one (`client_force_update`, or a bundle built
    * before `CLIENT_MIN_BUILT_AT`): announced at once, and the indicator is drawn
    * with emphasis. It never blocks; only `critical` does.
@@ -63,6 +69,9 @@ export const FRESH_BUILD: BuildStaleness = {
   latestBuild: null,
   since: null,
 };
+
+/** The poll's "you have it already": a waiting worker is then nothing to offer. */
+export const CURRENT_BUILD: BuildStaleness = { ...FRESH_BUILD, current: true };
 
 interface UpdateState {
   waiting: boolean;
@@ -110,6 +119,7 @@ export function setBuildStaleness(next: BuildStaleness): void {
   const current = state.build;
   if (
     current.stale === next.stale &&
+    Boolean(current.current) === Boolean(next.current) &&
     current.forced === next.forced &&
     Boolean(current.critical) === Boolean(next.critical) &&
     current.latestBuild === next.latestBuild &&
@@ -182,6 +192,9 @@ export function useUpdateWaiting(): boolean {
  *    the gate a way to be told a minute later than before and nothing more;
  *  - the person checked by hand and this is the build that check found: yes,
  *    gate or not;
+ *  - the version poll says the page is current: no. Every deploy brings a new
+ *    worker, one that changed no file included, and it also arrives a moment
+ *    after a page that was just opened on that very build;
  *  - otherwise a service worker with a waiting build, for a page the poll has
  *    not spoken about yet: yes.
  */
@@ -194,7 +207,7 @@ export function isUpdateOffered(
       input.askedFor != null && input.askedFor === input.build.latestBuild;
     return asked || isAnnounced(input.build.announceAt, now);
   }
-  return input.waiting;
+  return input.waiting && !input.build.current;
 }
 
 /**

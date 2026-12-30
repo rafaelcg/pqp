@@ -2,6 +2,7 @@ import {
   ANNOUNCE_JITTER_MS,
   announceAtFor,
   announceHourFromEnv,
+  hasSameFiles,
   isCriticalBuild,
   isForcedBuild,
   isStaleBuild,
@@ -10,7 +11,7 @@ import {
   type LatestBuild,
 } from "@/lib/client-version";
 import { DEV_BUILD_ID, type BuildIdentity } from "@/lib/build-info";
-import { FRESH_BUILD, type BuildStaleness } from "@/lib/update-prompt-state";
+import { CURRENT_BUILD, type BuildStaleness } from "@/lib/update-prompt-state";
 
 /**
  * A page finding out, by itself, that it is out of date.
@@ -102,7 +103,7 @@ export function createVersionWatch(deps: VersionWatchDeps): VersionWatch {
       // was published: "I could not ask" is not "the build is current".
       if (latest) {
         firstSeen = null;
-        publish(FRESH_BUILD);
+        publish(CURRENT_BUILD);
       }
       return;
     }
@@ -122,6 +123,13 @@ export function createVersionWatch(deps: VersionWatchDeps): VersionWatch {
     const critical = config
       ? isCriticalBuild(deps.running, config)
       : Boolean(known?.critical);
+    // Another commit, the same files: there is nothing to update to. The two
+    // questions above come first, because an operator's order is about the build
+    // (`CLIENT_MIN_BUILT_AT` counts its age) and is carried out all the same.
+    if (!forced && !critical && hasSameFiles(deps.running, latest)) {
+      publish(CURRENT_BUILD);
+      return;
+    }
     // WHEN this page is told. The force switch and a critical update skip the
     // daily wait (an operator asked for them); everything else waits for the
     // quiet hour (`announceAtFor`).
