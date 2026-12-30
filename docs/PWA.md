@@ -87,6 +87,16 @@ Geometry is asserted in `client/e2e/dialog-mobile-layout.spec.ts` at 320px and
 - **The service worker is not installed by a reader.** Installing it precaches the whole shell (about 6.5 MB), so on the home page, for somebody with no worker yet, registration waits for a touch, a click, a key press or 20 s (`lib/register-sw.ts`). Everywhere else, and for anybody who already has a worker, nothing changed. This does not interact badly with "Nobody stays on an old bundle" below: a visitor with no worker has no stale precache to be pinned to, the build watcher and the forced-update screen mount with the rest of the app on the landing page and poll `/version.json` whether or not a worker exists, and `apply-update.ts` already copes with there being no registration. The Vietnamese, Cyrillic and Greek font subsets are left out of the precache.
 - **Cache headers** (`public/_headers`): `/images/*`, `/media/*` and `/icons/*` are a day fresh plus a week of stale-while-revalidate; hashed `/assets/*` were already immutable. Rename a file rather than replacing it in place when it must change today.
 
+
+### What a deploy makes a browser download again
+
+Only the files that changed. Two things keep it that way (`client/vite.config.ts`):
+
+- The commit and the build time are written into the page, never compiled into a bundle file. A build with the commit in a bundle file fails.
+- `build.chunkImportMap`: files import each other by a name that does not change, and an import map in the page says which hashed file each name is. Without it a changed file renames every file that imports it, about a hundred for one line in the app.
+
+The stale-bundle suite checks it on two real builds ("a deploy that changes one file leaves the others alone"). To see it by hand, build twice and compare the lists in `sw.js`.
+
 ## What the chat client downloads before the first message
 
 `/app` used to fetch one 2.4 MB chunk (`App-*.js`, 690 KB compressed) with every dialog, settings section, forum pane, watch party panel, story editor and call stage in it, because `App.tsx` imported them all statically. Those are now chunks of their own, fetched when first drawn:

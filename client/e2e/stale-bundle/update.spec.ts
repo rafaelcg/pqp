@@ -447,6 +447,14 @@ test("every precached URL answers 200 at the edge", async ({ page }) => {
   expect(failed).toEqual([]);
 });
 
+test("a deploy that changes one file leaves the others alone", () => {
+  // The two builds differ in the id and in one string in the entry. Every file
+  // that imports the entry used to be renamed with it, a hundred of them.
+  const before = new Set(precacheUrls(oldDir));
+  const renamed = precacheUrls(newDir).filter((url) => !before.has(url));
+  expect(renamed.filter((url) => url.startsWith("/assets/")).length).toBeLessThan(5);
+});
+
 test("a fresh worker installs and activates", async ({ browser }) => {
   server.serve(newDir);
   const context = await browser.newContext({ locale: "pt-BR" });
