@@ -123,7 +123,7 @@ struct RootView: View {
 
             switch session.phase {
             case .loading:
-                SplashView()
+                SplashView(unreachable: session.launchUnreachable) { session.retryLaunch() }
                     .transition(.opacity)
             case .onboarding:
                 OnboardingView(brand: brand)
@@ -308,6 +308,7 @@ struct RootView: View {
         // specified. Backgrounding is the phone's version of walking away.
         .onChange(of: scenePhase) { _, phase in
             session.reportIdle(phase == .background)
+            if phase == .active { session.retryLaunch() }
             // The realtime heartbeat pauses while suspended — pinging a socket
             // the OS killed during sleep crashed inside CFNetwork on wake.
             Task { [call, voice] in
@@ -446,6 +447,10 @@ struct PushExplainerView: View {
 /// The first frame. Matches the launch screen's colour exactly so the handoff
 /// from the static launch image is invisible.
 struct SplashView: View {
+    /// The server cannot be reached, so who this is cannot be confirmed yet.
+    /// Says so, instead of asking a signed-in person to sign in again.
+    var unreachable = false
+    var onRetry: () -> Void = {}
     @State private var appeared = false
 
     var body: some View {
@@ -459,6 +464,27 @@ struct SplashView: View {
                 .foregroundStyle(Palette.paper)
                 .opacity(appeared ? 1 : 0)
         }
+        // An overlay, so the mark does not move when it appears.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .bottom) {
+            if unreachable {
+                VStack(spacing: 14) {
+                    Text("Couldn't reach pqp. Check your connection.")
+                        .font(FirstRunType.callout)
+                        .foregroundStyle(Palette.paperMuted)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("splash.unreachable")
+                    Button("Try again", action: onRetry)
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("splash.retry")
+                }
+                .padding(.horizontal, 28)
+                .padding(.bottom, 24)
+                .transition(.opacity)
+            }
+        }
+        .animation(Motion.gentle, value: unreachable)
         .onAppear {
             withAnimation(Motion.gentle) { appeared = true }
         }
