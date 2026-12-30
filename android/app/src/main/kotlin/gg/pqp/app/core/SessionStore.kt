@@ -1,8 +1,10 @@
 package gg.pqp.app.core
 
 import android.util.Log
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,7 +58,13 @@ sealed interface SessionPhase {
     data object AgeGate : SessionPhase
     data class Ready(val me: Me) : SessionPhase
     data class Blocked(val reason: String) : SessionPhase
-    data class Failed(val reason: String) : SessionPhase
+
+    /**
+     * The launch did not find out who this is. [reason] is the server's own
+     * sentence, or blank. [unreachable]: nobody answered, so the screen says so
+     * in plain words and the launch keeps asking ([SessionStore.keepAsking]).
+     */
+    data class Failed(val reason: String, val unreachable: Boolean = false) : SessionPhase
 }
 
 /**
@@ -385,60 +393,105 @@ class SessionStore(
     fun restore() {
         restoreJob?.cancel()
         restoreJob = scope.launch {
-            _phase.value = SessionPhase.Launching
-            // The Clerk session this attempt speaks for, read BEFORE the
-            // request: a refusal that arrives after Clerk moved to another
-            // session is about the old one.
-            val askedClerk = clerkSessionId()
-            var refused = false
-            val me = withTimeoutOrNull(LAUNCH_DEADLINE_MS) {
-                runSuspendCatching { api.me() }.getOrElse { error ->
-                    when {
-                        error is ApiException && error.isUnauthorized -> {
-                            refused = true
-                            null
-                        }
-                        else -> {
-                            Log.w(TAG, "restore failed: ${error.message}")
-                            _phase.value = SessionPhase.Failed(error.message ?: "")
-                            return@withTimeoutOrNull null
-                        }
+            // Try again on the screen that says the server cannot be reached:
+            // it stays, rather than a blank one for as long as nobody answers.
+            if ((_phase.value as? SessionPhase.Failed)?.unreachable != true) _phase.value = SessionPhase.Launching
+            askWhoThisIs()
+        }
+    }
+
+    /** A cue to ask again now: the network is back. */
+    private val askAgain = Channel<Unit>(Channel.CONFLATED)
+
+    /** The network came back. Only a launch that is waiting for it listens. */
+    fun retryLaunch() {
+        if ((_phase.value as? SessionPhase.Failed)?.unreachable == true) askAgain.trySend(Unit)
+    }
+
+    /**
+     * Asks again by itself until the server answers, for as long as the screen
+     * that says it cannot be reached is in front of the person (its collector
+     * is what runs this, so nothing polls from a pocket).
+     *
+     * That screen stays up meanwhile. With a session and no token to send it
+     * goes on waiting: the request would be refused for the missing token, and
+     * a refusal at launch ends the session. The button still asks regardless.
+     */
+    suspend fun keepAsking() {
+        var wait = LAUNCH_RETRY_FIRST_MS
+        while ((_phase.value as? SessionPhase.Failed)?.unreachable == true) {
+            // Spread out, so a server coming back is not met by everybody at once.
+            withTimeoutOrNull((wait * Random.nextDouble(0.8, 1.2)).toLong()) { askAgain.receive() }
+            wait = (wait * 2).coerceAtMost(LAUNCH_RETRY_MAX_MS)
+            val tokenMissing = clerkSessionId() != null && withTimeoutOrNull(LAUNCH_DEADLINE_MS) {
+                runSuspendCatching { tokens.currentToken() }.getOrNull()
+            } == null
+            if (tokenMissing) continue
+            if ((_phase.value as? SessionPhase.Failed)?.unreachable != true) return
+            // One question at a time: Try again may already be asking.
+            val asking = restoreJob?.takeIf { it.isActive } ?: scope.launch { askWhoThisIs() }
+            restoreJob = asking
+            asking.join()
+        }
+    }
+
+    private suspend fun askWhoThisIs() {
+        // The Clerk session this attempt speaks for, read BEFORE the
+        // request: a refusal that arrives after Clerk moved to another
+        // session is about the old one.
+        val askedClerk = clerkSessionId()
+        var refused = false
+        var failed: SessionPhase.Failed? = null
+        val me = withTimeoutOrNull(LAUNCH_DEADLINE_MS) {
+            runSuspendCatching { api.me() }.getOrElse { error ->
+                when {
+                    error is ApiException && error.isUnauthorized -> {
+                        refused = true
+                        null
+                    }
+                    else -> {
+                        Log.w(TAG, "restore failed: ${error.message}")
+                        failed = launchFailure(error)
+                        null
                     }
                 }
             }
+        }
 
-            if (_phase.value is SessionPhase.Failed) return@launch
+        if (me == null && !refused) {
+            _phase.value = failed ?: SessionPhase.Failed("", unreachable = true)
+            return
+        }
 
-            if (me != null) _sessionExpired.value = false
-            when (me?.ageGate) {
-                null -> {
-                    _phase.value = SessionPhase.SignedOut
-                    // The server refused a token Clerk had just minted: the
-                    // session Clerk still holds is dead (replaced by a sign-in
-                    // on another device, or minted for another instance).
-                    // Clear it so the sign-in screen starts clean, and say
-                    // what happened once. A launch that merely timed out is
-                    // not that, and neither is a fresh install.
-                    if (refused && askedClerk != null && clerkSessionId() == askedClerk) {
-                        _sessionExpired.value = true
-                        scope.launch { clerkSignOutBounded(askedClerk) }
-                    }
+        if (me != null) _sessionExpired.value = false
+        when (me?.ageGate) {
+            null -> {
+                _phase.value = SessionPhase.SignedOut
+                // The server refused a token Clerk had just minted: the
+                // session Clerk still holds is dead (replaced by a sign-in
+                // on another device, or minted for another instance).
+                // Clear it so the sign-in screen starts clean, and say
+                // what happened once. A launch that merely timed out is
+                // not that, and neither is a fresh install.
+                if (refused && askedClerk != null && clerkSessionId() == askedClerk) {
+                    _sessionExpired.value = true
+                    scope.launch { clerkSignOutBounded(askedClerk) }
                 }
-                "passed" -> {
-                    if (membersAccount != me.id) members.clear()
-                    membersAccount = me.id
-                    _phase.value = SessionPhase.Ready(me)
-                    outbox.signedIn(me.id)
-                    realtime.connect()
-                    followRemoteServerOrder()
-                    refreshServers()
-                }
-                "blocked" -> _phase.value = SessionPhase.Blocked(me.ageGate)
-                else -> {
-                    gateLeadsToOnboarding = gg.pqp.app.onboarding.shouldRunOnboarding(me)
-                    ageGateReadback = gg.pqp.app.onboarding.ageGateReadbackEnabled(me.ageGateReadback)
-                    _phase.value = SessionPhase.AgeGate
-                }
+            }
+            "passed" -> {
+                if (membersAccount != me.id) members.clear()
+                membersAccount = me.id
+                _phase.value = SessionPhase.Ready(me)
+                outbox.signedIn(me.id)
+                realtime.connect()
+                followRemoteServerOrder()
+                refreshServers()
+            }
+            "blocked" -> _phase.value = SessionPhase.Blocked(me.ageGate)
+            else -> {
+                gateLeadsToOnboarding = gg.pqp.app.onboarding.shouldRunOnboarding(me)
+                ageGateReadback = gg.pqp.app.onboarding.ageGateReadbackEnabled(me.ageGateReadback)
+                _phase.value = SessionPhase.AgeGate
             }
         }
     }
@@ -911,6 +964,25 @@ class SessionStore(
          * screen with a button rather than on the splash forever.
          */
         private const val LAUNCH_DEADLINE_MS = 12_000L
+
+        /** Waits between tries while the server cannot be reached: 1, 2, 4, 8, then every 15 s. */
+        private const val LAUNCH_RETRY_FIRST_MS = 1_000L
+        private const val LAUNCH_RETRY_MAX_MS = 15_000L
+
+        /**
+         * What a launch that got no account means. Only a real answer from the
+         * server has something of its own to say. Everything else is nobody
+         * answering: no network, a timeout, a proxy's 502, or the sign-in page
+         * of a hotel's Wi-Fi where the JSON should be.
+         */
+        internal fun launchFailure(error: Throwable): SessionPhase.Failed {
+            val answer = error as? ApiException
+            return if (answer == null || answer.status >= 500 || answer.status == 408 || answer.status == 429) {
+                SessionPhase.Failed("", unreachable = true)
+            } else {
+                SessionPhase.Failed(answer.serverMessage.orEmpty())
+            }
+        }
 
         /**
          * How long any one network step of a sign-out may take (unregistering

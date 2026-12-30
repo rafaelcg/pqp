@@ -44,6 +44,7 @@ object NetworkReconnect {
                     // The client keeps its state on the main thread.
                     main.post {
                         if (shouldRetry(session.realtime.state.value)) session.realtime.retryNow()
+                        session.retryLaunch()
                     }
                 }
             })
