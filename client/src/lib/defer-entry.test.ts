@@ -75,6 +75,15 @@ describe("the entry's own preloads (Vite 8 splits the shared code out of it)", (
   });
 });
 
+describe("a browser that is too old for the bundle", () => {
+  it("is not sent it", () => {
+    const env = inlineEnv({ route: "other", path: "/beta" });
+    env.run("window.__pqpTooOld=1");
+    env.run(scriptBody(deferEntryLoader("/assets/index-abc123.js", "/assets/App-x.js", ["/d.js"])));
+    expect(env.appended).toHaveLength(0);
+  });
+});
+
 describe("the chat client preload", () => {
   const APP = "assets/App-xyz789.js";
 
@@ -82,7 +91,7 @@ describe("the chat client preload", () => {
     const out = deferEntryScript(`<head>${ENTRY}</head>`, [APP]);
     expect(out).toContain("/assets/App-xyz789.js");
     // A build with no such chunk (a custom build, the dev server) gets no preload.
-    expect(deferEntryScript(`<head>${ENTRY}</head>`)).not.toContain("modulepreload");
+    expect(deferEntryScript(`<head>${ENTRY}</head>`)).not.toContain('.rel="modulepreload"');
   });
 
   it("cannot be closed early by a hostile chunk name", () => {

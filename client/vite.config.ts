@@ -10,6 +10,7 @@ import { apiPreconnect } from "./src/lib/api-preconnect";
 import { APP_IMPORTS_ENTRY, APP_VOICE_ENTRY, appFiles } from "./src/lib/app-parts";
 import { deferEntryScript, placeImportMap } from "./src/lib/defer-entry";
 import { deferredScriptTag } from "./src/lib/deferred-tag";
+import { pageStartProblem, pageStartScript, placePageStart } from "./src/lib/page-start";
 import { googleAds } from "./src/lib/google-ads-tag";
 import {
   injectPrerenderHero,
@@ -185,13 +186,25 @@ function versionManifest(): Plugin {
   return {
     name: "pqp-version-manifest",
     apply: "build",
-    transformIndexHtml: () => [
-      {
-        tag: "script",
-        children: `window.__PQP_PAGE_BUILD__=${JSON.stringify({ build: BUILD_ID, builtAt: BUILD_TIME }).replace(/</g, "\\u003c")}`,
-        injectTo: "head",
-      },
-    ],
+    transformIndexHtml: (html, ctx) =>
+      placePageStart(
+        html,
+        pageStartScript(
+          { build: BUILD_ID, builtAt: BUILD_TIME },
+          { ownWords: ctx.path === "/index.html" },
+        ),
+      ),
+    // After every plugin that writes into a page.
+    writeBundle(_options, bundle) {
+      for (const page of ["index.html", "jam-site/index.html"]) {
+        const file = bundle[page];
+        const problem =
+          file?.type === "asset" ? pageStartProblem(String(file.source)) : "is missing";
+        if (problem) {
+          this.error(`${page} ${problem} (src/lib/page-start.ts).`);
+        }
+      }
+    },
     generateBundle(_options, bundle) {
       if (/^[0-9a-f]{40}$/.test(BUILD_ID)) {
         for (const file of Object.values(bundle)) {

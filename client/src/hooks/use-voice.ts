@@ -228,6 +228,7 @@ import {
 import { reuseEqual } from "@/lib/reuse-equal";
 import { calmDetectorEnabled } from "@/lib/calm-detector-flag";
 import { joinWaitsForCue } from "@/lib/voice-fast-join";
+import { joinsBeforeMic } from "@/lib/voice-join-early";
 import {
   createGateClock,
   createSpeakingScheduler,
@@ -2078,6 +2079,20 @@ export function createVoiceController(transport: RealtimeTransport) {
     );
   }
   let joinGeneration = 0;
+  /**
+   * `voice_join_early`: the seat was asked for and its microphone is still
+   * opening. The attempt that owns it, or null. Its own number, because
+   * `joinGeneration` moves on with the welcome while the microphone is still
+   * wanted.
+   */
+  let micOpening: symbol | null = null;
+  /** The SFU session of this seat came up, or may, without the microphone. */
+  let micOwedToSfu = false;
+  /**
+   * A mesh welcome that arrived first, and every frame after it: the answers to
+   * the others' offers have to carry the microphone, so they wait for it.
+   */
+  let framesForMic: VoiceSignalingMessage[] | null = null;
   // The room the user means to be in. Kept across a WS drop so we can auto-
   // rejoin on reconnect instead of ejecting them from the call.
   let intendedChannelId: string | null = null;
@@ -2530,6 +2545,7 @@ export function createVoiceController(transport: RealtimeTransport) {
         state.remotePeers = [];
         state.voiceChannelId = null;
         setMusicSession(null);
+        micOpeningEnded();
         emit();
       }
     }, failure ? SFU_JOIN_TIMEOUT_MS : JOIN_TIMEOUT_MS);
@@ -2591,6 +2607,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     state.transportFailure = failure;
     state.error = translateMessage(TRANSPORT_FAILURE_KEY[failure.reason]);
     state.errorKind = null;
+    micOpeningEnded();
     emit();
   }
 
@@ -6168,6 +6185,7 @@ export function createVoiceController(transport: RealtimeTransport) {
       localCameraStream: null,
       callDeclinedUserIds: [],
     };
+    micOpeningEnded();
     void whenCueSettled().then(() => {
       closeMicContext(closingPipeline);
       for (const entry of closingAnalysers) {
@@ -6267,7 +6285,41 @@ export function createVoiceController(transport: RealtimeTransport) {
     pruneFailedGhostPeers();
   }
 
+  /** The microphone is open, will not open, or is not wanted any more. */
+  function micOpeningEnded() {
+    micOpening = null;
+    const frames = framesForMic;
+    framesForMic = null;
+    for (const frame of frames ?? []) {
+      handleSignaling(frame);
+    }
+  }
+
+  /** Publishes a microphone that opened after its SFU session, once. */
+  function publishOwedMic() {
+    if (!micOwedToSfu || !pipeline || !sfu || !state.usingSfu) {
+      return;
+    }
+    micOwedToSfu = false;
+    if (sfu.hasMicPublication?.() !== true) {
+      void publishMicWhenAllowed();
+    }
+  }
+
   function handleSignaling(message: VoiceSignalingMessage) {
+    if (framesForMic) {
+      framesForMic.push(message);
+      return;
+    }
+    if (
+      micOpening &&
+      message.type === "welcome" &&
+      state.status !== "idle" &&
+      (message.transport ?? legacyRoomTransport) !== "livekit"
+    ) {
+      framesForMic = [message];
+      return;
+    }
     switch (message.type) {
       case "voice-roster":
         // Authoritative by definition: whatever the sequence said, and
@@ -6652,6 +6704,7 @@ export function createVoiceController(transport: RealtimeTransport) {
               return;
             }
             state.status = "connected";
+            publishOwedMic();
             const wasSwitchingRooms = switchingRooms;
             switchingRooms = false;
             if (wasSwitchingRooms) {
@@ -7318,7 +7371,7 @@ export function createVoiceController(transport: RealtimeTransport) {
         // `audienceOnly` is the opposite request and keeps the old
         // behaviour: somebody already seated who asks to watch is already
         // watching.
-        if (pipeline || options?.audienceOnly) {
+        if (pipeline || micOpening || options?.audienceOnly) {
           return;
         }
         await retakeSeatWithMicrophone(voiceChannelId, options);
@@ -7341,6 +7394,7 @@ export function createVoiceController(transport: RealtimeTransport) {
         holdingMedia = false;
         clearResumeGrace();
         switchingRooms = true;
+        framesForMic = null;
         if (state.self) {
           state.occupancy = overlayOccupancy(
             moveOccupantSeat(
@@ -7440,14 +7494,34 @@ export function createVoiceController(transport: RealtimeTransport) {
       }
 
       const generation = armJoinTimeout();
+      let abandoned = () => generation !== joinGeneration;
 
       try {
+        // `voice_join_early`: the seat first, the rest beside it.
+        const opening =
+          fromIdle && !options?.audienceOnly && joinsBeforeMic()
+            ? Symbol("mic")
+            : null;
+        if (opening) {
+          stopMicPipeline(pipeline);
+          pipeline = null;
+          audienceSeat = false;
+          state.isAudienceSeat = false;
+          micUnavailable = false;
+          state.micUnavailableReason = null;
+          micOpening = opening;
+          micOwedToSfu = true;
+          sendJoin(voiceChannelId);
+        }
+        abandoned = opening
+          ? () => micOpening !== opening || state.status === "idle"
+          : abandoned;
         // The join sound first, so that opening the microphone cannot cut it.
         // A seat that opens no microphone has nothing to wait for.
         if (!switching && !options?.audienceOnly && joinWaitsForCue()) {
           await whenCueSettled();
         }
-        if (generation !== joinGeneration) {
+        if (abandoned()) {
           return;
         }
         if (!fromIdle) {
@@ -7496,7 +7570,7 @@ export function createVoiceController(transport: RealtimeTransport) {
           audioOptions.processing,
           forgetInputDevice,
           (label) => {
-            if (generation !== joinGeneration) {
+            if (abandoned()) {
               return;
             }
             fellBack = true;
@@ -7505,13 +7579,13 @@ export function createVoiceController(transport: RealtimeTransport) {
           // Abandoned (left, timed out, or superseded) while the WASM load
           // or the permission prompt was pending: never open (or keep open)
           // a mic for a join nobody is waiting on.
-          () => generation !== joinGeneration,
+          () => abandoned(),
           () => {
             // Same guard as the label callback above: this can fire after
             // `loadRnnoiseBinary()` rejects, on the far side of an await, and
             // a join this generation no longer owns must not stamp a notice
             // over whatever superseded it.
-            if (generation !== joinGeneration) {
+            if (abandoned()) {
               return;
             }
             state.notice = translateMessage(
@@ -7520,7 +7594,7 @@ export function createVoiceController(transport: RealtimeTransport) {
           },
         );
 
-        if (generation !== joinGeneration) {
+        if (abandoned()) {
           stopMicPipeline(next);
           return;
         }
@@ -7531,9 +7605,15 @@ export function createVoiceController(transport: RealtimeTransport) {
         state.micUnavailableReason = null;
         watchCurrentMic(next);
         applyMuteToPipeline();
-        sendJoin(voiceChannelId);
+        if (opening) {
+          micOpeningEnded();
+          publishOwedMic();
+          emit();
+        } else {
+          sendJoin(voiceChannelId);
+        }
       } catch (err) {
-        if (err instanceof MicSetupCancelledError || generation !== joinGeneration) {
+        if (err instanceof MicSetupCancelledError || abandoned()) {
           return;
         }
         if (!fromIdle) {
@@ -7562,7 +7642,13 @@ export function createVoiceController(transport: RealtimeTransport) {
         const reason = micErrorMessage(err);
         state.micUnavailableReason = reason;
         state.notice = translateMessage("voice.notice.listenOnly", { reason });
-        sendJoin(voiceChannelId);
+        if (micOpening) {
+          micOwedToSfu = false;
+          micOpeningEnded();
+          emit();
+        } else {
+          sendJoin(voiceChannelId);
+        }
       }
     },
 
@@ -7689,13 +7775,18 @@ export function createVoiceController(transport: RealtimeTransport) {
       // media and the token are what say a seat is resumable, mic or no mic.
       const seatWithoutMic =
         !pipeline &&
-        (audienceSeat || micUnavailable || state.peerId !== null);
+        (audienceSeat ||
+          micUnavailable ||
+          micOpening !== null ||
+          state.peerId !== null);
       const reconnectPath =
         !pipeline && !seatWithoutMic
           ? "retake"
           : holdingMedia || resumeToken
             ? "resume"
             : "cold";
+      // Held on the socket that is gone; the new welcome says it all again.
+      framesForMic = null;
       reportFaroEvent("voice.reconnect", {
         hadMic: pipeline ? "true" : "false",
         seat: pipeline
@@ -7918,7 +8009,7 @@ export function createVoiceController(transport: RealtimeTransport) {
       setWatchPartyGuests(mode, onAirUserIds);
     },
     setMuted(muted: boolean) {
-      if (!pipeline) {
+      if (!pipeline && !micOpening) {
         // Same rule as `toggleMute`: only an explicit unmute asks for a
         // device, and only for a seat the room already lets speak.
         if (!muted) {
@@ -7936,7 +8027,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     },
 
     toggleMute() {
-      if (!pipeline) {
+      if (!pipeline && !micOpening) {
         // THE BUTTON THAT SAYS UNMUTE HAS TO UNMUTE. A seat with no
         // microphone used to swallow this silently, which is what an invited
         // guest pressing the on-air strip's mic button experienced: a
@@ -7980,7 +8071,7 @@ export function createVoiceController(transport: RealtimeTransport) {
     },
 
     toggleDeafen() {
-      if (!pipeline) {
+      if (!pipeline && !micOpening) {
         return;
       }
       preservedSelfVoice = null;

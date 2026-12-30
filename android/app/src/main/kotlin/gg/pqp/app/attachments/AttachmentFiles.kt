@@ -4,11 +4,13 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -94,40 +96,6 @@ class ContentAttachmentFiles(context: Context) : AttachmentFiles {
             }.getOrNull()
         }
 
-    /**
-     * A picture without its camera and editor notes, anything else untouched.
-     *
-     * One whose blocks cannot be read is drawn again instead, and one the phone
-     * cannot draw either is refused as unreadable: nobody could see it in the
-     * chat.
-     */
-    private fun pictureToSend(bytes: ByteArray, type: String?): Pair<String?, ByteArray>? =
-        when (val cleaned = cleanPicture(bytes, type)) {
-            CleanedPicture.Same -> type to bytes
-            is CleanedPicture.Cleaned -> type to cleaned.bytes
-            CleanedPicture.Unreadable -> redraw(bytes, type)
-        }
-
-    private fun redraw(bytes: ByteArray, type: String?): Pair<String, ByteArray>? {
-        // The older decoders do not turn the picture the way it was taken.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
-        return try {
-            val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
-            val bitmap = ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            }
-            val jpeg = type == "image/jpeg"
-            val out = ByteArrayOutputStream()
-            bitmap.compress(if (jpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, 92, out)
-            bitmap.recycle()
-            (if (jpeg) "image/jpeg" else "image/png") to out.toByteArray()
-        } catch (_: IOException) {
-            null
-        } catch (_: OutOfMemoryError) {
-            null
-        }
-    }
-
     private fun displayName(uri: Uri): String? = runCatching {
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -142,6 +110,9 @@ class ContentAttachmentFiles(context: Context) : AttachmentFiles {
      * `inJustDecodeBounds` reads the header only, so this costs nothing and
      * never allocates the bitmap. Display-only hints: a failure here loses a
      * placeholder size and nothing else, which is why it is allowed to be null.
+     *
+     * The header has the size the camera stored, and a phone held upright stores
+     * the picture lying down with a note to turn it, so the note counts here too.
      */
     private fun measureImage(bytes: ByteArray, contentType: String?): Pair<Int, Int>? {
         if (contentType == null || !contentType.startsWith("image/")) return null
@@ -153,11 +124,48 @@ class ContentAttachmentFiles(context: Context) : AttachmentFiles {
             if (width > 0 && height > 0 && width <= ATTACHMENT_MAX_DIMENSION &&
                 height <= ATTACHMENT_MAX_DIMENSION
             ) {
-                width to height
+                val orientation = runCatching {
+                    ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)
+                }.getOrDefault(1)
+                seenSize(width, height, orientation)
             } else {
                 null
             }
         }.getOrNull()
+    }
+}
+
+/**
+ * A picture without its camera and editor notes, anything else untouched.
+ *
+ * One whose blocks cannot be read is drawn again instead, and one the phone
+ * cannot draw either is refused as unreadable: nobody could see it in the
+ * chat or on a post.
+ */
+internal fun pictureToSend(bytes: ByteArray, type: String?): Pair<String?, ByteArray>? =
+    when (val cleaned = cleanPicture(bytes, type)) {
+        CleanedPicture.Same -> type to bytes
+        is CleanedPicture.Cleaned -> type to cleaned.bytes
+        CleanedPicture.Unreadable -> redraw(bytes, type)
+    }
+
+private fun redraw(bytes: ByteArray, type: String?): Pair<String, ByteArray>? {
+    // The older decoders do not turn the picture the way it was taken.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+    return try {
+        val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+        val jpeg = type == "image/jpeg"
+        val out = ByteArrayOutputStream()
+        bitmap.compress(if (jpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, 92, out)
+        bitmap.recycle()
+        (if (jpeg) "image/jpeg" else "image/png") to out.toByteArray()
+    } catch (_: IOException) {
+        null
+    } catch (_: OutOfMemoryError) {
+        null
     }
 }
 

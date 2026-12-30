@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import gg.pqp.app.attachments.pictureToSend
 import gg.pqp.app.attachments.sanitizeAttachmentFilename
 import gg.pqp.app.core.Channel
 import gg.pqp.app.core.SessionStore
@@ -91,9 +92,14 @@ class ContentBauFiles(context: Context) : BauFileSource {
                 tooLarge -> Result.failure(BauPickException(BauPickFailure.TooLarge))
                 !opened || total <= 0 -> Result.failure(BauPickException(BauPickFailure.Unreadable))
                 else -> {
+                    val sending = if (type.startsWith("image/")) cleanInPlace(target, type) else type
                     ensureActive()
-                    keep = true
-                    Result.success(BauLocalFile(target, filename, type))
+                    if (sending == null) {
+                        Result.failure(BauPickException(BauPickFailure.Unreadable))
+                    } else {
+                        keep = true
+                        Result.success(BauLocalFile(target, filename, sending))
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -103,6 +109,22 @@ class ContentBauFiles(context: Context) : BauFileSource {
             if (!keep) target.delete()
         }
     }
+}
+
+/**
+ * Leaves the camera and editor notes out of the copied picture, as chat does
+ * ([pictureToSend]). Answers the type the file has now, null when nothing can
+ * read it. Unlike a clip this holds the picture in memory while it works, and one
+ * too big for that is refused rather than taking the app down.
+ */
+internal fun cleanInPlace(file: File, type: String): String? = try {
+    val bytes = file.readBytes()
+    pictureToSend(bytes, type)?.let { (sendingType, sending) ->
+        if (sending !== bytes) file.writeBytes(sending)
+        sendingType
+    }
+} catch (_: OutOfMemoryError) {
+    null
 }
 
 class BauPickException(val failure: BauPickFailure) : Exception(failure.name)

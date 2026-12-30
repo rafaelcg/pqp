@@ -10,6 +10,10 @@
  * 0. "dev" is also what a build with no commit to name reports, and it
  * means "do not compare me": a developer's own tab must never be told it is out
  * of date, or reload itself, because a deploy landed somewhere else.
+ *
+ * A PRODUCTION build with no note is a fault, never "dev": it says so in the
+ * console (which is what error reporting reads) and calls itself "unknown",
+ * which compares as out of date, so it still finds every new version.
  */
 
 export const DEV_BUILD_ID = "dev";
@@ -21,7 +25,15 @@ export interface BuildIdentity {
 
 const page = typeof window === "undefined" ? undefined : window.__PQP_PAGE_BUILD__;
 
-export const BUILD_ID: string = page?.build || DEV_BUILD_ID;
+/** What a production page that does not say its build calls itself. */
+export const UNKNOWN_BUILD_ID = "unknown";
+
+if (import.meta.env.PROD && !page?.build) {
+  console.error("[pqp] this page does not say which build it is");
+}
+
+export const BUILD_ID: string =
+  page?.build || (import.meta.env.PROD ? UNKNOWN_BUILD_ID : DEV_BUILD_ID);
 
 export const BUILD_TIME: number = page?.builtAt ?? 0;
 

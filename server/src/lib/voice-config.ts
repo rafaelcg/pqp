@@ -76,6 +76,12 @@ import { isEnabled } from "./flags.js";
  * global, default off, `VOICE_FAST_JOIN` as its environment default. Client
  * only. Global because it belongs to the device, and DM calls have no server.
  *
+ * `joinEarly`: joining a call on a computer takes the seat and connects while
+ * the join sound plays and the microphone opens
+ * (`client/src/lib/voice-join-early.ts`). Runtime flag `voice_join_early`,
+ * global, default off, `VOICE_JOIN_EARLY` as its environment default. Client
+ * only, global for the same reason as `fastJoin`.
+ *
  * `instantSwitch`: going back to a channel or a server opened a moment ago shows
  * what it held at once, while the fresh copy is read behind it
  * (`client/src/lib/recent-places.ts`). Runtime flag `instant_switch`, global,
@@ -95,6 +101,7 @@ export interface VoiceConfig {
   raisedHandSticky: boolean;
   messageListWindowing: boolean;
   fastJoin: boolean;
+  joinEarly: boolean;
   instantSwitch: boolean;
 }
 
@@ -113,6 +120,7 @@ export function voiceConfigForServer(rawServerId: string | null): VoiceConfig {
     raisedHandSticky: isEnabled("raised_hand_sticky"),
     messageListWindowing: isEnabled("message_list_windowing"),
     fastJoin: isEnabled("voice_fast_join"),
+    joinEarly: isEnabled("voice_join_early"),
     instantSwitch: isEnabled("instant_switch"),
   };
 }

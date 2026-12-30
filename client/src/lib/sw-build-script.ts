@@ -122,6 +122,14 @@ export function swBuildScript(
   if (options.navigation === false) {
     return [...stamp, ``].join("\n");
   }
+  // `skipWaiting` in the config asks once, at install. A page that is fetching at
+  // that moment wakes the old worker again and the new one stays "waiting", so
+  // the page asks a second time (`lib/apply-update.ts`) and this is what hears it.
+  const takeOver = [
+    `self.addEventListener("message", function (event) {`,
+    `  if (event.data && event.data.type === "SKIP_WAITING") { event.waitUntil(self.skipWaiting()); }`,
+    `});`,
+  ];
   const installReport = [
     `(function () {`,
     `  function describe(error) {`,
@@ -162,6 +170,7 @@ export function swBuildScript(
   ];
   return [
     ...stamp,
+    ...takeOver,
     ...installReport,
     `(function () {`,
     `  var DENY = [${deny.join(", ")}];`,
