@@ -119,6 +119,7 @@ export function StoryRing({
             avatarUrl={avatarUrl}
             rounded="full"
             className="h-full w-full"
+            drawnPx={size}
             fallbackClassName={cn(
               "bg-surface-3 text-text",
               size === 64 ? "text-xl" : "text-base",

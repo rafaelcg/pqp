@@ -6,8 +6,13 @@ vi.mock("@/lib/utils", async (importOriginal) => ({
   getApiBaseUrl: () => "https://api.example.test",
 }));
 
-const { centerCropRect, centerCropRectForAspect, resolveAvatarUrl } =
-  await import("./avatar");
+const {
+  avatarAtDrawnSize,
+  centerCropRect,
+  centerCropRectForAspect,
+  drawnAvatarPx,
+  resolveAvatarUrl,
+} = await import("./avatar");
 
 /**
  * The two pieces of avatar handling that are logic rather than markup.
@@ -168,6 +173,47 @@ describe("centerCropRectForAspect", () => {
         expect(crop.x + crop.width).toBeLessThanOrEqual(width!);
         expect(crop.y + crop.height).toBeLessThanOrEqual(height!);
       }
+    }
+  });
+});
+
+describe("an avatar asked for at the size it is drawn", () => {
+  const clerk = "https://img.clerk.com/eyJ0eXBlIjoicHJveHkifQ";
+  const small = `${clerk}?width=128&height=128&fit=crop`;
+  const medium = `${clerk}?width=256&height=256&fit=crop`;
+
+  it("reads the largest size the classes name", () => {
+    expect(drawnAvatarPx("h-8 w-8 shrink-0")).toBe(32);
+    expect(drawnAvatarPx("h-20 w-20 ring-2 sm:h-24 sm:w-24")).toBe(96);
+    expect(drawnAvatarPx("h-5 w-5 redesign:h-[22px] redesign:w-[22px]")).toBe(22);
+    expect(drawnAvatarPx("h-[1.125rem] w-[1.125rem]")).toBe(18);
+    expect(drawnAvatarPx("size-9")).toBe(36);
+  });
+
+  it("does not guess when the classes do not say", () => {
+    for (const classes of ["", "h-full w-full", "h-8 w-auto", "h-[46%] w-8", "!h-[7cqw] !w-[7cqw]", "yr-cast-avatar"]) {
+      expect(drawnAvatarPx(classes)).toBeNull();
+      expect(avatarAtDrawnSize(clerk, drawnAvatarPx(classes))).toBe(clerk);
+    }
+  });
+
+  it("asks Clerk for one small copy for every list, a middle one for cards, the original above that", () => {
+    for (const classes of ["h-4 w-4", "h-8 w-8", "h-9 w-9 redesign:h-10 redesign:w-10"]) {
+      expect(avatarAtDrawnSize(clerk, drawnAvatarPx(classes))).toBe(small);
+    }
+    expect(avatarAtDrawnSize(clerk, drawnAvatarPx("h-12 w-12"))).toBe(medium);
+    expect(avatarAtDrawnSize(clerk, drawnAvatarPx("h-20 w-20"))).toBe(medium);
+    expect(avatarAtDrawnSize(clerk, drawnAvatarPx("h-28 w-28 sm:h-32 sm:w-32"))).toBe(clerk);
+  });
+
+  it("leaves every other address alone", () => {
+    for (const url of [
+      "https://api.example.test/api/avatars/abc?v=1",
+      "https://cdn.example.com/a.png",
+      "https://img.clerk.com.example.com/a",
+      `${clerk}?width=80`,
+    ]) {
+      expect(avatarAtDrawnSize(url, drawnAvatarPx("h-8 w-8"))).toBe(url);
     }
   });
 });

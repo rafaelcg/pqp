@@ -464,6 +464,10 @@ What differs from a message attachment, and why:
   **root-relative** — the server does not know its own public origin, so each client prefixes its
   own API base, exactly as it already does for `/api/embeds/:hash/image`. The `?v=` is what makes
   a new avatar a new address, without which every cache in the path keeps the old picture.
+- **A picture that came with the sign-in** is on Clerk's image host (`img.clerk.com`), which sends
+  the original unless the address says a size. The clients ask for 128 or 256 pixels by how big the
+  avatar is drawn (`avatarAtDrawnSize` in `client/src/lib/avatar.ts`), and for the original above
+  that or when the size is not known. The stored `avatar_url` is never changed.
 - **Off cleanly with no `S3_*`.** `GET /api/avatars/config` answers `enabled:false`, both clients
   hide the upload control, and presets and typed URLs go on working — which is what avatars were
   before uploads existed. `DELETE /api/me/avatar` keeps working regardless, so an account that

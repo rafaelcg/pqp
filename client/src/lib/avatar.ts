@@ -48,6 +48,58 @@ export function resolveUploadedImageUrl(
  */
 export const resolveAvatarUrl = resolveUploadedImageUrl;
 
+/** Tailwind's spacing step, in CSS pixels: `h-8` is 32. */
+const SPACING_STEP_PX = 4;
+
+/**
+ * How big an avatar with these classes is drawn, in CSS pixels, or null when
+ * the classes do not say (`h-full`, a CSS variable, a percentage, no size).
+ *
+ * The largest size named wins, so `h-8 sm:h-20` is 80.
+ */
+export function drawnAvatarPx(className: string): number | null {
+  let largest: number | null = null;
+  for (const token of className.split(/\s+/)) {
+    const size = /(?:^|:)!?(?:h|w|size)-(\S+)$/.exec(token)?.[1];
+    if (!size) {
+      continue;
+    }
+    const px = /^\[(\d+(?:\.\d+)?)(px|rem)\]$/.exec(size);
+    const pixels = px
+      ? Number(px[1]) * (px[2] === "rem" ? 16 : 1)
+      : /^\d+(?:\.\d+)?$/.test(size)
+        ? Number(size) * SPACING_STEP_PX
+        : null;
+    if (pixels === null) {
+      return null;
+    }
+    largest = Math.max(largest ?? 0, pixels);
+  }
+  return largest;
+}
+
+/**
+ * The picture to ask for, given how big it will be drawn.
+ *
+ * A picture that came with the sign-in (Google, Discord, X) lives on Clerk's
+ * image host, which sends the original, often 1000 pixels wide, unless the
+ * address says a size, and the browser decodes all of it for a 32 pixel
+ * circle. https://clerk.com/docs/guides/development/image-optimization
+ *
+ * Two sizes and no more, so that the message row, the member list and the
+ * call share one download. Each is at least three times the drawn size, for a
+ * phone's screen. An unknown size keeps the original: the failure to
+ * avoid is a blurred face, not a big file. Any other host is left alone,
+ * because only Clerk's is known to understand the question.
+ */
+export function avatarAtDrawnSize(url: string, drawn: number | null): string {
+  if (!url.startsWith("https://img.clerk.com/") || url.includes("?")) {
+    return url;
+  }
+  const size = drawn === null || drawn > 80 ? null : drawn > 40 ? 256 : 128;
+  return size === null ? url : `${url}?width=${size}&height=${size}&fit=crop`;
+}
+
 /**
  * Where to cut a rectangle to get the biggest centred square out of it.
  *
