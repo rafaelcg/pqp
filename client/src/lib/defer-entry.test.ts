@@ -79,7 +79,7 @@ describe("a browser that is too old for the bundle", () => {
   it("is not sent it", () => {
     const env = inlineEnv({ route: "other", path: "/beta" });
     env.run("window.__pqpTooOld=1");
-    env.run(scriptBody(deferEntryLoader("/assets/index-abc123.js", "/assets/App-x.js", ["/d.js"])));
+    env.run(scriptBody(deferEntryLoader("/assets/index-abc123.js", ["/assets/App-x.js"], ["/d.js"])));
     expect(env.appended).toHaveLength(0);
   });
 });
@@ -120,7 +120,8 @@ describe("the chat client preload", () => {
 
   it("preloads every part of it at once, so none is found only when another has arrived", () => {
     const env = inlineEnv({ route: "other", path: "/app" });
-    env.run(scriptBody(deferEntryScript(`<head>${ENTRY}</head>`, [APP, "assets/app-voice-1.js"])));
+    const out = deferEntryScript(`<head>${ENTRY}</head>`, [APP, "assets/app-voice-1.js"]);
+    env.run(scriptBody(out.slice(out.lastIndexOf("<script>"))));
     expect(env.appended.map((node) => node.href ?? node.src)).toEqual([
       "/assets/App-xyz789.js",
       "/assets/app-voice-1.js",
