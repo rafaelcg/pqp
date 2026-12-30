@@ -10,6 +10,8 @@ import {
   type CreateVoiceNote,
 } from "@pqp/shared";
 import { createAttachment, fetchAttachmentConfig } from "@/lib/api";
+import { cleanPictureBytes, redrawPicture } from "@/lib/clean-picture";
+import { translateMessage } from "@/lib/i18n";
 
 /**
  * The browser half of the upload path: pick files, check them here, mint a
@@ -354,6 +356,37 @@ function readImageDimensions(
 }
 
 /**
+ * The file as it goes up: a picture without its camera and editor notes (see
+ * `clean-picture.ts`), anything else untouched.
+ *
+ * Every picture that enters a message, picked, pasted or dropped, passes here.
+ * A picture whose blocks cannot be read is drawn again instead, and one the
+ * browser cannot draw either is not sent: nobody could see it in the chat, and
+ * the chip says so.
+ */
+async function fileToSend(
+  file: File,
+  contentType: AttachmentContentType,
+): Promise<{ file: Blob; contentType: AttachmentContentType }> {
+  if (!isImageContentType(contentType)) {
+    return { file, contentType };
+  }
+  const cleaned = cleanPictureBytes(new Uint8Array(await file.arrayBuffer()), contentType);
+  if (cleaned.kind === "same") {
+    return { file, contentType };
+  }
+  if (cleaned.kind === "cleaned") {
+    return { file: new Blob(cleaned.parts, { type: contentType }), contentType };
+  }
+  const redrawn = await redrawPicture(file, contentType);
+  if (!redrawn || !ALLOWED_CONTENT_TYPES.has(redrawn.type)) {
+    throw new Error(translateMessage("composer.pictureUnreadable"));
+  }
+  // A browser that cannot write the type asked for answers with a PNG.
+  return { file: redrawn, contentType: redrawn.type as AttachmentContentType };
+}
+
+/**
  * PUT the bytes at storage.
  *
  * `XMLHttpRequest` rather than `fetch` purely for `upload.onprogress`: fetch
@@ -362,7 +395,7 @@ function readImageDimensions(
  */
 function putObject(
   url: string,
-  file: File,
+  file: Blob,
   contentType: string,
   options: { signal: AbortSignal; onProgress?: (fraction: number) => void },
 ): Promise<void> {
@@ -446,13 +479,15 @@ export async function uploadAttachment(
     throw new AttachmentAbortError();
   }
 
+  const sending = await fileToSend(selected.file, selected.contentType);
+
   // Before the mint rather than after, because the mint is the request that
   // writes the row these numbers live on. Measured any later they would need a
   // second write to land, and until it did every reader but the sender would
   // get a row with no dimensions — which is the layout jump this exists to stop.
   const dimensions = await readImageDimensions(
-    selected.file,
-    selected.contentType,
+    sending.file,
+    sending.contentType,
   );
   if (options.signal.aborted) {
     throw new AttachmentAbortError();
@@ -474,8 +509,8 @@ export async function uploadAttachment(
 
   const body: CreateAttachmentRequest = {
     filename: selected.filename,
-    contentType: selected.contentType,
-    byteSize: selected.file.size,
+    contentType: sending.contentType,
+    byteSize: sending.file.size,
     ...measured,
     ...(options.voice ? { voice: options.voice } : {}),
   };
@@ -496,8 +531,8 @@ export async function uploadAttachment(
 
   await putObject(
     minted.uploadUrl,
-    selected.file,
-    selected.contentType,
+    sending.file,
+    sending.contentType,
     options,
   );
 

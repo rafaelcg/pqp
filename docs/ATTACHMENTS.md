@@ -282,6 +282,14 @@ Two separate lists guard this. `ATTACHMENT_MIME_ALLOWLIST` decides what may be u
 formats rather than testing an `image/` prefix — a prefix test would also match `image/svg+xml`.
 Widening the upload allowlist must never silently widen what renders inline.
 
+## What a picture is sent without
+
+The web app leaves camera and editor notes (EXIF, XMP, IPTC, comments, previews, anything after the end
+of the picture) out of a JPEG, PNG or WebP before it is signed and uploaded. The pixels, the orientation,
+the colour profile and animation stay as they are: `client/src/lib/clean-picture.ts` rewrites the file's
+blocks and never encodes the picture again. A file whose blocks cannot be read is drawn again by the
+browser, and one the browser cannot draw is refused on its chip.
+
 Anything that is not an inline image gets `response-content-disposition=attachment` on its
 presigned GET, so no user-uploaded file can ever render as a document in a browser tab on our
 domain.
