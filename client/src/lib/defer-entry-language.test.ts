@@ -15,7 +15,7 @@ const FILES = { en: "/assets/a.js", "pt-BR": "/assets/b.js", es: "/assets/c.js" 
 function runLoader(answer: (url: string) => Promise<unknown> = () => new Promise(() => {})) {
   document.documentElement.setAttribute("data-route", "other");
   const asked: string[] = [];
-  const body = scriptBody(deferEntryLoader("/assets/index.js", undefined, ["/assets/dep.js"], FILES));
+  const body = scriptBody(deferEntryLoader("/assets/index.js", [], ["/assets/dep.js"], FILES));
   new Function("ask", body.replace("return import(", "return ask("))((url: string) => {
     asked.push(url);
     return answer(url);

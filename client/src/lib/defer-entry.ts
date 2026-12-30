@@ -54,7 +54,7 @@ const PICK_LOCALE_JS = `function pick(){var n=function(v){v=String(v||"").toLowe
 
 export function deferEntryLoader(
   src: string,
-  appChunk?: string,
+  appChunks: readonly string[] = [],
   deps: readonly string[] = [],
   catalogues: Readonly<Record<string, string>> = {},
 ): string {
@@ -80,8 +80,8 @@ export function deferEntryLoader(
   // be: the preload starts the same download beside the entry instead. Nothing
   // else changes (a returning visitor has it in the service worker's precache
   // and the preload is answered from there).
-  const preload = appChunk
-    ? `var app=${JSON.stringify(appChunk).replace(/</g, "\\u003c")};if(/^\\/app(\\/|$)/.test(location.pathname)){var link=document.createElement("link");link.rel="modulepreload";link.crossOrigin="";link.href=app;document.head.appendChild(link)}`
+  const preload = appChunks.length
+    ? `if(/^\\/app(\\/|$)/.test(location.pathname))${JSON.stringify(appChunks).replace(/</g, "\\u003c")}.forEach(function(h){var link=document.createElement("link");link.rel="modulepreload";link.crossOrigin="";link.href=h;document.head.appendChild(link)});`
     : "";
   const insert = `var s=document.createElement("script");s.type="module";s.crossOrigin="";s.src=src;document.head.appendChild(s)`;
   const start = withCopy
@@ -94,14 +94,14 @@ export function deferEntryLoader(
  * Swap the entry tag for the loader. Returns the html unchanged when there is
  * no such tag (or more than one shape of it), which keeps a custom build alive.
  *
- * `appChunkFile` is the file name of the chat client chunk (`assets/App-x.js`),
- * when the build has one: it is preloaded beside the entry on \`/app\` routes,
- * from the same directory the entry is served from. `catalogueFiles` is the file
+ * `appChunkFiles` are the files of the chat client itself (`assets/App-x.js` and
+ * its parts, `app-parts.ts`), when the build has them: they are preloaded beside
+ * the entry on \`/app\` routes, from the same directory the entry is served from. `catalogueFiles` is the file
  * of each language, of which the reader's is preloaded with the entry.
  */
 export function deferEntryScript(
   html: string,
-  appChunkFile?: string,
+  appChunkFiles: readonly string[] = [],
   catalogueFiles: Readonly<Record<string, string>> = {},
 ): string {
   const match = ENTRY_TAG.exec(html);
@@ -111,7 +111,6 @@ export function deferEntryScript(
   const entry = match[1];
   const beside = (file: string) =>
     entry.slice(0, entry.lastIndexOf("/") + 1) + file.slice(file.lastIndexOf("/") + 1);
-  const appChunk = appChunkFile ? beside(appChunkFile) : undefined;
   const catalogues = Object.fromEntries(
     Object.entries(catalogueFiles).map(([locale, file]) => [locale, beside(file)]),
   );
@@ -120,7 +119,7 @@ export function deferEntryScript(
     deps.push(href);
     return "";
   });
-  return without.replace(match[0], () => deferEntryLoader(entry, appChunk, deps, catalogues));
+  return without.replace(match[0], () => deferEntryLoader(entry, appChunkFiles.map(beside), deps, catalogues));
 }
 
 const IMPORT_MAP = /[ \t]*<script type="importmap">[\s\S]*?<\/script>\r?\n?/;

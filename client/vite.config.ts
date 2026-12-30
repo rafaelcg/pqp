@@ -7,6 +7,7 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 import faroUploader from "@grafana/faro-rollup-plugin";
 import { apiPreconnect } from "./src/lib/api-preconnect";
+import { APP_IMPORTS_ENTRY, APP_VOICE_ENTRY, appFiles } from "./src/lib/app-parts";
 import { deferEntryScript, placeImportMap } from "./src/lib/defer-entry";
 import { deferredScriptTag } from "./src/lib/deferred-tag";
 import { googleAds } from "./src/lib/google-ads-tag";
@@ -433,6 +434,27 @@ function jamSiteRouting(): Plugin {
   };
 }
 
+const APP = path.resolve(__dirname, "src/App.tsx");
+const APP_IMPORTS = "virtual:app-imports";
+let importedByApp: readonly string[] = [];
+
+/** Everything `App.tsx` imports, as an entry (`src/lib/app-parts.ts`). */
+function appImports(): Plugin {
+  return {
+    name: "pqp-app-imports",
+    apply: "build",
+    resolveId: (id) => (id === APP_IMPORTS ? `\0${APP_IMPORTS}` : undefined),
+    async load(id) {
+      if (id !== `\0${APP_IMPORTS}`) {
+        return undefined;
+      }
+      const app = await this.load({ id: APP });
+      importedByApp = app.importedIds;
+      return { code: app.importedIds.map((one) => `import ${JSON.stringify(one)};`).join("\n"), moduleSideEffects: "no-treeshake" };
+    },
+  };
+}
+
 /**
  * The dev server's half of `src/lib/i18n/first-copy.ts`: the page's loader is
  * only in a build, and module scripts run in the order they are written.
@@ -483,7 +505,11 @@ function deferEntry(): Plugin {
           // first download again, and the page cannot ask for it by name.
           throw new Error(`Expected one file per language, found ${Object.keys(catalogues).join(", ") || "none"} (src/lib/i18n/instance.ts).`);
         }
-        return deferEntryScript(html, appChunk?.fileName, catalogues);
+        const own = appChunk ? appFiles(ctx.bundle ?? {}, appChunk.fileName, importedByApp) : [];
+        if (appChunk && own.length !== 3) {
+          throw new Error(`The chat client came out in ${own.length} files, not 3 (src/lib/app-parts.ts).`);
+        }
+        return deferEntryScript(html, own, catalogues);
       },
     },
     generateBundle: {
@@ -505,6 +531,7 @@ function deferEntry(): Plugin {
 export default defineConfig(() => ({
   plugins: [
     react(),
+    appImports(),
     jamSiteRouting(),
     edgeConfig(),
     prerenderHero(),
@@ -684,6 +711,9 @@ export default defineConfig(() => ({
       input: {
         main: path.resolve(__dirname, "index.html"),
         "jam-site": path.resolve(__dirname, "jam-site/index.html"),
+        // Not pages: they split the chat client's own file (`src/lib/app-parts.ts`).
+        [APP_IMPORTS_ENTRY]: APP_IMPORTS,
+        [APP_VOICE_ENTRY]: path.resolve(__dirname, "src/hooks/use-voice.ts"),
       },
       output: {
         // Every lucide icon is its own tiny module, and one imported by two lazy
