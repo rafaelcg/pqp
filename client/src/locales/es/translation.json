@@ -5658,7 +5658,7 @@
   "update.error.restart": "No se pudo reiniciar. Cierra pqp y ábrelo de nuevo para instalar.",
   "staleChunk.ready": "pqp se actualizó, recarga para seguir.",
   "staleChunk.inCall": "Estás en una llamada, así que esto te espera.",
-  "staleChunk.contained": "No se pudo abrir esto ahora. Vuelve a funcionar cuando la app se actualice, y eso espera a que salgas de la llamada.",
+  "staleChunk.contained": "No se pudo abrir esto ahora. Vuelve a funcionar cuando pqp se actualice, y eso espera a que termines.",
   "staleChunk.dismiss": "Cerrar",
   "claim.edition": "ago 2026",
   "handle.share.cta": "Presúmelo",

@@ -5593,7 +5593,7 @@
   "update.error.restart": "Não deu pra reiniciar. Fecha o pqp e abre de novo pra instalar.",
   "staleChunk.ready": "O pqp atualizou, recarrega pra continuar.",
   "staleChunk.inCall": "Tu tá numa call, então isso espera por ti.",
-  "staleChunk.contained": "Não deu pra abrir isso agora. Volta a funcionar depois que o app atualizar, e isso espera tu sair da call.",
+  "staleChunk.contained": "Não deu pra abrir isso agora. Volta a funcionar quando o pqp atualizar, e isso espera tu terminar.",
   "staleChunk.dismiss": "Fechar",
   "claim.edition": "ago 2026",
   "handle.share.cta": "Mostrar pra galera",

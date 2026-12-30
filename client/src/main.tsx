@@ -70,6 +70,7 @@ import { StaleChunkBanner } from "./components/layout/stale-chunk-banner";
 import { StandaloneUpdateIndicator } from "./components/layout/standalone-update-indicator";
 import { markAppLoaded, recoverFromChunkLoadError } from "./lib/chunk-reload";
 import { isBusyNow } from "./lib/in-call-state";
+import { isTypingNow } from "./lib/user-activity";
 import { ensureOsCanExcludeCallAudio } from "./lib/screen-capture-audio";
 import { installFileDropGuard } from "./lib/file-drop";
 import "./lib/pop-first";
@@ -730,6 +731,7 @@ window.addEventListener("vite:preloadError", (event) => {
     {
       // A call or a watch party: a reload would take either away.
       isInCall: isBusyNow,
+      isTyping: isTypingNow,
       onDeferred: () => setStaleChunkBannerVisible(true),
     },
   );

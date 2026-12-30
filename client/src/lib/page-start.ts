@@ -12,10 +12,16 @@
  * A BROWSER THAT IS TOO OLD. The bundle needs import maps and
  * `import.meta.resolve` (Chrome 105, Firefox 108, Safari 16.4). Below that it
  * starts and breaks on its first lazy file, which reads as a pqp that is broken.
- * So it is asked here, before anything loads, and answered with one calm page.
- * On `/app` and the Jam site nothing else is even requested. Elsewhere the
- * document carries words a crawler reads (`prerender-hero.ts`,
- * `static-pages.ts`), so it is left whole underneath the message.
+ * So it is asked here, before anything loads. On `/app` and the Jam site, which
+ * are nothing without the bundle, the answer is the whole page and nothing else
+ * is requested; whatever of the document did arrive is taken out of the way, so
+ * Tab cannot reach a link nobody sees. Elsewhere it depends on the document. The
+ * home page, the blog and the marketing pages carry their own words and links
+ * (`prerender-hero.ts`, `static-pages.ts`), so they get a strip at the bottom and
+ * stay there to be read: `#pre-page` is brought back, since the stylesheet hides
+ * it from every browser that runs scripts. A community, an invite or a profile is an empty page
+ * without the bundle, so it gets the full message, with the way to the home page
+ * and to the apps.
  *
  * Plain ES5 text with no dependencies: it has to run where the bundle cannot. Its
  * colours are the system's, because the tokens are in the stylesheet.
@@ -25,14 +31,20 @@ const COPY = {
   "pt-BR": [
     "Este navegador é antigo demais pro pqp",
     "Atualiza o navegador e abre o pqp de novo. Chrome, Edge, Firefox e Safari funcionam nas versões atuais.",
+    "Página inicial",
+    "Baixar o app",
   ],
   en: [
     "This browser is too old for pqp",
     "Update it and open pqp again. Current versions of Chrome, Edge, Firefox and Safari all work.",
+    "Home page",
+    "Download the app",
   ],
   es: [
     "Este navegador es demasiado antiguo para pqp",
     "Actualízalo y abre pqp de nuevo. Chrome, Edge, Firefox y Safari funcionan en sus versiones actuales.",
+    "Página de inicio",
+    "Descargar la app",
   ],
 };
 
@@ -47,9 +59,9 @@ const CAN_RUN = `(function(){try{return HTMLScriptElement.supports("importmap")&
 
 const TOO_OLD_JS = `if(!${CAN_RUN}){window.__pqpTooOld=1;(function(){
 function words(){var c=${json(COPY)},l="";try{l=localStorage.getItem("pqp:locale")||""}catch(e){}l=(l||navigator.language||"en").toLowerCase();return l.indexOf("pt")===0?c["pt-BR"]:l.indexOf("es")===0?c.es:c.en}
-function show(){var w=words(),d=document,b=d.body||d.documentElement.appendChild(d.createElement("body")),m=d.createElement("div"),h=d.createElement("h1"),p=d.createElement("p");m.id="pqp-too-old";m.style.cssText="position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483647;overflow:auto;box-sizing:border-box;padding:25vh 24px 24px;text-align:center;font:17px/1.5 system-ui,-apple-system,sans-serif;background:Canvas;color:CanvasText;color-scheme:dark";h.textContent=w[0];h.style.cssText="margin:0 auto 12px;max-width:26em;font-size:24px;line-height:1.3";p.textContent=w[1];p.style.cssText="margin:0 auto;max-width:32em";m.appendChild(h);m.appendChild(p);b.appendChild(m)}
-if(STOP||/^\\/app(\\/|$)/.test(location.pathname)){window.stop();show();return}
-addEventListener("DOMContentLoaded",show)})()}`;
+function show(full,links){var w=words(),d=document,b=d.body||d.documentElement.appendChild(d.createElement("body")),m=d.createElement("div"),h=d.createElement(full?"h1":"strong"),p=d.createElement("p"),s;m.id="pqp-too-old";m.style.cssText="position:fixed;right:0;bottom:0;left:0;z-index:2147483647;overflow:auto;box-sizing:border-box;text-align:center;background:Canvas;color:CanvasText;color-scheme:dark;"+(full?"top:0;padding:25vh 24px 24px;font:17px/1.5 system-ui,-apple-system,sans-serif":"max-height:40vh;padding:12px 16px;border-top:1px solid GrayText;font:15px/1.4 system-ui,-apple-system,sans-serif");h.textContent=w[0];h.style.cssText="display:block;margin:0 auto "+(full?"12px;max-width:26em;font-size:24px;line-height:1.3":"2px");p.textContent=w[1];p.style.cssText="margin:0 auto;max-width:"+(full?"32em":"60em");m.appendChild(h);m.appendChild(p);if(links){s=d.createElement("p");s.style.cssText="margin:20px 0 0";[["/",2],["/download",3]].forEach(function(x){var a=d.createElement("a");a.href=x[0];a.textContent=w[x[1]];a.style.cssText="display:inline-block;padding:12px;color:LinkText";s.appendChild(a)});m.appendChild(s)}if(full){s=d.createElement("style");s.textContent="body>:not(#pqp-too-old){display:none!important}";m.appendChild(s)}else m.setAttribute("role","status");b.appendChild(m);if(!full)b.style.paddingBottom=m.offsetHeight+"px"}
+if(STOP||/^\\/app(\\/|$)/.test(location.pathname)){window.stop();show(true);return}
+addEventListener("DOMContentLoaded",function(){var p=document.getElementById("pre-page"),e;if(p)p.style.display="block";e=!document.body.innerText.trim();show(e,e)})})()}`;
 
 export interface PageStart {
   build: string;
