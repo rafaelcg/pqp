@@ -38,6 +38,7 @@ import {
   initializeFaro,
   type Faro,
 } from "@grafana/faro-web-sdk";
+import { BUILD_ID } from "@/lib/build-info";
 
 /** The three build vars this reads. Named as a type so both halves are one place. */
 export interface FaroEnv {
@@ -146,7 +147,8 @@ function buildEnv(): FaroEnv {
   return {
     VITE_FARO_URL: import.meta.env.VITE_FARO_URL,
     VITE_FARO_APP_NAME: import.meta.env.VITE_FARO_APP_NAME,
-    VITE_FARO_APP_VERSION: import.meta.env.VITE_FARO_APP_VERSION,
+    // From the page: compiled in, it renamed every file on every deploy.
+    VITE_FARO_APP_VERSION: BUILD_ID,
     VITE_FARO_SESSION_SAMPLE_RATE: import.meta.env.VITE_FARO_SESSION_SAMPLE_RATE,
   };
 }

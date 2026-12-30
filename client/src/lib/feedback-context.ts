@@ -1,4 +1,5 @@
 import type { FeedbackContext, VoiceRoomTransport } from "@pqp/shared";
+import { BUILD_ID } from "@/lib/build-info";
 import { isDesktopApp } from "@/lib/desktop";
 import { currentLinkSummary } from "@/lib/call-link-window";
 import { faroSessionId } from "@/lib/faro";
@@ -22,9 +23,7 @@ export function buildFeedbackContext(
 ): FeedbackContext {
   const context: FeedbackContext = {
     platform: isDesktopApp() ? "desktop" : "web",
-    appVersion:
-      (env.appVersion ?? import.meta.env.VITE_FARO_APP_VERSION)?.trim().slice(0, 64) ||
-      "dev",
+    appVersion: (env.appVersion ?? BUILD_ID).trim().slice(0, 64) || "dev",
   };
   if (typeof window !== "undefined") {
     context.path = window.location.pathname.slice(0, 200);

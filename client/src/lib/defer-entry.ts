@@ -25,6 +25,8 @@
  * stylesheet, the fonts and the pictures have the pipe to themselves while the
  * first screen is being built.
  *
+ * A browser that cannot run the bundle (`page-start.ts`) is not sent it.
+ *
  * Nothing else changes: the same file, the same `type="module"` and CORS mode,
  * and the app still decides for itself when to render (`boot-gate.ts`).
  */
@@ -65,7 +67,7 @@ export function deferEntryLoader(
   const preload = appChunk
     ? `var app=${JSON.stringify(appChunk).replace(/</g, "\\u003c")};if(/^\\/app(\\/|$)/.test(location.pathname)){var link=document.createElement("link");link.rel="modulepreload";link.crossOrigin="";link.href=app;document.head.appendChild(link)}`
     : "";
-  return `<script>(function(){${AFTER_FIRST_SCREEN_JS}${preload}var src=${url};function load(){if(load.d)return;load.d=1;${depPreload}var s=document.createElement("script");s.type="module";s.crossOrigin="";s.src=src;document.head.appendChild(s)}if(document.documentElement.getAttribute("data-route")!=="home"){load();return}afterFirstScreen(load);["pointerdown","keydown","touchstart","wheel"].forEach(function(e){addEventListener(e,load,{once:true,passive:true,capture:true})})})();</script>`;
+  return `<script>(function(){if(window.__pqpTooOld)return;${AFTER_FIRST_SCREEN_JS}${preload}var src=${url};function load(){if(load.d)return;load.d=1;${depPreload}var s=document.createElement("script");s.type="module";s.crossOrigin="";s.src=src;document.head.appendChild(s)}if(document.documentElement.getAttribute("data-route")!=="home"){load();return}afterFirstScreen(load);["pointerdown","keydown","touchstart","wheel"].forEach(function(e){addEventListener(e,load,{once:true,passive:true,capture:true})})})();</script>`;
 }
 
 /**
@@ -92,4 +94,29 @@ export function deferEntryScript(html: string, appChunkFile?: string): string {
     return "";
   });
   return without.replace(match[0], () => deferEntryLoader(entry, appChunk, deps));
+}
+
+const IMPORT_MAP = /[ \t]*<script type="importmap">[\s\S]*?<\/script>\r?\n?/;
+
+/**
+ * Put the import map (`build.chunkImportMap`) right in front of the loader.
+ *
+ * Vite writes it before the first module tag, and the loader leaves no such tag,
+ * so Vite falls back to the very top of the file, before the doctype, which
+ * would put the page in quirks mode. A map only has to come before the first
+ * module is asked for, and the loader is what asks: here it also stays out of
+ * the way of the first screen, which is drawn from what comes above it.
+ */
+export function placeImportMap(html: string): string {
+  const map = IMPORT_MAP.exec(html);
+  if (!map) {
+    return html;
+  }
+  const without = html.replace(map[0], "");
+  const inside = without.indexOf(AFTER_FIRST_SCREEN_JS);
+  const loader = inside < 0 ? -1 : without.lastIndexOf("<script>", inside);
+  if (loader < 0) {
+    return html;
+  }
+  return without.slice(0, loader) + map[0].trim() + "\n    " + without.slice(loader);
 }

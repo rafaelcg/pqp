@@ -29,10 +29,6 @@ await build({
   configFile: false,
   envFile: false,
   logLevel: "warn",
-  define: {
-    __PQP_BUILD_ID__: JSON.stringify("share-smoke"),
-    __PQP_BUILD_TIME__: "0",
-  },
   resolve: { alias: { "@": path.join(client, "src") } },
   build: {
     outDir,
