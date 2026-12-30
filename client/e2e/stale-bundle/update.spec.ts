@@ -502,6 +502,56 @@ test("a deploy that changes one file leaves the others alone", () => {
   expect(renamed.filter((url) => url.startsWith("/assets/")).length).toBeLessThan(5);
 });
 
+test("the page knows its build when the stylesheet is slower than the app", async ({ browser }) => {
+  // An inline script waits for a stylesheet above it and the app's module does
+  // not, so an id below the link came too late and the page called itself "dev".
+  server.slow(/\.css$/, 3_000);
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  try {
+    const page = await context.newPage();
+    const asked = page.waitForRequest(/\/version\.json/);
+    await page.goto(`${server.origin}/app`);
+    await expect(page.locator("html")).toHaveAttribute("data-pqp-build", OLD);
+    await asked;
+  } finally {
+    server.slow(/\.css$/, null);
+    await context.close();
+  }
+});
+
+test("a browser that is too old gets one page that says so, and nothing else", async ({ browser }) => {
+  const context = await browser.newContext({ locale: "pt-BR", serviceWorkers: "block" });
+  await context.addInitScript(() => {
+    HTMLScriptElement.supports = () => false;
+  });
+  try {
+    for (const address of ["/app", "/jam-site/"]) {
+      const page = await context.newPage();
+      const loaded: string[] = [];
+      page.on("request", (request) => loaded.push(new URL(request.url()).pathname));
+      await page.goto(`${server.origin}${address}`, { waitUntil: "commit" });
+      await expect(page.getByRole("heading")).toHaveText("Este navegador é antigo demais pro pqp");
+      await page.waitForTimeout(1_500);
+      expect(loaded.filter((url) => url.endsWith(".js")), address).toEqual([]);
+      expect(loaded.filter((url) => url === address), address).toHaveLength(1);
+    }
+    // The home page keeps its words underneath, for a crawler, and starts nothing.
+    const home = await context.newPage();
+    const scripts: string[] = [];
+    home.on("request", (request) => {
+      if (request.url().endsWith(".js")) scripts.push(request.url());
+    });
+    await home.goto(`${server.origin}/`);
+    await home.mouse.click(5, 5);
+    await expect(home.locator("#pqp-too-old")).toBeVisible();
+    await home.waitForTimeout(1_000);
+    expect(scripts).toEqual([]);
+    expect(await home.locator("#root").textContent()).toContain("navegador");
+  } finally {
+    await context.close();
+  }
+});
+
 test("a fresh worker installs and activates", async ({ browser }) => {
   server.serve(newDir);
   const context = await browser.newContext({ locale: "pt-BR" });

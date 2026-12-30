@@ -10,6 +10,7 @@ import { apiPreconnect } from "./src/lib/api-preconnect";
 import { FILES_PLACEHOLDER, isRunByAPage, nameOfFiles } from "./src/lib/build-files";
 import { deferEntryScript, placeImportMap } from "./src/lib/defer-entry";
 import { deferredScriptTag } from "./src/lib/deferred-tag";
+import { pageStartProblem, pageStartScript, placePageStart } from "./src/lib/page-start";
 import { googleAds } from "./src/lib/google-ads-tag";
 import {
   injectPrerenderHero,
@@ -197,13 +198,25 @@ function versionManifest(): Plugin {
   return {
     name: "pqp-version-manifest",
     apply: "build",
-    transformIndexHtml: () => [
-      {
-        tag: "script",
-        children: `window.__PQP_PAGE_BUILD__=${BUILD_NOTE}`,
-        injectTo: "head",
-      },
-    ],
+    transformIndexHtml: (html, ctx) =>
+      placePageStart(
+        html,
+        pageStartScript(
+          JSON.parse(BUILD_NOTE),
+          { ownWords: ctx.path === "/index.html" },
+        ),
+      ),
+    // After every plugin that writes into a page.
+    writeBundle(_options, bundle) {
+      for (const page of ["index.html", "jam-site/index.html"]) {
+        const file = bundle[page];
+        const problem =
+          file?.type === "asset" ? pageStartProblem(String(file.source)) : "is missing";
+        if (problem) {
+          this.error(`${page} ${problem} (src/lib/page-start.ts).`);
+        }
+      }
+    },
     generateBundle: {
       // After the pages have their final text.
       order: "post",
