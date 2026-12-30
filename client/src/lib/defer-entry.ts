@@ -48,6 +48,13 @@ const ENTRY_TAG = /<script type="module" crossorigin src="([^"]+)"><\/script>/;
  */
 const VITE_PRELOAD = /[ \t]*<link rel="modulepreload" crossorigin href="([^"]+)">\r?\n?/g;
 
+/**
+ * Which language the reader gets, the same answer as `detectLocale()` in
+ * `locale.ts` (a test runs both over the same cases). `defer-entry.test.ts`
+ * fails when one changes and the other does not.
+ */
+const PICK_LOCALE_JS = `function pick(){var n=function(v){v=String(v||"").toLowerCase();return/^pt(-|$)/.test(v)?"pt-BR":/^en(-|$)/.test(v)?"en":/^es(-|$)/.test(v)?"es":""},l="";try{l=n(new URLSearchParams(location.search).get("lang"))}catch(e){}if(!l)try{l=n(localStorage.getItem("pqp:locale"))}catch(e){}if(!l)try{l=n(document.querySelector('meta[name="pqp:locale"]').getAttribute("content"))}catch(e){}if(!l)try{(navigator.languages||[navigator.language]).forEach(function(v){l=l||n(v)})}catch(e){}return l||"en"}`;
+
 /** The stylesheets Vite links from the document itself. */
 const STYLESHEET = /<link rel="stylesheet" crossorigin href="([^"]+)">/g;
 
@@ -64,14 +71,25 @@ function recovery(stylesheets: readonly string[]): string {
 
 export function deferEntryLoader(
   src: string,
-  appChunk?: string,
+  appChunks: readonly string[] = [],
   deps: readonly string[] = [],
+  catalogues: Readonly<Record<string, string>> = {},
 ): string {
   const url = JSON.stringify(src).replace(/</g, "\\u003c");
+  // The app reads its words from `__pqpCopy` in its first lines
+  // (`i18n/first-copy.ts`), so the entry is started when they are here. It is
+  // asked for at the same moment as they are, so nothing waits in a row. When
+  // the reader's file does not arrive it is English, and when that does not
+  // either the entry starts all the same and asks again itself.
+  const withCopy = Object.keys(catalogues).length > 0;
+  const copyFirst = withCopy
+    ? `${PICK_LOCALE_JS}var copy=${JSON.stringify(catalogues).replace(/</g, "\\u003c")};function words(l){return import(copy[l]).then(function(m){window.__pqpCopy={locale:l,messages:m.default}})}`
+    : "";
+  const entryDeps = withCopy ? [...deps, src] : deps;
   // The entry's own static imports, requested at the moment the entry is and
   // never earlier, which is the whole point of the loader.
-  const depPreload = deps.length
-    ? `var deps=${JSON.stringify(deps).replace(/</g, "\\u003c")};deps.forEach(function(h){var l=document.createElement("link");l.rel="modulepreload";l.crossOrigin="";l.href=h;document.head.appendChild(l)});`
+  const depPreload = entryDeps.length
+    ? `var deps=${JSON.stringify(entryDeps).replace(/</g, "\\u003c")};deps.forEach(function(h){var l=document.createElement("link");l.rel="modulepreload";l.crossOrigin="";l.href=h;document.head.appendChild(l)});`
     : "";
   // On `/app` the shell is about to import the chat client (`App-*.js`, 2 MB with
   // everything it imports). The entry only discovers that when it has downloaded
@@ -79,30 +97,40 @@ export function deferEntryLoader(
   // be: the preload starts the same download beside the entry instead. Nothing
   // else changes (a returning visitor has it in the service worker's precache
   // and the preload is answered from there).
-  const preload = appChunk
-    ? `var app=${JSON.stringify(appChunk).replace(/</g, "\\u003c")};if(/^\\/app(\\/|$)/.test(location.pathname)){var link=document.createElement("link");link.rel="modulepreload";link.crossOrigin="";link.href=app;document.head.appendChild(link)}`
+  const preload = appChunks.length
+    ? `if(/^\\/app(\\/|$)/.test(location.pathname))${JSON.stringify(appChunks).replace(/</g, "\\u003c")}.forEach(function(h){var link=document.createElement("link");link.rel="modulepreload";link.crossOrigin="";link.href=h;document.head.appendChild(link)});`
     : "";
-  return `<script>(function(){if(window.__pqpTooOld)return;${AFTER_FIRST_SCREEN_JS}${preload}var src=${url};function load(){if(load.d)return;load.d=1;${depPreload}var s=document.createElement("script");s.type="module";s.crossOrigin="";s.src=src;document.head.appendChild(s)}if(document.documentElement.getAttribute("data-route")!=="home"){load();return}afterFirstScreen(load);["pointerdown","keydown","touchstart","wheel"].forEach(function(e){addEventListener(e,load,{once:true,passive:true,capture:true})})})();</script>`;
+  const insert = `var s=document.createElement("script");s.type="module";s.crossOrigin="";s.src=src;document.head.appendChild(s)`;
+  const start = withCopy
+    ? `function go(){${insert}}var l=pick(),w=words(l);${depPreload}w.catch(function(){return words("en")}).then(go,go)`
+    : `${depPreload}${insert}`;
+  return `<script>(function(){if(window.__pqpTooOld)return;${AFTER_FIRST_SCREEN_JS}${copyFirst}${preload}var src=${url};function load(){if(load.d)return;load.d=1;${start}}if(document.documentElement.getAttribute("data-route")!=="home"){load();return}afterFirstScreen(load);["pointerdown","keydown","touchstart","wheel"].forEach(function(e){addEventListener(e,load,{once:true,passive:true,capture:true})})})();</script>`;
 }
 
 /**
  * Swap the entry tag for the loader. Returns the html unchanged when there is
  * no such tag (or more than one shape of it), which keeps a custom build alive.
  *
- * `appChunkFile` is the file name of the chat client chunk (`assets/App-x.js`),
- * when the build has one: it is preloaded beside the entry on \`/app\` routes,
- * from the same directory the entry is served from.
+ * `appChunkFiles` are the files of the chat client itself (`assets/App-x.js` and
+ * its parts, `app-parts.ts`), when the build has them: they are preloaded beside
+ * the entry on \`/app\` routes, from the same directory the entry is served from. `catalogueFiles` is the file
+ * of each language, of which the reader's is preloaded with the entry.
  */
-export function deferEntryScript(html: string, appChunkFile?: string): string {
+export function deferEntryScript(
+  html: string,
+  appChunkFiles: readonly string[] = [],
+  catalogueFiles: Readonly<Record<string, string>> = {},
+): string {
   const match = ENTRY_TAG.exec(html);
   if (!match) {
     return html;
   }
   const entry = match[1];
-  const appChunk = appChunkFile
-    ? entry.slice(0, entry.lastIndexOf("/") + 1) +
-      appChunkFile.slice(appChunkFile.lastIndexOf("/") + 1)
-    : undefined;
+  const beside = (file: string) =>
+    entry.slice(0, entry.lastIndexOf("/") + 1) + file.slice(file.lastIndexOf("/") + 1);
+  const catalogues = Object.fromEntries(
+    Object.entries(catalogueFiles).map(([locale, file]) => [locale, beside(file)]),
+  );
   const deps: string[] = [];
   const without = html.replace(VITE_PRELOAD, (_all, href: string) => {
     deps.push(href);
@@ -111,7 +139,7 @@ export function deferEntryScript(html: string, appChunkFile?: string): string {
   const stylesheets = [...html.matchAll(STYLESHEET)].map((found) => found[1]);
   return without.replace(
     match[0],
-    () => recovery(stylesheets) + deferEntryLoader(entry, appChunk, deps),
+    () => recovery(stylesheets) + deferEntryLoader(entry, appChunkFiles.map(beside), deps, catalogues),
   );
 }
 

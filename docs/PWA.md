@@ -89,10 +89,11 @@ Geometry is asserted in `client/e2e/dialog-mobile-layout.spec.ts` at 320px and
 
 ### What a deploy makes a browser download again
 
-Only the files that changed. Two things keep it that way (`client/vite.config.ts`):
+Only the files that changed. Three things keep it that way (`client/vite.config.ts`):
 
 - The commit and the build time are written into the page, never compiled into a bundle file. A build with the commit in a bundle file fails.
 - `build.chunkImportMap`: files import each other by a name that does not change, and an import map in the page says which hashed file each name is. Without it a changed file renames every file that imports it, about a hundred for one line in the app.
+- The chat client's own code is in three files (`App.tsx`, the voice engine, the rest) and not in one, because two deploys in three change something in it. Two extra entries in `rollupOptions.input` do it, no module is assigned by hand, and the page asks for the three at once (`src/lib/app-parts.ts`). The build fails when they are not three.
 
 The stale-bundle suite checks it on two real builds ("a deploy that changes one file leaves the others alone"). To see it by hand, build twice and compare the lists in `sw.js`.
 

@@ -41,7 +41,7 @@ describe("the entry's own preloads (Vite 8 splits the shared code out of it)", (
   });
 
   const source = scriptBody(
-    deferEntryLoader("/assets/index-abc123.js", undefined, [
+    deferEntryLoader("/assets/index-abc123.js", [], [
       "/assets/react-dom-aaa.js",
       "/assets/api-bbb.js",
     ]),
@@ -79,7 +79,7 @@ describe("a browser that is too old for the bundle", () => {
   it("is not sent it", () => {
     const env = inlineEnv({ route: "other", path: "/beta" });
     env.run("window.__pqpTooOld=1");
-    env.run(scriptBody(deferEntryLoader("/assets/index-abc123.js", "/assets/App-x.js", ["/d.js"])));
+    env.run(scriptBody(deferEntryLoader("/assets/index-abc123.js", ["/assets/App-x.js"], ["/d.js"])));
     expect(env.appended).toHaveLength(0);
   });
 });
@@ -88,18 +88,18 @@ describe("the chat client preload", () => {
   const APP = "assets/App-xyz789.js";
 
   it("names the App chunk in the loader, from the directory the entry is served from", () => {
-    const out = deferEntryScript(`<head>${ENTRY}</head>`, APP);
+    const out = deferEntryScript(`<head>${ENTRY}</head>`, [APP]);
     expect(out).toContain("/assets/App-xyz789.js");
     // A build with no such chunk (a custom build, the dev server) gets no preload.
     expect(deferEntryScript(`<head>${ENTRY}</head>`)).not.toContain('.rel="modulepreload"');
   });
 
   it("cannot be closed early by a hostile chunk name", () => {
-    const out = deferEntryLoader("/assets/index-abc123.js", "/a</script><script>alert(1)//.js");
+    const out = deferEntryLoader("/assets/index-abc123.js", ["/a</script><script>alert(1)//.js"]);
     expect(out.match(/<\/script>/g)).toHaveLength(1);
   });
 
-  const source = scriptBody(deferEntryLoader("/assets/index-abc123.js", "/assets/App-xyz789.js"));
+  const source = scriptBody(deferEntryLoader("/assets/index-abc123.js", ["/assets/App-xyz789.js"]));
 
   it("preloads the chat client beside the entry on /app and every route under it", () => {
     for (const path of ["/app", "/app/", "/app/server/abc/channel/def", "/app/invite/xyz", "/app/dm"]) {
@@ -116,6 +116,17 @@ describe("the chat client preload", () => {
       // The preload is in the document BEFORE the entry is requested.
       expect(env.appended[1]?.src).toBe("/assets/index-abc123.js");
     }
+  });
+
+  it("preloads every part of it at once, so none is found only when another has arrived", () => {
+    const env = inlineEnv({ route: "other", path: "/app" });
+    const out = deferEntryScript(`<head>${ENTRY}</head>`, [APP, "assets/app-voice-1.js"]);
+    env.run(scriptBody(out.slice(out.lastIndexOf("<script>"))));
+    expect(env.appended.map((node) => node.href ?? node.src)).toEqual([
+      "/assets/App-xyz789.js",
+      "/assets/app-voice-1.js",
+      "/assets/index-abc123.js",
+    ]);
   });
 
   it("does not preload it anywhere else: the landing page and the marketing routes never need it", () => {

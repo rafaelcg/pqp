@@ -2,15 +2,20 @@
  * React-free i18next instance.
  *
  * Transports (`realtime.ts`, voice hooks) look up copy without a React
- * context. English is bundled and initialised synchronously so `t()` works
- * before the provider mounts. Portuguese is a separate chunk, loaded on
- * demand, and so is Spanish. Neither is imported statically from this file, or
- * every visitor would download both.
+context, and some modules call `t()` while they are being evaluated. So the
+ * reader's own catalogue has to be here before the first line of the app runs.
+ * The page sees to that: it asks for that file beside the entry, hands it over
+ * in `window.__pqpCopy`, and only then starts the entry (`defer-entry.ts`; the
+ * dev server and the tests hand it over their own way, see `first-copy.ts`).
+ *
+ * Every language is a file of its own, English included. None is imported
+ * statically from this file, or every visitor would download it.
  */
 
 import i18n from "i18next";
-import type { Locale } from "@/lib/locale";
-import en from "@/locales/en/translation.json";
+import { DEFAULT_LOCALE, type Locale } from "@/lib/locale";
+import { firstCopy } from "./first-copy";
+import type en from "@/locales/en/translation.json";
 
 const isTest = Boolean(
   (globalThis as { process?: { env?: { VITEST?: string } } }).process?.env
@@ -41,15 +46,67 @@ export type MessageVars = Record<string, string | number | undefined> & {
   context?: string;
 };
 
-export const enMessages: Record<string, string> = en;
+type Catalogue = Record<string, string>;
 
-function throwOnMissingKey(key: string): string {
-  throw new Error(`missing i18n key: ${key}`);
+/**
+ * One dynamic import per language, each path written out literally so Vite
+ * splits one chunk per catalogue.
+ */
+const LOADERS: Record<Locale, () => Promise<unknown>> = {
+  en: () => import("@/locales/en/translation.json"),
+  "pt-BR": () => import("@/locales/pt-BR/translation.json"),
+  es: () => import("@/locales/es/translation.json"),
+};
+
+async function fetchCatalogue(locale: Locale): Promise<Catalogue> {
+  const module = (await LOADERS[locale]()) as { default?: Catalogue };
+  return module.default ?? (module as Catalogue);
+}
+
+const first = firstCopy();
+
+const loaded = new Set<Locale>(first ? [first.locale] : []);
+
+const listeners = new Set<() => void>();
+let version = 0;
+
+/** Told when a catalogue arrives, so what is already drawn is drawn again. */
+export function onCatalogueChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function catalogueVersion(): number {
+  return version;
+}
+
+function announce(): void {
+  version += 1;
+  listeners.forEach((listener) => listener());
+}
+
+const reported = new Set<string>();
+
+/**
+ * A key the reader's language does not have. `i18n:check` fails CI on one, so
+ * this is for a key put together at runtime. The key itself is never shown:
+ * nothing is, until English arrives and the screen is drawn again.
+ */
+function onMissingKey(key: string): string {
+  if (isTest) {
+    throw new Error(`missing i18n key: ${key}`);
+  }
+  if (!reported.has(key)) {
+    reported.add(key);
+    console.error(`missing i18n key: ${key}`);
+    void addCatalogue(DEFAULT_LOCALE).then(announce, () => reported.delete(key));
+  }
+  return "";
 }
 
 void i18n.init({
-  lng: "en",
-  fallbackLng: "en",
+  lng: first?.locale ?? DEFAULT_LOCALE,
+  fallbackLng: DEFAULT_LOCALE,
   initAsync: false,
   returnNull: false,
   returnEmptyString: false,
@@ -62,40 +119,35 @@ void i18n.init({
     suffix: "}",
     escapeValue: false,
   },
-  resources: {
-    en: { translation: en },
-  },
-  parseMissingKeyHandler: isTest ? throwOnMissingKey : undefined,
+  resources: first ? { [first.locale]: { translation: first.messages } } : {},
+  parseMissingKeyHandler: onMissingKey,
 });
 
-/**
- * One dynamic import per language, each path written out literally so Vite
- * splits one chunk per catalogue. A templated path would glob English in too.
- */
-const LOADERS: Partial<Record<Locale, () => Promise<unknown>>> = {
-  "pt-BR": () => import("@/locales/pt-BR/translation.json"),
-  es: () => import("@/locales/es/translation.json"),
-};
-
-const loaded = new Set<Locale>(["en"]);
-
-/** Whether `loadLocale(locale)` has already delivered this catalogue. */
+/** Whether this catalogue is here. */
 export function isLocaleLoaded(locale: Locale): boolean {
   return loaded.has(locale);
 }
 
-export async function loadLocale(locale: Locale): Promise<void> {
-  const loader = LOADERS[locale];
-  if (loader && !loaded.has(locale)) {
-    const module = await loader();
-    const bundle = ((module as { default?: unknown }).default ?? module) as Record<
-      string,
-      string
-    >;
-    i18n.addResourceBundle(locale, "translation", bundle, true, true);
-    loaded.add(locale);
+/** Whether there is any language to draw with. */
+export function hasCatalogue(): boolean {
+  return loaded.size > 0;
+}
+
+async function addCatalogue(locale: Locale): Promise<void> {
+  if (loaded.has(locale)) {
+    return;
   }
+  i18n.addResourceBundle(locale, "translation", await fetchCatalogue(locale), true, true);
+  loaded.add(locale);
+}
+
+export async function loadLocale(locale: Locale): Promise<void> {
+  if (loaded.has(locale) && i18n.language === locale) {
+    return;
+  }
+  await addCatalogue(locale);
   await i18n.changeLanguage(locale);
+  announce();
 }
 
 /**
