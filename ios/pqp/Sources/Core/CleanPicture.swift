@@ -130,7 +130,10 @@ enum CleanPicture: Equatable {
             } else if marker == 0xE0, bytes.has("JFIF\0", at: body, before: end), end - body >= 14 {
                 if end - body > 14 {
                     // The header can carry a preview of its own.
-                    out.replace(start, end, with: [0xFF, 0xE0, 0, 16] + bytes[body..<(body + 12)] + [0, 0])
+                    var header: [UInt8] = [0xFF, 0xE0, 0, 16]
+                    header += bytes[body..<(body + 12)]
+                    header += [0, 0]
+                    out.replace(start, end, with: header)
                 } else {
                     out.keep(start, end)
                 }

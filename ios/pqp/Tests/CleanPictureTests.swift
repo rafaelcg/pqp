@@ -60,13 +60,13 @@ struct CleanPictureTests {
     private func camera(_ orientation: Int, little: Bool = false) -> [UInt8] {
         let notes = seg(0xE1, join("Exif\0\0", tiff(orientation, little: little)))
             + seg(0xE1, join("http://ns.adobe.com/xap/1.0/\0", note))
-        let middle = icc + seg(0xE2, join("MPF\0", note)) + seg(0xED, join("Photoshop 3.0\0", note)) + adobe
-        let after = soi + seg(0xE1, join("Exif\0\0", tiff(1))) + eoi + join("ftypmp42", note)
-        return soi + jfif + notes + middle + seg(0xFE, join(note)) + tables + scans + eoi + after
+        let middle = join(icc, seg(0xE2, join("MPF\0", note)), seg(0xED, join("Photoshop 3.0\0", note)), adobe)
+        let after = join(soi, seg(0xE1, join("Exif\0\0", tiff(1))), eoi, "ftypmp42", note)
+        return join(soi, jfif, notes, middle, seg(0xFE, join(note)), tables, scans, eoi, after)
     }
 
     @Test func aJPEGLosesItsNotesAndKeepsEveryByteThatMakesThePicture() {
-        #expect(cleaned(camera(1), "image/jpeg") == soi + jfif + icc + adobe + tables + scans + eoi)
+        #expect(cleaned(camera(1), "image/jpeg") == join(soi, jfif, icc, adobe, tables, scans, eoi))
     }
 
     @Test(arguments: 2...8, [false, true])
@@ -80,14 +80,14 @@ struct CleanPictureTests {
     }
 
     @Test func oddJPEGs() {
-        let bare = soi + tables + scans + eoi
-        #expect(CleanPicture.clean(soi + jfif + tables + scans + eoi, declaredType: "image/jpeg") == .same)
+        let bare = join(soi, tables, scans, eoi)
+        #expect(CleanPicture.clean(join(soi, jfif, tables, scans, eoi), declaredType: "image/jpeg") == .same)
         let preview = seg(0xE0, join("JFIF\0", [1, 1, 0, 0, 1, 0, 1, 1, 1], [7, 7, 7]))
-        #expect(cleaned(soi + preview + tables + scans + eoi, "image/jpeg") == soi + jfif + tables + scans + eoi)
+        #expect(cleaned(join(soi, preview, tables, scans, eoi), "image/jpeg") == join(soi, jfif, tables, scans, eoi))
         // Cut short.
-        #expect(cleaned(soi + seg(0xFE, join(note)) + tables + scans, "image/jpeg") == soi + tables + scans)
+        #expect(cleaned(join(soi, seg(0xFE, join(note)), tables, scans), "image/jpeg") == join(soi, tables, scans))
         for broken in [join("??????????"), join("MM"), join("II", [42, 0, 255, 255, 0, 0])] {
-            #expect(cleaned(soi + seg(0xE1, join("Exif\0\0", broken)) + tables + scans + eoi, "image/jpeg") == bare)
+            #expect(cleaned(join(soi, seg(0xE1, join("Exif\0\0", broken)), tables, scans, eoi), "image/jpeg") == bare)
         }
     }
 
@@ -99,7 +99,7 @@ struct CleanPictureTests {
 
     /// Every length the file states is somebody else's number: none may trap.
     @Test func aFileCutAnywhereNeverCrashes() {
-        let files = [camera(6), pngHead + chunk("eXIf", tiff(6)) + pngBody, riff(vp8x(0x2C) + webpPicture + wchunk("EXIF", tiff(8)))]
+        let files = [camera(6), join(pngHead, chunk("eXIf", tiff(6)), pngBody), riff(join(vp8x(0x2C), webpPicture, wchunk("EXIF", tiff(8))))]
         for file in files {
             for end in 0..<file.count { _ = CleanPicture.clean(Array(file[..<end]), declaredType: "image/jpeg") }
             for at in 0..<file.count {
@@ -116,20 +116,21 @@ struct CleanPictureTests {
         join(number(body.count, 4), type, body, [1, 2, 3, 4])
     }
     private var pngHead: [UInt8] {
-        join([0x89], "PNG\r\n\u{1A}\n") + chunk("IHDR", [1]) + chunk("iCCP", join("colours")) + chunk("acTL", [1])
+        join([0x89], "PNG\r\n\u{1A}\n", chunk("IHDR", [1]), chunk("iCCP", join("colours")), chunk("acTL", [1]))
     }
-    private var pngBody: [UInt8] { chunk("IDAT", [1, 2]) + chunk("fdAT", [3]) + chunk("IEND", []) }
+    private var pngBody: [UInt8] { join(chunk("IDAT", [1, 2]), chunk("fdAT", [3]), chunk("IEND", [])) }
 
     @Test func aPNGLosesItsNotesAndKeepsOrdinaryText() {
         let kept = chunk("tEXt", join("Title\0Boss fight"))
-        let notes = chunk("eXIf", tiff(1)) + chunk("iTXt", join("XML:com.adobe.xmp\0", note)) + chunk("tIME", [1])
-            + chunk("zTXt", join("Raw profile type exif\0", note)) + chunk("tEXt", join("exif:Model\0", note))
-        #expect(cleaned(pngHead + notes + kept + pngBody + join(note), "image/png") == pngHead + kept + pngBody)
+        let known = join(chunk("eXIf", tiff(1)), chunk("iTXt", join("XML:com.adobe.xmp\0", note)), chunk("tIME", [1]))
+        let typed = join(chunk("zTXt", join("Raw profile type exif\0", note)), chunk("tEXt", join("exif:Model\0", note)))
+        let notes = known + typed
+        #expect(cleaned(join(pngHead, notes, kept, pngBody, note), "image/png") == join(pngHead, kept, pngBody))
         #expect(CleanPicture.clean(pngHead + pngBody, declaredType: "image/jpeg") == .same)
     }
 
     @Test func aPNGKeepsItsOrientationWithAChecksumThatIsRight() throws {
-        let out = try #require(cleaned(pngHead + chunk("eXIf", tiff(6, little: true)) + pngBody, "image/png"))
+        let out = try #require(cleaned(join(pngHead, chunk("eXIf", tiff(6, little: true)), pngBody), "image/png"))
         #expect(orientationIn(out) == 6)
         let at = try #require(position(of: "eXIf", in: out))
         // zlib.crc32 of this exact chunk.
@@ -149,9 +150,9 @@ struct CleanPictureTests {
 
     @Test func aWebPLosesItsNotesAndKeepsItsOrientation() throws {
         let xmp = wchunk("XMP ", join(note))
-        let flat = riff(vp8x(0x2C) + webpPicture + wchunk("EXIF", tiff(1)) + xmp) + join(note)
-        #expect(cleaned(flat, "image/webp") == riff(vp8x(0x20) + webpPicture))
-        let turned = riff(vp8x(0x2C) + webpPicture + wchunk("EXIF", join("Exif\0\0", tiff(8))) + xmp)
+        let flat = join(riff(join(vp8x(0x2C), webpPicture, wchunk("EXIF", tiff(1)), xmp)), note)
+        #expect(cleaned(flat, "image/webp") == riff(join(vp8x(0x20), webpPicture)))
+        let turned = riff(join(vp8x(0x2C), webpPicture, wchunk("EXIF", join("Exif\0\0", tiff(8))), xmp))
         let out = try #require(cleaned(turned, "image/webp"))
         #expect(orientationIn(out) == 8)
         #expect(position(of: note, in: out) == nil)
