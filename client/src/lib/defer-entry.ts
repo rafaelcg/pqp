@@ -111,7 +111,8 @@ export function placeImportMap(html: string): string {
     return html;
   }
   const without = html.replace(map[0], "");
-  const loader = without.indexOf("<script>(function(){" + AFTER_FIRST_SCREEN_JS);
+  const inside = without.indexOf(AFTER_FIRST_SCREEN_JS);
+  const loader = inside < 0 ? -1 : without.lastIndexOf("<script>", inside);
   if (loader < 0) {
     return html;
   }
