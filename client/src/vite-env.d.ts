@@ -102,7 +102,7 @@ declare global {
      * `/version.json`. Absent under vitest and `vite dev`: read it through
      * `lib/build-info.ts`, never raw.
      */
-    __PQP_PAGE_BUILD__?: { build: string; builtAt: number };
+    __PQP_PAGE_BUILD__?: { build: string; builtAt: number; files?: string };
     /** This browser cannot run the bundle (`lib/page-start.ts`). */
     __pqpTooOld?: 1;
     pqpDesktop?: PqpDesktop;

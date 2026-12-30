@@ -21,6 +21,8 @@ export const DEV_BUILD_ID = "dev";
 export interface BuildIdentity {
   build: string;
   builtAt: number;
+  /** One name for the contents of every file of the build, without the two above. */
+  files?: string;
 }
 
 const page = typeof window === "undefined" ? undefined : window.__PQP_PAGE_BUILD__;
@@ -40,4 +42,5 @@ export const BUILD_TIME: number = page?.builtAt ?? 0;
 export const RUNNING_BUILD: BuildIdentity = {
   build: BUILD_ID,
   builtAt: BUILD_TIME,
+  files: page?.files,
 };

@@ -54,10 +54,12 @@ addEventListener("DOMContentLoaded",show)})()}`;
 export interface PageStart {
   build: string;
   builtAt: number;
+  /** The name of what a person runs (`build-files.ts`). */
+  files?: string;
 }
 
 export function pageStartScript(id: PageStart, options: { ownWords: boolean }): string {
-  return `<script>window.__PQP_PAGE_BUILD__=${json({ build: id.build, builtAt: id.builtAt })};${TOO_OLD_JS.replace("STOP", String(!options.ownWords))}</script>`;
+  return `<script>window.__PQP_PAGE_BUILD__=${json(id)};${TOO_OLD_JS.replace("STOP", String(!options.ownWords))}</script>`;
 }
 
 /** Right after the two metas a page has to open with, in front of the title. */

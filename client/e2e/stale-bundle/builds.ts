@@ -21,7 +21,7 @@ const CLIENT_DIR = path.resolve(import.meta.dirname, "../..");
 export function buildFixture(
   name: string,
   buildId: string,
-  options: { legacyWorker?: boolean; announceHourUtc?: string } = {},
+  options: { legacyWorker?: boolean; announceHourUtc?: string; sameCodeAs?: string } = {},
 ): string {
   const out = path.join(os.tmpdir(), "pqp-stale-bundle", name);
   mkdirSync(path.dirname(out), { recursive: true });
@@ -43,7 +43,7 @@ export function buildFixture(
         // same tree apart from the id.
         VITE_FARO_URL: "",
         // Never read without the URL above; it only makes the hashes differ.
-        VITE_FARO_APP_NAME: buildId,
+        VITE_FARO_APP_NAME: options.sameCodeAs ?? buildId,
         FARO_SOURCEMAP_API_KEY: "",
       },
       stdio: ["ignore", "inherit", "inherit"],

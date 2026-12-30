@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  CURRENT_BUILD,
   FRESH_BUILD,
   getBuildStaleness,
   isUpdateOffered,
@@ -51,6 +52,10 @@ describe("isUpdateOffered", () => {
 
   it("offers a waiting worker for a page the version poll has not spoken about", () => {
     expect(isUpdateOffered({ build: FRESH_BUILD, waiting: true }, 5)).toBe(true);
+  });
+
+  it("offers no waiting worker to a page the version poll says is current", () => {
+    expect(isUpdateOffered({ build: CURRENT_BUILD, waiting: true }, 5)).toBe(false);
   });
 });
 

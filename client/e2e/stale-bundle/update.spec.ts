@@ -24,6 +24,8 @@ const POPOVER = "[data-update-popover]";
 let server: PagesServer;
 let oldDir: string;
 let newDir: string;
+/** Another commit with the same files as the old build: a deploy of the server, a phone app or the docs. */
+let sameDir: string;
 /** A worker from BEFORE the fix: it waits instead of taking over, and answers navigations from its precache. */
 let legacyDir: string;
 /** The old build, with the daily announcement ON (09:00 UTC), as production ships it. */
@@ -35,6 +37,7 @@ test.beforeAll(async () => {
     announceHourUtc: "9",
   });
   newDir = buildFixture("new", NEW);
+  sameDir = buildFixture("same", "fixture-same", { sameCodeAs: OLD });
   legacyDir = buildFixture("legacy", "fixture-legacy", { legacyWorker: true });
   server = await startPagesServer({
     headersFile: path.resolve(import.meta.dirname, "../../public/_headers"),
@@ -126,6 +129,50 @@ test("a deploy under an open page becomes a quiet indicator, and the popover's b
   await popover.getByRole("button", { name: "Atualizar", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-pqp-build", NEW);
   await expect(page.locator(INDICATOR)).toHaveCount(0);
+});
+
+test("a deploy that changed no file is not a new version, and the next real one is", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await openOn(page, OLD);
+  await startTyping(page);
+
+  server.serve(sameDir);
+  const asked = page.waitForResponse((r) => r.url().includes("/version.json"));
+  await page.clock.fastForward("13:00");
+  expect((await (await asked).json()).build).toBe("fixture-same");
+  for (let i = 0; i < 20; i += 1) {
+    await page.clock.fastForward(5_000);
+    await page.waitForTimeout(100);
+  }
+  await expect(page.locator(INDICATOR)).toHaveCount(0);
+  // It still says which build it was loaded from.
+  expect(await buildOf(page)).toBe(OLD);
+
+  server.serve(newDir);
+  await ageUntilVisible(page, page.locator(INDICATOR));
+  await expect(page.locator(INDICATOR)).toBeVisible();
+});
+
+test("the operator's order is carried out even when the files are the same", async ({ page }) => {
+  await page.route("**/api/client-update/config", (route) =>
+    route.fulfill({ json: { criticalMinBuiltAt: Date.now() + 86_400_000 } }),
+  );
+  await page.clock.install();
+  await openOn(page, OLD);
+  await startTyping(page);
+
+  server.serve(sameDir);
+  await page.clock.fastForward("11:50");
+  for (let i = 0; i < 100; i += 1) {
+    if ((await buildOf(page).catch(() => OLD)) === "fixture-same") {
+      break;
+    }
+    await page.clock.fastForward(5_000).catch(() => {});
+    await page.waitForTimeout(100);
+  }
+  await expect(page.locator("html")).toHaveAttribute("data-pqp-build", "fixture-same");
 });
 
 test("the popover closes on Escape, the indicator stays, and it never comes back on its own", async ({

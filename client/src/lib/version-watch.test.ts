@@ -5,7 +5,7 @@ import {
   createVersionWatch,
   fetchLatestBuild,
 } from "./version-watch";
-import { FRESH_BUILD, type BuildStaleness } from "./update-prompt-state";
+import { CURRENT_BUILD, type BuildStaleness } from "./update-prompt-state";
 
 const running = { build: "abc123", builtAt: 1_000 };
 
@@ -49,7 +49,7 @@ describe("createVersionWatch", () => {
   it("publishes fresh when the deployed build is the one running", async () => {
     const s = setup({ latest: { build: "abc123", builtAt: 1_000 } });
     await s.watch.check();
-    expect(s.published).toEqual([FRESH_BUILD]);
+    expect(s.published).toEqual([CURRENT_BUILD]);
   });
 
   it("never asks the API anything while up to date", async () => {
@@ -65,6 +65,49 @@ describe("createVersionWatch", () => {
       { stale: true, forced: false, critical: false, latestBuild: "def456", since: 500_000 },
     ]);
     expect(s.calls.force).toBe(1);
+  });
+
+  describe("another commit with the same files", () => {
+    const same = { build: "def456", builtAt: 500_000, files: "f1" };
+    const page = { ...running, files: "f1" };
+
+    it("is not a new version", async () => {
+      const s = setup({ running: page, latest: same });
+      await s.watch.check();
+      expect(s.published).toEqual([CURRENT_BUILD]);
+    });
+
+    it("takes back an announcement when the old files are deployed again", async () => {
+      let latest: LatestBuild = { ...same, files: "f2" };
+      const s = setup({ running: page, latest: () => latest });
+      await s.watch.check();
+      expect(s.published.at(-1)?.stale).toBe(true);
+      latest = same;
+      await s.watch.check({ force: true });
+      expect(s.published.at(-1)).toEqual(CURRENT_BUILD);
+    });
+
+    it("is still forced and critical when the operator says so", async () => {
+      const s = setup({ running: page, latest: same, force: { ...NO_FORCE, minBuiltAt: 2_000 } });
+      await s.watch.check();
+      expect(s.published.at(-1)).toMatchObject({ stale: true, forced: true });
+      const c = setup({
+        running: page,
+        latest: same,
+        force: { ...NO_FORCE, criticalMinBuiltAt: 2_000 },
+      });
+      await c.watch.check();
+      expect(c.published.at(-1)).toMatchObject({ stale: true, critical: true });
+    });
+
+    it("is a new version when either side does not name its files", async () => {
+      const a = setup({ running, latest: same });
+      await a.watch.check();
+      expect(a.published.at(-1)?.stale).toBe(true);
+      const b = setup({ running: page, latest: { build: "def456", builtAt: 500_000 } });
+      await b.watch.check();
+      expect(b.published.at(-1)?.stale).toBe(true);
+    });
   });
 
   it("uses the moment it first saw the build when the manifest carries no time", async () => {
@@ -194,7 +237,7 @@ describe("createVersionWatch", () => {
     deployed = { build: "abc123", builtAt: 1_000 };
     s.advance(MIN_GAP_MS);
     await s.watch.check();
-    expect(s.published.at(-1)).toEqual(FRESH_BUILD);
+    expect(s.published.at(-1)).toEqual(CURRENT_BUILD);
   });
 
   it("asks the browser to look for a new worker every time it checks", async () => {
@@ -209,7 +252,7 @@ describe("createVersionWatch", () => {
       latest: { build: "def456", builtAt: 500_000 },
     });
     await s.watch.check();
-    expect(s.published).toEqual([FRESH_BUILD]);
+    expect(s.published).toEqual([CURRENT_BUILD]);
   });
 
   describe("rate", () => {

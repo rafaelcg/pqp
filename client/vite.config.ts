@@ -7,6 +7,7 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 import faroUploader from "@grafana/faro-rollup-plugin";
 import { apiPreconnect } from "./src/lib/api-preconnect";
+import { FILES_PLACEHOLDER, isRunByAPage, nameOfFiles } from "./src/lib/build-files";
 import { deferEntryScript, placeImportMap } from "./src/lib/defer-entry";
 import { deferredScriptTag } from "./src/lib/deferred-tag";
 import { pageStartProblem, pageStartScript, placePageStart } from "./src/lib/page-start";
@@ -129,6 +130,11 @@ function edgeConfig(): Plugin {
  * not changed. The page names its own files, so its id is theirs too.
  * `generateBundle` below refuses a build that puts the commit back in a file.
  *
+ * Beside them goes `files`, one name for the contents of the whole build
+ * (`src/lib/build-files.ts`): a merge that touched only the server, the phone apps
+ * or the docs builds the same app under another commit, and an open page must not
+ * be told that is a new version.
+ *
  * A running page compares the first to a fresh read of the second. That is how a
  * window that has been open for a week finds out it is a week old, which nothing
  * in the service worker's own update check can tell it: the worker only looks
@@ -161,6 +167,13 @@ function resolveBuildId(): string {
 
 const BUILD_ID = resolveBuildId();
 const BUILD_TIME = Date.now();
+/** What the page and `/version.json` say; `files` is filled in once the files exist. */
+const BUILD_NOTE = JSON.stringify({
+  build: BUILD_ID,
+  builtAt: BUILD_TIME,
+  files: FILES_PLACEHOLDER,
+}).replace(/</g, "\\u003c");
+const PUBLIC_DIR = path.resolve(__dirname, "public");
 
 /**
  * The service worker's own build stamp, a script the worker imports. It gives
@@ -189,7 +202,7 @@ function versionManifest(): Plugin {
       placePageStart(
         html,
         pageStartScript(
-          { build: BUILD_ID, builtAt: BUILD_TIME },
+          JSON.parse(BUILD_NOTE),
           { ownWords: ctx.path === "/index.html" },
         ),
       ),
@@ -204,26 +217,47 @@ function versionManifest(): Plugin {
         }
       }
     },
-    generateBundle(_options, bundle) {
-      if (/^[0-9a-f]{40}$/.test(BUILD_ID)) {
+    generateBundle: {
+      // After the pages have their final text.
+      order: "post",
+      handler(_options, bundle) {
+        const files: [string, string | Uint8Array][] = [];
         for (const file of Object.values(bundle)) {
-          if (file.type === "chunk" && file.code.includes(BUILD_ID)) {
-            this.error(
-              `${file.fileName} has the commit id in it, so every deploy would make every browser download it and whatever imports it again. Read it from src/lib/build-info.ts.`,
-            );
+          if (file.type === "chunk") {
+            if (/^[0-9a-f]{40}$/.test(BUILD_ID) && file.code.includes(BUILD_ID)) {
+              this.error(
+                `${file.fileName} has the commit id in it, so every deploy would make every browser download it and whatever imports it again. Read it from src/lib/build-info.ts.`,
+              );
+            }
+            files.push([file.fileName, file.code]);
+          } else if (isRunByAPage(file.fileName)) {
+            files.push([
+              file.fileName,
+              file.fileName.endsWith(".html") ? String(file.source).replace(BUILD_NOTE, "") : file.source,
+            ]);
           }
         }
-      }
-      this.emitFile({
-        type: "asset",
-        fileName: "version.json",
-        source: JSON.stringify({ build: BUILD_ID, builtAt: BUILD_TIME }),
-      });
-      this.emitFile({
-        type: "asset",
-        fileName: SW_BUILD_FILE,
-        source: swBuildScript(BUILD_ID, { navigation: !LEGACY_WORKER }),
-      });
+        // `public/` is copied as it is and is not in the bundle.
+        for (const entry of fs.readdirSync(PUBLIC_DIR, { recursive: true, withFileTypes: true })) {
+          const file = path.join(entry.parentPath, entry.name);
+          const name = path.relative(PUBLIC_DIR, file).replaceAll(path.sep, "/");
+          if (entry.isFile() && entry.name !== ".DS_Store" && isRunByAPage(name)) {
+            files.push([name, fs.readFileSync(file)]);
+          }
+        }
+        const named = BUILD_NOTE.replace(FILES_PLACEHOLDER, nameOfFiles(files));
+        for (const file of Object.values(bundle)) {
+          if (file.type === "asset" && file.fileName.endsWith(".html")) {
+            file.source = String(file.source).replace(BUILD_NOTE, () => named);
+          }
+        }
+        this.emitFile({ type: "asset", fileName: "version.json", source: named });
+        this.emitFile({
+          type: "asset",
+          fileName: SW_BUILD_FILE,
+          source: swBuildScript(BUILD_ID, { navigation: !LEGACY_WORKER }),
+        });
+      },
     },
   };
 }
