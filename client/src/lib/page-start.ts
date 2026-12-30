@@ -17,7 +17,8 @@
  * document carries words a crawler reads (`prerender-hero.ts`,
  * `static-pages.ts`), so it is left whole underneath the message.
  *
- * Plain ES5 text with no dependencies: it has to run where the bundle cannot.
+ * Plain ES5 text with no dependencies: it has to run where the bundle cannot. Its
+ * colours are the system's, because the tokens are in the stylesheet.
  */
 
 const COPY = {
@@ -46,7 +47,7 @@ const CAN_RUN = `(function(){try{return HTMLScriptElement.supports("importmap")&
 
 const TOO_OLD_JS = `if(!${CAN_RUN}){window.__pqpTooOld=1;(function(){
 function words(){var c=${json(COPY)},l="";try{l=localStorage.getItem("pqp:locale")||""}catch(e){}l=(l||navigator.language||"en").toLowerCase();return l.indexOf("pt")===0?c["pt-BR"]:l.indexOf("es")===0?c.es:c.en}
-function show(){var w=words(),d=document,b=d.body||d.documentElement.appendChild(d.createElement("body")),m=d.createElement("div"),h=d.createElement("h1"),p=d.createElement("p");m.id="pqp-too-old";m.style.cssText="position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483647;overflow:auto;box-sizing:border-box;padding:25vh 24px 24px;text-align:center;font:17px/1.5 system-ui,-apple-system,sans-serif;background:#090e12;color:#f4f6f8";h.textContent=w[0];h.style.cssText="margin:0 auto 12px;max-width:26em;font-size:24px;line-height:1.3";p.textContent=w[1];p.style.cssText="margin:0 auto;max-width:32em";m.appendChild(h);m.appendChild(p);b.appendChild(m)}
+function show(){var w=words(),d=document,b=d.body||d.documentElement.appendChild(d.createElement("body")),m=d.createElement("div"),h=d.createElement("h1"),p=d.createElement("p");m.id="pqp-too-old";m.style.cssText="position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483647;overflow:auto;box-sizing:border-box;padding:25vh 24px 24px;text-align:center;font:17px/1.5 system-ui,-apple-system,sans-serif;background:Canvas;color:CanvasText;color-scheme:dark";h.textContent=w[0];h.style.cssText="margin:0 auto 12px;max-width:26em;font-size:24px;line-height:1.3";p.textContent=w[1];p.style.cssText="margin:0 auto;max-width:32em";m.appendChild(h);m.appendChild(p);b.appendChild(m)}
 if(STOP||/^\\/app(\\/|$)/.test(location.pathname)){window.stop();show();return}
 addEventListener("DOMContentLoaded",show)})()}`;
 
