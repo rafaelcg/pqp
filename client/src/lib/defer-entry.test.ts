@@ -82,7 +82,7 @@ describe("the chat client preload", () => {
     const out = deferEntryScript(`<head>${ENTRY}</head>`, APP);
     expect(out).toContain("/assets/App-xyz789.js");
     // A build with no such chunk (a custom build, the dev server) gets no preload.
-    expect(deferEntryScript(`<head>${ENTRY}</head>`)).not.toContain("modulepreload");
+    expect(deferEntryScript(`<head>${ENTRY}</head>`)).not.toContain('.rel="modulepreload"');
   });
 
   it("cannot be closed early by a hostile chunk name", () => {

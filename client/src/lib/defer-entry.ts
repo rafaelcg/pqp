@@ -29,6 +29,7 @@
  * and the app still decides for itself when to render (`boot-gate.ts`).
  */
 
+import { BOOT_RECOVERY_JS } from "./boot-recovery";
 import { AFTER_FIRST_SCREEN_JS } from "./first-screen-gate";
 
 /** The single module entry tag Vite emits, as it emits it. */
@@ -44,6 +45,20 @@ const ENTRY_TAG = /<script type="module" crossorigin src="([^"]+)"><\/script>/;
  * the head here and the loader adds them when it starts the entry.
  */
 const VITE_PRELOAD = /[ \t]*<link rel="modulepreload" crossorigin href="([^"]+)">\r?\n?/g;
+
+/** The stylesheets Vite links from the document itself. */
+const STYLESHEET = /<link rel="stylesheet" crossorigin href="([^"]+)">/g;
+
+/**
+ * The page's own stylesheet or script not arriving is the one failure nothing in
+ * the bundle can answer (`boot-recovery.ts`). The home page's script is left out:
+ * its first screen is plain HTML and its links work without it. A script of its
+ * own, in front of the loader, so it is listening when the first file is asked for.
+ */
+function recovery(stylesheets: readonly string[]): string {
+  const styles = JSON.stringify(stylesheets).replace(/</g, "\\u003c");
+  return `<script>!function(){${BOOT_RECOVERY_JS}addEventListener("error",function(e){var t=e.target,r=t&&t.rel;if(t&&t.type==="module"&&t.src){bad[t.src]=1;if(document.documentElement.getAttribute("data-route")!=="home")__pqpWait()}else if(r==="modulepreload"||r==="stylesheet"){bad[t.href]=1;if(${styles}.indexOf(t.getAttribute("href"))>=0)__pqpWait(null,true)}},true)}();</script>`;
+}
 
 export function deferEntryLoader(
   src: string,
@@ -91,5 +106,9 @@ export function deferEntryScript(html: string, appChunkFile?: string): string {
     deps.push(href);
     return "";
   });
-  return without.replace(match[0], () => deferEntryLoader(entry, appChunk, deps));
+  const stylesheets = [...html.matchAll(STYLESHEET)].map((found) => found[1]);
+  return without.replace(
+    match[0],
+    () => recovery(stylesheets) + deferEntryLoader(entry, appChunk, deps),
+  );
 }
