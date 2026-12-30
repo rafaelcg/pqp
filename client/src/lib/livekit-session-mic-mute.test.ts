@@ -70,6 +70,15 @@ let failNextUnpublish = false;
 /** Set from a test to hold the next `publishTrack` call in flight until released. */
 let publishGate: Promise<void> | null = null;
 
+/**
+ * What the media server believes about the last published microphone, which is
+ * what everybody else in the room hears. The real SDK writes `muted` into the
+ * publish request when it is sent, and drops a mute or unmute made before the
+ * server answered with the track's id ("could not update mute status for
+ * unpublished track").
+ */
+let serverMuted: boolean | null = null;
+
 class FakeRoom {
   state = "connected";
   remoteParticipants = new Map<string, unknown>();
@@ -80,6 +89,8 @@ class FakeRoom {
       // call must not also hold up a second `publish()` that starts and
       // completes while the first is still pending — that concurrency is
       // exactly what the "replaced while in flight" test below depends on.
+      const local = track as unknown as LocalAudioTrack;
+      serverMuted = local.isMuted;
       const gate = publishGate;
       publishGate = null;
       if (gate) {
@@ -89,6 +100,7 @@ class FakeRoom {
         failNextPublish = false;
         throw new Error("not allowed yet");
       }
+      local.onServer = true;
       published.push({ track, source: options.source });
     },
     unpublishTrack: async (track: LocalAudioTrack) => {
@@ -130,18 +142,27 @@ class FakeRoom {
  * entirely in what the real library does to the underlying track object.
  */
 class LocalAudioTrack {
+  isMuted = false;
+  onServer = false;
   constructor(public track: FakeTrack) {}
   get mediaStreamTrack() {
     return this.track;
   }
-  get isMuted() {
-    return !this.track.enabled;
+  private setTrackMuted(muted: boolean) {
+    if (this.isMuted === muted && this.track.enabled !== muted) {
+      return;
+    }
+    this.isMuted = muted;
+    this.track.enabled = !muted;
+    if (this.onServer) {
+      serverMuted = muted;
+    }
   }
   async mute() {
-    this.track.enabled = false;
+    this.setTrackMuted(true);
   }
   async unmute() {
-    this.track.enabled = true;
+    this.setTrackMuted(false);
   }
   stop() {
     this.track.stop();
@@ -285,6 +306,7 @@ beforeEach(() => {
   published.length = 0;
   unpublishCalls.length = 0;
   clones.length = 0;
+  serverMuted = null;
   failNextPublish = false;
   failNextUnpublish = false;
   publishGate = null;
@@ -298,6 +320,8 @@ function gatePublish(): () => void {
   });
   return release;
 }
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("the standalone microphone publication while a watch-party mix is live", () => {
   it("does not reopen when the caller re-enables its own copy of the track", async () => {
@@ -321,6 +345,44 @@ describe("the standalone microphone publication while a watch-party mix is live"
     original.enabled = true;
 
     expect(wrapped.enabled).toBe(false);
+  });
+
+  it("an unmute asked for while the publish is in flight reaches the server", async () => {
+    // `voice_join_early` (2026-12-29): the call is up before the microphone is,
+    // so the first word can land between the publish request and its answer.
+    const sfu = await session();
+    const quiet = fakeMicTrack("mic");
+    quiet.enabled = false;
+    const release = gatePublish();
+    const publishing = sfu.publish(micStream(quiet));
+    await flush();
+    expect(serverMuted).toBe(true);
+
+    quiet.enabled = true;
+    const word = sfu.setMuted(false);
+    await flush();
+    release();
+    await publishing;
+    await sfu.setMuted(false);
+    await word;
+    expect(serverMuted).toBe(false);
+  });
+
+  it("a mute asked for while the publish is in flight is silent at once and reaches the server", async () => {
+    const sfu = await session();
+    const open = fakeMicTrack("mic");
+    const release = gatePublish();
+    const publishing = sfu.publish(micStream(open));
+    await flush();
+    expect(serverMuted).toBe(false);
+
+    const unheard = sfu.setMuted(false);
+    const muting = sfu.setMuted(true);
+    expect(clones.at(-1)!.enabled).toBe(false);
+    release();
+    await Promise.all([publishing, unheard, muting]);
+    expect(serverMuted).toBe(true);
+    expect(clones.at(-1)!.enabled).toBe(false);
   });
 
   it("toggling mute twice leaves the published track muted throughout", async () => {
