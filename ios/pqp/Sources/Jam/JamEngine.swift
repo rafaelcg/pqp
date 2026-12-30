@@ -226,12 +226,34 @@ final class JamEngine {
         return min(durationMs, max(anchorPositionMs, anchorPositionMs + elapsed))
     }
 
+    /// How long before the start every player must have been told about it. The
+    /// output asks for sound a few buffers ahead, and a player told after its
+    /// first buffer was asked for joins at a later one: that stem is then a
+    /// buffer or two (10 to 20 ms) behind the others for the whole song.
+    private static let armedAheadSeconds = 0.06
+
     /// Start (or resume) at `positionMs` from the origin. The audio reaches the
-    /// output a little after `hostTime`; the caller aligns a video to the same
-    /// instant, which is why it is returned.
+    /// output a little after the returned host time; the caller aligns a video
+    /// to the same instant, which is why it is returned.
+    ///
+    /// The moment is chosen last, once the engine runs and the stems are
+    /// scheduled, because on a cold or busy phone those take longer than the
+    /// lead. If telling the players took too long as well, the start is made
+    /// again with more room.
     @discardableResult
     func play(from positionMs: Double, leadSeconds: Double = 0.12) throws -> UInt64 {
-        try play(from: positionMs, atHostTime: mach_absolute_time() + hostTicks(forSeconds: leadSeconds))
+        var lead = leadSeconds
+        var triesLeft = 2
+        while true {
+            let position = try getReady(at: positionMs)
+            let start = mach_absolute_time() + hostTicks(forSeconds: lead)
+            begin(at: start, position: position)
+            if triesLeft == 0 || hostSeconds(from: mach_absolute_time(), to: start) >= Self.armedAheadSeconds {
+                return start
+            }
+            triesLeft -= 1
+            lead = max(0.12, lead) * 2
+        }
     }
 
     /// The same, started at a host time the caller chose: the recorder starts
@@ -239,6 +261,12 @@ final class JamEngine {
     /// against, so the three share one clock (`JamRecorder`).
     @discardableResult
     func play(from positionMs: Double, atHostTime startHost: UInt64) throws -> UInt64 {
+        begin(at: startHost, position: try getReady(at: positionMs))
+        return startHost
+    }
+
+    /// The engine running and every stem scheduled, nothing playing yet.
+    private func getReady(at positionMs: Double) throws -> Double {
         stopPlayers()
         let position = max(0, min(positionMs, durationMs))
         if !engine.isRunning {
@@ -246,13 +274,15 @@ final class JamEngine {
             try engine.start()
         }
         schedule(from: position)
+        return position
+    }
 
+    private func begin(at startHost: UInt64, position: Double) {
         let when = AVAudioTime(hostTime: startHost)
         for voice in voices.values { voice.player.play(at: when) }
         anchorPositionMs = position
         anchorHostTime = startHost
         isPlaying = true
-        return startHost
     }
 
     /// Stop where we are and say where that was.
