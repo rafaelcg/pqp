@@ -60,6 +60,8 @@ export interface PagesServer {
    * there and is not: what one broken precache entry looks like to a worker.
    */
   fail: (pathname: string, status: number | null) => void;
+  /** Answer whatever matches `pattern` only after `ms` (null undoes it). */
+  slow: (pattern: RegExp, ms: number | null) => void;
   /** Requests answered, oldest first, for asserting what a browser re-fetched. */
   requests: () => string[];
   close: () => Promise<void>;
@@ -74,11 +76,15 @@ export async function startPagesServer(options: {
   const log: string[] = [];
   const pinned = new Map<string, string>();
   const failing = new Map<string, number>();
+  let slow: { pattern: RegExp; ms: number } | null = null;
 
-  const server: Server = createServer((req, res) => {
+  const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const pathname = decodeURIComponent(url.pathname);
     log.push(pathname);
+    if (slow?.pattern.test(pathname)) {
+      await new Promise((resolve) => setTimeout(resolve, slow?.ms));
+    }
     if (pathname.startsWith("/api/")) {
       res.writeHead(404, { "content-type": "application/json" });
       res.end("{}");
@@ -159,6 +165,9 @@ export async function startPagesServer(options: {
       } else {
         failing.set(pathname, status);
       }
+    },
+    slow(pattern, ms) {
+      slow = ms === null ? null : { pattern, ms };
     },
     requests: () => [...log],
     close: () =>

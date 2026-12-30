@@ -25,6 +25,8 @@
  * stylesheet, the fonts and the pictures have the pipe to themselves while the
  * first screen is being built.
  *
+ * A browser that cannot run the bundle (`page-start.ts`) is not sent it.
+ *
  * Nothing else changes: the same file, the same `type="module"` and CORS mode,
  * and the app still decides for itself when to render (`boot-gate.ts`).
  */
@@ -87,7 +89,7 @@ export function deferEntryLoader(
   const start = withCopy
     ? `function go(){${insert}}var l=pick(),w=words(l);${depPreload}w.catch(function(){return words("en")}).then(go,go)`
     : `${depPreload}${insert}`;
-  return `<script>(function(){${AFTER_FIRST_SCREEN_JS}${copyFirst}${preload}var src=${url};function load(){if(load.d)return;load.d=1;${start}}if(document.documentElement.getAttribute("data-route")!=="home"){load();return}afterFirstScreen(load);["pointerdown","keydown","touchstart","wheel"].forEach(function(e){addEventListener(e,load,{once:true,passive:true,capture:true})})})();</script>`;
+  return `<script>(function(){if(window.__pqpTooOld)return;${AFTER_FIRST_SCREEN_JS}${copyFirst}${preload}var src=${url};function load(){if(load.d)return;load.d=1;${start}}if(document.documentElement.getAttribute("data-route")!=="home"){load();return}afterFirstScreen(load);["pointerdown","keydown","touchstart","wheel"].forEach(function(e){addEventListener(e,load,{once:true,passive:true,capture:true})})})();</script>`;
 }
 
 /**
