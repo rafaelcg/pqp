@@ -111,6 +111,9 @@ final class ChatModel {
 
     private var session: SessionStore?
     private var channelId: String?
+    private var serverId: String?
+    /// The first read of this channel failed, so its page and settings are owed.
+    private var openFailed = false
     /// Whether the app is in front. A message that lands while the phone is
     /// locked or the app is behind another one has not been read; test seam.
     var appIsActive: () -> Bool = { UIApplication.shared.applicationState == .active }
@@ -210,6 +213,8 @@ final class ChatModel {
     ) async {
         self.session = session
         self.channelId = channelId
+        self.serverId = serverId
+        openFailed = false
         self.joinedAsThread = joinsAsThread
         self.slowmodeSeconds = slowmodeSeconds
         self.bypassesSlowMode = bypassesSlowMode
@@ -262,6 +267,7 @@ final class ChatModel {
             // With a cached page already on screen this is a note, not a blank
             // screen — but it is still said out loud rather than swallowed.
             if let shown = error.userFacingMessage { self.error = shown }
+            openFailed = true
         }
         attachmentsEnabled = await attachments
         voiceNotesEnabled = (await voiceConfig)?.offersVoiceNotes ?? false
@@ -1247,6 +1253,15 @@ final class ChatModel {
             tailShift += 1
         }
         hasMore = page.hasMore
+        // Opened with no connection (a launch drawn from the saved page): what
+        // `open` could not read is read now, and its error is over.
+        guard openFailed else { return }
+        openFailed = false
+        error = nil
+        try? await session.api.markRead(channelId: channelId)
+        attachmentsEnabled = (try? await session.api.attachmentConfig())?.enabled ?? false
+        voiceNotesEnabled = (try? await session.api.attachmentConfig(serverId: serverId))?.offersVoiceNotes ?? false
+        gifsEnabled = (try? await session.api.gifConfig())?.enabled ?? false
     }
 
     /// There is no "stopped typing" frame, so indicators have to expire locally.

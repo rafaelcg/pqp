@@ -129,9 +129,13 @@ struct HomeView: View {
             // the last place opens as soon as they have answered, not after the
             // badges, preferences and other extras that follow them.
             let early = earlyChannels()
+            let place = session.openedFromSaved ? await openSavedPlace() : nil
             var landing: Task<Void, Never>?
             await model.load(session: session) {
-                landing = Task { await land(channels: early) }
+                landing = Task {
+                    if let place { await confirm(place, channels: early) }
+                    await land(channels: early)
+                }
             }
             // The lists failed (offline, a server error): the same landing,
             // against whatever the hub could draw from the last visit.
@@ -720,6 +724,57 @@ struct HomeView: View {
                 restoredChannel = RestoredChannel(server: server, channel: channel)
             }
         }
+    }
+
+    /// The last place, opened from the phone's own copy of the lists while the
+    /// server is asked. Nil when there is no such place or a link outranks it.
+    private func openSavedPlace() async -> LastVisited.Target? {
+        guard session.navigationRequest == nil, !hasAttemptedRestore,
+              let target = LastVisited.load()
+        else { return nil }
+        if model.dmsConfig.phoneTabs {
+            switch (target.kind, tab) {
+            case (.conversation, .conversas), (.channel, .servidores): break
+            default: return nil
+            }
+        }
+        switch target.kind {
+        case .conversation:
+            guard let conversation = await session.api.cachedConversations()?
+                .first(where: { $0.channelId == target.channelId })
+            else { return nil }
+            hasAttemptedRestore = true
+            push { openedConversation = conversation }
+        case .channel:
+            guard let serverId = target.serverId,
+                  let server = await session.api.cachedServers()?.first(where: { $0.id == serverId }),
+                  let channel = await session.api.cachedChannels(serverId: serverId)?
+                    .first(where: { $0.id == target.channelId && $0.isText })
+            else { return nil }
+            hasAttemptedRestore = true
+            push { restoredChannel = RestoredChannel(server: server, channel: channel) }
+        }
+        return target
+    }
+
+    /// The server's lists are in: a saved place they no longer hold is closed.
+    /// A channel list that could not be read says nothing either way.
+    private func confirm(_ place: LastVisited.Target, channels early: EarlyChannels?) async {
+        switch place.kind {
+        case .conversation:
+            guard !model.conversations.contains(where: { $0.channelId == place.channelId }) else { return }
+            if openedConversation?.channelId == place.channelId { openedConversation = nil }
+        case .channel:
+            if model.servers.contains(where: { $0.id == place.serverId }) {
+                guard let serverId = place.serverId,
+                      let channels = await channelsForRestore(serverId: serverId, early: early),
+                      !channels.contains(where: { $0.id == place.channelId && $0.isText })
+                else { return }
+            }
+            if restoredChannel?.channel?.id == place.channelId { restoredChannel = nil }
+        }
+        // Not a place the person has opened meanwhile.
+        if LastVisited.load() == place { LastVisited.clear() }
     }
 
     /// The early answer when there is one; a read that failed is asked again.

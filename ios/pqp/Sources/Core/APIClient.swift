@@ -585,6 +585,9 @@ extension APIClient {
         return response.servers
     }
 
+    func savedAccount() async -> CurrentUser? { await cache.account() }
+    func saveAccount(_ user: CurrentUser?) async { await cache.setAccount(user) }
+
     func cachedServers() async -> [Server]? {
         await cache.list(Server.self, for: .servers)?.items
     }

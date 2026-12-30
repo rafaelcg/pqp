@@ -2,6 +2,8 @@ import Foundation
 import Observation
 import UIKit
 import ClerkKit
+import Network
+import os
 
 enum SessionPhase: Equatable, Sendable {
     case loading
@@ -52,6 +54,19 @@ func withDeadline<T: Sendable>(
         }
         group.cancelAll()
         return first
+    }
+}
+
+/// Which saved account a launch may open as while the server is asked.
+enum SavedLaunch {
+    static func isPastGate(_ user: CurrentUser) -> Bool {
+        user.ageGate == nil || user.ageGate == "passed"
+    }
+
+    static func mayOpen(as saved: CurrentUser, signedInAs clerkId: String?) -> Bool {
+        isPastGate(saved)
+            && !(saved.preferences?.onboardedAt ?? "").isEmpty
+            && saved.clerkId == clerkId
     }
 }
 
@@ -388,30 +403,20 @@ final class SessionStore {
             phase = .onboarding
             return
         }
-        do {
-            // Hard deadline. The splash has no controls on it, so anything that
-            // can hang here is a way to strand the app on a logo with no way
-            // out — which is exactly what shipped once already. The network
-            // layer should now fail fast on its own; this is the backstop that
-            // holds even if some future call does not.
-            let user = try await withDeadline(seconds: 12) {
-                try await self.api.currentUser()
-            }
-            await route(user)
-        } catch {
-            // "No session" is the expected state on a first launch, so this is
-            // not surfaced as a failure — but a *connection* problem is worth
-            // saying out loud, because otherwise onboarding looks fine and the
-            // sign-in button just quietly does nothing.
-            if case APIError.transport(let detail) = error {
-                // `detail` is URLError's own sentence ("Could not connect to
-                // the server."), so it is used as-is rather than prefixed —
-                // otherwise the two stack into "Can't reach the server. Could
-                // not connect to the server."
-                lastError = detail
-            } else if error is DeadlineExceeded {
-                lastError = String(localized: "The server did not respond. Is it running?")
-            } else if case APIError.unauthorized = error {
+        if let saved = await savedAccount() {
+            await open(from: saved)
+            return
+        }
+        // Not being able to ask is not an answer. A person with a session waits
+        // here, told why, until the server says who they are: the sign-in
+        // screen is for somebody who has to sign in.
+        var attempt = 0
+        while phase == .loading, !Task.isCancelled {
+            switch await askWhoThisIs() {
+            case .known(let user):
+                stopWaitingForServer()
+                await route(user)
+            case .sessionOver:
                 // A Clerk session that cannot produce a working token is dead
                 // weight: it blocks the sign-in sheet ("you're already signed
                 // in") while the API refuses it — a deadlock the user cannot
@@ -419,11 +424,157 @@ final class SessionStore {
                 // minted against a different Clerk instance (a dev build's
                 // pk_test surviving into a pk_live build). Purge it so the
                 // next tap starts clean, and say so without alarm.
+                stopWaitingForServer()
                 await purgeClerkSessionLocally()
                 sessionNotice = Self.sessionExpiredMessage
+                phase = .onboarding
+            case .refused(let message):
+                stopWaitingForServer()
+                lastError = message
+                phase = .onboarding
+            case .unreachable:
+                await waitForServer(attempt: attempt)
+                attempt += 1
             }
-            phase = .onboarding
         }
+    }
+
+    // MARK: - A launch that cannot reach the server
+
+    private enum LaunchAnswer {
+        case known(CurrentUser)
+        /// Even a freshly refreshed token is refused, or there is none.
+        case sessionOver
+        /// The server answered, and it was neither a person nor "try later".
+        case refused(String?)
+        case unreachable
+    }
+
+    private func askWhoThisIs() async -> LaunchAnswer {
+        do {
+            // Hard deadline: anything that can hang here would strand the app
+            // on a logo, which is exactly what shipped once already.
+            return .known(try await withDeadline(seconds: 12) {
+                try await self.api.currentUser()
+            })
+        } catch APIError.unauthorized {
+            // Offline, Clerk hands out no token and the request goes without
+            // one, so a 401 can also be a phone whose connection is coming
+            // back. Same question `handleSessionExpired` asks: only a session
+            // that is really over ends here.
+            return await api.probeSession() == .dead ? .sessionOver : .unreachable
+        } catch is DeadlineExceeded {
+            return .unreachable
+        } catch let error as APIError where Self.isTransient(error) {
+            return .unreachable
+        } catch {
+            return .refused(error.userFacingMessage)
+        }
+    }
+
+    /// The splash is up and the server cannot be reached: it says so and offers
+    /// a retry (`SplashView`), while `restore` keeps asking by itself.
+    private(set) var launchUnreachable = false
+    @ObservationIgnored private var launchWait: Task<Void, Never>?
+    @ObservationIgnored private var launchPath: NWPathMonitor?
+
+    private func waitForServer(attempt: Int) async {
+        launchUnreachable = true
+        watchForNetwork()
+        // Spread out, so a server coming back is not met by everybody at once.
+        let seconds = min(pow(2, Double(attempt)), 15) * Double.random(in: 0.8...1.2)
+        let wait = Task { _ = try? await Task.sleep(for: .seconds(seconds)) }
+        launchWait = wait
+        await withTaskCancellationHandler { await wait.value } onCancel: { wait.cancel() }
+        launchWait = nil
+    }
+
+    /// Ask now instead of at the next try: the button, the app coming to the
+    /// front, the network coming back. Does nothing while a request is out.
+    func retryLaunch() {
+        launchWait?.cancel()
+    }
+
+    private func watchForNetwork() {
+        guard launchPath == nil else { return }
+        let monitor = NWPathMonitor()
+        launchPath = monitor
+        // The first report is the state it starts in, not a change.
+        let wasUp = OSAllocatedUnfairLock<Bool?>(initialState: nil)
+        monitor.pathUpdateHandler = { [weak self] path in
+            let up = path.status == .satisfied
+            let before = wasUp.withLock { held in
+                defer { held = up }
+                return held
+            }
+            guard up, before == false else { return }
+            Task { @MainActor in self?.retryLaunch() }
+        }
+        monitor.start(queue: .global(qos: .utility))
+    }
+
+    private func stopWaitingForServer() {
+        launchUnreachable = false
+        launchPath?.cancel()
+        launchPath = nil
+    }
+
+    /// True from a launch drawn from the phone's own copy until the server has
+    /// answered for the account. See `open(from:)`.
+    private(set) var openedFromSaved = false
+
+    /// The account this phone may open as before the server answers, or nil.
+    ///
+    /// Only one the server let in last time, past the age gate and the wizard,
+    /// and only for the person the sign-in on this phone still belongs to.
+    private func savedAccount() async -> CurrentUser? {
+        guard let saved = await api.savedAccount(),
+              SavedLaunch.mayOpen(
+                as: saved,
+                signedInAs: authMode == .clerk ? Clerk.shared.user?.id : saved.clerkId
+              )
+        else { return nil }
+        return saved
+    }
+
+    /// Opens the app on what the phone already holds and asks the server
+    /// beside it, instead of keeping the splash up for the answer. The answer
+    /// decides: a dead session is signed out, an age gate takes the screen, and
+    /// no connection leaves the saved copy up until there is one.
+    private func open(from saved: CurrentUser) async {
+        currentUser = saved
+        openedFromSaved = true
+        storyPosts.restore(userId: saved.id)
+        phase = .ready
+        // Beside, not before: opening a socket waits for a token and for the
+        // connection, and with no connection that never ends.
+        Task { await startRealtime() }
+        blocked.startLoading(using: api)
+        var delay = 1.0
+        while openedFromSaved, phase == .ready, currentUser?.id == saved.id {
+            do {
+                let user = try await api.currentUser()
+                guard phase == .ready, currentUser?.id == saved.id else { break }
+                openedFromSaved = false
+                if user.id == saved.id, SavedLaunch.isPastGate(user) {
+                    currentUser = user
+                    await api.saveAccount(user)
+                    // A socket that found no token while offline has given up.
+                    if realtimeStatus == .unauthorized { await realtime.connect() }
+                    await uploadPushToken()
+                    await consumePendingInvite()
+                } else {
+                    await api.saveAccount(nil)
+                    await route(user)
+                }
+            } catch {
+                if case APIError.unauthorized = error { await handleSessionExpired() }
+                guard phase == .ready else { break }
+                try? await Task.sleep(for: .seconds(delay))
+                delay = min(delay * 2, 30)
+            }
+        }
+        openedFromSaved = false
     }
 
     /// Tries to reuse a keychain Clerk session before the sign-in sheet is
@@ -518,6 +669,7 @@ final class SessionStore {
     /// because it navigates, and navigating before `HomeView` exists is a
     /// request nobody is listening for.
     private func becomeReady() async {
+        await api.saveAccount(currentUser)
         await startRealtime()
         // BEFORE `.ready`, so the hub never flashes between the gate and the
         // wizard that is about to cover it.
