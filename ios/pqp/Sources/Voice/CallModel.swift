@@ -517,12 +517,15 @@ final class CallModel {
             _ = await Self.requestCamera()
         }
         do {
-            let ice: IceServersResponse = try await session.api.get("/api/ice-servers")
+            // Asked side by side, as `VoiceModel.join` does and for its reason.
+            let api = session.api
+            async let backendAnswer: VoiceBackendInfo? = try? await api.get("/api/voice/backend")
+            let ice: IceServersResponse = try await api.get("/api/ice-servers")
             iceServers = ice.iceServers
             // Advisory only; see `declaresVoiceResume` for what it decides,
             // which for a conversation call is nothing at all until `welcome`
             // has spoken.
-            let backend: VoiceBackendInfo? = try? await session.api.get("/api/voice/backend")
+            let backend = await backendAnswer
             deploymentRunsLiveKit = backend?.runsLiveKit ?? false
             try await voice.startAudio()
             // "Mute microphone when joining voice" covers a DM call too, which

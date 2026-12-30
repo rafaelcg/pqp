@@ -556,7 +556,11 @@ final class VoiceModel {
         }
 
         do {
-            let ice: IceServersResponse = try await session.api.get("/api/ice-servers")
+            // Asked side by side: neither answer needs the other, and one after
+            // the other was a whole round trip added to every join.
+            let api = session.api
+            async let backendAnswer: VoiceBackendInfo? = try? await api.get("/api/voice/backend")
+            let ice: IceServersResponse = try await api.get("/api/ice-servers")
             iceServers = ice.iceServers
             // Advisory, never binding: `welcome` says what the room runs on.
             // This is the DEPLOYMENT's default, and it is only half an answer
@@ -565,7 +569,7 @@ final class VoiceModel {
             // for a mesh one. `declaresVoiceResume` is where the two halves
             // meet. A failure here is not a failure to join; it is a join that
             // cannot resume.
-            let backend: VoiceBackendInfo? = try? await session.api.get("/api/voice/backend")
+            let backend = await backendAnswer
             deploymentRunsLiveKit = backend?.runsLiveKit ?? false
             // The mesh's microphone track. Not for a seat with none: creating
             // it starts a capture, and a capture is the prompt this seat
