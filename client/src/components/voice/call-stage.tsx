@@ -76,7 +76,7 @@ import {
   type SyntheticEvent,
 } from "react";
 import { flushSync } from "react-dom";
-import { MESH_VOICE_WARNING, type VoiceParticipant } from "@pqp/shared";
+import { MESH_VOICE_WARNING } from "@pqp/shared";
 import type { VoiceInputMode, VoiceState } from "@/hooks/use-voice";
 import {
   hlsModeOf,
@@ -258,6 +258,7 @@ import { ListenerStrip } from "@/components/voice/listener-strip";
 import {
   RoomCardBadge,
   RoomCards,
+  rosterCardEntry,
   type RoomCardEntry,
   type RoomCardMenuFor,
 } from "@/components/voice/room-cards";
@@ -376,6 +377,7 @@ import { useVoiceConfig } from "@/hooks/use-voice-config";
 import { shouldShowMusicPip, useMusicPipSpent } from "@/lib/music-pip";
 import { STAGE_LAYER, callControlsLayer } from "@/lib/stage-layers";
 import { Button } from "@/components/ui/button";
+import { CallDuration } from "@/components/voice/call-duration";
 import {
   useVoiceNotice,
   VoiceNoticeBar,
@@ -388,7 +390,6 @@ import {
   callStartKey,
   callStartedAt,
   cameraSoloId,
-  formatCallDuration,
   hasWatchableVideo,
   sharePeerIdsIncludingLocal,
   isCameraSoloId,
@@ -4567,39 +4568,6 @@ function receivingVideo(voiceState: VoiceState): boolean {
 }
 
 /**
- * The call clock. It ticks in this component so a speaking or roster update
- * does not have to republish the whole dock just to advance "0:07".
- */
-export function CallDuration({
-  running,
-  startedAt,
-  className,
-}: {
-  running: boolean;
-  startedAt: number | null;
-  className?: string;
-}) {
-  const { t } = useTranslation();
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!running || startedAt === null) {
-      return;
-    }
-    setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [running, startedAt]);
-  if (!running || startedAt === null) {
-    return null;
-  }
-  return (
-    <span className={className} aria-label={t("call.stage.duration")}>
-      {formatCallDuration(now - startedAt)}
-    </span>
-  );
-}
-
-/**
  * Draw the call's coachmarks where they cannot move anything.
  *
  * Docked, that is a host the outlet hangs above its own clipped row (see
@@ -6480,26 +6448,6 @@ function roomCardEntry(person: StagePerson, camera: boolean): RoomCardEntry {
     badLink: person.quality?.bars === 1,
     camera,
     audio: personAudioTracks(person),
-  };
-}
-
-/** Somebody in the room as the roster has them: no sound of ours to turn. */
-export function rosterCardEntry(
-  person: VoiceParticipant,
-  connecting = false,
-): RoomCardEntry {
-  return {
-    key: person.peerId,
-    userId: person.userId,
-    name: person.displayName,
-    avatarUrl: person.avatarUrl,
-    speaking: false,
-    muted: person.muted === true,
-    deafened: person.deafened === true,
-    serverMuted: false,
-    handPosition: null,
-    connecting,
-    isSelf: false,
   };
 }
 

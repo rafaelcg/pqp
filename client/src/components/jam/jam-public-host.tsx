@@ -17,10 +17,48 @@ import {
 import { ackTakeNotice, getJamPublicWaiting, loadJamPublicWaiting, subscribeJamPublicNotices, useJamPublicMe, useJamPublicWaiting } from "@/lib/jam-public-store";
 import { cn } from "@/lib/utils";
 import { isolate } from "@/lib/bidi";
-import { JamMineView } from "./jam-mine-view";
-import { JamPublicView } from "./jam-public-view";
+import { deferredDialog, deferredPanel } from "@/components/deferred";
+import { Dialog } from "@/components/ui/dialog";
 import { JamTakeNoticeCards } from "./jam-take-notice-cards";
-import { JamConsentDialog } from "./jam-public-waiting";
+
+// The host is part of the shell because it listens; what it opens is the whole
+// Jam (the song, the studio, the editor), so that is fetched when it opens. The
+// surface the view will stand on is there from the first frame, so the chat is
+// not seen behind it.
+const SURFACE = <div className="fixed inset-0 z-40 bg-surface-0" />;
+
+function JamViewFailed({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <Dialog
+      open
+      size="sm"
+      title={t("jam.public.view.title")}
+      description={t("staleChunk.contained")}
+      onClose={onClose}
+      footer={<Button onClick={onClose}>{t("common.close")}</Button>}
+    >
+      {null}
+    </Dialog>
+  );
+}
+
+const loadPublicView = () => import("./jam-public-view").then((m) => ({ default: m.JamPublicView }));
+const JamPublicView = deferredPanel(loadPublicView, SURFACE, ({ onClose }) => <JamViewFailed onClose={onClose} />);
+const JamMineView = deferredPanel(
+  () => import("./jam-mine-view").then((m) => ({ default: m.JamMineView })),
+  SURFACE,
+  ({ onClose }) => <JamViewFailed onClose={onClose} />,
+);
+const JamConsentDialog = deferredDialog(() =>
+  import("./jam-public-waiting").then((m) => ({ default: m.JamConsentDialog })),
+);
+
+// Somebody who came for a song: start its code now, beside everything the app
+// asks for first, and not when the account is ready.
+if (typeof window !== "undefined" && parsePublicJamPath(window.location.pathname)) {
+  void loadPublicView().catch(() => {});
+}
 
 /**
  * The one place the app listens for public jams: it opens the public view when

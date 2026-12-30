@@ -89,6 +89,7 @@ const HOSTS = [
   "components/deferred-panels.tsx",
   "components/stories/stories-host.tsx",
   "components/layout/discord-import-host.tsx",
+  "components/jam/jam-public-host.tsx",
 ].map((f) => path.join(SRC, f));
 
 const deferred = new Map<string, string>();
@@ -172,6 +173,27 @@ describe("deferred panels", () => {
     // If the host files ever stop using import(), the guard below would pass
     // for the wrong reason.
     expect(deferred.size).toBeGreaterThanOrEqual(30);
+  });
+
+  it("keep the heavy part behind them, not only the door", () => {
+    // The door is a small wrapper: the call screen (350 KB) was back in the
+    // shell for a clock and a name taken from it, and no wrapper was imported.
+    const reachable = reachableFrom([
+      path.join(SRC, "main.tsx"),
+      path.join(SRC, "App.tsx"),
+    ]);
+    const heavy = [
+      "components/voice/call-stage.tsx",
+      "components/jam/jam-song-panel.tsx",
+      "components/jam/jam-studio.tsx",
+    ];
+    for (const file of heavy) {
+      expect(fs.existsSync(path.join(SRC, file)), file).toBe(true);
+    }
+    const back = heavy
+      .filter((file) => reachable.has(path.join(SRC, file)))
+      .map((file) => `${file} <- ${path.relative(SRC, reachable.get(path.join(SRC, file))!)}`);
+    expect(back).toEqual([]);
   });
 
   it("are not reachable by a static import from the shell", () => {

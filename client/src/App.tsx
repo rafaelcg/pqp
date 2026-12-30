@@ -35,6 +35,7 @@ import {
   ForwardDialog,
   ForwardPicker,
   InvitePanel,
+  JamPane,
   MembersPanel,
   NewDmDialog,
   OnboardingFlow,
@@ -147,7 +148,6 @@ import {
   useJamPublicMe,
   useJamPublicTop,
 } from "@/lib/jam-public-store";
-import { JamPane } from "@/components/jam/jam-pane";
 import { createJamOnce } from "@/lib/jam-create";
 import { setJamViewer } from "@/lib/jam-store";
 import { useJamHintContext } from "@/lib/jam-hint-context";
