@@ -54,31 +54,54 @@ function isStillLoading(): boolean {
   );
 }
 
-let reloading = false;
-/** A reload is on its way, so whatever failed because of it needs no words. */
-export function isReloading(): boolean {
-  return reloading;
+let pending: Promise<ChunkErrorAction> | null = null;
+let settle: (action: ChunkErrorAction) => void = () => {};
+/**
+ * The reload on its way, if there is one, and how it ends when it does not
+ * happen: `"deferred"` (a call started in the meantime) or `"ignored"` (no
+ * answer from the site). Never settles when the page really is replaced.
+ */
+export function pendingReload(): Promise<ChunkErrorAction> | null {
+  return pending;
 }
 
 /**
  * A reload while the site cannot be reached swaps the page for the browser's
  * own error page. So ask first; with no answer the app stays as it is, and the
  * panel says it could not open.
+ *
+ * The question can take seconds, and a call can start in them, so `isBusy` is
+ * asked again at the moment of the reload itself.
  */
-function reloadIfReachable(): void {
-  reloading = true;
+function reloadIfReachable(isBusy: () => boolean, onBusy: () => void): void {
+  pending ??= new Promise((resolve) => {
+    settle = (action) => {
+      pending = null;
+      resolve(action);
+    };
+  });
+  const stopForCall = (): boolean => {
+    if (!isBusy()) {
+      return false;
+    }
+    onBusy();
+    settle("deferred");
+    return true;
+  };
   if (isStillLoading()) {
-    window.__pqpWait?.();
+    window.__pqpWait?.(stopForCall);
     return;
   }
   void fetch(`/version.json?t=${Date.now()}`, {
     cache: "no-store",
     signal: AbortSignal.timeout(8000),
   }).then(
-    () => window.location.reload(),
     () => {
-      reloading = false;
+      if (!stopForCall()) {
+        window.location.reload();
+      }
     },
+    () => settle("ignored"),
   );
 }
 
@@ -190,7 +213,7 @@ export interface ChunkErrorRecoveryOptions {
   isInCall?: () => boolean;
   /** Test seam. Defaults to a reload once the site has answered. */
   reload?: () => void;
-  /** Called instead of reloading when `isInCall()` is true. */
+  /** Called instead of reloading when `isInCall()` is true, now or when the reload is due. */
   onDeferred?: () => void;
 }
 
@@ -234,13 +257,23 @@ export function recoverFromChunkLoadError(
   }
 
   const nowMs = now();
+  const reload =
+    options.reload ??
+    (() =>
+      reloadIfReachable(
+        () => options.isInCall?.() ?? false,
+        () => {
+          // Not taken, so it does not count: free to try again after the call.
+          writeReloadedAt(storage, 0);
+          options.onDeferred?.();
+        },
+      ));
 
   if (reloadedRecently(nowMs, storage)) {
     if (!options.isInCall?.() && isStillLoading()) {
       // Still loading, and it failed again: keep waiting, spaced by the same
       // 30 seconds, instead of ending on an error screen.
-      reloading = true;
-      window.__pqpWait?.();
+      reload();
       return "reloaded";
     }
     return "ignored";
@@ -255,7 +288,6 @@ export function recoverFromChunkLoadError(
     return "ignored";
   }
 
-  const reload = options.reload ?? reloadIfReachable;
   reload();
   return "reloaded";
 }

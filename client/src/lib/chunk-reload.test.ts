@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  isReloading,
+  pendingReload,
   markAppLoaded,
   isChunkLoadError,
   recoverFromChunkLoadError,
@@ -275,14 +275,25 @@ describe("the default reload", () => {
     vi.unstubAllGlobals();
   });
 
-  it("waits for the site while the app is still loading, and again when it fails again", () => {
+  it("waits for the site while the app is still loading, and again when it fails again", async () => {
     page("/app/dm", false);
     const storage = memoryStorage();
     expect(recoverFromChunkLoadError(error, { storage })).toBe("reloaded");
     expect(recoverFromChunkLoadError(error, { storage })).toBe("reloaded");
     expect(wait).toHaveBeenCalledTimes(2);
-    expect(isReloading()).toBe(true);
+    expect(pendingReload()).not.toBeNull();
     expect(recoverFromChunkLoadError(error, { storage, isInCall: () => true })).toBe("ignored");
+    // The app came up while the page was asking, and a call started in it.
+    const onDeferred = vi.fn();
+    const ended = pendingReload();
+    let inCall = false;
+    recoverFromChunkLoadError(error, { storage, isInCall: () => inCall, onDeferred });
+    const stop = wait.mock.lastCall![0] as () => boolean;
+    expect(stop()).toBe(false);
+    inCall = true;
+    expect(stop()).toBe(true);
+    expect(onDeferred).toHaveBeenCalledTimes(1);
+    expect(await ended).toBe("deferred");
   });
 
   it.each([
@@ -292,16 +303,37 @@ describe("the default reload", () => {
     page(path, false);
     markAppLoaded(loaded);
     recoverFromChunkLoadError(error, { storage: memoryStorage() });
+    const ended = pendingReload();
     await settle();
+    expect(await ended).toBe("ignored");
     expect(wait).not.toHaveBeenCalled();
     expect(reload).not.toHaveBeenCalled();
-    expect(isReloading()).toBe(false);
+    expect(pendingReload()).toBeNull();
   });
 
   it("reloads as soon as the site answers", async () => {
     page("/app", true);
     markAppLoaded();
     recoverFromChunkLoadError(error, { storage: memoryStorage() });
+    await settle();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a call alone that started while it was asking", async () => {
+    page("/app", true);
+    markAppLoaded();
+    let inCall = false;
+    const onDeferred = vi.fn();
+    const storage = memoryStorage();
+    expect(recoverFromChunkLoadError(error, { storage, isInCall: () => inCall, onDeferred })).toBe("reloaded");
+    const ended = pendingReload();
+    inCall = true;
+    expect(await ended).toBe("deferred");
+    expect(reload).not.toHaveBeenCalled();
+    expect(onDeferred).toHaveBeenCalledTimes(1);
+    // Not taken, so the same failure may reload once the call is over.
+    inCall = false;
+    expect(recoverFromChunkLoadError(error, { storage, isInCall: () => inCall, onDeferred })).toBe("reloaded");
     await settle();
     expect(reload).toHaveBeenCalledTimes(1);
   });

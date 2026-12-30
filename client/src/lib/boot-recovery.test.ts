@@ -7,7 +7,7 @@ import { deferEntryScript } from "./defer-entry";
 function boot(site: () => Promise<{ status: number }>, storage: Storage | null = window.sessionStorage) {
   const reload = vi.fn();
   const listeners: Record<string, () => void> = {};
-  const win: { __pqpWait?: () => void } = {};
+  const win: Pick<Window, "__pqpWait"> = {};
   const fetch = vi.fn(site);
   new Function("window", "location", "fetch", "sessionStorage", "addEventListener", BOOT_RECOVERY_JS)(
     win, { reload }, fetch, storage, (name: string, fn: () => void) => { listeners[name] = fn; },
@@ -93,6 +93,22 @@ describe("waiting for the site while the page loads", () => {
     answer = up;
     await vi.advanceTimersByTimeAsync(1300);
     expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("steps aside for a call that started while it was asking", async () => {
+    let answer = down as () => Promise<{ status: number }>;
+    const page = boot(() => answer());
+    page.wait(() => true);
+    await flush();
+    expect(box()).not.toBeNull();
+    answer = up;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(page.reload).not.toHaveBeenCalled();
+    expect(box()).toBeNull();
+    // Over: the network coming back later asks nothing more.
+    const asked = page.fetch.mock.calls.length;
+    page.listeners.online!();
+    expect(page.fetch).toHaveBeenCalledTimes(asked);
   });
 
   it("without storage it leaves the reload to the button", async () => {
