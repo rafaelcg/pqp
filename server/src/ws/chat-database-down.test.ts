@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 
 /**
@@ -22,6 +22,34 @@ const describeDb = DATABASE_URL ? describe : describe.skip;
 if (DATABASE_URL) {
   process.env.DATABASE_URL = DATABASE_URL;
 }
+
+/**
+ * The link card a send starts and does not wait for. The page is answered here
+ * and not by the network, and each job is kept so the test can wait for its
+ * end: one that finished after the breaker had been reset opened it again under
+ * the next check.
+ */
+const cards: Promise<unknown>[] = [];
+vi.mock("../lib/safe-fetch.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/safe-fetch.js")>()),
+  safeFetch: async (url: string) => ({
+    statusCode: 200,
+    headers: { "content-type": "text/html" },
+    body: Buffer.from("<title>Oi</title>"),
+    finalUrl: url,
+  }),
+}));
+vi.mock("../services/embeds.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../services/embeds.js")>();
+  return {
+    ...actual,
+    fetchAndCacheEmbed: (url: string) => {
+      const card = actual.fetchAndCacheEmbed(url);
+      cards.push(card);
+      return card;
+    },
+  };
+});
 
 type Fault =
   /** The query runs, its reply is lost: the seconds before the breaker opens. */
@@ -79,7 +107,10 @@ const { handleChatMessage, resetChatRateLimits } = await import("./chat.js");
 type User = Awaited<ReturnType<typeof upsertUser>>;
 type Frame = { type: string; nonce?: string; reason?: string };
 
-const settleBackground = () => new Promise((done) => setTimeout(done, 25));
+const settleBackground = async () => {
+  await new Promise((done) => setTimeout(done, 25));
+  await Promise.allSettled(cards.splice(0));
+};
 
 async function send(user: User, channelId: string, extra: Record<string, unknown> = {}) {
   resetChatRateLimits();
@@ -156,6 +187,7 @@ describeDb("a chat send while the database goes away", () => {
         let at = 1;
         let refusals = 0;
         let sent = 0;
+        let cardStruck = false;
         for (; ; at += 1) {
           expect(at, "the send never got through").toBeLessThan(80);
           queries = 0;
@@ -169,6 +201,7 @@ describeDb("a chat send while the database goes away", () => {
             break;
           }
 
+          cardStruck ||= struck.startsWith("INSERT INTO link_embeds");
           const where = `${kind} at query ${at}: ${struck.slice(0, 80)}`;
           const stored = await isStored(result.nonce);
           // Nor may the failed send leave a connection inside its transaction
@@ -199,6 +232,8 @@ describeDb("a chat send while the database goes away", () => {
         // Both halves were reached, or this proved nothing.
         expect(refusals).toBeGreaterThan(5);
         expect(sent).toBeGreaterThan(0);
+        // A poll has no link in it.
+        expect(cardStruck).toBe(name === "a message");
       });
     }
   }
