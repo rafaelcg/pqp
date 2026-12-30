@@ -5278,6 +5278,8 @@ const MessageRow = memo(function MessageRow({
                         avatarUrl={message.authorAvatarUrl}
                         rounded="lg"
                         className={cn("h-9 w-9", MESSAGE_AVATAR_REDESIGN, freshBotReply && "bot-face-pop")}
+                        // The largest `--message-avatar` in index.css.
+                        drawnPx={40}
                         fallbackClassName="bg-ink-3 text-sm"
                         botFace={serverBot && (authorGone || authorInfo?.status === "offline") ? "dormindo" : undefined}
                       />

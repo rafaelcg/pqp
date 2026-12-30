@@ -177,6 +177,7 @@ export function CinemaStage({
                 avatarUrl={person.avatarUrl}
                 rounded="full"
                 className="h-full w-full"
+                drawnPx={28}
               />
               {person.isHost && (
                 <Crown className="absolute -top-1.5 -right-1 h-3.5 w-3.5 text-warning" />
@@ -220,6 +221,7 @@ export function CinemaStage({
                       avatarUrl={person.avatarUrl}
                       rounded="full"
                       className="h-full w-full"
+                      drawnPx={32}
                     />
                   </SpeakingFace>
                   <span className="truncate text-sm text-paper">

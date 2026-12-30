@@ -1,4 +1,5 @@
 import { UserAvatar } from "@/components/user/user-avatar";
+import { drawnAvatarPx } from "@/lib/avatar";
 import { usePeerSpeaking } from "@/lib/voice-activity-store";
 
 export type VoiceAvatarSize = "sm" | "md" | "lg" | "xl";
@@ -54,6 +55,7 @@ export function VoiceAvatar({
         name={name}
         avatarUrl={avatarUrl}
         className="h-full w-full"
+        drawnPx={drawnAvatarPx(dim) ?? undefined}
         fallbackClassName="bg-signal text-inherit text-ink"
         rounded="full"
         dimmed={muted}

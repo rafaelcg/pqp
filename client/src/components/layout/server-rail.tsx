@@ -1179,6 +1179,7 @@ function PinnedAvatarStack({
         name={person.displayName}
         avatarUrl={person.avatarUrl}
         className="h-full w-full"
+        drawnPx={48}
         fallbackClassName="bg-ink-4 text-sm text-paper redesign:bg-surface-3 redesign:text-[13px] redesign:font-semibold redesign:text-text"
         rounded="full"
       />

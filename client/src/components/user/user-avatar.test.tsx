@@ -32,6 +32,17 @@ describe("UserAvatar", () => {
     expect(html).not.toContain(">R<");
   });
 
+  it("asks for a small copy when the caller says how big it is drawn", () => {
+    const url = "https://img.clerk.com/abc";
+    const variable = "h-[var(--message-avatar)] w-[var(--message-avatar)]";
+    const of = (drawnPx?: number) =>
+      renderToStaticMarkup(
+        <UserAvatar name="Rafael" avatarUrl={url} className={variable} drawnPx={drawnPx} />,
+      );
+    expect(of()).toContain(`src="${url}"`);
+    expect(of(40)).toContain(`src="${url}?width=128&amp;height=128&amp;fit=crop"`);
+  });
+
   it("points this server's own avatar path at the API origin", () => {
     const html = renderToStaticMarkup(
       <UserAvatar name="Rafael" avatarUrl="/api/avatars/abc?v=1234abcd" />,

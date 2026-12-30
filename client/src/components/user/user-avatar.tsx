@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { parseBotFaceAvatar, type BotFace as BotFaceName } from "@pqp/shared";
 import { BotFace } from "@/components/bots/bot-face";
-import { resolveAvatarUrl } from "@/lib/avatar";
+import { avatarAtDrawnSize, drawnAvatarPx, resolveAvatarUrl } from "@/lib/avatar";
 import { heroHue } from "@/lib/hero-tint";
 import { cn } from "@/lib/utils";
 
@@ -43,6 +43,11 @@ interface UserAvatarProps {
    * grey discs is a row nobody can tell apart.
    */
   tint?: string;
+  /**
+   * How big it is drawn, in CSS pixels, for a caller whose `className` cannot
+   * say (a CSS variable). It only picks which copy of the picture to fetch.
+   */
+  drawnPx?: number;
 }
 
 /**
@@ -80,6 +85,7 @@ export function UserAvatar({
   botFace,
   ownPalette = false,
   tint,
+  drawnPx,
 }: UserAvatarProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const bot = parseBotFaceAvatar(avatarUrl);
@@ -107,14 +113,18 @@ export function UserAvatar({
   const circle = "redesign:rounded-full";
 
   if (resolved && resolved !== failedUrl) {
+    // The small copy first; if that address fails, the original gets its turn
+    // before the monogram does.
+    const sized = avatarAtDrawnSize(resolved, drawnPx ?? drawnAvatarPx(className));
+    const src = sized === failedUrl ? resolved : sized;
     return (
       <img
-        src={resolved}
+        src={src}
         alt=""
         loading="lazy"
         decoding="async"
         referrerPolicy="no-referrer"
-        onError={() => setFailedUrl(resolved)}
+        onError={() => setFailedUrl(src)}
         className={cn("shrink-0 object-cover", shape, className, dim, circle)}
       />
     );
