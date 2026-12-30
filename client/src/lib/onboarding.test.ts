@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { User } from "@pqp/shared";
 import { ApiError } from "@/lib/api";
-import { en } from "@/lib/i18n";
+import enJson from "@/locales/en/translation.json";
 import {
   handleErrorMessage,
   hasUsableName,
@@ -37,6 +37,8 @@ function makeUser(overrides: Partial<User> = {}): User {
     ...overrides,
   };
 }
+
+const en: Record<string, string> = enJson;
 
 describe("shouldRunOnboarding", () => {
   it("shows the flow for a new user", () => {

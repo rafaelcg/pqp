@@ -4,10 +4,11 @@ import {
   COMMUNITY_LANGUAGES,
   type CommunitySummary,
 } from "@pqp/shared";
-import { translateMessage, en as enMessages } from "@/lib/i18n";
+import { translateMessage } from "@/lib/i18n";
+import enJson from "@/locales/en/translation.json";
 import ptBRJson from "@/locales/pt-BR/translation.json";
 
-const en = enMessages as Record<string, string>;
+const en = enJson as Record<string, string>;
 const ptBR = ptBRJson as Record<string, string>;
 import {
   applyJoin,

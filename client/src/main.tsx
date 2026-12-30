@@ -810,10 +810,9 @@ if (prerendered) {
     initFaro();
     // Four things before the first render, in parallel, none of them able to
     // fail it:
-    //  - the catalogue. A Portuguese or Spanish reader has the right words on
-    //    screen already (the prerendered block), and rendering in English until
-    //    the catalogue arrives would swap them for English and back. A failed
-    //    fetch leaves English, as it always did.
+    //  - the catalogue. It is here already (`i18n/first-copy.ts`) unless its file
+    //    failed, and then this is one more try: rendering in English would swap
+    //    the prerendered words for English and back.
     //  - the download plan, so the hero's download line is one line from its
     //    first frame and does not push the screenshot down when it settles.
     //  - the prerendered block's pictures painted, so the live page never
@@ -826,7 +825,7 @@ if (prerendered) {
     //    hang the lazy route just the same.
     const locale = detectLocale();
     void Promise.all([
-      (locale === "en" ? Promise.resolve() : loadLocale(locale)).catch(() => {}),
+      loadLocale(locale).catch(() => {}),
       primeDownloadPlan(),
       whenPrerenderPainted(),
       loadHome().catch(() => {}),
